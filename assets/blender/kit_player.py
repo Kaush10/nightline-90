@@ -700,6 +700,10 @@ def mirror_right():
     return [shell, glass, stalk, turn]
 
 
+def plate_y(sheet):
+    return float(sheet.at(sheet.cast((.10, -5, .56), (0, 1, 0)))[0][1]) + .020
+
+
 def exterior_parts(sheet):
     """Right-hand and centre parts that sit on the sheet; everything is mirrored afterwards."""
     parts = mirror_right()
@@ -740,7 +744,7 @@ def exterior_parts(sheet):
         add(strip([(*FRONT.at(s, .040), z) for s in np.linspace(0, end, 12)], [(0, -.004), (.035, -.004), (.035, .004), (0, .004), (-.006, 0)], "piano"))
 
     # Plate, diffuser fins and ramp, underbody.
-    y = float(sheet.at(sheet.cast((.10, -5, .56), (0, 1, 0)))[0][1]) + .020
+    y = plate_y(sheet)
     add(nl.box((.305, .008, .152), (0, y, .558), "plate", .003, 1))
     for x in (.11, .27, .43):
         fin = [(-2.290 + .10 * x, .365), (-2.325 + .10 * x, .235), (-2.300 + .10 * x, .190), (-1.85, .150), (-1.85, .20), (-2.10, .365)]
@@ -767,6 +771,9 @@ def gt90():
     m = s.mirrored()
     for k in ("p", "n", "m", "uv"):
         getattr(s, k).extend(getattr(m, k))
+    # Lettering cannot be mirrored, so the plate face joins afterwards.
+    y = plate_y(sheet) - .0045
+    s.add(nl.panel([(-.150, y, .484), (.150, y, .484), (.150, y, .632), (-.150, y, .632)], "plate_own"))
     wheels = []
     for axle, y, x, width in (("f", AXLE_F, .838, .255), ("r", AXLE_R, .832, .285)):
         skin = wheel_skin(width)
@@ -1087,7 +1094,7 @@ def cockpit():
     marks = [nl.mark("eye", EYE)]
     for v, y, z, w in (("b", y0, z0, GLASS_HALF[0]), ("t", y1, z1, GLASS_HALF[1])):
         marks += [nl.mark(f"glass_{v}l", (-w, y, z)), nl.mark(f"glass_{v}r", (w, y, z))]
-    return nl.asset("cockpit", s.object("cockpit_LOD0"), nodes=[steering(), wiper("wiper_l", -.66, .66), wiper("wiper_r", .02, .62), *marks])
+    return nl.asset("cockpit", s.object("cockpit_LOD0"), nodes=[steering(), wiper("wiper_l", -.66, .84), wiper("wiper_r", .14, .74), *marks])
 
 
 if __name__ == "__main__":

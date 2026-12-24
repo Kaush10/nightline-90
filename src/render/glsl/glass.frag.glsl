@@ -51,7 +51,7 @@ void main() {
   vec2 g = vec2(dot(hit, uGlassX), dot(hit, uGlassY));
 
   float age = min(dryTime(g, uWiperA), dryTime(g, uWiperB));
-  float wet = age > 50. ? 1. : smoothstep(.02, 1.6, age) * .62;
+  float wet = age > 50. ? 1. : smoothstep(.05, 2.4, age) * .55;
   wet *= uRain;
   /* Airflow drags beads up the glass as speed builds. */
   vec2 flow = g - vec2(0., uTime * uSpeed * .010);
@@ -65,10 +65,10 @@ void main() {
   /* The film a blade leaves behind smears lights along its arc for a moment. */
   float smear = exp(-age * 5.) * step(age, 50.);
   vec2 offset = -lens.xy * vec2(.050, .075) * lens.z;
-  vec3 clear = texture(uScene, vUv + offset + smear * vec2(.0016, -.0010) * sin(g.y * 900.)).rgb;
+  vec3 clear = texture(uScene, vUv + offset + smear * vec2(.0009, -.0006) * sin(g.y * 900.)).rgb;
   vec3 soft = texture(uBlur, vUv + offset * .5).rgb;
-  float haze = wet * (age > 50. ? .42 : .16);
-  vec3 c = mix(clear, clear * .74 + soft * 1.25 + uFogLow * .22, haze);
+  float haze = wet * (age > 50. ? .46 : .10);
+  vec3 c = mix(clear, clear * .78 + soft * .80 + uFogLow * .14, haze);
   float rim = lens.z * smoothstep(.35, 1., length(lens.xy));
   c *= 1. - .34 * rim;
   c += soft * lens.z * .30 + lens.z * smoothstep(.55, .95, -lens.y + lens.x * .3) * (soft * .8 + uFogLow * .35);

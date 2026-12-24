@@ -1,5 +1,5 @@
 import {
-  BufferAttribute, BufferGeometry, HalfFloatType, LinearFilter, Matrix4, Mesh, OrthographicCamera, type PerspectiveCamera, RGBAFormat, type RawShaderMaterial, Scene, Vector2, Vector3,
+  BufferAttribute, BufferGeometry, HalfFloatType, LinearFilter, Matrix4, Mesh, OrthographicCamera, type PerspectiveCamera, RGBAFormat, RGBFormat, type RawShaderMaterial, Scene, UnsignedInt101111Type, Vector2, Vector3,
   Vector4, WebGLRenderTarget, type WebGLRenderer,
 } from 'three';
 import type { Hero } from './hero';
@@ -7,8 +7,9 @@ import { shader } from './shaders';
 
 const BLOOM_LEVELS = 5;
 
-const target = (w: number, h: number, samples = 0, depth = false) => new WebGLRenderTarget(w, h, {
-  type: HalfFloatType, format: RGBAFormat, minFilter: LinearFilter, magFilter: LinearFilter, samples, depthBuffer: depth, generateMipmaps: false,
+/** Only the world needs alpha, for wetness. Everything after it fits in half the memory. */
+const target = (w: number, h: number, samples = 0, depth = false, alpha = false) => new WebGLRenderTarget(w, h, {
+  type: alpha ? HalfFloatType : UnsignedInt101111Type, format: alpha ? RGBAFormat : RGBFormat, minFilter: LinearFilter, magFilter: LinearFilter, samples, depthBuffer: depth, generateMipmaps: false,
 });
 
 /** World into a multisampled float buffer, rain on the windshield if inside, bloom, then film. */
@@ -16,7 +17,7 @@ export class Pipeline {
   readonly rush = { value: 0 };
   readonly shock = { value: 0 };
   readonly fade = { value: 1 };
-  private world = target(4, 4);
+  private world = target(4, 4, 0, true, true);
   private cabin = target(4, 4);
   private readonly down: WebGLRenderTarget[] = Array.from({ length: BLOOM_LEVELS }, () => target(4, 4));
   private readonly scene = new Scene();
@@ -40,11 +41,11 @@ export class Pipeline {
   constructor(private readonly renderer: WebGLRenderer) {
     const triangle = new BufferGeometry();
     triangle.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
-    const pass = (frag: string, uniforms: Parameters<typeof shader>[0]['uniforms'], add = false) =>
-      shader({ vert: 'post', frag, uniforms, blend: add ? 'add' : 'opaque', depthTest: false, depthWrite: false });
+    const pass = (frag: string, uniforms: Parameters<typeof shader>[0]['uniforms'], add = false, depthTest = false) =>
+      shader({ vert: 'post', frag, uniforms, blend: add ? 'add' : 'opaque', depthTest, depthWrite: false });
     this.downPass = pass('down', { uSource: this.source, uTexel: this.texel, uFirst: this.first });
     this.upPass = pass('up', { uSource: this.source, uTexel: this.texel, uGain: this.gain }, true);
-    this.glassPass = pass('glass', { uScene: this.source, uBlur: this.soft, ...this.glass });
+    this.glassPass = pass('glass', { uScene: this.source, uBlur: this.soft, ...this.glass }, false, true);
     this.filmPass = pass('composite', {
       uScene: this.source, uBloom: this.soft, uBloomGain: { value: 0.13 }, uExposure: { value: 1.3 }, uRush: this.rush, uShock: this.shock, uFadeOut: this.fade, uAspect: this.aspect,
     });
@@ -58,7 +59,7 @@ export class Pipeline {
     if (this.world.width === width && this.world.height === height && this.world.samples === samples) return;
     this.world.dispose();
     this.cabin.dispose();
-    this.world = target(width, height, samples, true);
+    this.world = target(width, height, samples, true, true);
     this.cabin = target(width, height, samples, true);
     this.down.forEach((t, i) => t.setSize(Math.max(2, width >> (i + 1)), Math.max(2, height >> (i + 1))));
     this.aspect.value = width / height;
@@ -67,19 +68,25 @@ export class Pipeline {
   render(world: Scene, camera: PerspectiveCamera, interior: Scene | null, hero: Hero, unproject: Matrix4, speed: number): void {
     const { renderer } = this;
     renderer.setRenderTarget(this.world);
+    if (interior) {
+      // The cabin hides half the road. Its depth goes in first, to save shading any of that.
+      for (const { material } of hero.interior) material.colorWrite = false;
+      renderer.render(interior, camera);
+      for (const { material } of hero.interior) material.colorWrite = true;
+      renderer.autoClear = false;
+    }
     renderer.render(world, camera);
+    renderer.autoClear = true;
     let picture = this.world;
     if (interior) {
       this.lookThroughGlass(hero, unproject, speed);
       this.shrink(this.world, 3, false);
       renderer.setRenderTarget(this.cabin);
+      renderer.render(interior, camera);
       this.source.value = this.world.texture;
       this.soft.value = this.down[2]!.texture;
-      this.quad.material = this.glassPass;
-      renderer.render(this.scene, this.lens);
       renderer.autoClear = false;
-      renderer.clearDepth();
-      renderer.render(interior, camera);
+      this.pass(this.glassPass, this.cabin);
       renderer.autoClear = true;
       picture = this.cabin;
     }

@@ -1,4 +1,4 @@
-import { type IUniform, Matrix4, type Mesh, Vector3, Vector4 } from 'three';
+import { type BufferGeometry, type IUniform, Matrix4, type Mesh, type RawShaderMaterial, Vector3, Vector4 } from 'three';
 import type { Sim } from '../sim/sim';
 import { makeFrame, type Track } from '../world/track';
 import { need, type Model } from './assets';
@@ -37,8 +37,8 @@ export interface Windshield {
 
 /** The player's car: exterior with rolling, steering wheels, and the cockpit seen from the driver's seat. */
 export class Hero {
-  readonly exterior: Mesh[] = [];
-  readonly interior: Mesh[] = [];
+  readonly exterior: Mesh<BufferGeometry, RawShaderMaterial>[] = [];
+  readonly interior: Mesh<BufferGeometry, RawShaderMaterial>[] = [];
   readonly body: CarBody = { position: new Vector3(), right: new Vector3(1, 0, 0), up: new Vector3(0, 1, 0), fwd: new Vector3(0, 0, -1) };
   readonly eye: Vector3;
   readonly windshield: Windshield;
@@ -48,6 +48,7 @@ export class Hero {
   readonly strokeTime = WIPE_TIME;
   private readonly state = new Vector4(0, 0, 0, 1);
   private readonly lamp = new Vector4(0, 9, 0, 0);
+  private readonly cabinLamp = new Vector4(0, 9, 0, 0);
   private readonly parts: HeroPart[] = [];
   private readonly sweeps: readonly [number, number];
   private spin = 0;
@@ -59,11 +60,13 @@ export class Hero {
 
   constructor(kit: ReadonlyMap<string, Model>, private readonly track: Track, private readonly field: LampField, uniforms: Record<string, IUniform>) {
     const car = need(kit, 'gt90'), cabin = need(kit, 'cockpit');
-    const add = (list: Mesh[], name: string, geometry: Model['lod0'], rest: Matrix4) => {
+    /* Street light barely reaches the seats, so the cabin has a dimmer lamp and no rain on its surfaces. */
+    const add = (list: Hero['exterior'], name: string, geometry: Model['lod0'], rest: Matrix4) => {
+      const inside = list === this.interior;
       const model = { value: new Matrix4() };
       const material = shader({
-        vert: 'solid', defines: materialDefines, doubleSided: true,
-        uniforms: { ...materialUniforms, ...uniforms, uModel: model, uState: { value: this.state }, uTint: { value: this.paint }, uLamp: { value: this.lamp }, uFade: { value: 0 } },
+        vert: 'solid', defines: inside ? { ...materialDefines, CABIN: 1 } : materialDefines, doubleSided: true,
+        uniforms: { ...materialUniforms, ...uniforms, uModel: model, uState: { value: this.state }, uTint: { value: this.paint }, uLamp: { value: inside ? this.cabinLamp : this.lamp }, uFade: { value: 0 } },
       });
       const mesh = plainMesh(geometry, material, 2);
       list.push(mesh);
@@ -103,7 +106,7 @@ export class Hero {
     fwd.set(f.fx * cos + f.rx * sin, f.fy * cos + f.ry * sin, f.fz * cos + f.rz * sin);
     up.set(f.ux, f.uy, f.uz);
     right.crossVectors(fwd, up);
-    this.flat.makeBasis(right, up, fwd.clone().negate());
+    this.flat.makeBasis(right, up, this.scratch.copy(fwd).negate());
 
     const cp = Math.cos(pose.pitch), sp = Math.sin(pose.pitch), cr = Math.cos(pose.roll), sr = Math.sin(pose.roll);
     const fx = fwd.x * cp + up.x * sp, fy = fwd.y * cp + up.y * sp, fz = fwd.z * cp + up.z * sp;
@@ -117,6 +120,7 @@ export class Hero {
     this.state.set(player.braking > 0.05 || sim.wrecked ? 1 : 0, sim.wrecked ? 1 : 0, sim.wrecked ? 1 : 0, 1);
     const lamp = this.field.nearest(pose.s);
     this.lamp.set(lamp.d - pose.d, lamp.h, this.track.delta(pose.s, lamp.s), this.field.at(pose.s, pose.d, 1));
+    this.cabinLamp.copy(this.lamp).w *= 0.3;
 
     shared.uHeadPos.value.copy(position).addScaledVector(fwd, 2.15).addScaledVector(up, 0.66);
     shared.uHeadDir.value.copy(fwd).addScaledVector(up, -0.035).normalize();

@@ -15,10 +15,10 @@ interface Mood {
 type Rgb = readonly [number, number, number];
 
 const MOODS: Record<DistrictId | 'interchange', Mood> = {
-  addams: { fogLow: [0.168, 0.121, 0.084], fogHigh: [0.050, 0.044, 0.043], glow: [0.12, 0.072, 0.036], density: 0.00118, lamp: [1.30, 0.78, 0.36], row: [52, 24, 0.5] },
-  ohare: { fogLow: [0.118, 0.128, 0.134], fogHigh: [0.036, 0.043, 0.052], glow: [0.075, 0.075, 0.068], density: 0.00108, lamp: [1.18, 0.94, 0.66], row: [52, 30, 0.4] },
-  kennedy: { fogLow: [0.180, 0.114, 0.074], fogHigh: [0.060, 0.044, 0.045], glow: [0.24, 0.130, 0.075], density: 0.00128, lamp: [1.34, 0.74, 0.32], row: [36, 34, 0.35] },
-  interchange: { fogLow: [0.150, 0.114, 0.090], fogHigh: [0.050, 0.043, 0.046], glow: [0.19, 0.110, 0.066], density: 0.00098, lamp: [1.28, 0.80, 0.42], row: [52, 26, 0.45] },
+  addams: { fogLow: [0.205, 0.148, 0.102], fogHigh: [0.088, 0.077, 0.075], glow: [0.12, 0.072, 0.036], density: 0.00140, lamp: [1.30, 0.78, 0.36], row: [52, 24, 0.5] },
+  ohare: { fogLow: [0.144, 0.156, 0.163], fogHigh: [0.063, 0.075, 0.091], glow: [0.075, 0.075, 0.068], density: 0.00125, lamp: [1.18, 0.94, 0.66], row: [52, 30, 0.4] },
+  kennedy: { fogLow: [0.220, 0.139, 0.090], fogHigh: [0.105, 0.077, 0.079], glow: [0.24, 0.130, 0.075], density: 0.00145, lamp: [1.34, 0.74, 0.32], row: [36, 34, 0.35] },
+  interchange: { fogLow: [0.183, 0.139, 0.110], fogHigh: [0.088, 0.075, 0.081], glow: [0.19, 0.110, 0.066], density: 0.00118, lamp: [1.28, 0.80, 0.42], row: [52, 26, 0.45] },
 };
 const RAMP = 420;
 const KEYS = [...DISTRICTS.map((d) => ({ at: d.start, mood: MOODS[d.id] })), { at: INTERCHANGE_START, mood: MOODS.interchange }];

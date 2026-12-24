@@ -33,7 +33,7 @@ export const ACCENTS = {
 export type Accent = keyof typeof ACCENTS;
 
 export const PAINTS = {
-  graphite: { css: '#3a3f46', color: [0.052, 0.057, 0.068] },
+  graphite: { css: '#3a3f46', color: [0.026, 0.030, 0.038] },
   lake: { css: '#1d4d7a', color: [0.018, 0.075, 0.17] },
   ember: { css: '#a3201c', color: [0.36, 0.020, 0.016] },
   pearl: { css: '#d9dde0', color: [0.66, 0.68, 0.70] },
@@ -178,7 +178,7 @@ export class Stage {
     if (!rig.rigid) slot = hero.writeLights(data, slot, sim);
     const { position: p, fwd, right } = hero.body;
     this.decals.shadow(p.x, p.y, p.z, fwd.x, fwd.y, fwd.z, right.x, right.y, right.z, 2.6, 1.18, 0.9);
-    if (pose.v > 14 && !rig.rigid) this.spray.emit(p.x - fwd.x * 1.9, p.y, p.z - fwd.z * 1.9, fwd.x, fwd.y, fwd.z, pose.v, 0.75, 0.9, 1);
+    if (pose.v > 14 && !rig.rigid) this.spray.emit(p.x - fwd.x * 1.9, p.y, p.z - fwd.z * 1.9, fwd.x, fwd.y, fwd.z, pose.v, 0.5, 0.8, 0.35);
     this.decals.end();
     this.spray.end();
     this.lights.end(slot);
@@ -196,14 +196,14 @@ export class Stage {
     shared.uHeadPower.value = sim.wrecked ? 0 : 1.25;
     shared.uPixel.value = (2 * Math.tan((camera.fov * Math.PI) / 360)) / this.height;
     shared.uRain.value = 1;
-    if (rig.rigid && rig.mode === 'cockpit') this.dash.update(sim, dt, ACCENTS[this.accent].css);
+    if (rig.seated) this.dash.update(sim, dt, ACCENTS[this.accent].css);
   }
   private readonly up = new Vector3();
 
   render(): void {
     const { rig, hero, sim } = this;
     this.renderer.info.reset();
-    const inside = rig.rigid && rig.mode === 'cockpit' && !sim.wrecked;
+    const inside = rig.seated && !sim.wrecked;
     for (const mesh of hero.exterior) mesh.visible = !inside;
     this.pipeline.render(this.world, this.camera, inside ? this.cabin : null, hero, this.backdrop.unproject.value, sim.pose.v);
   }

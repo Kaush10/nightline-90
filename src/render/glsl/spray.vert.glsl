@@ -23,6 +23,8 @@ void main() {
   float dist = length(toCam);
   float size = (.34 + life * (.9 + speed * .016)) * iTint.w;
   vec4 clip = projectionMatrix * viewMatrix * vec4(at, 1.);
+  /* Sit on the road instead of sinking into it. */
+  clip += projectionMatrix * viewMatrix * vec4(0., size * .72, 0., 0.);
   clip.xy += position.xy * vec2(1.25, 1.) * size * vec2(projectionMatrix[0][0], projectionMatrix[1][1]);
   vUv = position.xy;
   vSeed = fract(iPhase * 13.7 + born * .37);

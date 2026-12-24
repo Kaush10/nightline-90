@@ -4,7 +4,9 @@ import { need, type Model } from './assets';
 import { materialDefines, materialUniforms, plainMesh, shader } from './shaders';
 
 /** Downtown sits past the end of the Kennedy straight. */
-const LOOKING_FROM = 12500, BEYOND = 2700;
+const LOOKING_FROM = 12500, BEYOND = 4300, LEFT = 560;
+/** Drawn larger than life, the way a long lens stacks a skyline over the road. */
+const LOOM = 2.3;
 /** Depth it is drawn at. Scaling it towards the camera keeps the picture and spares the depth buffer. */
 const DRAWN_AT = 2300;
 
@@ -25,7 +27,7 @@ export class Backdrop {
     triangle.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
     this.sky = plainMesh(triangle, shader({ vert: 'sky', uniforms: { uUnproject: this.unproject }, depthWrite: false }), 25);
     const f = track.sample(LOOKING_FROM, makeFrame()), flat = Math.hypot(f.fx, f.fz), fx = f.fx / flat, fz = f.fz / flat;
-    this.at.set(f.px + fx * BEYOND, -14, f.pz + fz * BEYOND);
+    this.at.set(f.px + fx * BEYOND + fz * LEFT, -20, f.pz + fz * BEYOND - fx * LEFT);
     this.axes.makeBasis(new Vector3(-fz, 0, fx), new Vector3(0, 1, 0), new Vector3(-fx, 0, -fz));
     this.skyline = plainMesh(need(architecture, 'skyline').lod0, shader({
       vert: 'solid', defines: materialDefines, doubleSided: true,
@@ -41,10 +43,10 @@ export class Backdrop {
     const far = Math.hypot(this.offset.x, this.offset.z);
     glow.set(this.offset.x / far, 0, this.offset.z / far);
     const k = Math.min(1, DRAWN_AT / far);
-    this.model.value.copy(this.axes).scale(this.scale.setScalar(k)).setPosition(this.offset.multiplyScalar(k));
-    const near = Math.max(0, Math.min(1, (6800 - far) / 4200));
-    this.fade.value = 0.10 + 0.52 * near;
-    this.skyline.visible = far < 7600;
+    this.model.value.copy(this.axes).scale(this.scale.setScalar(k * LOOM)).setPosition(this.offset.multiplyScalar(k));
+    const near = Math.max(0, Math.min(1, (8200 - far) / 4000));
+    this.fade.value = 0.12 + 0.62 * near;
+    this.skyline.visible = far < 8600;
     this.view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.unproject.value.copy(this.view).invert();
   }

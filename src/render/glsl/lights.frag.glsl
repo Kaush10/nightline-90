@@ -27,7 +27,7 @@ void main() {
   float ends = smoothstep(0., .08, vUv.y) * smoothstep(1., .9, vUv.y);
   float broken = .55 + .9 * smoothstep(.3, .75, n.g + n.r * .35);
   float a = (lobe * broken + sheen) * body * glancing * ends;
-  outColor = vec4(vColor * a * .62, 0.);
+  outColor = vec4(vColor * a * .30, 0.);
 }
 #else
 void main() {

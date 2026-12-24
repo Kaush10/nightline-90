@@ -6,6 +6,7 @@
   { "name": "chrome",           "color": [0.72, 0.74, 0.78], "rough": 0.14, "metal": 1.0, "fx": "gloss" },
   { "name": "rubber",           "color": [0.010, 0.010, 0.011], "rough": 0.85, "metal": 0.0 },
   { "name": "rim",              "color": [0.28, 0.29, 0.32], "rough": 0.28, "metal": 0.9 },
+  { "name": "plate_own",        "color": [0.02, 0.02, 0.02], "rough": 0.45, "metal": 0.0, "fx": "plate" },
   { "name": "plate",            "color": [0.62, 0.66, 0.72], "rough": 0.45, "metal": 0.0, "fx": "retro" },
   { "name": "cabin",            "color": [0.030, 0.028, 0.030], "rough": 0.8, "metal": 0.0 },
   { "name": "trailer",          "color": [0.52, 0.53, 0.54], "rough": 0.42, "metal": 0.2, "fx": "paint" },

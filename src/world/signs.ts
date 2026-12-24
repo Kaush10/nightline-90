@@ -12,6 +12,7 @@ export type SignArt =
   }
   | { readonly kind: 'board'; readonly id: string; readonly lines: readonly string[]; readonly palette: 'amber' | 'magenta' | 'cyan' | 'warm' }
   | { readonly kind: 'diamond'; readonly id: string; readonly symbol: 'merge' | 'curve' | 'wet' }
+  | { readonly kind: 'plate'; readonly id: string; readonly text: string }
   | { readonly kind: 'square'; readonly id: string; readonly lines: readonly string[]; readonly tone: 'white' | 'blue' | 'green' };
 
 const I90 = (dir: string) => [{ route: '90', dir }];
@@ -40,6 +41,7 @@ export const SIGN_ART = [
   { kind: 'diamond', id: 'merge', symbol: 'merge' },
   { kind: 'diamond', id: 'curve', symbol: 'curve' },
   { kind: 'diamond', id: 'wet', symbol: 'wet' },
+  { kind: 'plate', id: 'plate', text: 'NITE 90' },
   { kind: 'square', id: 'speed', lines: ['SPEED', 'LIMIT', '70'], tone: 'white' },
   { kind: 'square', id: 'tollway', lines: ['ILLINOIS', '90', 'TOLLWAY'], tone: 'blue' },
   { kind: 'square', id: 'mile', lines: ['EAST', '90', 'MILE 66'], tone: 'green' },

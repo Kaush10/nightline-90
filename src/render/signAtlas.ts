@@ -12,7 +12,7 @@ function arrange(): { cells: readonly Cell[]; width: number; height: number } {
   const width = 8;
   let x = 0, y = 0, row = 0;
   for (const art of SIGN_ART) {
-    const w = art.kind === 'guide' || art.kind === 'board' ? 2 : 0.8, h = art.kind === 'guide' ? 1 : art.kind === 'board' ? 2 / 2.8 : 0.8;
+    const w = art.kind === 'guide' || art.kind === 'board' ? 2 : art.kind === 'plate' ? 1.6 : 0.8, h = art.kind === 'guide' ? 1 : art.kind === 'board' ? 2 / 2.8 : 0.8;
     if (x + w > width || (row && Math.abs(h - row) > 0.01)) {
       x = 0;
       y += row;
@@ -212,6 +212,19 @@ function diamond(c: CanvasRenderingContext2D, art: Extract<SignArt, { kind: 'dia
   }
 }
 
+function plate(c: CanvasRenderingContext2D, art: Extract<SignArt, { kind: 'plate' }>, w: number, h: number): void {
+  const wash = c.createLinearGradient(0, 0, 0, h);
+  wash.addColorStop(0, '#9fc3dd');
+  wash.addColorStop(0.42, '#eef2f2');
+  wash.addColorStop(1, '#dfe6e6');
+  c.fillStyle = wash;
+  c.fillRect(0, 0, w, h);
+  c.fillStyle = '#b3202b';
+  text(c, 'Illinois', w / 2, h * 0.17, h * 0.2, w * 0.6, 800);
+  c.fillStyle = '#16305c';
+  text(c, art.text, w / 2, h * 0.58, h * 0.56, w * 0.88, 800);
+}
+
 function square(c: CanvasRenderingContext2D, art: Extract<SignArt, { kind: 'square' }>, w: number): void {
   const [ground, ink] = { white: ['#e9ebe8', '#111111'], blue: ['#0e3f8a', '#f2f5f7'], green: [GREEN, '#eef3ef'] }[art.tone] as [string, string];
   c.fillStyle = ground;
@@ -246,6 +259,7 @@ export async function signAtlas(unit: number, anisotropy: number): Promise<{ tex
     c.clip();
     if (art.kind === 'guide') guide(c, art, w, h);
     else if (art.kind === 'board') board(c, art, w, h);
+    else if (art.kind === 'plate') plate(c, art, w, h);
     else if (art.kind === 'diamond') diamond(c, art, w);
     else square(c, art, w);
     c.restore();

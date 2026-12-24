@@ -37,9 +37,6 @@ void main() {
     c = vec3(0.);
     for (int i = 0; i < 6; i++) c += texture(uScene, vUv - fromCentre * amount * (float(i) + jitter) / 6.).rgb;
     c /= 6.;
-    vec2 split = fromCentre * amount * .16;
-    c.r = mix(c.r, texture(uScene, vUv + split).r, .5);
-    c.b = mix(c.b, texture(uScene, vUv - split).b, .5);
   } else c = texture(uScene, vUv).rgb;
   c += texture(uBloom, vUv).rgb * uBloomGain;
   c *= uExposure * (1. - .40 * smoothstep(.35, 1.9, edge * mix(1., uAspect * .6, .3)));

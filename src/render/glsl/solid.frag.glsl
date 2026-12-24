@@ -28,9 +28,11 @@ flat in mat3 vBasis;
 layout(location = 0) out vec4 outColor;
 
 /* What a wet or glossy surface sees: sky above, dark road below, and the street lamps sliding by. */
-vec3 surroundings(vec3 R, float rough) {
+vec3 surroundings(vec3 R, float rough, float gloss) {
   vec3 sky = skyColor(vec3(R.x, max(R.y, .02), R.z));
   vec3 c = mix(uFogLow * .30, sky, smoothstep(-.10, .06, R.y));
+  /* Traffic, windows and lamps down the road blur into one bright line at the horizon. */
+  c += uLampColor * gloss * .75 * exp(-sq((R.y - .035) / .055));
   if (vLamp.w > .001) {
     vec3 local = vec3(dot(R, vBasis[0]), dot(R, vBasis[1]), dot(R, vBasis[2]));
     if (local.y > .04) {
@@ -41,7 +43,7 @@ vec3 surroundings(vec3 R, float rough) {
       float blur = .55 + rough * 9. + k * .02;
       float spotA = exp(-(near * near + along * along * .32) / (blur * blur));
       float spotB = exp(-(far * far + along * along * .32) / (blur * blur * 1.6)) * uLampRow.z;
-      c += uLampColor * (spotA + spotB) * vLamp.w * 3.2 / (1. + rough * 14.) * exp(-k * .012);
+      c += uLampColor * (spotA + spotB) * vLamp.w * mix(3.2, 26., gloss) / (1. + rough * 14.) * exp(-k * .012);
     }
   }
   return c;
@@ -93,7 +95,7 @@ vec3 facade(int kind, vec3 N, vec3 V, float dist, inout vec3 base, inout float r
     glow = rooms(vUv, vec2(3., 3.8), eye, seed, .46, dist, glassy) * .85;
     base = mix(base * 1.5, vec3(.01), glassy);
   } else if (kind == FX_FACADE_GLASS) {
-    glow = rooms(vUv, vec2(1.55, 3.9), eye, seed, .34, dist, glassy) * .70;
+    glow = rooms(vUv, vec2(1.5, 3.8), eye, seed, .34, dist, glassy) * .70;
   } else if (kind == FX_FACADE_LOFT) {
     glow = rooms(vUv, vec2(2.6, 3.9), eye, seed, .30, dist, glassy) * .80;
     float course = texture(uNoise, vUv * vec2(.9, 3.6)).g;
@@ -101,11 +103,23 @@ vec3 facade(int kind, vec3 N, vec3 V, float dist, inout vec3 base, inout float r
   } else if (kind == FX_FACADE_HALL) {
     glow = rooms(vUv, vec2(4., 4.6), eye, seed, .95, dist, glassy) * 1.15;
   } else {
-    glow = rooms(vUv, vec2(3.2, 3.9), eye, seed, .42, dist, glassy) * .95;
+    glow = rooms(vUv, vec2(3., 3.8), eye, seed, .42, dist, glassy) * .95;
   }
   rough = mix(rough, .05, glassy);
   return glow;
 }
+
+#if !defined(STATIC) && !defined(CABIN)
+/* Drops of mixed size, scattered. xy points from the middle of the drop, z is its cover. */
+vec3 beads(vec2 p) {
+  vec2 cell = floor(p);
+  float size = hash(cell + 9.), r = .06 + .34 * size * size;
+  vec2 centre = r + (1. - 2. * r) * vec2(hash(cell), hash(cell + 5.));
+  vec2 d = (p - cell - centre) / r;
+  float on = step(.34, hash(cell + 3.)) * smoothstep(1., .75, length(d));
+  return vec3(d * on, on);
+}
+#endif
 
 void main() {
   vec3 toCam = uCam - vWorld;
@@ -154,6 +168,12 @@ void main() {
       glow = face * (.62 + .10 * vLight);
       base = face * .5;
       retro = .5;
+      break;
+    }
+    case FX_PLATE: {
+      vec4 rect = uSignRects[PLATE];
+      base = texture(uSigns, rect.xy + vUv * rect.zw).rgb * .7;
+      glow = base * .20;
       break;
     }
     case FX_SIGNAL: {
@@ -221,6 +241,14 @@ void main() {
   vec3 lampDir = normalize(vBasis * vec3(vLamp.x, vLamp.y, vLamp.z));
   lit += uLampColor * vLight * (.10 + .90 * max(dot(N, lampDir), 0.));
 #endif
+#ifdef CABIN
+  /* The ambient strip runs along both doors and round the dash. Everything near it takes its colour. */
+  float k = min(abs(vLocal.x) / .8, 1.);
+  float dash = length(vec2(vLocal.y - .72, vLocal.z + .69 - .05 * k * k - .15 * pow(k, 3.4)));
+  float door = length(vec2(vLocal.y - .73, abs(vLocal.x) - .80)) + max(-.47 - vLocal.z, 0.);
+  float gap = min(dash, door);
+  lit += uStrip * (.95 / (1. + sq(gap / .035)) + .07 / (1. + sq(gap / .30)));
+#endif
   vec3 color = diffuse * lit;
 
   vec3 beam = vWorld - uHeadPos;
@@ -236,18 +264,24 @@ void main() {
   /* Everything is soaked, so even matte surfaces carry a thin reflective film on top. */
   float film = max(gloss, .30 * smoothstep(-.1, .7, N.y) + .10);
   float facing = clamp(dot(N, V), .02, 1.);
-  float fresnel = .04 + .96 * pow(1. - facing, 5.);
+  vec3 mirror = mix(vec3(.045), base, metal) + .17 * step(.9, gloss);
+  mirror += (1. - mirror) * pow(1. - facing, 5.);
   vec3 R = reflect(-V, N);
   float coat = mix(rough, .06, gloss * .8);
-  vec3 seen = surroundings(R, coat);
-  color += seen * mix(fresnel * film, 1., metal * (1. - rough * .6)) * mix(vec3(1.), base, metal);
-#ifndef STATIC
-  /* Beads of water on the bodywork sparkle under the lamps. */
-  if (gloss > .5 && dist < 26.) {
-    vec2 bead = (abs(N.y) > .6 ? vLocal.xz : abs(N.x) > .6 ? vLocal.zy : vLocal.xy) * 34.;
-    vec2 cell = floor(bead);
-    float drop = smoothstep(.34, .10, length(fract(bead) - .5 - (vec2(hash(cell), hash(cell + 5.)) - .5) * .5)) * step(.52, hash(cell + 9.));
-    color += drop * (seen * .55 + uLampColor * vLight * .05) * (1. - dist / 26.) * smoothstep(-.2, .5, N.y);
+  vec3 seen = surroundings(R, coat, gloss);
+#ifdef CABIN
+  /* The roof keeps nearly all of that out. */
+  seen *= .10;
+#endif
+  color += seen * mirror * mix(film, 1., metal);
+#if !defined(STATIC) && !defined(CABIN)
+  /* Beads of water stand on the bodywork, each with a bright side towards the lamps. */
+  if (gloss > .9 && dist < 9.) {
+    vec2 skin = abs(N.y) > .6 ? vLocal.xz : abs(N.x) > .6 ? vLocal.zy : vLocal.xy;
+    vec3 water = beads(skin * 47.) + beads(skin * 118. + 7.3) * .7;
+    float fine = (1. - smoothstep(.10, .40, fwidth(skin.x) * 118.)) * (1. - dist / 9.) * smoothstep(-.3, .4, N.y);
+    color = mix(color, color * .72, water.z * fine);
+    color += (seen * .30 + uLampColor * vLight * .05) * smoothstep(.15, .9, dot(water.xy, vec2(.55, -.83))) * fine;
   }
 #endif
   color += glow;

@@ -3,7 +3,7 @@ import {
   AddEquation, DstAlphaFactor, OneFactor, OneMinusSrcAlphaFactor, ZeroFactor, Vector2, Vector3,
 } from 'three';
 import registry from '../../assets/materials.json';
-import { SIGN_ART } from '../world/signs';
+import { SIGN_ART, signVariant } from '../world/signs';
 import { noiseTexture } from './noise';
 
 const sources = import.meta.glob<string>('./glsl/*.glsl', { eager: true, query: '?raw', import: 'default' });
@@ -45,6 +45,7 @@ export const materialUniforms = {
 export const materialDefines: Record<string, string | number> = {
   MATERIALS: registry.length,
   SIGNS: SIGN_ART.length,
+  PLATE: signVariant('plate'),
   ...Object.fromEntries(effects.map((fx, i) => [`FX_${fx.toUpperCase()}`, i])),
 };
 

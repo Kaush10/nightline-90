@@ -55,6 +55,11 @@ export class CameraRig {
     return this.handover === 1 && (this.mode === 'cockpit' || this.mode === 'hood');
   }
 
+  /** In the driver's seat, looking out through the glass. */
+  get seated(): boolean {
+    return this.rigid && this.mode === 'cockpit';
+  }
+
   /** Forget lag and shake, after the car has been moved elsewhere. */
   cut(sim: Sim): void {
     this.sideD = sim.pose.d;
@@ -104,13 +109,13 @@ export class CameraRig {
     const { right, up, fwd, position } = hero.body, { pose } = sim;
     const inside = this.mode === 'cockpit';
     const x = inside ? hero.eye.x - this.sway * 0.0032 : 0;
-    const y = (inside ? hero.eye.y : 1.02) + pose.heave * (inside ? 0.45 : 1);
-    const z = inside ? -hero.eye.z - this.pull * 0.0055 : 0.62;
+    const y = (inside ? hero.eye.y : 1.05) + pose.heave * (inside ? 0.45 : 1);
+    const z = inside ? -hero.eye.z - this.pull * 0.0055 : 1.02;
     this.position.copy(position).addScaledVector(right, x).addScaledVector(up, y).addScaledVector(fwd, z);
     // The driver looks into the bend, and down the road a little.
     const f = this.track.sample(pose.s, this.frame);
     const glance = Math.max(-0.12, Math.min(0.12, f.kappa * 26 + pose.steer * 0.022));
-    this.target.copy(this.position).addScaledVector(fwd, 10).addScaledVector(right, glance * 10).addScaledVector(up, inside ? -0.62 : -0.42);
+    this.target.copy(this.position).addScaledVector(fwd, 10).addScaledVector(right, glance * 10).addScaledVector(up, inside ? -0.62 : -0.55);
     this.up.copy(up).addScaledVector(right, this.sway * 0.0018);
     return this.aspectFov(inside ? 62 : 66) + this.rush * (inside ? 9 : 15);
   }
