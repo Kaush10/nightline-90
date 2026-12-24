@@ -1,0 +1,353 @@
+/**
+ * Plays the production build in headless Chromium on the real GPU, end to end, and measures it.
+ * Usage: node scripts/verify.mjs [captures folder]
+ * Fails when a budget is missed, a step does not happen, or the page reports any problem.
+ */
+import { mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import { join } from 'node:path';
+import { build, preview } from 'vite';
+import { openGame } from './browser.mjs';
+import { withSlot } from './gate.mjs';
+
+const BUDGET = { frameMs: 8.33, cpuMs: 3.5, calls: 120, distMb: 80 };
+const DISTRICTS = [['Jane Addams', 1900], ["O'Hare", 7000], ['Kennedy', 11000], ['Interchange', 14100]];
+const MODES = ['close', 'cockpit', 'far', 'hood'];
+
+const out = process.argv[2] ?? '.audit/qa';
+mkdirSync(out, { recursive: true });
+const receipts = { checks: [], failures: [] };
+const check = (name, ok, detail = '') => {
+  receipts.checks.push({ name, ok, detail });
+  if (!ok) receipts.failures.push(name);
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail === '' ? '' : `: ${detail}`}`);
+};
+const quantile = (list, q) => [...list].sort((a, b) => a - b)[Math.min(list.length - 1, Math.floor(list.length * q))];
+const ms = (x) => Number(x.toFixed(2));
+
+const size = (path) => (statSync(path).isDirectory() ? readdirSync(path).reduce((sum, f) => sum + size(join(path, f)), 0) : statSync(path).size);
+
+/** Share of all cores busy between two calls, whoever is using them. */
+function cpuLoad() {
+  const read = () => os.cpus().reduce(([busy, all], { times }) => {
+    const total = Object.values(times).reduce((x, y) => x + y, 0);
+    return [busy + total - times.idle, all + total];
+  }, [0, 0]);
+  const from = read();
+  return () => {
+    const to = read();
+    return Math.round((100 * (to[0] - from[0])) / (to[1] - from[1]));
+  };
+}
+
+/**
+ * Uncapped timings at each resolution, driving fast through every part of the loop with the camera changing.
+ * Frame time is the gap between frames with no refresh limit, so it is whichever of JavaScript, driver or GPU is slowest.
+ * JavaScript time is processor time on the page's main thread, which leaves out waiting for a full GPU queue.
+ */
+async function measure(url, sizes) {
+  const { browser, page, problems } = await openGame(url, { width: 1920, height: 1080, uncapped: true });
+  // A player's game is the foreground window, so give it the scheduling a foreground window gets.
+  const { processInfo } = await (await browser.newBrowserCDPSession()).send('SystemInfo.getProcessInfo');
+  for (const { id } of processInfo) os.setPriority(id, os.constants.priority.PRIORITY_ABOVE_NORMAL);
+  await page.click('#play');
+  await page.waitForTimeout(2500);
+  await page.evaluate(() => {
+    const { stage, sim, game, autopilot } = qa;
+    stage.manual = 0;
+    game.driver = (c) => autopilot(sim, 72, c);
+    const gl = stage.renderer.getContext(), link = gl.linkProgram.bind(gl);
+    window.links = 0;
+    gl.linkProgram = (p) => (window.links++, link(p));
+    // GPU time of one frame in eight, read back once the driver has it.
+    const timer = gl.getExtension('EXT_disjoint_timer_query_webgl2'), render = stage.render.bind(stage), waiting = [];
+    window.gpu = [];
+    let n = 0;
+    stage.render = () => {
+      while (waiting.length && gl.getQueryParameter(waiting[0], gl.QUERY_RESULT_AVAILABLE)) {
+        const q = waiting.shift();
+        if (!gl.getParameter(timer.GPU_DISJOINT_EXT)) window.gpu.push(gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6);
+        gl.deleteQuery(q);
+      }
+      if (n++ % 8) return render();
+      const q = gl.createQuery();
+      gl.beginQuery(timer.TIME_ELAPSED_EXT, q);
+      render();
+      gl.endQuery(timer.TIME_ELAPSED_EXT);
+      waiting.push(q);
+    };
+  });
+  await browser.startTracing(page, { categories: ['devtools.timeline', 'blink.user_timing', 'v8'] });
+  const legs = [];
+  for (const [label, width, height] of sizes) {
+    await page.setViewportSize({ width, height });
+    for (const [i, [name, s]] of DISTRICTS.entries()) {
+      await page.evaluate(({ s, mode }) => {
+        const { sim, stage } = qa;
+        stage.rig.mode = mode;
+        sim.reset(s, 2, 62);
+        stage.rig.cut(sim);
+      }, { s, mode: MODES[i] });
+      await page.waitForTimeout(500);
+      await page.evaluate((mark) => (qa.clear(), (window.gpu.length = 0), performance.mark(mark)), `from-${legs.length}`);
+      const load = cpuLoad();
+      await page.waitForTimeout(3000);
+      const got = await page.evaluate((mark) => {
+        performance.mark(mark);
+        const { width, height } = qa.stage.renderer.domElement;
+        return { ...qa.samples(), gpu: window.gpu, traffic: qa.sim.traffic.count, drawn: `${width}x${height}` };
+      }, `to-${legs.length}`);
+      const gaps = got.gaps.slice(5);
+      legs.push({
+        size: label, name, camera: MODES[i], frames: gaps.length, frame50: ms(quantile(gaps, 0.5)), frame95: ms(quantile(gaps, 0.95)), frame99: ms(quantile(gaps, 0.99)), worst: ms(Math.max(...gaps)),
+        gpu50: ms(quantile(got.gpu, 0.5)), gpu95: ms(quantile(got.gpu, 0.95)), calls: Math.max(...got.calls), traffic: got.traffic, drawn: got.drawn, load: load(),
+      });
+    }
+  }
+  const links = await page.evaluate(() => window.links);
+  const { traceEvents } = JSON.parse((await browser.stopTracing()).toString());
+  await browser.close();
+
+  const { pid, tid } = traceEvents.find((e) => e.name === 'FireAnimationFrame');
+  const main = traceEvents.filter((e) => e.pid === pid), at = (name) => main.find((e) => e.name === name).ts;
+  const scripts = main.filter((e) => e.name === 'FireAnimationFrame' && e.tid === tid && e.tdur !== undefined);
+  for (const [i, leg] of legs.entries()) {
+    const from = at(`from-${i}`), to = at(`to-${i}`), cpu = scripts.filter((e) => e.ts > from && e.ts < to).map((e) => e.tdur / 1000);
+    Object.assign(leg, { js50: ms(quantile(cpu, 0.5)), js95: ms(quantile(cpu, 0.95)), js99: ms(quantile(cpu, 0.99)) });
+  }
+  const pauses = main.filter((e) => e.tid === tid && (e.name === 'MinorGC' || e.name === 'MajorGC') && e.dur).map((e) => e.dur / 1000);
+  const seconds = (at(`to-${legs.length - 1}`) - at('from-0')) / 1e6;
+  const gc = { perSecond: ms(pauses.length / seconds), worst: ms(Math.max(0, ...pauses)) };
+  console.table(legs);
+  const worst = (k, of = legs) => Math.max(...of.map((l) => l[k]));
+  for (const [label] of sizes) {
+    const of = legs.filter((l) => l.size === label);
+    check(`${label}: frame p95 within ${BUDGET.frameMs} ms`, worst('frame95', of) <= BUDGET.frameMs, `${worst('frame95', of)} ms, machine ${worst('load', of)}% busy`);
+  }
+  check(`JavaScript p95 within ${BUDGET.cpuMs} ms`, worst('js95') <= BUDGET.cpuMs, `${worst('js95')} ms`);
+  check(`draw calls within ${BUDGET.calls}`, worst('calls') <= BUDGET.calls, worst('calls'));
+  check('no shader compiled after the start', links === 0, `${links} links`);
+  check('garbage collection never costs a frame', gc.worst < 2, `${gc.perSecond} per second, worst ${gc.worst} ms`);
+  check('timing run: no page problems', problems.length === 0, problems.slice(0, 5).join(' | '));
+  Object.assign(receipts, { legs, gc, links });
+}
+
+/** Runs in the page: pass vehicle `i` with a set clearance, for real, and let the simulation score it. */
+const PASS = async ({ clearance, heavy, stopShort }) => {
+  const { sim, stage, game } = qa, { traffic, player, track } = sim;
+  let pick = -1, nearest = Infinity;
+  for (let i = 0; i < traffic.count; i++) {
+    const rel = track.delta(player.s, traffic.s[i]);
+    const alone = (d) => ![...Array(traffic.count).keys()].some((j) => j !== i && Math.abs(track.delta(traffic.s[i], traffic.s[j])) < 34 && Math.abs(traffic.d[j] - d) < 3);
+    const free = traffic.d[i] - (traffic.width[i] + 1.98) / 2 - clearance;
+    if (rel > 60 && rel < nearest && traffic.move[i] === 0 && traffic.width[i] > 2.5 === !!heavy && free > 1 && alone(free)) [pick, nearest] = [i, rel];
+  }
+  if (pick < 0) return false;
+  const closing = heavy ? 9 : 26, d = traffic.d[pick] - (traffic.width[pick] + 1.98) / 2 - clearance;
+  player.s = track.wrap(traffic.s[pick] - (traffic.length[pick] / 2 + 14));
+  Object.assign(player, { d, v: traffic.v[pick] + closing, psi: 0, slip: 0 });
+  game.driver = (c) => Object.assign(c, { steer: Math.max(-1, Math.min(1, (d - player.d) * 0.4 - player.lateral * 0.3)), throttle: 0.4, brake: 0, boost: false, stabilise: false });
+  sim.wasAhead.fill(1);
+  const combo = sim.scoring.combo;
+  for (let t = 0; t < 4 && !sim.wrecked; t += 1 / 60) {
+    game.frame(1 / 60);
+    if (stopShort && track.delta(player.s, traffic.s[pick]) < stopShort) return true;
+    if (sim.scoring.combo > combo) return true;
+  }
+  return false;
+};
+
+/** The whole game as a player meets it, with keyboard input, then a fast-forwarded lap in every camera. */
+async function play(url) {
+  const { browser, page, problems } = await openGame(url, { width: 1920, height: 1080, scale: 2 });
+  const shot = async (name) => {
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: join(out, `${name}.png`) });
+  };
+  /** Freeze the loop, put the car somewhere and let the scene settle. */
+  const scene = (s, lane, mph, mode, seconds) => page.evaluate(({ s, lane, mph, mode, seconds }) => {
+    const { game, stage, sim, autopilot } = qa;
+    qa.hold(true);
+    game.restart();
+    stage.rig.mode = mode;
+    sim.reset(s, lane, mph / 2.237);
+    stage.knock(null);
+    stage.rig.cut(sim);
+    game.driver = (c) => autopilot(sim, mph / 2.237, c);
+    qa.step(seconds);
+  }, { s, lane, mph, mode, seconds });
+
+  await page.waitForSelector('#title.on');
+  await page.evaluate(() => (qa.stage.manual = 0, dispatchEvent(new Event('resize'))));
+  await page.waitForTimeout(2200);
+  const title = await page.evaluate(() => ({ phase: qa.game.phase, v: qa.sim.pose.v, s: qa.sim.pose.s }));
+  check('title is live and moving', title.phase === 'title' && title.v > 30 && title.s > 40, `${title.s.toFixed(0)} m driven`);
+  await shot('1-title');
+  const before = await page.evaluate(() => qa.sim.pose.s);
+  await page.click('#play');
+  await page.waitForFunction(() => qa.stage.rig.handover === 1, null, { timeout: 8000 });
+  const drive = await page.evaluate(() => ({ phase: qa.game.phase, s: qa.sim.pose.s, audio: qa.game.mixer.running, missing: qa.game.mixer.missing.length }));
+  check('Drive hands over the moving car', drive.phase === 'drive' && drive.s > before && drive.s < before + 400, `${(drive.s - before).toFixed(0)} m on, no reset`);
+  await page.keyboard.down('KeyW');
+  await page.keyboard.down('ShiftLeft');
+  await page.waitForTimeout(900);
+  const boosted = await page.evaluate(() => ({ boost: qa.sim.player.boosting, v: qa.sim.player.v }));
+  await page.keyboard.up('ShiftLeft');
+  const lateral = await page.evaluate(() => qa.sim.player.d);
+  await page.keyboard.down('KeyD');
+  await page.waitForTimeout(350);
+  await page.keyboard.up('KeyD');
+  const moved = await page.evaluate(() => qa.sim.player.d);
+  check('keyboard steers, accelerates and boosts', boosted.boost && moved > lateral + 0.1, `${(boosted.v * 2.237).toFixed(0)} mph, ${(moved - lateral).toFixed(2)} m right`);
+  const modes = [];
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press('KeyC');
+    modes.push(await page.evaluate(() => qa.stage.rig.mode));
+  }
+  check('C cycles four cameras', new Set(modes).size === 4, modes.join(', '));
+  await page.keyboard.press('Escape');
+  const paused = await page.evaluate(() => [qa.game.paused, qa.sim.time]);
+  await page.waitForTimeout(200);
+  const still = await page.evaluate(() => qa.sim.time);
+  await page.keyboard.press('Escape');
+  check('Escape pauses and resumes', paused[0] && still === paused[1] && !(await page.evaluate(() => qa.game.paused)));
+  await page.keyboard.up('KeyW');
+  await page.waitForFunction(() => qa.game.mixer.running && qa.game.mixer.loops.size >= 9, null, { timeout: 15_000 });
+  const sound = await page.evaluate(() => ({ running: qa.game.mixer.running, missing: qa.game.mixer.missing }));
+  check('every recorded sound loads and audio runs', sound.running && sound.missing.length === 0, `${sound.missing.length} stems missing`);
+
+  await scene(1560, 2, 128, 'close', 2.4);
+  await shot('2-addams-chase');
+  await scene(3250, 2, 112, 'cockpit', 2.35);
+  await shot('3-cockpit');
+  await scene(7060, 2, 124, 'close', 2.6);
+  await shot('4-ohare-jet');
+  await scene(10900, 1, 118, 'far', 2.8);
+  await shot('5-kennedy-train');
+
+  await scene(2300, 1, 120, 'close', 1.5);
+  let chain = 0;
+  for (const clearance of [0.4, 1.0, 0.7, 0.4]) if (await page.evaluate(PASS, { clearance })) chain++;
+  const scored = await page.evaluate(() => ({ score: Math.round(qa.sim.scoring.score), combo: qa.sim.scoring.combo, hud: document.querySelector('#calls').textContent }));
+  check('near misses score and chain', scored.combo >= 3 && scored.score > 500, `${chain} passes, chain ${scored.combo}, ${scored.score} points, "${scored.hud}"`);
+  await page.evaluate(PASS, { clearance: 0.9, heavy: true, stopShort: 15 });
+  await shot('6-near-miss-semi');
+
+  // Wreck for real: straight into the back of whatever is ahead.
+  await page.evaluate(() => {
+    const { sim, game } = qa, { traffic, player, track } = sim;
+    let i = 0;
+    for (let j = 0; j < traffic.count; j++) if (track.delta(player.s, traffic.s[j]) > 60) i = j;
+    player.s = track.wrap(traffic.s[i] - 45);
+    Object.assign(player, { d: traffic.d[i], v: traffic.v[i] + 40, psi: 0, slip: 0 });
+    game.driver = (c) => Object.assign(c, { steer: 0, throttle: 1, brake: 0, boost: false, stabilise: false });
+    sim.wasAhead.fill(1);
+    qa.hold(false);
+  });
+  await page.waitForSelector('#results.on', { timeout: 12_000 });
+  const run = await page.evaluate(() => ({ phase: qa.game.phase, best: JSON.parse(localStorage.getItem('nightline90')).best }));
+  check('a crash ends the run and saves the best', run.phase === 'wrecked' && run.best.score > 500, `best ${run.best.score}`);
+  await shot('8-results');
+  const restarted = await page.evaluate(() => {
+    qa.game.driver = null;
+    const t = performance.now();
+    dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyR' }));
+    qa.game.frame(1 / 60);
+    return { ms: performance.now() - t, phase: qa.game.phase, v: qa.sim.pose.v, score: qa.sim.scoring.score, menu: !!document.querySelector('.screen.on') };
+  });
+  check('R restarts at once', restarted.phase === 'drive' && restarted.v > 30 && restarted.score < 5 && !restarted.menu && restarted.ms < 100, `${restarted.ms.toFixed(0)} ms`);
+
+  // A full lap at speed, fast-forwarded, changing camera on the way.
+  await page.evaluate(() => {
+    const { stage, sim, game, autopilot } = qa;
+    qa.hold(true);
+    stage.manual = 4;
+    stage.resize(innerWidth, innerHeight, 1);
+    sim.reset(0, 2, 60);
+    game.driver = (c) => autopilot(sim, 78, c);
+    window.soak = { metres: 0, wrecks: 0, calls: 0, seconds: 0, districts: new Set(), programs: stage.renderer.info.programs.length };
+  });
+  let soak;
+  do {
+    soak = await page.evaluate((modes) => {
+      const STEP = 1 / 20;
+      const { stage, sim, game } = qa, s = window.soak;
+      for (let i = 0; i < 100; i++) {
+        const from = sim.pose.s;
+        stage.rig.mode = modes[Math.floor(s.seconds / 8) % 4];
+        game.frame(STEP);
+        s.metres += sim.track.delta(from, sim.pose.s);
+        s.seconds += STEP;
+        s.calls = Math.max(s.calls, stage.renderer.info.render.calls);
+        s.districts.add(document.querySelector('#district-name').textContent);
+        if (sim.wrecked) {
+          s.wrecks++;
+          const at = sim.pose.s;
+          game.restart();
+          sim.reset(at, 2, 60);
+        }
+      }
+      return { ...s, districts: [...s.districts].filter(Boolean), length: sim.track.length, now: stage.renderer.info.programs.length, textures: stage.renderer.info.memory.textures, geometries: stage.renderer.info.memory.geometries };
+    }, MODES);
+  } while (soak.metres < soak.length * 1.02 && soak.seconds < 900);
+  check('soak: a whole loop through all three districts', soak.metres > soak.length && soak.districts.length === 3, `${(soak.metres / 1000).toFixed(1)} km in ${soak.seconds.toFixed(0)} s of game time, ${soak.wrecks} wrecks`);
+  check('soak: draw calls within budget everywhere', soak.calls <= BUDGET.calls, `peak ${soak.calls}`);
+  check('soak: shader programs unchanged', soak.now === soak.programs, `${soak.now}`);
+  check('desktop run: no page problems', problems.length === 0, problems.slice(0, 5).join(' | '));
+  receipts.soak = soak;
+  await browser.close();
+}
+
+/** The same game on a phone: tap to start, steer by thumb. One sound is withheld to prove the stand-in works. */
+async function phone(url) {
+  const { browser, page, problems } = await openGame(url, { width: 390, height: 844, scale: 2, touch: true, prepare: (page) => page.route('**/audio/wiper.mp3', (r) => r.fulfill({ status: 204 })) });
+  await page.waitForTimeout(1600);
+  await page.screenshot({ path: join(out, '7-phone-title.png') });
+  await page.tap('#play');
+  await page.waitForFunction(() => qa.stage.rig.handover === 1, null, { timeout: 8000 });
+  const pad = await page.locator('#steer-pad').boundingBox(), from = await page.evaluate(() => qa.sim.player.d);
+  const x = pad.x + pad.width / 2, y = pad.y + pad.height / 2;
+  const touch = await page.context().newCDPSession(page);
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 40, y }] });
+  await page.waitForTimeout(500);
+  const steered = await page.evaluate(() => ({ d: qa.sim.player.d, throttle: qa.sim.player.throttle }));
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  check('phone: thumb steers and the car drives itself forward', steered.d > from + 0.1 && steered.throttle > 0, `${(steered.d - from).toFixed(2)} m right`);
+  await page.waitForFunction(() => qa.game.mixer.loops.size >= 9, null, { timeout: 15_000 });
+  const missing = await page.evaluate(() => qa.game.mixer.missing);
+  check('phone: a missing sound is synthesised instead', missing.length === 1 && missing[0] === 'wiper', missing.join());
+  await page.evaluate(() => {
+    const { game, stage, sim, autopilot } = qa;
+    qa.hold(true);
+    stage.rig.mode = 'close';
+    sim.reset(1560, 2, 55);
+    stage.rig.cut(sim);
+    game.driver = (c) => autopilot(sim, 58, c);
+    qa.step(2.2);
+  });
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: join(out, '7-phone-drive.png') });
+  check('phone: no page problems', problems.length === 0, problems.slice(0, 5).join(' | '));
+  await browser.close();
+}
+
+const started = performance.now();
+await build({ logLevel: 'warn' });
+const distMb = size('dist') / 1e6;
+check(`dist within ${BUDGET.distMb} MB`, distMb <= BUDGET.distMb, `${distMb.toFixed(1)} MB`);
+receipts.distMb = ms(distMb);
+const server = await preview({ preview: { port: 4390 }, logLevel: 'warn' });
+const url = server.resolvedUrls.local[0];
+try {
+  // Timing runs alone on the GPU. The rest overlaps.
+  await withSlot(() => measure(url, [['1080p', 1920, 1080], ['4K', 3840, 2160]]));
+  await Promise.all([withSlot(() => play(url)), withSlot(() => phone(url))]);
+} catch (error) {
+  check('the run completed', false, error.message);
+} finally {
+  await server.close();
+}
+writeFileSync(join(out, 'receipts.json'), JSON.stringify(receipts, null, 2));
+console.log(`\n${receipts.checks.length - receipts.failures.length} of ${receipts.checks.length} checks passed in ${((performance.now() - started) / 1000).toFixed(0)} s`);
+process.exit(receipts.failures.length ? 1 : 0);
