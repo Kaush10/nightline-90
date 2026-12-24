@@ -65,6 +65,13 @@ async function checkUI(url, engine) {
     await page.evaluate(() => qa.step(.2));
     assert.ok(await page.evaluate(() => qa.sim.player.steer > 0 && qa.sim.player.throttle > 0));
     await page.mouse.up();
+    await page.evaluate(() => {
+      qa.sim.reset(15080, 4, 49);
+      qa.stage.rig.cut(qa.sim);
+      qa.step(.1);
+    });
+    await shown('#fork');
+    assert.equal(await page.isVisible('#district'), false, 'The fork gets the full sign area');
     await tap('#touch-camera');
     await tap('#touch-photo');
     await tap('#photo-grid');

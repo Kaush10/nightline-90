@@ -24,10 +24,18 @@ class Readout {
 }
 
 const scales = Array.from({ length: 1001 }, (_, i) => `scaleX(${i / 1000})`);
+const rotations = Array.from({ length: 361 }, (_, i) => `rotate(${i - 180}deg)`);
+
+function transform(node: HTMLElement, value: string): void {
+  if (node.style.transform !== value) node.style.transform = value;
+}
 
 function fill(bar: HTMLElement, amount: number): void {
-  const transform = scales[Math.round(amount * 1000)]!;
-  if (bar.style.transform !== transform) bar.style.transform = transform;
+  transform(bar, scales[Math.round(amount * 1000)]!);
+}
+
+function rotate(node: HTMLElement, degrees: number): void {
+  transform(node, rotations[degrees + 180]!);
 }
 
 /** The in-race display: speed, boost, score, chain and short call-outs. */
@@ -95,7 +103,7 @@ export class Hud {
     this.unit.set(this.metric ? 'km/h' : 'mph');
     this.gear.set(player.gear);
     this.charge.set(Math.round(player.boost * 100));
-    this.needle.style.transform = `rotate(${Math.round(Math.min(1, player.rpm) * 248) - 124}deg)`;
+    rotate(this.needle, Math.round(Math.min(1, player.rpm) * 248) - 124);
     this.shown += (scoring.score - this.shown) * Math.min(1, dt * 9);
     this.score.set(Math.round(this.shown));
     fill(this.boost, player.boost);
@@ -112,8 +120,8 @@ export class Hud {
       this.chain.set(combo);
       // Two masked semicircles drain clockwise without repainting a gradient.
       const angle = Math.round(scoring.comboT / COMBO_TIME * 360);
-      this.arcs[0]!.style.transform = `rotate(${Math.min(180, angle) - 180}deg)`;
-      this.arcs[1]!.style.transform = `rotate(${Math.max(180, angle) - 360}deg)`;
+      rotate(this.arcs[0]!, Math.min(180, angle) - 180);
+      rotate(this.arcs[1]!, Math.max(180, angle) - 360);
       if (combo > this.combo) replay(this.comboBox, 'bump');
     }
     this.combo = combo;

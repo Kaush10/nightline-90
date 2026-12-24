@@ -22,7 +22,7 @@
 html, body { height: 100%; overflow: hidden; background: #090e13; overscroll-behavior: none; }
 body { user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
 canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
-.symbols, [hidden], .screen, #photo, #hud, #touch, .corner, #toast, .start { display: none; }
+.symbols, [hidden], .sign[hidden], .screen, #photo, #hud, #touch, .corner, #toast, .start { display: none; }
 svg:not(h1 svg, #cars svg) {
   width: 1.32em; height: 1.32em; flex: none;
   fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
@@ -493,7 +493,7 @@ small, #unit, .overdrive, #draft, .damage {
   #loading i::after { animation: travel 1.1s linear infinite; }
   .rail.on { animation: slide .2s var(--snap); }
   .panel.on, #fork.on { animation: drop .16s var(--snap); }
-  #combo.bump #multiplier { animation: bump .2s var(--snap); }
+  #combo.bump { animation: bump .2s var(--snap); transform-origin: 2.45em center; }
   .call.on { animation: announce 1.7s linear both, drop .16s var(--snap); }
   .sign.show { animation: announce 4.6s linear both, drop .23s var(--snap); }
 }
