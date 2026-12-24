@@ -239,6 +239,7 @@ async function play(url) {
   const sound = await page.evaluate(() => ({ running: qa.game.mixer.running, missing: qa.game.mixer.missing }));
   check('every recorded sound loads and audio runs', sound.running && sound.missing.length === 0, `${sound.missing.length} stems missing`);
 
+  await page.waitForSelector('#toast:not(.on)', { state: 'attached' });
   await scene(1560, 2, 128, 'close', 2.4);
   await shot('2-addams-chase');
   await scene(3250, 2, 112, 'cockpit', 2.35);
