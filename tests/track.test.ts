@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CLOSURES, SECTIONS } from '../src/world/corridor';
+import { CLOSURES, districtAt, FORK, indoors, LANE, SECTIONS, TUNNEL, TUNNEL_SHAPE } from '../src/world/corridor';
 import { LaneSchedule } from '../src/world/lanes';
 import { BEND, buildLayout } from '../src/world/layout';
 import { makeFrame, makeSection, sectionAt, Track } from '../src/world/track';
@@ -84,6 +84,48 @@ describe('cross-section and lanes', () => {
     for (let s = 0; s < track.length; s += 10) {
       expect([0, 1, 2, 3, 4, 5].filter((l) => lanes.openAhead(l, s) > 0).length).toBeGreaterThanOrEqual(3);
     }
+  });
+});
+
+describe('downtown', () => {
+  const height = (s: number) => track.sample(s, makeFrame()).py;
+
+  it('drives on from the Kennedy through the interchange and the Loop to Lower Wacker, then home', () => {
+    const passed: string[] = [];
+    for (let s = 0; s < track.length; s += 20) if (districtAt(s).id !== passed.at(-1)) passed.push(districtAt(s).id);
+    expect(passed).toEqual(['addams', 'ohare', 'kennedy', 'byrne', 'loop', 'wacker', 'addams']);
+  });
+
+  it('climbs over the interchange, then dives under the streets and stays down for the length of the tunnel', () => {
+    const byrne = height((FORK.from + FORK.to) / 2), street = height(TUNNEL.from - 600);
+    expect(byrne).toBeGreaterThan(street + 10);
+    for (let s = TUNNEL.from + 300; s < TUNNEL.to - 300; s += 50) expect(height(s)).toBeLessThan(street - 10);
+    expect(height(TUNNEL.to + 600)).toBeGreaterThan(height(TUNNEL.to - 300) + 10);
+  });
+
+  it('is closed in from portal to portal and open to the sky everywhere else', () => {
+    expect(indoors(TUNNEL.from)).toBe(0);
+    expect(indoors((TUNNEL.from + TUNNEL.to) / 2)).toBe(1);
+    expect(indoors(TUNNEL.to)).toBe(0);
+    expect(indoors(FORK.from)).toBe(0);
+  });
+
+  it('bends sharply both ways underground, banked into each turn, with the walls clear of every lane', () => {
+    let left = 0, right = 0;
+    const c = makeSection();
+    for (let s = TUNNEL.from; s < TUNNEL.to; s += 10) {
+      const f = track.sample(s, makeFrame());
+      if (Math.abs(f.kappa) > 1 / 700) {
+        expect(f.bank * f.kappa).toBeGreaterThan(0);
+        if (f.kappa > 0) right++;
+        else left++;
+      }
+      sectionAt(s, c);
+      expect(TUNNEL_SHAPE.right).toBeGreaterThan(c.lanes * LANE + c.shoulderR);
+      expect(Math.max(...TUNNEL_SHAPE.columns)).toBeLessThan(-c.shoulderL);
+    }
+    expect(left).toBeGreaterThan(15);
+    expect(right).toBeGreaterThan(40);
   });
 });
 

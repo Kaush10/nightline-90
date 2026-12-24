@@ -21,6 +21,8 @@ export const inFork = (s: number) => s > FORK.from && s < FORK.to;
 export const onRamp = (s: number, d: number) => inFork(s) && d > GORE_D && d < (FORK.gore + 3) * LANE + 6;
 /** Lanes on the same road as offset d, one bit each. */
 export const branchMask = (d: number) => (d > GORE_D ? ~((2 << FORK.gore) - 1) : (1 << FORK.gore) - 1);
+/** Which road offset d leads to. */
+export const branchAt = (d: number): Branch => (d > GORE_D ? 'flyover' : 'expressway');
 /** Lanes a careful driver at (s, d) can still choose from. */
 export const lanesInReach = (s: number, d: number) => (s > FORK.from - COMMIT && s < FORK.to ? branchMask(d) : ~0);
 

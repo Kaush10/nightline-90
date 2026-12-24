@@ -1,4 +1,5 @@
 import { type Mesh, NoToneMapping, PerspectiveCamera, Scene, Vector3, WebGLRenderer, type IUniform } from 'three';
+import { type CarId, carOf, CARS } from '../sim/cars';
 import { rng } from '../sim/rng';
 import type { Sim } from '../sim/sim';
 import { buildLayout } from '../world/layout';
@@ -11,6 +12,7 @@ import { CameraRig } from './cameraRig';
 import { cityKit } from './cityKit';
 import { Dash } from './dash';
 import { fleetKit } from './fleetKit';
+import { LOOKS } from './garage';
 import { Hero } from './hero';
 import { LampField } from './lamps';
 import { LightField } from './lightField';
@@ -56,6 +58,7 @@ export class Stage {
   /** Fixed quality level, or null to let the scaler choose. */
   manual: number | null = null;
   accent: Accent = 'magenta';
+  private car: CarId = 'gt90';
   metric = false;
   onLightning: () => void = () => {};
   /** 1 under open sky, 0 beneath a bridge. */
@@ -130,6 +133,13 @@ export class Stage {
     this.world.add(this.cabin);
   }
   private readonly strip = { value: new Vector3() };
+
+  /** Put the player in another car, at speed and in place. */
+  setCar(id: CarId): void {
+    this.car = id;
+    this.hero.wear(id);
+    this.sim.player.tune = carOf(id).tune;
+  }
 
   setPaint(paint: Paint): void {
     const [r, g, b] = PAINTS[paint].color;
@@ -212,9 +222,8 @@ export class Stage {
     const lift = this.up.copy(camera.position).sub(p).dot(hero.body.up);
     shared.uCamFoot.value.copy(camera.position).addScaledVector(hero.body.up, -lift);
     shared.uVelocity.value.copy(this.velocity);
-    shared.uHeadPower.value = sim.wrecked ? 0 : 1.25;
     shared.uPixel.value = (2 * Math.tan((camera.fov * Math.PI) / 360)) / this.height;
-    if (rig.seated) this.dash.update(sim, dt, ACCENTS[this.accent].css, this.metric);
+    if (rig.seated) this.dash.update(sim, dt, LOOKS[this.car], ACCENTS[this.accent].css, this.metric);
   }
   private readonly up = new Vector3();
 
@@ -240,11 +249,15 @@ export class Stage {
       const geometry = mesh.geometry as { instanceCount?: number };
       if (geometry.instanceCount === 0) geometry.instanceCount = 1;
     });
-    const { mode, handover } = rig;
-    this.render();
+    const { mode, handover } = rig, { car } = this;
+    for (const { id } of CARS) {
+      this.hero.wear(id);
+      this.render();
+    }
+    this.hero.wear(car);
     rig.mode = 'cockpit';
     rig.handover = 1;
-    this.dash.update(sim, 1, ACCENTS[this.accent].css, this.metric);
+    this.dash.update(sim, 1, LOOKS[car], ACCENTS[this.accent].css, this.metric);
     this.render();
     rig.mode = mode;
     rig.handover = handover;

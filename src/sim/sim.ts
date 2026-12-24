@@ -1,4 +1,4 @@
-import { type Branch, GORE_D, inFork, lanesInReach, pavement } from '../world/fork';
+import { type Branch, branchAt, GORE_D, inFork, lanesInReach, pavement } from '../world/fork';
 import { HAZARDS } from '../world/hazards';
 import { LaneSchedule, laneCentre, laneAt, MAX_LANES } from '../world/lanes';
 import { makeSection, sectionAt, type Track } from '../world/track';
@@ -136,9 +136,9 @@ export class Sim {
   }
 
   private crossFork(entering: boolean): void {
-    const flyover = this.player.d > GORE_D;
-    if (entering) this.events.push({ kind: 'route', branch: flyover ? 'flyover' : 'expressway' });
-    else if (flyover) this.scoring.flyover();
+    const branch = branchAt(this.player.d);
+    if (entering) this.events.push({ kind: 'route', branch });
+    else if (branch === 'flyover') this.scoring.flyover();
   }
 
   private wreck(): void {

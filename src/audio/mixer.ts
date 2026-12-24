@@ -1,4 +1,5 @@
 import type { SimEvent } from '../sim/sim';
+import { stalkClick, tunnelEcho } from './effects';
 import { synthesise } from './fallback';
 import { makeLevels, mixLevels, passSound, type MixInput } from './levels';
 import stems from './stems.json';
@@ -46,6 +47,8 @@ export class Mixer {
   private master!: GainNode;
   private musicBus!: GainNode;
   private outside!: BiquadFilterNode;
+  private echo!: GainNode;
+  private click!: AudioBuffer;
   private readonly far = new Map<'train' | 'jet', { gain: GainNode; pan: StereoPannerNode }>();
   private volume = 0.8;
   private music = 0.6;
@@ -92,6 +95,9 @@ export class Mixer {
     this.musicBus = new GainNode(context, { gain: 0 });
     this.outside = new BiquadFilterNode(context, { type: 'lowpass', frequency: 20000, Q: 0.4 });
     this.outside.connect(this.master);
+    this.echo = new GainNode(context, { gain: 0 });
+    this.outside.connect(this.echo).connect(new ConvolverNode(context, { buffer: tunnelEcho(context) })).connect(this.master);
+    this.click = stalkClick(context);
     this.musicBus.connect(this.master);
     this.master.connect(limiter).connect(context.destination);
     await Promise.all(NAMES.map(async (name) => {
@@ -134,6 +140,7 @@ export class Mixer {
     this.loops.get('engine_mid')!.source.playbackRate.setTargetAtTime(m.rateMid, now, 0.04);
     this.loops.get('engine_high')!.source.playbackRate.setTargetAtTime(m.rateHigh, now, 0.04);
     this.outside.frequency.setTargetAtTime(m.outsideCutoff, now, 0.08);
+    this.echo.gain.setTargetAtTime(m.echo, now, FADE);
 
     glide('train', Math.min(1, 18 / Math.max(train.distance, 12)) * (train.distance < 260 ? 1 : 0));
     this.far.get('train')!.pan.pan.setTargetAtTime(train.pan, now, 0.1);
@@ -159,7 +166,8 @@ export class Mixer {
       case 'bump': return this.play('bump', 0.4 + e.force * 0.6, e.side * 0.6, 0.9 + e.force * 0.2);
       case 'barrel': return this.play('bump', 0.7, 0, 1.35);
       case 'wreck': return this.play('wreck', 1, 0, 1);
-      case 'near-miss': case 'needle': case 'slipstream': case 'tier': case 'flyover': case 'flash': case 'route': return;
+      case 'near-miss': case 'needle': case 'slipstream': case 'tier': case 'flyover': case 'route': return;
+      case 'flash': return this.sound(this.click, 0.5, 0, 1, this.master);
     }
     const _exhaustive: never = e;
     return _exhaustive;
@@ -187,9 +195,13 @@ export class Mixer {
 
   private play(name: StemName, level: number, pan: number, rate: number, to: AudioNode = this.outside): void {
     const buffer = this.buffers.get(name);
-    if (!this.context || !buffer) return;
+    if (buffer) this.sound(buffer, level * TRIM[name], pan, rate, to);
+  }
+
+  private sound(buffer: AudioBuffer, gain: number, pan: number, rate: number, to: AudioNode): void {
+    if (!this.context) return;
     const source = new AudioBufferSourceNode(this.context, { buffer, playbackRate: rate });
-    source.connect(new GainNode(this.context, { gain: level * TRIM[name] })).connect(new StereoPannerNode(this.context, { pan })).connect(to);
+    source.connect(new GainNode(this.context, { gain })).connect(new StereoPannerNode(this.context, { pan })).connect(to);
     source.start();
   }
 }

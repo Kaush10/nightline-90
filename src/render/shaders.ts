@@ -1,6 +1,6 @@
 import {
   type BufferGeometry, CustomBlending, DoubleSide, FrontSide, GLSL3, type IUniform, Mesh, RawShaderMaterial, type Blending, NoBlending,
-  AddEquation, DstAlphaFactor, OneFactor, OneMinusSrcAlphaFactor, ZeroFactor, Vector3,
+  AddEquation, DstAlphaFactor, OneFactor, OneMinusSrcAlphaFactor, ZeroFactor, Vector3, Vector4,
 } from 'three';
 import registry from '../../assets/materials.json';
 import { FORK, TUNNEL, TUNNEL_SHAPE } from '../world/corridor';
@@ -49,6 +49,8 @@ export const materialUniforms = {
   uMatColor: { value: new Float32Array(registry.flatMap((m) => [...m.color, m.rough])) },
   uMatEmit: { value: new Float32Array(registry.flatMap((m) => [...(m.emit ?? [0, 0, 0]), m.metal])) },
   uMatFx: { value: new Int32Array(registry.map((m) => effects.indexOf(m.fx ?? 'plain'))) },
+  /** Second colour and pattern of the paintwork. Plain on everything but the player's car. */
+  uLivery: { value: new Vector4() },
 };
 export const materialDefines: Record<string, string | number> = {
   MATERIALS: registry.length,

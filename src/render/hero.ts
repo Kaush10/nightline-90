@@ -1,7 +1,9 @@
 import { type BufferGeometry, type IUniform, Matrix4, type Mesh, type RawShaderMaterial, Vector3, Vector4 } from 'three';
+import type { CarId } from '../sim/cars';
 import type { Sim } from '../sim/sim';
 import { makeFrame, type Track } from '../world/track';
 import { need, type Model } from './assets';
+import { garage, type Look, LOOKS, type Shell } from './garage';
 import type { LampField, Overhead } from './lamps';
 import { LIGHT_LOOKS, writeLight } from './lightField';
 import { materialDefines, materialUniforms, plainMesh, shader, shared } from './shaders';
@@ -14,10 +16,12 @@ export interface CarBody {
   readonly fwd: Vector3;
 }
 
-interface HeroPart { readonly name: string; readonly mesh: Mesh; readonly model: { value: Matrix4 }; readonly rest: Matrix4 }
+interface HeroPart { readonly name: string; readonly model: { value: Matrix4 }; readonly rest: Matrix4 }
 
 const WHEEL_RADIUS = 0.35;
 const WIPE_TIME = 1.25;
+/** Two pulls on the high-beam stalk, seconds on and off, and how much brighter they are than the low beams. */
+const PULL = 0.13, FLASH = 9;
 
 const mark = (model: Model, name: string): Vector3 => {
   const part = model.parts.get(name);
@@ -42,6 +46,9 @@ export class Hero {
   readonly eye: Vector3;
   readonly windshield: Windshield;
   readonly paint = new Vector4(0.05, 0.055, 0.065, 0.3);
+  private readonly livery = new Vector4();
+  private readonly shells: Record<CarId, Shell>;
+  private look: Look = LOOKS.gt90;
   /** Position of the wipers in their stroke, 0 to 1, and seconds per stroke. */
   stroke = 0;
   readonly strokeTime = WIPE_TIME;
@@ -52,6 +59,9 @@ export class Hero {
   private readonly sweeps: readonly [number, number];
   private readonly over: Overhead = { right: 0, up: 0, ahead: 0, power: 0 };
   private spin = 0;
+  private flashT = Number.POSITIVE_INFINITY;
+  /** 1 with the high beams on, dying away as they cool. */
+  private beams = 0;
   private readonly frame = makeFrame();
   private readonly chassis = new Matrix4();
   private readonly flat = new Matrix4();
@@ -66,13 +76,14 @@ export class Hero {
       const model = { value: new Matrix4() };
       const material = shader({
         vert: 'solid', defines: inside ? { ...materialDefines, CABIN: 1 } : materialDefines, doubleSided: true,
-        uniforms: { ...materialUniforms, ...uniforms, uModel: model, uState: { value: this.state }, uTint: { value: this.paint }, uLamp: { value: inside ? this.cabinLamp : this.lamp }, uFade: { value: 0 } },
+        uniforms: { ...materialUniforms, ...uniforms, uModel: model, uState: { value: this.state }, uTint: { value: this.paint }, uLivery: { value: this.livery }, uLamp: { value: inside ? this.cabinLamp : this.lamp }, uFade: { value: 0 } },
       });
       const mesh = plainMesh(geometry, material, 2);
       list.push(mesh);
-      this.parts.push({ name, mesh, model, rest });
+      this.parts.push({ name, model, rest });
     };
     const still = new Matrix4();
+    this.shells = garage(kit);
     add(this.exterior, 'body', car.lod0, still);
     for (const [name, part] of car.parts) if (part.geometry) add(this.exterior, name, part.geometry, part.matrix);
     add(this.interior, 'cabin', cabin.lod0, still);
@@ -94,6 +105,20 @@ export class Hero {
     const [l, lSweep] = wiper('wiper_l'), [r, rSweep] = wiper('wiper_r');
     this.windshield = { origin: bl, x, y, wipers: [l, r] };
     this.sweeps = [lSweep, rSweep];
+  }
+
+  /** Change cars where they stand. The meshes, and so the draw calls, stay the same. */
+  wear(id: CarId): void {
+    const look = LOOKS[id];
+    this.shells[id].forEach((geometry, i) => { this.exterior[i]!.geometry = geometry; });
+    for (const { name, rest } of this.parts) if (name.startsWith('wheel_')) rest.elements[12]! += (look.track - this.look.track) * Math.sign(rest.elements[12]!);
+    this.livery.fromArray(look.livery);
+    this.look = look;
+  }
+
+  /** Flash the high beams twice. */
+  flash(): void {
+    this.flashT = 0;
   }
 
   /** Place the car for this frame. Runs before the camera, which hangs off the result. */
@@ -118,6 +143,10 @@ export class Hero {
     this.spin = (this.spin + (pose.v / WHEEL_RADIUS) * dt) % (Math.PI * 2);
     this.stroke = (this.stroke + dt / WIPE_TIME) % 1;
     this.state.set(player.braking > 0.05 || sim.wrecked ? 1 : 0, sim.wrecked ? 1 : 0, sim.wrecked ? 1 : 0, 1);
+    this.flashT += dt;
+    const on = this.flashT < PULL || (this.flashT > PULL * 1.8 && this.flashT < PULL * 2.8);
+    this.beams = on ? 1 : this.beams * Math.exp(-dt * 22);
+    shared.uHeadPower.value = sim.wrecked ? 0 : 1.25 + FLASH * this.beams;
     const over = this.field.overhead(pose.s, pose.d, this.over);
     this.lamp.set(over.right, over.up, over.ahead, this.field.at(pose.s, pose.d, 1));
     this.cabinLamp.copy(this.lamp).w *= 0.3;
@@ -159,8 +188,8 @@ export class Hero {
       writeLight(lights, slot++, gx + up.x * h, gy + up.y * h, gz + up.z * h, gx, gy, gz, width,
         look.color[0] * power, look.color[1] * power, look.color[2] * power, look.halo * (0.8 + 0.3 * brake), facing);
     };
-    for (const x of [-0.66, 0, 0.66]) put(x, 0.86, -2.3, LIGHT_LOOKS.tail!, 0.75 + brake * 1.5, 0.3, heading + Math.PI);
-    if (!sim.wrecked) for (const x of [-0.72, 0.72]) put(x, 0.62, 2.25, LIGHT_LOOKS.head!, 1, 0.12, heading);
+    for (const x of this.look.tails) put(x, 0.86, -2.3, LIGHT_LOOKS.tail!, 0.75 + brake * 1.5, 0.3, heading + Math.PI);
+    if (!sim.wrecked) for (const x of [-0.72, 0.72]) put(x, 0.62, 2.25, LIGHT_LOOKS.head!, 1 + 3 * this.beams, 0.12 + 0.2 * this.beams, heading);
     return slot;
   }
 }

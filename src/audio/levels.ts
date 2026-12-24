@@ -13,6 +13,8 @@ export interface MixInput {
   cabin: number;
   /** 1 in the open, 0 under a bridge deck. */
   open: number;
+  /** 0 outside, 1 with the tunnel closed in all round. */
+  tunnel: number;
   /** 1 while driving, lower on the title screen and after a wreck. */
   presence: number;
 }
@@ -24,10 +26,12 @@ export interface MixLevels {
   rain_outside: number; rain_cabin: number; tyre_hiss: number; scrape: number;
   /** Low-pass cutoff for sound arriving from outside the car, Hz. */
   outsideCutoff: number;
+  /** How much of the outside world rings back off the tunnel walls. */
+  echo: number;
 }
 
 export const makeLevels = (): MixLevels => ({
-  engine_low: 0, engine_mid: 0, engine_high: 0, rateLow: 1, rateMid: 1, rateHigh: 1, rain_outside: 0, rain_cabin: 0, tyre_hiss: 0, scrape: 0, outsideCutoff: 20000,
+  engine_low: 0, engine_mid: 0, engine_high: 0, rateLow: 1, rateMid: 1, rateHigh: 1, rain_outside: 0, rain_cabin: 0, tyre_hiss: 0, scrape: 0, outsideCutoff: 20000, echo: 0,
 });
 
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
@@ -49,12 +53,14 @@ export function mixLevels(input: MixInput, out: MixLevels): MixLevels {
   out.rateMid = Math.max(0.5, Math.min(2, rpm / LAYER.mid));
   out.rateHigh = Math.max(0.5, Math.min(2, rpm / LAYER.high));
 
-  const shelter = 0.35 + 0.65 * clamp(input.open);
+  // A bridge leaves the rain falling either side. In the tunnel there is none to hear.
+  const tunnel = clamp(input.tunnel), shelter = (0.35 + 0.65 * clamp(input.open)) * (1 - tunnel);
   out.rain_outside = (1 - cabin) * shelter * (0.62 + 0.30 * pace);
   out.rain_cabin = cabin * shelter * (0.70 + 0.30 * pace);
   out.tyre_hiss = clamp(Math.pow(pace, 0.8) * 0.85 + clamp(input.slide) * 0.35) * (1 - 0.45 * cabin);
   out.scrape = input.scraping ? clamp(0.4 + pace) : 0;
   out.outsideCutoff = 20000 * Math.pow(0.075, clamp(cabin));
+  out.echo = 0.62 * Math.sin((tunnel * Math.PI) / 2);
   return out;
 }
 

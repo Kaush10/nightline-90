@@ -17,6 +17,11 @@
     <div class="damage"><i id="damage-fill"></i></div>
   </div>
   <div id="district" class="sign"><b id="district-name"></b><span id="district-detail"></span></div>
+  <div id="fork">
+    <div><b>The Loop</b><span>I-90/94, keep left</span></div>
+    <div><b>Skyline Flyover</b><span>I-290, keep right</span></div>
+    <output id="fork-distance"></output>
+  </div>
   <div id="combo">
     <b id="multiplier"></b><span id="chain"></span>
     <div class="bar"><i id="combo-fill"></i></div>
@@ -53,11 +58,18 @@
       <svg viewBox="0 0 100 100" role="img" aria-label="90"><path d="M50 3c12 8 26 8 38 2 12 26 10 62-38 92C2 67 0 31 12 5c12 6 26 6 38-2z" fill="#f4f6f5"/><path d="M50 8c12 7 24 7 35 3 1 4 3 9 3 15H12c0-6 2-11 3-15 11 4 23 4 35-3z" fill="#b3202b"/><path d="M12 29h76c0 22-10 44-38 62C22 73 12 51 12 29z" fill="#123f86"/><text x="50" y="66" text-anchor="middle" font-size="38" font-weight="800" fill="#f4f6f5">90</text></svg>
     </h1>
     <p class="lede">Eastbound to Chicago. 38 degrees, heavy rain.</p>
+    <fieldset class="picks cars" id="cars"><legend>Car</legend></fieldset>
+    <dl class="specs" id="specs" aria-live="polite">
+      <div><dt>Top speed</dt><dd></dd><i></i></div>
+      <div><dt>Launch</dt><dd></dd><i></i></div>
+      <div><dt>Grip</dt><dd></dd><i></i></div>
+    </dl>
+    <p class="line" id="car-line"></p>
     <div class="row">
       <button id="play" class="go" type="button">Drive</button>
       <button class="quiet" type="button" data-open="settings">Settings</button>
     </div>
-    <fieldset class="route" id="route"><legend>Start at</legend></fieldset>
+    <fieldset class="picks" id="route"><legend>Start at</legend></fieldset>
     <p class="best" id="title-best"></p>
     <dl class="keys">
       <div><dt>Steer</dt><dd><kbd>A</kbd><kbd>D</kbd></dd></div>

@@ -1,5 +1,6 @@
 import type { CameraMode } from '../render/cameraRig';
 import { CAMERA_MODES } from '../render/cameraRig';
+import { type CarId, CARS } from '../sim/cars';
 import { ACCENTS, PAINTS, type Accent, type Paint } from '../render/stage';
 
 const KEY = 'nightline90';
@@ -11,6 +12,7 @@ export interface Saved {
   /** Quality level index, or null for Auto. */
   quality: number | null;
   camera: CameraMode;
+  car: CarId;
   accent: Accent;
   paint: Paint;
   volume: number;
@@ -19,7 +21,7 @@ export interface Saved {
   best: BestRun | null;
 }
 
-const fallback = (): Saved => ({ quality: null, camera: 'close', accent: 'magenta', paint: 'graphite', volume: 0.8, music: 0.6, metric: false, best: null });
+const fallback = (): Saved => ({ quality: null, camera: 'close', car: 'gt90', accent: 'magenta', paint: 'graphite', volume: 0.8, music: 0.6, metric: false, best: null });
 
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null;
 const isKey = <T extends object>(table: T, x: unknown): x is keyof T => typeof x === 'string' && Object.hasOwn(table, x);
@@ -41,9 +43,10 @@ export function loadSaved(levels: number): Saved {
     return saved;
   }
   if (!isRecord(raw)) return saved;
-  const camera = CAMERA_MODES.find((m) => m === raw.camera);
+  const camera = CAMERA_MODES.find((m) => m === raw.camera), car = CARS.find((c) => c.id === raw.car);
   if (typeof raw.quality === 'number' && Number.isInteger(raw.quality) && raw.quality >= 0 && raw.quality < levels) saved.quality = raw.quality;
   if (camera) saved.camera = camera;
+  if (car) saved.car = car.id;
   if (isKey(ACCENTS, raw.accent)) saved.accent = raw.accent;
   if (isKey(PAINTS, raw.paint)) saved.paint = raw.paint;
   if (isShare(raw.volume)) saved.volume = raw.volume;

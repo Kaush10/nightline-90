@@ -37,6 +37,7 @@ function applySettings(): void {
   mixer.setVolume(saved.volume, saved.music);
   if (!stage || !hud) return;
   stage.manual = saved.quality;
+  stage.setCar(saved.car);
   stage.setPaint(saved.paint);
   stage.setAccent(saved.accent);
   stage.rig.mode = saved.camera;

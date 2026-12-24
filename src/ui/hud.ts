@@ -1,11 +1,15 @@
 import { BOOST_READY, MPH } from '../sim/player';
 import { COMBO_TIME, type ScoreEvent, TIERS } from '../sim/scoring';
-import type { Sim } from '../sim/sim';
-import { districtAt, type DistrictId } from '../world/corridor';
+import type { Sim, SimEvent } from '../sim/sim';
+import { districtAt, type DistrictId, FORK } from '../world/corridor';
+import { branchAt } from '../world/fork';
 import type { Input } from './input';
 
 const element = <T extends Element>(selector: string): T => document.querySelector<T>(selector)!;
 const CALLS = 4;
+/** The fork is announced this far ahead of its nose, metres. */
+const FORK_NOTICE = 1150;
+const MILE = 1609.344;
 const GRADE = { near: 'Near miss', close: 'Close call', razor: 'Razor' } as const;
 
 /** Writes text only when it changes, so a still HUD costs nothing. */
@@ -44,6 +48,9 @@ export class Hud {
   private readonly sign = element<HTMLElement>('#district');
   private readonly signName = new Readout(element('#district-name'));
   private readonly signDetail = new Readout(element('#district-detail'));
+  private readonly fork = element<HTMLElement>('#fork');
+  private readonly forkSides = this.fork.querySelectorAll('div');
+  private readonly forkDistance = new Readout(element('#fork-distance'), (n) => n < 1 ? `${n.toFixed(1)} mi` : `${n} ${this.metric ? 'm' : 'ft'}`);
   private readonly calls: { node: HTMLElement; label: Readout; points: Readout }[] = [];
   private nextCall = 0;
   private shown = 0;
@@ -96,6 +103,15 @@ export class Hud {
       if (combo > this.combo) replay(this.comboBox, 'bump');
     }
     this.combo = combo;
+    const toFork = FORK.from - pose.s, choosing = toFork > 0 && toFork < FORK_NOTICE;
+    this.fork.classList.toggle('on', choosing);
+    if (choosing) {
+      const flyover = branchAt(pose.d) === 'flyover';
+      this.forkSides[0]!.classList.toggle('yours', !flyover);
+      this.forkSides[1]!.classList.toggle('yours', flyover);
+      // Rounded the way road signs are, so it changes a few times on the way in and not every frame.
+      this.forkDistance.set(this.metric ? Math.ceil(toFork / 100) * 100 : toFork > MILE / 4 ? Math.ceil((toFork / MILE) * 10) / 10 : Math.ceil((toFork * 3.281) / 100) * 100);
+    }
     const district = districtAt(pose.s);
     if (district.id !== this.district) {
       this.district = district.id;
@@ -105,12 +121,13 @@ export class Hud {
     }
   }
 
-  event(e: ScoreEvent): void {
+  event(e: ScoreEvent | Extract<SimEvent, { kind: 'route' }>): void {
     switch (e.kind) {
       case 'near-miss': return this.call(GRADE[e.grade], e.points, e.grade === 'razor' ? 'razor' : e.side < 0 ? 'left' : 'right');
       case 'needle': return this.call('Threaded', e.points, 'needle');
       case 'slipstream': return this.call('Slipstream', e.points, '');
       case 'flyover': return this.call('Flyover clear', e.points, 'needle');
+      case 'route': return this.call(e.branch === 'flyover' ? 'Skyline Flyover' : 'Expressway to the Loop', 0, 'tier');
       case 'tier': return this.call(TIERS[e.tier]!.name, 0, 'tier');
     }
     const _exhaustive: never = e;

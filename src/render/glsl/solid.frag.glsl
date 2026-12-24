@@ -19,6 +19,9 @@ uniform vec3 uAccent;
 const float TUBES[4] = float[4](TUBE_LIST);
 #endif
 uniform float uFade;
+#if !defined(STATIC) && !defined(VEHICLE)
+uniform vec4 uLivery;
+#endif
 
 in vec3 vWorld;
 in vec3 vNormal;
@@ -60,6 +63,30 @@ vec3 surroundings(vec3 R, float rough, float gloss) {
 float pulse(float x, float width, float aa) {
   return smoothstep(-aa, aa, x) * (1. - smoothstep(width - aa, width + aa, x));
 }
+
+#if !defined(STATIC) && !defined(VEHICLE)
+/* Paintwork on the player's car, worked out from the shape of the body so it needs no texture. */
+vec3 livery(vec3 base, vec3 N) {
+  vec3 p = vLocal;
+  float side = abs(dot(N, vBasis[0])), second = 0., dark = 0.;
+  if (uLivery.w < 1.5) {
+    /* Black roof and three slashes over the rear wheel. */
+    dark = smoothstep(-.006, .006, p.y - 1.075);
+    float u = p.z - (p.y - .5) * .8, aa = fwidth(u);
+    second = pulse(u - .72, .15, aa) + pulse(u - 1.0, .07, aa) + pulse(u - 1.17, .03, aa);
+    second *= smoothstep(.35, .5, side) * step(p.y, .93);
+    /* The end plates of the wing match. */
+    second += step(1.95, p.z) * step(.84, abs(p.x)) * step(1.05, p.y);
+  } else {
+    /* Twin stripes from nose to tail, over a dark sill with a pinstripe. */
+    float x = abs(p.x), aa = fwidth(x), y = fwidth(p.y);
+    second = (pulse(x - .185, .10, aa) + pulse(x - .325, .012, aa)) * (1. - smoothstep(.5, .7, side));
+    dark = 1. - smoothstep(-y, y, p.y - .40);
+    second = max(second * (1. - dark), pulse(p.y - .43, .010, y) * smoothstep(.5, .7, side));
+  }
+  return mix(mix(base, vec3(.010, .011, .013), dark), uLivery.rgb, clamp(second, 0., 1.));
+}
+#endif
 
 /* Lit rooms behind glass, traced as a box behind each window so they shift with the viewpoint. */
 vec3 rooms(vec2 uv, vec2 bay, vec3 eye, float seed, float lit, float dist, out float glassy) {
@@ -265,6 +292,9 @@ void main() {
     case FX_PAINT:
 #ifndef STATIC
       base *= vTint.rgb;
+#endif
+#if !defined(STATIC) && !defined(VEHICLE)
+      if (uLivery.w > .5) base = livery(base, N);
 #endif
       gloss = 1.;
       break;

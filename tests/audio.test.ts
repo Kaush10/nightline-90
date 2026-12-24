@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { makeLevels, type MixInput, mixLevels, passSound } from '../src/audio/levels';
 import { loadStem } from '../src/audio/mixer';
 
-const input = (over: Partial<MixInput> = {}): MixInput => ({ speed: 50, rpm: 0.5, throttle: 1, slide: 0, boosting: false, scraping: false, cabin: 0, open: 1, presence: 1, ...over });
+const input = (over: Partial<MixInput> = {}): MixInput => ({ speed: 50, rpm: 0.5, throttle: 1, slide: 0, boosting: false, scraping: false, cabin: 0, open: 1, tunnel: 0, presence: 1, ...over });
 const mix = (over: Partial<MixInput> = {}) => mixLevels(input(over), makeLevels());
 const GAINS = ['engine_low', 'engine_mid', 'engine_high', 'rain_outside', 'rain_cabin', 'tyre_hiss', 'scrape'] as const;
 
@@ -41,6 +41,20 @@ describe('mix levels', () => {
 
   it('drops the rain under a bridge', () => {
     expect(mix({ open: 0 }).rain_outside).toBeLessThan(mix().rain_outside * 0.5);
+  });
+
+  it('trades the rain for an echo on the way into the tunnel, a little at a time', () => {
+    expect(mix().echo).toBe(0);
+    let before = mix();
+    for (let tunnel = 0.1; tunnel < 1.05; tunnel += 0.1) {
+      const now = mix({ tunnel });
+      expect(now.echo).toBeGreaterThan(before.echo);
+      expect(now.echo - before.echo).toBeLessThan(0.15);
+      expect(now.rain_outside).toBeLessThan(before.rain_outside);
+      before = now;
+    }
+    expect(mix({ tunnel: 1 }).rain_outside).toBe(0);
+    expect(mix({ tunnel: 1, cabin: 1 }).rain_cabin).toBe(0);
   });
 });
 

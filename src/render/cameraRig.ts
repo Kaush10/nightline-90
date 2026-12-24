@@ -39,6 +39,7 @@ export class CameraRig {
   private readonly boom: Boom = { ...BOOMS.close };
   private readonly target = new Vector3();
   private readonly up = new Vector3(0, 1, 0);
+  private readonly left = new Vector3();
   private readonly frame = makeFrame();
   private readonly section = makeSection();
   private readonly edges = { left: 0, right: 0 };
@@ -125,7 +126,7 @@ export class CameraRig {
     const { pose } = sim, { boom, track } = this;
     const goal = this.mode === 'far' ? BOOMS.far : BOOMS.close;
     for (const k of BOOM_KEYS) boom[k] = damp(boom[k], goal[k], 5, dt);
-    let { orbit, radius, height, ahead, aim, fov } = boom;
+    let { orbit, radius, height, ahead, aim, fov } = boom, aside = 0;
     radius += this.pull * 0.055 + this.rush * 0.35;
     fov += this.rush * 17;
 
@@ -150,6 +151,8 @@ export class CameraRig {
       ahead = mix(title.ahead, ahead);
       aim = mix(title.aim, aim);
       fov = mix(title.fov, fov);
+      // The menu takes the left of the title screen, so the car stands to the right of it.
+      aside = (1 - t) * 0.17 * radius * Math.max(0, Math.min(1, this.camera.aspect - 0.9));
     }
 
     this.sideD = damp(this.sideD, pose.d, 9, dt);
@@ -160,6 +163,7 @@ export class CameraRig {
     this.up.set(f.ux, f.uy, f.uz).addScaledVector(this.target.set(f.rx, f.ry, f.rz), this.sway * 0.0022);
     const td = pose.d + (this.sideD - pose.d) * 0.35 + pose.psi * ahead * 0.3, at = track.sampleAt(pose.s + ahead, td, this.frame);
     this.target.set(at.px + at.rx * td + at.ux * aim, at.py + at.ry * td + at.uy * aim, at.pz + at.rz * td + at.uz * aim);
+    if (aside) this.target.addScaledVector(this.left.copy(this.target).sub(this.position).cross(this.up).normalize(), -aside);
     return this.aspectFov(fov);
   }
 

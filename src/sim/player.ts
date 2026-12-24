@@ -1,7 +1,7 @@
 import { LANE } from '../world/corridor';
 import { pavement } from '../world/fork';
 import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
-import { CARS, type Tune } from './cars';
+import { CARS, ROLLING, type Tune } from './cars';
 import { PLAYER_WIDTH } from './fleet';
 
 /** Everything the driver can ask for, already merged from keyboard, gamepad and touch. */
@@ -135,7 +135,7 @@ export class Player {
     this.boost = this.boosting ? Math.max(0, this.boost - dt / 5.5) : Math.min(1, this.boost + dt / 26);
     this.shiftT = Math.max(0, this.shiftT - dt);
 
-    let a = -tune.drag * v * v - 0.35 - G * road.grade;
+    let a = -tune.drag * v * v - ROLLING - G * road.grade;
     if (this.shiftT === 0) a += input.throttle * Math.min(tune.traction, tune.power / Math.max(v, 8));
     if (input.throttle < 0.05) a -= 0.9;
     if (this.boosting) a += tune.overdrive;

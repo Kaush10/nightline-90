@@ -3,6 +3,7 @@ import { MPH } from '../sim/player';
 import type { Sim } from '../sim/sim';
 import { type District, districtAt } from '../world/corridor';
 import { makeFrame, type Track } from '../world/track';
+import type { Look } from './garage';
 
 /** Layout units, and canvas pixels per unit. */
 const W = 1024, H = 640, HALF = H / 2, DENSITY = 0.75;
@@ -31,6 +32,7 @@ export class Dash {
     uGauges: { value: new Vector4() }, uRadio: { value: new Vector4() }, uAccent: { value: new Color() },
   };
   private district?: District;
+  private look?: Look;
   private accent = '';
   private metric = false;
   private wait = 0;
@@ -52,16 +54,17 @@ export class Dash {
     this.route.closePath();
   }
 
-  update(sim: Sim, dt: number, accent: string, metric: boolean): void {
+  update(sim: Sim, dt: number, look: Look, accent: string, metric: boolean): void {
     this.wait -= dt;
     if (this.wait > 0) return;
     this.wait = EVERY;
     const { player, pose, scoring } = sim, district = districtAt(pose.s);
-    if (district !== this.district || accent !== this.accent || metric !== this.metric) {
+    if (district !== this.district || look !== this.look || accent !== this.accent || metric !== this.metric) {
       this.district = district;
+      this.look = look;
       this.accent = accent;
       this.metric = metric;
-      this.drawStill(district, accent, metric);
+      this.drawStill(district, look, accent, metric);
       this.uniforms.uAccent.value.set(accent);
       this.texture.needsUpdate = true;
     }
@@ -71,7 +74,7 @@ export class Dash {
     this.uniforms.uRadio.value.set(MAP_X + (at.px - x) * k, MAP_Y + (at.pz - z) * k, sim.time, scoring.combo);
   }
 
-  private drawStill(district: District, accent: string, metric: boolean): void {
+  private drawStill(district: District, { badge, tach }: Look, accent: string, metric: boolean): void {
     const { c } = this;
     const label = (text: string, x: number, y: number, size: number, align: CanvasTextAlign = 'left', color = DIM, weight = 600) => {
       c.textAlign = align;
@@ -84,15 +87,16 @@ export class Dash {
     for (let i = 0; i < 10; i++) label(String(i), (i % 5 + 0.5) * 200, H + 160 + Math.floor(i / 5) * 192, 186, 'center', INK);
     label(metric ? 'KM/H' : 'MPH', W / 2, HALF * 0.80, 30, 'center');
     label('GEAR', 62, HALF * 0.66, 24);
+    label(badge, W / 2, 58, 24, 'center', INK, 700);
     label('10:47', 62, 58, 24);
     label('BOOST', W - 62, HALF * 0.66, 24, 'right');
     label('38°F  RAIN', W - 62, 58, 24, 'right');
     c.fillStyle = UNLIT;
     c.fillRect(W - 250, HALF * 0.40, 188, 26);
     for (let i = 0; i < BARS; i++) {
-      const x = i / (BARS - 1), h = 26 + 22 * x;
-      c.fillStyle = x > 0.88 ? '#ff4038' : x > 0.74 ? '#ffb347' : accent;
-      c.fillRect(44 + x * (W - 100), HALF - 14 - h, 12, h);
+      const x = i / (BARS - 1), h = tach.foot + (48 - tach.foot) * x ** tach.bend;
+      c.fillStyle = x > tach.red ? '#ff4038' : x > tach.red - 0.14 ? '#ffb347' : accent;
+      c.fillRect(44 + x * (W - 100), HALF - 14 - h, tach.wide, h);
     }
 
     /* Centre screen: the loop, where the car is on it, and what is playing. */

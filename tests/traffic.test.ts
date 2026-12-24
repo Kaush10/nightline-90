@@ -177,4 +177,31 @@ describe('traffic', () => {
     expect(signalled).toBe(true);
     expect(moved).toBe(true);
   });
+
+  it('answers a flash with its right signal at once, and moves over only when the lane beside it is clear', () => {
+    const sim = new Sim(track, 7), { traffic, player } = sim;
+    sim.reset(1000, 1, 30);
+    // A slow car in front, with another right beside it in the next lane over.
+    traffic.count = 2;
+    for (const [i, lane] of [1, 2].entries()) {
+      traffic.kind[i] = 0;
+      traffic.length[i] = 4.6;
+      traffic.s[i] = 1060;
+      traffic.lane[i] = traffic.target[i] = lane;
+      traffic.d[i] = laneCentre(lane);
+      traffic.v[i] = traffic.cruise[i] = 26;
+      traffic.move[i] = Move.Cruise;
+    }
+    const step = () => {
+      player.v = 26;
+      sim.advance(STEP * 1.0001, makeControls());
+    };
+    sim.flash();
+    expect(sim.events.at(-1)).toEqual({ kind: 'flash', answered: true });
+    for (let t = 0; t < 0.1; t += STEP) step();
+    expect([traffic.move[0], traffic.target[0]]).toEqual([Move.Signal, 2]);
+    for (let t = 0; t < 6 && traffic.move[0] !== Move.Change; t += STEP) step();
+    expect(traffic.move[0]).toBe(Move.Change);
+    expect(Math.abs(traffic.s[0]! - traffic.s[1]!)).toBeGreaterThan(4.6 + 2);
+  });
 });

@@ -172,6 +172,10 @@ void main() {
   color += tone * head * vec3(.92, .97, 1.05) * .85;
   color = mix(color, paintColor * (light * .62 + head * vec3(1.0, 1.05, 1.1) * 1.15), clamp(paint, 0., 1.));
 
+  /* High beams reach much further, and light up the spray hanging over the road. */
+  float high = max(uHeadPower - 1.25, 0.);
+  color += vec3(.92, .97, 1.05) * high * exp(-sq(across / (1.6 + reach * .085))) * smoothstep(1., 9., reach) * exp(-reach * .013) * .045;
+
   /* Sky mirrored in the film, stronger towards grazing angles. */
   float facing = clamp(dot(N, V), .02, 1.);
   float ring = 0.;

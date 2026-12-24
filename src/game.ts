@@ -4,6 +4,7 @@ import { CAMERA_MODES, CAMERA_NAMES, type CameraMode } from './render/cameraRig'
 import type { Stage } from './render/stage';
 import { type Controls, makeControls, MPH } from './sim/player';
 import { autopilot, type Sim } from './sim/sim';
+import { indoors } from './world/corridor';
 import type { Hud } from './ui/hud';
 import type { Action, Input } from './ui/input';
 import type { Menu, Outcome } from './ui/menu';
@@ -35,7 +36,7 @@ export class Game {
   private tempo = 1;
   private readonly manual = makeControls();
   private readonly auto = makeControls();
-  private readonly mix: MixInput = { speed: 0, rpm: 0.2, throttle: 0, slide: 0, boosting: false, scraping: false, cabin: 0, open: 1, presence: 0 };
+  private readonly mix: MixInput = { speed: 0, rpm: 0.2, throttle: 0, slide: 0, boosting: false, scraping: false, cabin: 0, open: 1, tunnel: 0, presence: 0 };
   private readonly train = { distance: Infinity, pan: 0 };
   private readonly jet = { distance: Infinity, pan: 0 };
 
@@ -202,7 +203,7 @@ export class Game {
           if (e.grade === 'razor') stage.rig.shake(0.16);
           hud.event(e);
           break;
-        case 'needle': case 'slipstream': case 'tier': case 'flyover':
+        case 'needle': case 'slipstream': case 'tier': case 'flyover': case 'route':
           hud.event(e);
           break;
         case 'bump':
@@ -222,7 +223,10 @@ export class Game {
           this.throwSparks(70, 0, 13);
           hud.show(false);
           break;
-        case 'pass': case 'flash': case 'route':
+        case 'flash':
+          stage.hero.flash();
+          break;
+        case 'pass':
           break;
         default: {
           const _exhaustive: never = e;
@@ -266,6 +270,7 @@ export class Game {
     mix.scraping = player.contact.side !== 0 && pose.v > 4;
     mix.cabin = rig.seated ? 1 : 0;
     mix.open = stage.shelter(pose.s);
+    mix.tunnel = indoors(pose.s);
     mix.presence = this.phase === 'drive' ? 1 : 0.35;
     this.train.distance = movers.train.distance;
     this.train.pan = movers.train.pan(hero.body.right);

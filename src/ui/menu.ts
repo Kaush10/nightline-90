@@ -1,6 +1,9 @@
 import { CAMERA_MODES, CAMERA_NAMES } from '../render/cameraRig';
 import { LEVELS } from '../render/quality';
+import { LOOKS } from '../render/garage';
 import { ACCENTS, PAINTS } from '../render/stage';
+import { CARS, carOf, topSpeed } from '../sim/cars';
+import { MPH } from '../sim/player';
 import { DISTRICTS } from '../world/corridor';
 import { type BestRun, type Saved, store } from './settings';
 
@@ -49,16 +52,23 @@ export class Menu {
     });
     element('[data-back]').addEventListener('click', () => this.closeSettings());
 
-    const route = element('#route');
-    DISTRICTS.forEach(({ name, start }, i) => {
+    const pick = (list: string, name: string, checked: boolean, choose: () => void) => {
       const label = document.createElement('label'), input = document.createElement('input');
-      Object.assign(input, { type: 'radio', name: 'route', checked: i === 0 });
-      input.addEventListener('change', () => {
-        this.startS = start;
-        actions.title(start);
-      });
+      Object.assign(input, { type: 'radio', name: list, checked });
+      input.addEventListener('change', choose);
       label.append(input, name);
-      route.append(label);
+      element(`#${list}`).append(label);
+    };
+    DISTRICTS.forEach(({ name, start }, i) => pick('route', name, i === 0, () => {
+      this.startS = start;
+      actions.title(start);
+    }));
+    // A car comes in its own colours. Settings can repaint it afterwards.
+    for (const { id, name } of CARS) pick('cars', name, id === saved.car, () => {
+      Object.assign(saved, { car: id, paint: LOOKS[id].paint, accent: LOOKS[id].accent });
+      store(saved);
+      this.showCar();
+      actions.settings();
     });
     this.fillForm();
   }
@@ -67,7 +77,10 @@ export class Menu {
     this.current = screen;
     for (const [name, node] of this.screens) node.classList.toggle('on', name === screen);
     document.body.classList.toggle('driving', screen === null);
-    if (screen === 'title') this.showBest();
+    if (screen === 'title') {
+      this.showBest();
+      this.showCar();
+    }
     if (screen === null) (document.activeElement as HTMLElement | null)?.blur();
     else this.screens.get(screen)!.querySelector<HTMLElement>('.go')?.focus({ preventScroll: true });
   }
@@ -118,15 +131,34 @@ export class Menu {
     element('#title-best').textContent = best ? `Best run ${best.score.toLocaleString('en-US')}, ${best.combo} in a chain, ${this.speed(best.topMph)}` : '';
   }
 
-  private field(name: string): HTMLInputElement | HTMLSelectElement {
-    return this.form.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement;
+  /** What the chosen car can do, against the best of the three. */
+  private showCar(): void {
+    const { line, tune } = carOf(this.saved.car), rows = document.querySelectorAll('#specs div');
+    const best = (of: (t: typeof tune) => number) => of(tune) / Math.max(...CARS.map((c) => of(c.tune)));
+    const g = (a: number) => `${(a / 9.81).toFixed(1)} g`;
+    [
+      [this.speed(Math.round(topSpeed(tune) * MPH)), best(topSpeed)],
+      [g(tune.traction), best((t) => t.traction)],
+      [g(tune.grip), best((t) => t.grip)],
+    ].forEach(([text, share], i) => {
+      rows[i]!.querySelector('dd')!.textContent = String(text);
+      // Start the bars at 60 percent of the best, where the three cars tell apart.
+      rows[i]!.querySelector('i')!.style.setProperty('--share', String((Number(share) - 0.6) / 0.4));
+    });
+    element('#car-line').textContent = line;
   }
 
-  /** Put the saved choices in the form. The camera can change in play, so this runs on every opening. */
+  private field(name: string): HTMLInputElement | HTMLSelectElement | RadioNodeList {
+    return this.form.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement | RadioNodeList;
+  }
+
+  /** Put the saved choices in the form. The camera and the car can change outside it, so this runs on every opening. */
   private showSaved(): void {
     const { saved } = this;
     this.field('quality').value = saved.quality === null ? 'auto' : String(saved.quality);
     this.field('camera').value = saved.camera;
+    this.field('paint').value = saved.paint;
+    this.field('accent').value = saved.accent;
     this.field('units').value = saved.metric ? 'kmh' : 'mph';
     this.field('volume').value = String(saved.volume);
     this.field('music').value = String(saved.music);
@@ -134,7 +166,7 @@ export class Menu {
 
   private fillForm(): void {
     const { form, saved } = this;
-    const options = (name: string, list: readonly (readonly [string, string])[]) => this.field(name).append(...list.map(([value, text]) => new Option(text, value)));
+    const options = (name: string, list: readonly (readonly [string, string])[]) => (this.field(name) as HTMLSelectElement).append(...list.map(([value, text]) => new Option(text, value)));
     options('quality', [['auto', 'Auto, 120 Hz'], ...LEVELS.map((l, i) => [String(i), l.name] as const)]);
     options('camera', CAMERA_MODES.map((m) => [m, CAMERA_NAMES[m]]));
     const swatches = <K extends string>(id: string, name: string, table: Readonly<Record<K, { readonly css: string }>>, chosen: K) => {

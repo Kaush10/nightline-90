@@ -35,5 +35,15 @@ export const CARS = [
     tune: { power: 590, traction: 8.6, drag: 5.9e-4, grip: 14.8, bite: 5.6, turnIn: 16.5, overdrive: 4 },
   },
 ] as const satisfies readonly Car[];
+/** Tyres and bearings, m/s2. The same on every car. */
+export const ROLLING = 0.35;
+
 export type CarId = (typeof CARS)[number]['id'];
 export const carOf = (id: CarId) => CARS.find((c) => c.id === id)!;
+
+/** Where the engine and the air balance on a level road, m/s. */
+export function topSpeed({ power, drag }: Tune): number {
+  let v = 60;
+  for (let i = 0; i < 24; i++) v = Math.sqrt(Math.max(1, (power / v - ROLLING) / drag)) * 0.3 + v * 0.7;
+  return v;
+}
