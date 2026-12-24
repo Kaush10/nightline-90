@@ -7,7 +7,7 @@ import { readFileSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'n
 import os from 'node:os';
 import { join } from 'node:path';
 import { build, preview } from 'vite';
-import { closeGames, openGame } from './browser.mjs';
+import { closeGames, openGame, watchShaders } from './browser.mjs';
 import { withSlot } from './gate.mjs';
 
 const BUDGET = { frameMs: 8.33, fps: 120, cpuMs: 3.5, calls: 120, distMb: 80 };
@@ -43,15 +43,6 @@ function cpuLoad() {
     const to = read();
     return Math.round((100 * (to[0] - from[0])) / (to[1] - from[1]));
   };
-}
-
-/** Install after the initial warm-up. Count shader compilation even when a program never links. */
-function watchShaders() {
-  const gl = qa.stage.renderer.getContext();
-  const compile = gl.compileShader.bind(gl), link = gl.linkProgram.bind(gl);
-  window.compiles = window.links = 0;
-  gl.compileShader = (shader) => (window.compiles++, compile(shader));
-  gl.linkProgram = (program) => (window.links++, link(program));
 }
 
 /**
@@ -306,6 +297,10 @@ async function play(url, engine) {
   await page.waitForFunction(() => qa.stage.rig.handover === 1, null, { timeout: 8000 });
   const drive = await page.evaluate(() => ({ phase: qa.game.phase, s: qa.sim.pose.s, audio: qa.game.mixer.running, missing: qa.game.mixer.missing.length }));
   check('Drive hands over the moving car', drive.phase === 'drive' && drive.s > before && drive.s < before + 400, `${(drive.s - before).toFixed(0)} m on, no reset`);
+  // The moving title can hand over in the middle of a lane change or behind a truck.
+  // Use the normal restart gap to measure steering from a straight heading.
+  await page.keyboard.press('KeyR');
+  const startSpeed = await page.evaluate(() => qa.sim.player.v);
   await page.keyboard.down('KeyW');
   await page.keyboard.down('ShiftLeft');
   await page.waitForTimeout(900);
@@ -317,7 +312,7 @@ async function play(url, engine) {
   await page.waitForFunction(start => qa.sim.time - start >= .45, steering, { timeout: 3000 });
   await page.keyboard.up('KeyD');
   const moved = await page.evaluate(() => qa.sim.player.d);
-  check('keyboard steers, accelerates and boosts', boosted.boost && moved > lateral + 0.1, `${(boosted.v * 2.237).toFixed(0)} mph, ${(moved - lateral).toFixed(2)} m right`);
+  check('keyboard steers, accelerates and boosts', boosted.boost && boosted.v > startSpeed && moved > lateral + 0.1, `${(boosted.v * 2.237).toFixed(0)} mph, ${(moved - lateral).toFixed(2)} m right`);
   await page.keyboard.press('KeyH');
   const beams = await (await page.waitForFunction(() => qa.stage.hero.beams, null, { timeout: 2000 })).jsonValue();
   check('H flashes the high beams', beams > 0.5);
@@ -346,6 +341,37 @@ async function play(url, engine) {
   const sound = await page.evaluate(() => ({ running: qa.game.mixer.running, missing: qa.game.mixer.missing }));
   check('every recorded sound loads and audio runs', sound.running && sound.missing.length === 0, `${sound.missing.length} stems missing`);
 
+  await page.waitForSelector('#toast:not(.on)', { state: 'attached' });
+  // Exercise the browser's standard mapping, including held buttons and disconnects.
+  const pad = await page.evaluate(() => {
+    const { game, sim, stage } = qa;
+    qa.hold(true);
+    game.restart();
+    const buttons = Array.from({ length: 17 }, () => ({ value: 0 }));
+    const controller = { mapping: 'standard', connected: true, axes: [.85], buttons };
+    Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [controller] });
+    dispatchEvent(new Event('gamepadconnected'));
+    const original = stage.rig.mode;
+    buttons[7].value = buttons[0].value = buttons[2].value = buttons[3].value = 1;
+    qa.step(.1);
+    const drive = sim.player.steer > .25 && sim.player.throttle === 1 && sim.player.boosting && stage.hero.beams > .5;
+    const camera = stage.rig.mode;
+    qa.step(.1);
+    const held = camera !== original && camera === stage.rig.mode;
+    controller.connected = false;
+    qa.step(.2);
+    const released = !sim.player.boosting && sim.player.steer === 0;
+    controller.connected = true;
+    dispatchEvent(new Event('gamepadconnected'));
+    buttons[7].value = buttons[0].value = buttons[2].value = 0;
+    buttons[6].value = .72;
+    qa.step(.1);
+    const reconnected = sim.player.braking === .72 && stage.rig.mode !== camera;
+    delete navigator.getGamepads;
+    game.setCamera(original);
+    return { drive, held, released, reconnected };
+  });
+  check('standard gamepad drives, flashes, cycles once per press and reconnects', Object.values(pad).every(Boolean), JSON.stringify(pad));
   await page.waitForSelector('#toast:not(.on)', { state: 'attached' });
   await scene(1560, 2, 128, 'close', 2.4);
   await shot('2-addams-chase');
@@ -614,6 +640,23 @@ async function phone(url) {
   });
   await page.waitForTimeout(250);
   await page.screenshot({ path: join(out, '7-phone-drive.png') });
+  const pedal = async id => {
+    const box = await page.locator('#touch-' + id).boundingBox();
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] });
+    const state = await page.evaluate(() => {
+      qa.step(.1);
+      return { brake: qa.sim.player.braking, boost: qa.sim.player.boosting, flash: qa.stage.hero.beams };
+    });
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    return state[id];
+  };
+  await page.evaluate(() => { qa.game.driver = null; });
+  const pedals = [await pedal('brake'), await pedal('boost'), await pedal('flash')];
+  const camera = await page.evaluate(() => qa.stage.rig.mode);
+  await page.tap('#touch-camera');
+  await page.tap('#touch-pause');
+  check('phone: brake, boost, flash, camera and pause', pedals.every(Boolean) &&
+    await page.evaluate(previous => qa.game.paused && qa.stage.rig.mode !== previous, camera), pedals.join(', '));
   check('phone: no page problems', problems.length === 0, problems.slice(0, 5).join(' | '));
   await browser.close();
 }

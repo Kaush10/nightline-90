@@ -8,7 +8,7 @@ const RING = 7200;
 /** Hooks for scripts/verify.mjs. Loaded only when the address has ?qa, so players never download it. */
 export function attach(game: Game, stage: Stage, frame: (now: number) => void): void {
   const cpu = new Float32Array(RING), gaps = new Float32Array(RING), calls = new Uint16Array(RING);
-  let n = 0, last = 0, held = false;
+  let n = 0, last = 0, held = new URLSearchParams(location.search).get('qa') === 'held';
   const run = (now: number) => {
     requestAnimationFrame(run);
     if (held) return;

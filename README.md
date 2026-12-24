@@ -49,7 +49,9 @@ chain raise the multiplier, and so does each speed tier from 120 mph.
 At the Jane Byrne, the left three lanes stay on the expressway and the right two climb the Skyline Flyover, which
 pays a bonus and half a tank of overdrive at the far end. Drive into the nose between them and the run is over.
 
-A driver you flash signals right and moves over once the next lane is clear.
+A driver you flash signals and moves over once the next lane is clear. The slipstream bar
+shows how much drag you save behind another car. The faster you go, the more grip standing
+water takes away. Ease off and let the wheel unwind to settle the car.
 
 ## Develop
 
@@ -60,12 +62,20 @@ npm run typecheck
 npm test
 npm run build        # static site in dist/
 npm run verify       # plays and measures the build in Chromium and WebKit
+npm run endurance    # two continuous laps per browser at Ultra
 ```
 
 `npm run verify` needs `npx playwright install chromium webkit` once. It writes captures and `receipts.json` to
 `.audit/qa`, and fails if a frame, script or draw call budget is missed or the page reports any problem.
 Set `VERIFY_1080_ONLY=1` to skip the additional Chromium 4K timing pass. WebKit reports animation callback
 frequency separately from throughput, measured with a synchronous pixel read after each 1080p frame.
+
+The endurance run starts from a fixed traffic sequence. Each display frame advances twelve
+physics ticks. It times 1080p frames, switches cars and cameras, and resizes to portrait and
+back every quarter lap. Both browsers check that retired render targets are collected and
+resource counts stay flat. Chromium also reports heap use after collection. Results go in
+`.audit/endurance`. To repeat a single browser, use `npm run endurance -- .audit/repeat webkit`
+or substitute `chromium`.
 
 Models and sounds are committed. To rebuild them, use `npm run models` with Blender 5.3 (`BLENDER` names the
 executable) and `npm run audio` with a sound generation key.
@@ -84,7 +94,7 @@ executable) and `npm run audio` with a sound generation key.
 The legs, elevations and lane widths in `src/world/corridor.ts` define the closed route.
 Scenery and signs follow the road in `src/world/layout.ts`, `src/world/downtown.ts` and
 `src/world/shore.ts`. The lakeside bridges, trusses, pylons and port structures are built in
-`src/render/shoreKit.ts`. Lighting and weather live in `src/render/atmosphere.ts`.
+`src/render/shoreKit.ts`. Weather advances in `src/sim/storm.ts` and lighting follows it in `src/render/atmosphere.ts`.
 
 Downtown and the three newest traffic vehicles are built in code, in `src/render/cityKit.ts` and
 `src/render/fleetKit.ts`. A model of the same name in one of the `.glb` kits replaces the built one. The second and
