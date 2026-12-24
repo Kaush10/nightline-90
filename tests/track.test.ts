@@ -1,0 +1,88 @@
+import { describe, expect, it } from 'vitest';
+import { CLOSURES, SECTIONS } from '../src/world/corridor';
+import { LaneSchedule } from '../src/world/lanes';
+import { makeFrame, makeSection, sectionAt, Track } from '../src/world/track';
+
+const track = new Track();
+
+describe('track', () => {
+  it('is a 15 to 17 km closed loop with no jump at the seam', () => {
+    expect(track.length).toBeGreaterThan(15000);
+    expect(track.length).toBeLessThan(17000);
+    const a = track.sample(track.length - 0.01, makeFrame()), b = track.sample(0.01, makeFrame());
+    expect(Math.hypot(a.px - b.px, a.py - b.py, a.pz - b.pz)).toBeLessThan(0.05);
+    expect(a.fx * b.fx + a.fy * b.fy + a.fz * b.fz).toBeGreaterThan(0.99999);
+  });
+
+  it('covers distance evenly, so s is a true arc length', () => {
+    const a = makeFrame(), b = makeFrame();
+    for (let s = 0; s < track.length; s += 97) {
+      track.sample(s, a);
+      track.sample(s + 2, b);
+      expect(Math.hypot(a.px - b.px, a.py - b.py, a.pz - b.pz)).toBeCloseTo(2, 1);
+    }
+  });
+
+  it('has continuous curvature, drivable radii and gentle grades', () => {
+    let previous = track.sample(-4, makeFrame()).kappa;
+    const f = makeFrame();
+    for (let s = 0; s < track.length; s += 4) {
+      track.sample(s, f);
+      expect(Math.abs(f.kappa - previous)).toBeLessThan(1.2e-4);
+      expect(Math.abs(f.kappa)).toBeLessThan(1 / 330);
+      expect(Math.abs(f.grade)).toBeLessThan(0.05);
+      previous = f.kappa;
+    }
+  });
+
+  it('keeps an orthonormal frame and banks into every real curve', () => {
+    const f = makeFrame();
+    for (let s = 0; s < track.length; s += 50) {
+      track.sample(s, f);
+      expect(f.fx * f.rx + f.fy * f.ry + f.fz * f.rz).toBeCloseTo(0, 3);
+      expect(f.rx * f.ux + f.ry * f.uy + f.rz * f.uz).toBeCloseTo(0, 3);
+      expect(Math.hypot(f.ux, f.uy, f.uz)).toBeCloseTo(1, 3);
+      if (Math.abs(f.kappa) > 1 / 900) expect(Math.sign(f.ry)).toBe(-Math.sign(f.kappa));
+    }
+  });
+
+  it('measures signed distance across the seam', () => {
+    expect(track.delta(track.length - 30, 20)).toBeCloseTo(50, 3);
+    expect(track.delta(20, track.length - 30)).toBeCloseTo(-50, 3);
+  });
+});
+
+describe('cross-section and lanes', () => {
+  it('changes width without steps', () => {
+    const a = makeSection(), b = makeSection();
+    for (let s = 0; s < track.length; s += 2) {
+      sectionAt(s, a);
+      sectionAt(track.wrap(s + 2), b);
+      expect(Math.abs(a.lanes - b.lanes)).toBeLessThan(0.05);
+      expect(Math.abs(a.median - b.median)).toBeLessThan(0.2);
+    }
+  });
+
+  it('starts sections inside the loop and in order', () => {
+    const starts = SECTIONS.map((k) => k.at);
+    expect(starts).toEqual([...starts].sort((x, y) => x - y));
+    expect(starts.at(-1)!).toBeLessThan(track.length);
+  });
+
+  it('counts down to a closure and reopens after it', () => {
+    const lanes = new LaneSchedule(track);
+    for (const { lane, from, to } of CLOSURES) {
+      expect(lanes.openAhead(lane, from - 200)).toBeGreaterThan(150);
+      expect(lanes.openAhead(lane, from - 200)).toBeLessThanOrEqual(200);
+      expect(lanes.openAhead(lane, (from + to) / 2)).toBe(0);
+      expect(lanes.openAhead(lane, to + 30)).toBeGreaterThan(100);
+    }
+  });
+
+  it('always leaves at least three open lanes', () => {
+    const lanes = new LaneSchedule(track);
+    for (let s = 0; s < track.length; s += 10) {
+      expect([0, 1, 2, 3, 4, 5].filter((l) => lanes.openAhead(l, s) > 0).length).toBeGreaterThanOrEqual(3);
+    }
+  });
+});

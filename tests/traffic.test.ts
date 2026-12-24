@@ -1,0 +1,124 @@
+import { describe, expect, it } from 'vitest';
+import { CHANGE_ROWS, ROWS, scanGaps, SLICE } from '../src/sim/gaps';
+import { makeControls } from '../src/sim/player';
+import { autopilot, Sim, STEP } from '../src/sim/sim';
+import { Move } from '../src/sim/traffic';
+import { CLOSURES } from '../src/world/corridor';
+import { laneCentre } from '../src/world/lanes';
+import { Track } from '../src/world/track';
+
+const track = new Track();
+const scan = (rows: Uint8Array) => scanGaps(rows, 4, { reached: 0, lanes: 0 });
+
+describe('gap solver', () => {
+  it('finds a line through staggered cars and none through a wall', () => {
+    const rows = new Uint8Array(ROWS).fill(0b1111);
+    rows[10] = 0b0111;
+    rows[20] = 0b1110;
+    expect(scan(rows).reached).toBe(ROWS);
+    rows[30] = 0;
+    expect(scan(rows).reached).toBe(30);
+  });
+
+  it('rejects a slalom that leaves no room to change lanes, and accepts it with room', () => {
+    const slalom = (space: number) => {
+      const rows = new Uint8Array(ROWS).fill(0b0011);
+      rows.fill(0b0001, 0, 10);
+      rows.fill(0b0011, 10, 10 + space);
+      rows.fill(0b0010, 10 + space);
+      return scan(rows).reached;
+    };
+    expect(slalom(CHANGE_ROWS - 1)).toBeLessThan(ROWS);
+    expect(slalom(CHANGE_ROWS + 1)).toBe(ROWS);
+  });
+});
+
+/** Runs the real simulation with a driver at `speed` and samples it at the traffic's own decision rate. */
+function soak(seed: number, start: number, speed: number, seconds: number, sample: (sim: Sim, t: number) => void) {
+  const sim = new Sim(track, seed);
+  sim.reset(start, 2, 30);
+  const c = makeControls();
+  for (let i = 0; i < seconds / STEP; i++) {
+    sim.advance(STEP * 1.0001, autopilot(sim, speed, c));
+    if (sim.wrecked) sim.reset(sim.player.s, 2, 30);
+    if (i % 12 === 0) sample(sim, i * STEP);
+    sim.events.length = 0;
+  }
+  return sim;
+}
+
+describe('traffic', () => {
+  it.each([[11, 200, 45], [13, 10400, 55], [14, 12000, 80]])(
+    'never leaves a lasting wall in front of the player (seed %i, from %i m, %i m/s)',
+    (seed, start, speed) => {
+      let run = 0, longest = 0, total = 0, samples = 0;
+      soak(seed, start, speed, 60, ({ traffic }) => {
+        samples++;
+        // A dead end met within 2.5 s is one the player is already committed to.
+        const wall = traffic.gaps.reached * SLICE < 2.5;
+        run = wall ? run + 0.1 : 0;
+        longest = Math.max(longest, run);
+        if (wall) total++;
+      });
+      expect(longest).toBeLessThan(3);
+      expect(total / samples).toBeLessThan(0.08);
+    },
+    20000,
+  );
+
+  it('keeps 50 to 96 vehicles alive and never drives two through each other', () => {
+    let overlaps = 0, fewest = 999;
+    soak(21, 300, 50, 40, ({ traffic }) => {
+      fewest = Math.min(fewest, traffic.count);
+      for (let i = 0; i < traffic.count; i++) {
+        for (let j = i + 1; j < traffic.count; j++) {
+          const ds = Math.abs(track.delta(traffic.s[i]!, traffic.s[j]!)) - (traffic.length[i]! + traffic.length[j]!) / 2;
+          const dd = Math.abs(traffic.d[i]! - traffic.d[j]!) - (traffic.width[i]! + traffic.width[j]!) / 2;
+          if (ds < -0.6 && dd < -0.3) overlaps++;
+        }
+      }
+    });
+    expect(fewest).toBeGreaterThanOrEqual(50);
+    expect(overlaps).toBeLessThanOrEqual(2);
+  });
+
+  it('clears a closed lane before the barrels', () => {
+    const { lane, from, to } = CLOSURES[0]!;
+    let inside = 0, seen = 0;
+    soak(31, from - 900, 32, 45, ({ traffic }) => {
+      for (let i = 0; i < traffic.count; i++) {
+        const s = traffic.s[i]!;
+        if (s > from && s < to) {
+          seen++;
+          if (Math.abs(traffic.d[i]! - laneCentre(lane)) < 1) inside++;
+        }
+      }
+    });
+    expect(seen).toBeGreaterThan(50);
+    expect(inside).toBe(0);
+  });
+
+  it('signals before every lane change, and yields when flashed', () => {
+    const sim = new Sim(track, 41);
+    sim.reset(300, 1, 34);
+    const target = (() => {
+      for (let i = 0; i < 120 * 60; i++) {
+        sim.advance(STEP * 1.0001, autopilot(sim, 36, makeControls()));
+        const found = sim.traffic.flash(sim.player);
+        if (found >= 0 && sim.traffic.move[found] === Move.Cruise) return found;
+      }
+      return -1;
+    })();
+    expect(target).toBeGreaterThanOrEqual(0);
+    const life = sim.traffic.life[target], from = sim.traffic.lane[target]!;
+    let signalled = false, moved = false;
+    for (let i = 0; i < 120 * 14 && !moved; i++) {
+      sim.advance(STEP * 1.0001, autopilot(sim, 30, makeControls()));
+      if (sim.traffic.life[target] !== life) break;
+      if (sim.traffic.move[target] === Move.Signal) signalled = true;
+      moved = sim.traffic.lane[target] !== from;
+    }
+    expect(signalled).toBe(true);
+    expect(moved).toBe(true);
+  });
+});

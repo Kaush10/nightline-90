@@ -1,0 +1,135 @@
+import { describe, expect, it } from 'vitest';
+import { makeControls, MPH, Player } from '../src/sim/player';
+import { Sim, STEP } from '../src/sim/sim';
+import { LANE } from '../src/world/corridor';
+import { laneCentre } from '../src/world/lanes';
+import { Track } from '../src/world/track';
+
+const track = new Track();
+const START = 250;
+
+function drive(seconds: number, v: number, set: (c: ReturnType<typeof makeControls>, t: number, p: Player) => void) {
+  const p = new Player(track);
+  p.reset(START, laneCentre(2), v);
+  const c = makeControls();
+  for (let t = 0; t < seconds; t += STEP) {
+    set(c, t, p);
+    p.step(STEP, c);
+  }
+  return p;
+}
+
+/** Holds the lane so that straight-line figures are not cut short by a wall. */
+const hold = (c: { steer: number }, p: Player) => {
+  c.steer = (laneCentre(2) - p.d) * 0.3 - p.lateral * 0.2;
+};
+
+describe('player car', () => {
+  it('reaches 60 MPH in 2.5 to 4 seconds and tops out above 195 MPH without boost', () => {
+    let sixty = 0;
+    const p = drive(40, 0, (c, t, car) => {
+      c.throttle = 1;
+      hold(c, car);
+      if (!sixty && car.v * MPH >= 60) sixty = t;
+    });
+    expect(sixty).toBeGreaterThan(2.5);
+    expect(sixty).toBeLessThan(4);
+    expect(p.v * MPH).toBeGreaterThan(195);
+    expect(p.v * MPH).toBeLessThan(215);
+  });
+
+  it('goes past 220 MPH on overdrive, which then runs dry', () => {
+    const p = drive(5.4, 90, (c, _, car) => {
+      c.throttle = 1;
+      c.boost = true;
+      hold(c, car);
+    });
+    expect(p.v * MPH).toBeGreaterThan(215);
+    expect(p.boost).toBeLessThan(0.05);
+  });
+
+  it('changes lanes in about a second at 180 MPH and settles straight', () => {
+    let crossed = 0;
+    const p = drive(3, 80, (c, t, car) => {
+      c.throttle = 0.8;
+      c.steer = t < 0.42 ? 1 : t < 0.8 ? -1 : 0;
+      if (!crossed && car.d > laneCentre(3) - 0.6) crossed = t;
+    });
+    expect(crossed).toBeGreaterThan(0.4);
+    expect(crossed).toBeLessThan(1.4);
+    expect(Math.abs(p.psi)).toBeLessThan(0.02);
+    expect(p.contact.side).toBe(0);
+  });
+
+  it('pitches forward under braking and stops from 100 MPH within 90 m', () => {
+    let pitch = 0;
+    const p = drive(6, 100 / MPH, (c, _, car) => {
+      c.brake = 1;
+      pitch = Math.min(pitch, car.pitch);
+    });
+    expect(p.v).toBe(0);
+    expect(track.delta(START, p.s)).toBeLessThan(90);
+    expect(pitch).toBeLessThan(-0.02);
+  });
+
+  it('scrapes along a wall at a shallow angle but reports a wreck when driven into it hard', () => {
+    let scraped = false, wrecked = false;
+    drive(6, 60, (c, t, car) => {
+      c.steer = t > 1 ? 0.3 : 0;
+      scraped ||= car.contact.side === 1;
+    });
+    drive(4, 80, (c, _, car) => {
+      c.steer = 1;
+      wrecked ||= car.wallWreck;
+    });
+    expect(scraped).toBe(true);
+    expect(wrecked).toBe(true);
+  });
+});
+
+describe('fixed-step simulation', () => {
+  it('gives the same result at 30, 60 and 144 frames per second', () => {
+    const run = (fps: number) => {
+      const sim = new Sim(track);
+      sim.reset(START, 2, 40);
+      const c = { ...makeControls(), throttle: 0.6 };
+      for (let i = 0; i < fps * 3; i++) sim.advance(1 / fps, c);
+      return sim;
+    };
+    const [a, b, c] = [run(30), run(60), run(144)];
+    for (const other of [b, c]) {
+      expect(track.delta(a.player.s, other.player.s)).toBeCloseTo(0, 0);
+      expect(other.traffic.count).toBe(a.traffic.count);
+    }
+  });
+
+  it('interpolates the drawn pose between steps', () => {
+    const sim = new Sim(track);
+    sim.reset(START, 2, 60);
+    let last = sim.pose.s;
+    const moves: number[] = [];
+    for (let i = 0; i < 60; i++) {
+      sim.advance(1 / 144, makeControls());
+      moves.push(track.delta(last, sim.pose.s));
+      last = sim.pose.s;
+    }
+    const steady = moves.slice(2);
+    expect(Math.max(...steady) - Math.min(...steady)).toBeLessThan(0.02);
+  });
+
+  it('ends the run when the player drives into slow traffic, and a reset starts clean', () => {
+    const sim = new Sim(track);
+    sim.reset(START, 2, 80);
+    const c = { ...makeControls(), throttle: 1 };
+    for (let i = 0; i < 120 * 40 && !sim.wrecked; i++) {
+      c.steer = (LANE * 2.5 - sim.player.d) * 0.3 - sim.player.lateral * 0.2;
+      sim.advance(STEP, c);
+    }
+    expect(sim.wrecked).toBe(true);
+    expect(sim.events.some((e) => e.kind === 'wreck')).toBe(true);
+    sim.reset(START, 2, 30);
+    expect(sim.wrecked).toBe(false);
+    expect(sim.scoring.score).toBe(0);
+    expect(sim.player.v).toBe(30);
+  });
+});

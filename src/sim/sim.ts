@@ -1,0 +1,289 @@
+import { LANE } from '../world/corridor';
+import { HAZARDS } from '../world/hazards';
+import { LaneSchedule, laneCentre, laneAt, MAX_LANES } from '../world/lanes';
+import type { Track } from '../world/track';
+import { FLEET, PLAYER_LENGTH, PLAYER_WIDTH } from './fleet';
+import { type Controls, Player } from './player';
+import { type ScoreEvent, Scoring } from './scoring';
+import { MAX_TRAFFIC, Oncoming, Traffic } from './traffic';
+
+export const STEP = 1 / 120;
+const MAX_CATCH_UP = 0.1;
+/** Closing speed above which hitting a vehicle ends the run. */
+const HIT_WRECK = 11;
+
+export type SimEvent =
+  | ScoreEvent
+  | { readonly kind: 'pass'; readonly side: -1 | 1; readonly clearance: number; readonly closing: number; readonly heavy: boolean }
+  | { readonly kind: 'bump'; readonly force: number; readonly side: -1 | 0 | 1 }
+  | { readonly kind: 'barrel'; readonly index: number }
+  | { readonly kind: 'flash'; readonly target: number }
+  | { readonly kind: 'wreck'; readonly speed: number };
+
+/** Player pose for one rendered frame, between two fixed steps. */
+export interface Pose {
+  s: number; d: number; psi: number; pitch: number; roll: number; heave: number; v: number; steer: number;
+}
+
+const POSE_KEYS = ['d', 'psi', 'pitch', 'roll', 'heave', 'v', 'steer'] as const;
+
+/** Owns every moving thing and advances it in fixed 1/120 s steps, independent of the display rate. */
+export class Sim {
+  readonly lanes: LaneSchedule;
+  readonly player: Player;
+  readonly traffic: Traffic;
+  readonly oncoming: Oncoming;
+  readonly scoring = new Scoring();
+  readonly events: SimEvent[] = [];
+  readonly pose: Pose = { s: 0, d: 0, psi: 0, pitch: 0, roll: 0, heave: 0, v: 0, steer: 0 };
+  /** Fraction of a step between the last two states, for drawing. */
+  alpha = 0;
+  time = 0;
+  wrecked = false;
+  /** Yaw rate and sideways speed of the spin after a wreck. */
+  private spin = 0;
+  private readonly before: Pose = { ...this.pose };
+  private accumulator = 0;
+  private readonly wasAhead = new Uint8Array(MAX_TRAFFIC);
+  private readonly lives = new Uint32Array(MAX_TRAFFIC);
+  private readonly hitBarrels = new Set<number>();
+  private nextHazard = 0;
+
+  constructor(readonly track: Track, seed = 90) {
+    this.lanes = new LaneSchedule(track);
+    this.player = new Player(track);
+    this.traffic = new Traffic(track, this.lanes, seed);
+    this.oncoming = new Oncoming(track, seed + 1);
+  }
+
+  reset(s: number, lane: number, v: number): void {
+    this.player.reset(s, laneCentre(lane), v);
+    this.scoring.reset();
+    this.events.length = 0;
+    this.hitBarrels.clear();
+    this.wrecked = false;
+    this.spin = 0;
+    this.accumulator = 0;
+    this.traffic.reset(this.player);
+    this.oncoming.reset(s);
+    this.lives.set(this.traffic.life);
+    this.markAhead();
+    this.nextHazard = Math.max(0, HAZARDS.findIndex((h) => h.s > s - 20));
+    this.remember();
+    this.blend();
+  }
+
+  /** Start scoring from zero without touching the car or the traffic, for the title-to-drive handover. */
+  beginRun(): void {
+    this.scoring.reset();
+    this.player.damage = 0;
+    this.player.boost = 1;
+  }
+
+  advance(elapsed: number, controls: Controls): void {
+    this.accumulator += Math.min(elapsed, MAX_CATCH_UP);
+    while (this.accumulator >= STEP) {
+      this.accumulator -= STEP;
+      this.remember();
+      this.step(controls);
+    }
+    this.alpha = this.accumulator / STEP;
+    this.blend();
+  }
+
+  flash(): void {
+    this.events.push({ kind: 'flash', target: this.traffic.flash(this.player) });
+  }
+
+  isBarrelHit(index: number): boolean {
+    return this.hitBarrels.has(index);
+  }
+
+  private remember(): void {
+    this.before.s = this.player.s;
+    for (const k of POSE_KEYS) this.before[k] = this.player[k];
+  }
+
+  private blend(): void {
+    const { pose, before, player, alpha } = this;
+    pose.s = this.track.wrap(before.s + this.track.delta(before.s, player.s) * alpha);
+    for (const k of POSE_KEYS) pose[k] = before[k] + (player[k] - before[k]) * alpha;
+  }
+
+  private step(controls: Controls): void {
+    const { player, traffic, scoring } = this;
+    this.time += STEP;
+    if (this.wrecked) this.tumble();
+    else {
+      player.draft = scoring.draft;
+      player.step(STEP, controls);
+      if (player.wallWreck || player.damage >= 1) this.wreck();
+      else if (player.contact.side !== 0) scoring.breakCombo();
+    }
+    traffic.step(STEP, player);
+    this.oncoming.step(STEP, player.s);
+    if (this.wrecked) return;
+    const tucked = this.meetTraffic();
+    this.meetHazards();
+    scoring.step(STEP, player.v, tucked);
+    for (const e of scoring.events) {
+      if (e.kind !== 'tier') player.boost = Math.min(1, player.boost + (e.kind === 'needle' ? 0.2 : 0.09));
+      this.events.push(e);
+    }
+    scoring.events.length = 0;
+  }
+
+  private wreck(): void {
+    if (this.wrecked) return;
+    this.wrecked = true;
+    this.spin = (this.player.psi + this.player.slip * 0.05 >= 0 ? 1 : -1) * (1.6 + Math.min(3.4, this.player.v * 0.035));
+    this.events.push({ kind: 'wreck', speed: this.player.v });
+  }
+
+  /** Spin down to a stop, bouncing between the walls. */
+  private tumble(): void {
+    const p = this.player;
+    const drop = 11 * STEP;
+    p.psi += this.spin * STEP;
+    this.spin *= 1 - 0.75 * STEP;
+    p.v = Math.max(0, p.v - drop);
+    p.s = this.track.wrap(p.s + p.v * STEP);
+    const lanes = 5 * LANE;
+    p.d += p.slip * STEP;
+    p.slip *= 1 - 0.8 * STEP;
+    if (p.d < -1.2 || p.d > lanes + 1.2) p.slip = -p.slip * 0.5;
+    p.d = Math.max(-1.2, Math.min(lanes + 1.2, p.d));
+    p.roll = Math.sin(this.time * 9) * 0.05 * Math.min(1, p.v / 30);
+    p.throttle = 0;
+    p.braking = 1;
+    p.boosting = false;
+    p.slide = Math.min(1, p.v / 12);
+    p.rpm += (0.14 - p.rpm) * STEP * 3;
+  }
+
+  private markAhead(): void {
+    const { traffic, player } = this;
+    for (let i = 0; i < traffic.count; i++) this.wasAhead[i] = this.track.delta(player.s, traffic.s[i]!) > 0 ? 1 : 0;
+  }
+
+  /** Collisions, passes and drafting against every vehicle. Returns true while tucked into a slipstream. */
+  private meetTraffic(): boolean {
+    const { traffic, player, scoring } = this;
+    let tucked = false;
+    for (let i = 0; i < traffic.count; i++) {
+      const rel = this.track.delta(player.s, traffic.s[i]!);
+      const ahead = rel > 0 ? 1 : 0;
+      if (this.lives[i] !== traffic.life[i]) {
+        this.lives[i] = traffic.life[i]!;
+        this.wasAhead[i] = ahead;
+        continue;
+      }
+      if (rel > 60 || rel < -30) {
+        this.wasAhead[i] = ahead;
+        continue;
+      }
+      const across = traffic.d[i]! - player.d;
+      const side = across < 0 ? -1 : 1;
+      const bodiesD = (traffic.width[i]! + PLAYER_WIDTH) / 2, bodiesS = (traffic.length[i]! + PLAYER_LENGTH) / 2;
+      const clearance = Math.abs(across) - bodiesD;
+      const closing = player.v - traffic.v[i]!;
+      const heavy = FLEET[traffic.kind[i]!]!.heavy;
+      if (ahead !== this.wasAhead[i]) {
+        this.wasAhead[i] = ahead;
+        if (clearance < 5) this.events.push({ kind: 'pass', side, clearance, closing, heavy });
+        if (!ahead) scoring.pass(clearance, closing, side, heavy);
+      }
+      const gapS = rel - bodiesS;
+      if (gapS > 2 && gapS < 26 && Math.abs(across) < 1.1 && player.v > 38) tucked = true;
+      if (clearance < 0 && Math.abs(rel) < bodiesS) this.collide(i, side, -clearance, bodiesS - Math.abs(rel), closing);
+      if (this.wrecked) return false;
+    }
+    return tucked;
+  }
+
+  private collide(i: number, side: -1 | 1, overlapD: number, overlapS: number, closing: number): void {
+    const { traffic, player, scoring } = this;
+    scoring.breakCombo();
+    if (overlapD < 0.55 && overlapD < overlapS) {
+      const into = Math.max(0.5, player.lateral * side);
+      player.d -= side * overlapD;
+      player.slip = -side * into * 0.5;
+      player.psi *= 0.4;
+      player.v -= Math.min(4, Math.abs(closing) * 0.08);
+      player.damage += 0.1 + into * 0.03;
+      traffic.d[i]! += side * 0.12;
+      this.events.push({ kind: 'bump', force: Math.min(1, into / 6 + 0.25), side });
+    } else if (Math.abs(closing) > HIT_WRECK) {
+      traffic.v[i]! += closing * 0.35;
+      this.wreck();
+    } else {
+      const ahead = this.track.delta(player.s, traffic.s[i]!) > 0;
+      player.v = Math.max(0, traffic.v[i]! + (ahead ? -2 : 2));
+      player.s = this.track.wrap(player.s + (ahead ? -overlapS : overlapS));
+      player.damage += 0.14;
+      this.events.push({ kind: 'bump', force: 0.6, side: 0 });
+    }
+  }
+
+  private meetHazards(): void {
+    const { player } = this;
+    const n = HAZARDS.length;
+    for (let k = 0; k < n; k++) {
+      const index = (this.nextHazard + k) % n;
+      const h = HAZARDS[index]!;
+      const rel = this.track.delta(player.s, h.s);
+      if (rel < -12) {
+        this.nextHazard = (index + 1) % n;
+        continue;
+      }
+      if (rel > 12) return;
+      const hit = Math.abs(rel) < h.halfLength + PLAYER_LENGTH / 2 && Math.abs(player.d - h.d) < h.halfWidth + PLAYER_WIDTH / 2;
+      if (!hit || this.hitBarrels.has(index)) continue;
+      if (h.kind === 'truck') return this.wreck();
+      this.hitBarrels.add(index);
+      player.v *= 0.95;
+      player.damage += 0.06;
+      this.scoring.breakCombo();
+      this.events.push({ kind: 'barrel', index });
+    }
+  }
+}
+
+/** Lane-keeping driver for the title screen and soak runs: takes the clearest lane it can reach. */
+export function autopilot(sim: Sim, speed: number, out: Controls): Controls {
+  const { player, traffic, track, lanes } = sim;
+  const here = laneAt(player.d);
+  let best = here, bestRoom = -Infinity, bestPace = 0;
+  for (let lane = 0; lane < MAX_LANES; lane++) {
+    const open = lanes.openAhead(lane, player.s);
+    if (open === 0 && lane !== here) continue;
+    // Pace is the speed that still allows slowing down for whatever ends this lane's clear stretch.
+    let room = Math.min(280, open - 30), pace = open > 300 ? speed : Math.max(0, open - 30) * 0.4;
+    const step = Math.sign(lane - here);
+    for (let i = 0; i < traffic.count; i++) {
+      const rel = track.delta(player.s, traffic.s[i]!);
+      if (rel < -40 || rel > 320) continue;
+      const reach = (traffic.length[i]! + PLAYER_LENGTH) / 2;
+      const inLane = Math.abs(traffic.d[i]! - laneCentre(lane)) < 2.7;
+      if (inLane && rel > 0) {
+        room = Math.min(room, rel - reach);
+        pace = Math.min(pace, traffic.v[i]! + Math.max(-8, rel - reach - 14) * 0.42);
+      }
+      const crossing = step !== 0 && (traffic.d[i]! - laneCentre(here)) * step > 1 && (laneCentre(lane) - traffic.d[i]!) * step > -2.7;
+      if (crossing && Math.abs(rel) < reach + 10) room = -Infinity;
+    }
+    room -= Math.abs(lane - here) * 14;
+    if (room > bestRoom) {
+      bestRoom = room;
+      best = lane;
+      bestPace = pace;
+    }
+  }
+  const error = laneCentre(best) - player.d;
+  out.steer = Math.max(-1, Math.min(1, error * 0.34 - player.lateral * 0.24));
+  const goal = Math.max(0, Math.min(speed, bestPace));
+  out.throttle = player.v < goal ? Math.min(1, (goal - player.v) * 0.5) : 0;
+  out.brake = player.v > goal + 1 ? Math.min(1, (player.v - goal) * 0.16) : 0;
+  out.boost = out.stabilise = false;
+  return out;
+}

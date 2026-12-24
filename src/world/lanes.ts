@@ -1,0 +1,41 @@
+import { CLOSURES, LANE } from './corridor';
+import { makeSection, sectionAt, type Track } from './track';
+
+const CELL = 10;
+export const MAX_LANES = 6;
+const FAR = 4000;
+
+/** Which lanes can be driven where. Traffic, spawning, the gap solver and the lane signals all read this. */
+export class LaneSchedule {
+  /** open[lane * cells + cell] is the distance from that cell to the end of the open lane, 0 where it is shut. */
+  private readonly open: Float32Array;
+  private readonly cells: number;
+
+  constructor(private readonly track: Track) {
+    this.cells = Math.ceil(track.length / CELL);
+    this.open = new Float32Array(this.cells * MAX_LANES);
+    const section = makeSection();
+    for (let lane = 0; lane < MAX_LANES; lane++) {
+      const shut = Array.from({ length: this.cells }, (_, c) => {
+        const s = c * CELL;
+        return sectionAt(s, section).lanes < lane + 0.97
+          || CLOSURES.some((k) => k.lane === lane && s >= k.from - CELL && s <= k.to);
+      });
+      let run = shut.includes(true) ? 0 : FAR;
+      for (let c = this.cells * 2 - 1; c >= 0; c--) {
+        const cell = c % this.cells;
+        run = shut[cell] ? 0 : Math.min(FAR, run + CELL);
+        this.open[lane * this.cells + cell] = run;
+      }
+    }
+  }
+
+  /** Metres of open lane ahead of s. Zero when the lane is shut or does not exist there. */
+  openAhead(lane: number, s: number): number {
+    if (lane < 0 || lane >= MAX_LANES) return 0;
+    return this.open[lane * this.cells + (Math.floor(this.track.wrap(s) / CELL) % this.cells)]!;
+  }
+}
+
+export const laneCentre = (lane: number) => (lane + 0.5) * LANE;
+export const laneAt = (d: number) => Math.max(0, Math.min(MAX_LANES - 1, Math.floor(d / LANE)));

@@ -1,0 +1,204 @@
+import { LANE } from '../world/corridor';
+import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
+import { PLAYER_WIDTH } from './fleet';
+
+/** Everything the driver can ask for, already merged from keyboard, gamepad and touch. */
+export interface Controls {
+  /** -1 left to 1 right */
+  steer: number;
+  throttle: number;
+  brake: number;
+  boost: boolean;
+  stabilise: boolean;
+}
+
+export const makeControls = (): Controls => ({ steer: 0, throttle: 0, brake: 0, boost: false, stabilise: false });
+
+const G = 9.81;
+const WHEELBASE = 2.78;
+const POWER = 520;
+const TRACTION = 9.5;
+const DRAG = 6.7e-4;
+const BOOST_ACCEL = 3.4;
+const BRAKING = 12.5;
+const HALF_WIDTH = PLAYER_WIDTH / 2;
+/** Wall contact faster than this sideways ends the run. */
+const WALL_WRECK = 9.5;
+
+/** Top speed of each gear in m/s. */
+const GEARS = [17, 29, 42, 56, 71, 88, 118] as const;
+
+export const MPH = 2.236936;
+
+export interface Contact {
+  /** Sideways speed into the wall, m/s. 0 when not touching. */
+  wall: number;
+  side: -1 | 0 | 1;
+}
+
+/** The hero car in road coordinates: a slip-angle bicycle model with body springs. */
+export class Player {
+  s = 0;
+  d = 0;
+  /** Heading relative to the road, radians, positive to the right. */
+  psi = 0;
+  /** Forward speed along the car, m/s. */
+  v = 0;
+  /** Sideways slip of the body, m/s, positive to the right. */
+  slip = 0;
+  yawRate = 0;
+  steer = 0;
+  pitch = 0;
+  roll = 0;
+  heave = 0;
+  rpm = 0.2;
+  gear = 1;
+  boost = 1;
+  boosting = false;
+  throttle = 0;
+  braking = 0;
+  /** 0 to 1, how hard the tyres are being pushed past their grip. */
+  slide = 0;
+  /** Felt lateral and longitudinal acceleration, m/s2. */
+  ay = 0;
+  ax = 0;
+  damage = 0;
+  /** Extra acceleration from drafting, set by the scoring engine's slipstream. */
+  draft = 0;
+  readonly contact: Contact = { wall: 0, side: 0 };
+
+  private pitchV = 0;
+  private rollV = 0;
+  private heaveV = 0;
+  private shiftT = 0;
+  private readonly frame = makeFrame();
+  private readonly section = makeSection();
+
+  constructor(private readonly track: Track) {}
+
+  reset(s: number, d: number, v: number): void {
+    this.s = s;
+    this.d = d;
+    this.v = v;
+    this.psi = this.slip = this.yawRate = this.steer = this.pitch = this.roll = this.heave = 0;
+    this.pitchV = this.rollV = this.heaveV = this.shiftT = this.slide = this.ay = this.ax = 0;
+    this.damage = this.draft = this.throttle = this.braking = 0;
+    this.boost = 1;
+    this.boosting = false;
+    this.gear = 1 + GEARS.findIndex((top) => v < top * 0.92);
+    this.contact.wall = 0;
+    this.contact.side = 0;
+  }
+
+  /** Sideways speed over the ground, m/s, positive to the right. */
+  get lateral(): number {
+    return this.v * Math.sin(this.psi) + this.slip * Math.cos(this.psi);
+  }
+
+  step(dt: number, input: Controls): void {
+    const road = this.track.sample(this.s, this.frame);
+    const cross = sectionAt(this.s, this.section);
+    const v = this.v;
+
+    const quick = Math.sign(input.steer) !== Math.sign(this.steer) || Math.abs(input.steer) < Math.abs(this.steer);
+    this.steer += clamp(input.steer - this.steer, -dt * (quick ? 10 : 7), dt * (quick ? 10 : 7));
+
+    const right = cross.lanes * LANE;
+    const onShoulder = this.d < 0.4 || this.d > right - 0.4;
+    // Standing water at speed and on the shoulders lets the tyres float.
+    const grip = (16.2 - 2.6 * ramp(v, 62, 104)) * (onShoulder ? 0.86 : 1);
+
+    // Steering lock shrinks with speed so full lock always asks for about the same cornering force.
+    const lock = Math.min(0.5, (WHEELBASE * 14.5) / Math.max(v * v, 1));
+    const along = v * Math.cos(this.psi) - this.slip * Math.sin(this.psi);
+    const ds = along / (1 - road.kappa * this.d);
+    const hands = 1 - Math.min(1, Math.abs(input.steer) * 1.6);
+    const settle = (input.stabilise ? 4.2 : 1.5) * Math.max(hands, input.stabilise ? 1 : 0);
+    const wanted = (v * lock * shape(this.steer)) / WHEELBASE + road.kappa * ds * 0.93 - this.psi * settle;
+    this.yawRate += (wanted - this.yawRate) * Math.min(1, dt * (v > 60 ? 16 : 19));
+
+    const stiffness = (input.stabilise ? 10 : 7.2) * this.slip;
+    const side = -grip * Math.tanh(stiffness / grip);
+    this.slide = Math.max(this.slide - dt * 3, ramp(Math.abs(stiffness), grip * 0.85, grip * 1.6));
+    const gravity = G * Math.sin(road.bank);
+    this.slip += (side - v * this.yawRate + gravity) * dt;
+    this.psi += (this.yawRate - road.kappa * ds) * dt;
+    this.ay = side;
+
+    this.throttle = input.throttle;
+    this.braking = Math.max(input.brake, input.stabilise ? 0.35 : 0);
+    this.boosting = input.boost && this.boost > 0 && input.throttle > 0.1;
+    this.boost = this.boosting ? Math.max(0, this.boost - dt / 5.5) : Math.min(1, this.boost + dt / 26);
+    this.shiftT = Math.max(0, this.shiftT - dt);
+
+    let a = -DRAG * v * v - 0.35 - G * road.grade;
+    if (this.shiftT === 0) a += input.throttle * Math.min(TRACTION, POWER / Math.max(v, 8));
+    if (input.throttle < 0.05) a -= 0.9;
+    if (this.boosting) a += BOOST_ACCEL;
+    a += this.draft * 1.6 - this.braking * Math.min(1, v / 4) * BRAKING - this.slide * 1.8;
+    if (onShoulder) a -= Math.min(v * 0.02, 1.3);
+    this.ax = a;
+    this.v = Math.max(0, v + a * dt);
+
+    this.s = this.track.wrap(this.s + ds * dt);
+    this.d += this.lateral * dt;
+    this.touchWalls(dt, -cross.shoulderL + HALF_WIDTH + 0.12, right + cross.shoulderR - HALF_WIDTH - 0.12);
+
+    this.shiftGears(dt);
+    this.moveBody(dt);
+  }
+
+  /** True when the wall contact this step was hard enough to end the run. */
+  get wallWreck(): boolean {
+    return this.contact.wall > WALL_WRECK;
+  }
+
+  private touchWalls(dt: number, min: number, max: number): void {
+    const { contact } = this;
+    const side = this.d < min ? -1 : this.d > max ? 1 : 0;
+    contact.side = side;
+    contact.wall = 0;
+    if (side === 0) return;
+    const into = this.lateral * side;
+    this.d = side < 0 ? min : max;
+    contact.wall = Math.max(into, 0.3);
+    if (into > 0) {
+      this.psi *= 0.2;
+      this.slip = -side * into * 0.28;
+      this.yawRate *= 0.3;
+      this.v -= Math.min(into * 0.55, this.v * 0.2);
+      this.damage += into * 0.018;
+    }
+    this.v = Math.max(0, this.v - 7 * dt);
+    this.damage += dt * 0.09;
+  }
+
+  private shiftGears(dt: number): void {
+    const top = GEARS[this.gear - 1]!;
+    if (this.v > top * 0.97 && this.gear < GEARS.length) {
+      this.gear++;
+      this.shiftT = 0.06;
+    } else if (this.gear > 1 && this.v < GEARS[this.gear - 2]! * 0.8) this.gear--;
+    const goal = Math.max(0.16, Math.min(1.02, this.v / GEARS[this.gear - 1]!)) + (this.boosting ? 0.03 : 0);
+    this.rpm += (goal - this.rpm) * Math.min(1, dt * 14);
+  }
+
+  /** Critically-ish damped springs carry the weight transfer the camera and the body show. */
+  private moveBody(dt: number): void {
+    const pitchGoal = clamp(this.ax, -13, 10) * 0.0034;
+    this.pitchV += ((pitchGoal - this.pitch) * 85 - this.pitchV * 11) * dt;
+    this.pitch += this.pitchV * dt;
+    const rollGoal = clamp(this.ay, -17, 17) * -0.0036;
+    this.rollV += ((rollGoal - this.roll) * 70 - this.rollV * 11.5) * dt;
+    this.roll += this.rollV * dt;
+    // Slab joints every 6 m come up through the suspension.
+    const joint = Math.max(0, Math.sin((this.s * Math.PI * 2) / 6) - 0.96) * 25;
+    this.heaveV += (-this.heave * 900 - this.heaveV * 26 + joint * Math.min(this.v, 60) * 0.028) * dt;
+    this.heave += this.heaveV * dt;
+  }
+}
+
+const clamp = (x: number, lo: number, hi: number) => (x < lo ? lo : x > hi ? hi : x);
+const ramp = (x: number, lo: number, hi: number) => clamp((x - lo) / (hi - lo), 0, 1);
+/** Softer around centre, full authority at the stops. */
+const shape = (x: number) => x * (0.62 + 0.38 * Math.abs(x));

@@ -1,0 +1,120 @@
+import { MPH } from './player';
+
+/** Speed tiers multiply everything that scores. */
+export const TIERS = [
+  { mph: 0, factor: 1, name: '' },
+  { mph: 120, factor: 1.5, name: 'Fast lane' },
+  { mph: 150, factor: 2, name: 'Express' },
+  { mph: 180, factor: 3, name: 'Redline' },
+  { mph: 205, factor: 4, name: 'Nightline' },
+] as const;
+
+export type NearGrade = 'near' | 'close' | 'razor';
+export type ScoreEvent =
+  | { readonly kind: 'near-miss'; readonly grade: NearGrade; readonly side: -1 | 1; readonly points: number; readonly heavy: boolean }
+  | { readonly kind: 'needle'; readonly points: number }
+  | { readonly kind: 'slipstream'; readonly points: number }
+  | { readonly kind: 'tier'; readonly tier: number };
+
+const COMBO_TIME = 4.5;
+const NEEDLE_WINDOW = 0.55;
+const MIN_CLOSING = 6;
+const GRADES: readonly { readonly grade: NearGrade; readonly under: number; readonly points: number }[] = [
+  { grade: 'razor', under: 0.5, points: 400 },
+  { grade: 'close', under: 0.95, points: 200 },
+  { grade: 'near', under: 1.5, points: 100 },
+];
+
+/** Score, combo and slipstream for one run. Fed by passes, drained through `events`. */
+export class Scoring {
+  score = 0;
+  distance = 0;
+  topSpeed = 0;
+  combo = 0;
+  bestCombo = 0;
+  comboT = 0;
+  nearMisses = 0;
+  tier = 0;
+  /** 0 to 1 while tucked in behind another vehicle. */
+  draft = 0;
+  readonly events: ScoreEvent[] = [];
+  private lastSide: -1 | 0 | 1 = 0;
+  private sinceLast = 99;
+  private draftHeld = 0;
+
+  reset(): void {
+    this.score = this.distance = this.topSpeed = this.combo = this.bestCombo = this.comboT = 0;
+    this.nearMisses = this.tier = this.draft = this.draftHeld = 0;
+    this.lastSide = 0;
+    this.sinceLast = 99;
+    this.events.length = 0;
+  }
+
+  /** 1, then one step up for every three links in the chain, up to 8. */
+  get multiplier(): number {
+    return Math.min(8, 1 + Math.floor(this.combo / 3));
+  }
+
+  step(dt: number, speed: number, tucked: boolean): void {
+    this.distance += speed * dt;
+    this.topSpeed = Math.max(this.topSpeed, speed);
+    this.sinceLast += dt;
+    this.score += speed * dt * 0.5 * TIERS[this.tier]!.factor * this.multiplier;
+
+    const mph = speed * MPH;
+    let tier = this.tier;
+    while (tier + 1 < TIERS.length && mph >= TIERS[tier + 1]!.mph) tier++;
+    while (tier > 0 && mph < TIERS[tier]!.mph - 6) tier--;
+    if (tier > this.tier) this.events.push({ kind: 'tier', tier });
+    this.tier = tier;
+
+    if (this.combo > 0) {
+      this.comboT -= dt;
+      if (this.comboT <= 0) this.breakCombo();
+    }
+
+    this.draft += ((tucked ? 1 : 0) - this.draft) * Math.min(1, dt * (tucked ? 1.4 : 4));
+    if (tucked) this.draftHeld += dt;
+    else {
+      if (this.draftHeld > 1) {
+        const points = this.award(120 * Math.min(4, this.draftHeld));
+        this.events.push({ kind: 'slipstream', points });
+      }
+      this.draftHeld = 0;
+    }
+  }
+
+  /**
+   * The player drew level with a vehicle. `clearance` is the air between the bodies in metres,
+   * `closing` the speed difference in m/s and `side` where the other vehicle was.
+   */
+  pass(clearance: number, closing: number, side: -1 | 1, heavy: boolean): void {
+    if (closing < MIN_CLOSING || clearance < 0) return;
+    const found = GRADES.find((g) => clearance < g.under);
+    if (!found) return;
+    this.nearMisses++;
+    const points = this.award(found.points * (heavy ? 1.5 : 1));
+    this.events.push({ kind: 'near-miss', grade: found.grade, side, points, heavy });
+    if (this.lastSide === -side && this.sinceLast < NEEDLE_WINDOW) {
+      this.events.push({ kind: 'needle', points: this.award(600) });
+      this.lastSide = 0;
+      return;
+    }
+    this.lastSide = side;
+    this.sinceLast = 0;
+  }
+
+  breakCombo(): void {
+    this.combo = 0;
+    this.comboT = 0;
+  }
+
+  private award(base: number): number {
+    this.combo++;
+    this.bestCombo = Math.max(this.bestCombo, this.combo);
+    this.comboT = COMBO_TIME;
+    const points = Math.round((base * TIERS[this.tier]!.factor * this.multiplier) / 10) * 10;
+    this.score += points;
+    return points;
+  }
+}
