@@ -73,7 +73,8 @@ export class Mixer {
   /** Start audio. Safe to call again: later calls only resume a suspended context. */
   async unlock(): Promise<void> {
     if (this.context) {
-      if (this.context.state === 'suspended') await this.context.resume();
+      // Always asked for: a suspend still in flight reports itself as running.
+      await this.context.resume();
       return;
     }
     let context: AudioContext;
@@ -167,7 +168,7 @@ export class Mixer {
 
   /** Hush everything, for the pause menu and hidden tabs. */
   async suspend(): Promise<void> {
-    if (this.context?.state === 'running') await this.context.suspend();
+    await this.context?.suspend();
   }
 
   private startLoop(name: StemName, to: AudioNode): Loop {

@@ -112,7 +112,8 @@ export class Game {
       case 'restart': return this.restart();
       case 'pause': return this.setPaused(!this.paused);
       case 'confirm':
-        if (this.phase === 'title') this.menu.confirm();
+        if (this.paused) this.setPaused(false);
+        else if (this.phase === 'title') this.menu.confirm();
         else if (this.phase === 'wrecked') this.restart();
         return;
     }
@@ -123,6 +124,7 @@ export class Game {
   /** One display frame. `gap` is the time since the last one, seconds. */
   frame(gap: number): void {
     const begun = performance.now(), { sim, stage } = this;
+    this.input.poll();
     if (this.paused) {
       stage.render();
       this.cpu = performance.now() - begun;
@@ -144,7 +146,7 @@ export class Game {
     stage.pipeline.fade.value = Math.min(1, stage.pipeline.fade.value + gap * 4.5);
     stage.update(dt, this.phase !== 'title');
     stage.render();
-    if (this.phase === 'drive') this.hud.update(sim, gap);
+    if (this.phase === 'drive') this.hud.update(sim, gap, stage.rig.seated);
     this.listen(gap);
     this.cpu = performance.now() - begun;
   }
@@ -248,7 +250,7 @@ export class Game {
     mix.slide = player.slide;
     mix.boosting = player.boosting;
     mix.scraping = player.contact.side !== 0 && pose.v > 4;
-    mix.cabin = rig.rigid && rig.mode === 'cockpit' ? 1 : 0;
+    mix.cabin = rig.seated ? 1 : 0;
     mix.open = stage.shelter(pose.s);
     mix.presence = this.phase === 'drive' ? 1 : 0.35;
     this.train.distance = movers.train.distance;

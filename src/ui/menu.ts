@@ -63,9 +63,9 @@ export class Menu {
     else this.screens.get(screen)!.querySelector<HTMLElement>('.go')?.focus({ preventScroll: true });
   }
 
-  /** Enter pressed with nothing focused. */
+  /** Enter, or the gamepad's main button, on the title screen. */
   confirm(): void {
-    if (this.current === 'title' && !(document.activeElement instanceof HTMLButtonElement)) this.actions.play();
+    if (this.current === 'title') this.actions.play();
   }
 
   toast(text: string): void {

@@ -1,0 +1,40 @@
+import { describe, expect, it } from 'vitest';
+import { AutoQuality, LEVELS } from '../src/render/quality';
+
+const feed = (q: AutoQuality, seconds: number, gap: number) => {
+  for (let t = 0; t < seconds * 1000; t += gap) q.sample(gap);
+};
+
+describe('automatic quality', () => {
+  it('leaves quality alone on a screen that is simply slow to refresh', () => {
+    const q = new AutoQuality(0);
+    feed(q, 30, 1000 / 60);
+    expect(q.level).toBe(0);
+  });
+
+  it('steps down when frames start missing the refresh it has already seen', () => {
+    const q = new AutoQuality(0);
+    feed(q, 3, 1000 / 120);
+    feed(q, 2, 1000 / 60);
+    expect(q.level).toBeGreaterThan(0);
+    feed(q, 60, 1000 / 40);
+    expect(q.level).toBe(LEVELS.length - 1);
+  });
+
+  it('climbs back after a calm spell, and waits longer after a climb that failed', () => {
+    const q = new AutoQuality(2);
+    const calmUntilClimb = () => {
+      const from = q.level;
+      let frames = 0;
+      while (q.level === from && frames < 1e5) {
+        q.sample(1000 / 120);
+        frames++;
+      }
+      return frames;
+    };
+    const first = calmUntilClimb();
+    expect(q.level).toBe(1);
+    while (q.level === 1) q.sample(1000 / 70);
+    expect(calmUntilClimb()).toBeGreaterThan(first * 1.5);
+  });
+});

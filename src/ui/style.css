@@ -26,6 +26,8 @@ output, dd, b { font-variant-numeric: tabular-nums; }
 #speed { font-size: 92px; font-weight: 700; letter-spacing: -.045em; min-width: 2.02ch; }
 #unit { font-size: 20px; font-weight: 600; color: var(--dim); }
 .gear { margin-left: auto; font-size: 25px; font-weight: 700; }
+.drive { transition: opacity .25s; }
+.seated .drive { opacity: 0; }
 .boost i { background: var(--accent); }
 .boost.hot { box-shadow: 0 0 18px var(--accent); }
 .boost.hot i { background: #fff; }

@@ -30,6 +30,8 @@ export class Input {
       }
       const action = PRESSED[e.code];
       if (!action || e.repeat) return;
+      // A focused button already answers Enter by itself.
+      if (action === 'confirm' && document.activeElement instanceof HTMLButtonElement) return;
       if (action !== 'confirm') e.preventDefault();
       this.onAction(action);
     });
@@ -46,13 +48,30 @@ export class Input {
     this.touch.brake = this.touch.boost = this.active = false;
   }
 
+  private pad(): Gamepad | null | undefined {
+    return navigator.getGamepads?.().find((p) => p?.connected && p.mapping === 'standard');
+  }
+
+  /** Turn gamepad button presses into actions. Runs every frame, so menus answer the gamepad too. */
+  poll(): void {
+    const pad = this.pad();
+    if (!pad) return;
+    for (const [button, action] of PAD) {
+      const on = (pad.buttons[button]?.value ?? 0) > 0.5;
+      if (on && !this.padDown.has(button)) {
+        this.padDown.add(button);
+        this.onAction(action);
+      } else if (!on) this.padDown.delete(button);
+    }
+  }
+
   read(out: Controls): Controls {
     const { down, touch } = this, has = (k: string) => (down.has(k) ? 1 : 0);
     let steer = has('right') - has('left'), brake = Math.max(has('brake'), touch.brake ? 1 : 0);
     let throttle = Math.max(has('gas'), touch.used && !touch.brake ? 1 : 0);
     let boost = down.has('boost') || touch.boost, stabilise = down.has('stabilise');
     if (touch.steer) steer = touch.steer;
-    const pad = navigator.getGamepads?.().find((p) => p?.connected && p.mapping === 'standard');
+    const pad = this.pad();
     if (pad) {
       const x = pad.axes[0] ?? 0, value = (i: number) => pad.buttons[i]?.value ?? 0;
       if (Math.abs(x) > DEAD_ZONE) steer = Math.sign(x) * Math.pow((Math.abs(x) - DEAD_ZONE) / (1 - DEAD_ZONE), 1.4);
@@ -60,13 +79,6 @@ export class Input {
       brake = Math.max(brake, value(6));
       boost ||= value(0) > 0.5 && this.driving();
       stabilise ||= value(1) > 0.5;
-      for (const [button, action] of PAD) {
-        const on = value(button) > 0.5;
-        if (on && !this.padDown.has(button)) {
-          this.padDown.add(button);
-          this.onAction(action);
-        } else if (!on) this.padDown.delete(button);
-      }
     }
     out.steer = Math.max(-1, Math.min(1, steer));
     out.throttle = throttle;

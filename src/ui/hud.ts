@@ -66,8 +66,10 @@ export class Hud {
     this.district = null;
   }
 
-  update(sim: Sim, dt: number): void {
+  /** `seated` is the cockpit view, where the instrument cluster already shows speed and boost. */
+  update(sim: Sim, dt: number, seated: boolean): void {
     const { player, scoring, pose } = sim;
+    this.root.classList.toggle('seated', seated);
     this.speed.set(String(Math.round(pose.v * (this.metric ? 3.6 : MPH))));
     this.unit.set(this.metric ? 'km/h' : 'mph');
     this.gear.set(String(player.gear));
