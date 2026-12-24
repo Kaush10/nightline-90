@@ -172,6 +172,22 @@ input[type=range] { width: 176px; accent-color: #ffb347; }
   .cars { margin: 0; }
   .specs, .line { margin-left: 0; }
 }
+/* A phone held upright: the car stands above the menu */
+@media (max-aspect-ratio: 3/4) {
+  #title .lede, #title .line { display: none; }
+  h1 { margin-bottom: 14px; }
+  .row { margin-top: 20px; }
+}
+/* A phone too short for the whole menu, either way up */
+@media (max-height: 480px), (max-height: 740px) and (max-aspect-ratio: 3/4) {
+  #title .lede, #title .line { display: none; }
+  #title .picks legend { position: absolute; clip-path: inset(50%); }
+  #title .picks { margin-top: 8px; gap: 0 16px; }
+  #title .picks label { font-size: 16px; }
+  #title .specs { margin-top: 8px; }
+  #title .row { margin-top: 14px; }
+  #title .row button { min-height: 48px; }
+}
 /* A phone held sideways */
 @media (max-height: 480px) {
   .panel { padding: 18px 24px; gap: 8px; }

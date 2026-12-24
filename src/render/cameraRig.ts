@@ -151,8 +151,10 @@ export class CameraRig {
       ahead = mix(title.ahead, ahead);
       aim = mix(title.aim, aim);
       fov = mix(title.fov, fov);
-      // The menu takes the left of the title screen, so the car stands to the right of it.
-      aside = (1 - t) * 0.17 * radius * Math.max(0, Math.min(1, this.camera.aspect - 0.9));
+      // The menu takes the left of a wide title screen and the bottom of a tall one. The car stands clear of it.
+      const { aspect } = this.camera;
+      aside = (1 - t) * 0.17 * radius * Math.max(0, Math.min(1, aspect - 0.9));
+      aim -= (1 - t) * 0.36 * radius * Math.max(0, Math.min(1, (1 - aspect) * 2));
     }
 
     this.sideD = damp(this.sideD, pose.d, 9, dt);
