@@ -10,7 +10,7 @@ import { build, preview } from 'vite';
 import { openGame } from './browser.mjs';
 import { withSlot } from './gate.mjs';
 
-const BUDGET = { frameMs: 8.33, cpuMs: 3.5, calls: 120, distMb: 80 };
+const BUDGET = { frameMs: 8.33, fps: 120, cpuMs: 3.5, calls: 120, distMb: 80 };
 const DISTRICTS = [['Jane Addams', 1900], ["O'Hare", 7000], ['Kennedy', 11000], ['Interchange', 14100]];
 const MODES = ['close', 'cockpit', 'far', 'hood'];
 
@@ -99,7 +99,7 @@ async function measure(url, sizes) {
       }, `to-${legs.length}`);
       const gaps = got.gaps.slice(5);
       legs.push({
-        size: label, name, camera: MODES[i], frames: gaps.length, frame50: ms(quantile(gaps, 0.5)), frame95: ms(quantile(gaps, 0.95)), frame99: ms(quantile(gaps, 0.99)), worst: ms(Math.max(...gaps)),
+        size: label, name, camera: MODES[i], frames: gaps.length, fps: Math.round((1000 * gaps.length) / gaps.reduce((sum, gap) => sum + gap, 0)), frame50: ms(quantile(gaps, 0.5)), frame95: ms(quantile(gaps, 0.95)), frame99: ms(quantile(gaps, 0.99)), worst: ms(Math.max(...gaps)),
         gpu50: ms(quantile(got.gpu, 0.5)), gpu95: ms(quantile(got.gpu, 0.95)), calls: Math.max(...got.calls), traffic: got.traffic, drawn: got.drawn, load: load(),
       });
     }
@@ -115,19 +115,26 @@ async function measure(url, sizes) {
   for (const [i, leg] of legs.entries()) {
     const from = at(`from-${i}`), to = at(`to-${i}`), times = (of) => of.filter((e) => e.ts > from && e.ts < to).map((e) => e.tdur / 1000);
     const cpu = times(scripts), pauses = times(collections);
-    Object.assign(leg, { js50: ms(quantile(cpu, 0.5)), js95: ms(quantile(cpu, 0.95)), js99: ms(quantile(cpu, 0.99)), gcs: pauses.length, gcWorst: ms(Math.max(0, ...pauses)) });
+    // Script time of each frame that collected garbage. A collection between two frames counts towards the first.
+    const collecting = collections.filter((e) => e.ts > from && e.ts < to).map((e) => {
+      const frame = scripts.findLast((f) => f.ts <= e.ts);
+      return (frame.tdur + (e.ts < frame.ts + frame.dur ? 0 : e.tdur)) / 1000;
+    });
+    Object.assign(leg, { js50: ms(quantile(cpu, 0.5)), js95: ms(quantile(cpu, 0.95)), js99: ms(quantile(cpu, 0.99)), gcs: pauses.length, gcWorst: ms(Math.max(0, ...pauses)), gcFrame: ms(Math.max(0, ...collecting)) });
   }
   console.table(legs);
   const worst = (k, of = legs) => Math.max(...of.map((l) => l[k]));
   for (const [label] of sizes) {
     const of = legs.filter((l) => l.size === label);
     check(`${label}: frame p95 within ${BUDGET.frameMs} ms`, worst('frame95', of) <= BUDGET.frameMs, `${worst('frame95', of)} ms, machine ${worst('load', of)}% busy`);
+    const fps = Math.min(...of.map((l) => l.fps));
+    check(`${label}: ${BUDGET.fps} frames a second or more, stalls included`, fps >= BUDGET.fps, `${fps} in the slowest district`);
   }
   check(`JavaScript p95 within ${BUDGET.cpuMs} ms`, worst('js95') <= BUDGET.cpuMs, `${worst('js95')} ms`);
   check(`draw calls within ${BUDGET.calls}`, worst('calls') <= BUDGET.calls, worst('calls'));
   check('no shader compiled after the start', links === 0, `${links} links`);
   const gcs = legs.reduce((sum, l) => sum + l.gcs, 0), frames = legs.reduce((sum, l) => sum + l.frames, 0);
-  check('a frame with the worst garbage collection in it still fits', worst('gcWorst') + worst('js95') <= BUDGET.frameMs, `one every ${Math.round(frames / Math.max(gcs, 1))} frames, worst ${worst('gcWorst')} ms`);
+  check('frames that collect garbage stay within the script budget', worst('gcFrame') <= BUDGET.cpuMs, `one every ${Math.round(frames / Math.max(gcs, 1))} frames, longest pause ${worst('gcWorst')} ms, slowest such frame ${worst('gcFrame')} ms`);
   check('timing run: no page problems', problems.length === 0, problems.slice(0, 5).join(' | '));
   Object.assign(receipts, { legs, links });
 }
@@ -151,7 +158,7 @@ const PASS = async ({ clearance, heavy, stopShort }) => {
   player.s = track.wrap(traffic.s[pick] - (traffic.length[pick] / 2 + 14));
   Object.assign(player, { d, v: traffic.v[pick] + closing, psi: 0, slip: 0 });
   game.driver = (c) => Object.assign(c, { steer: Math.max(-1, Math.min(1, (d - player.d) * 0.4 - player.lateral * 0.3)), throttle: 0.4, brake: 0, boost: false, stabilise: false });
-  sim.wasAhead.fill(1);
+  traffic.ahead.fill(1);
   const combo = sim.scoring.combo;
   for (let t = 0; t < 4 && !sim.wrecked; t += 1 / 60) {
     game.frame(1 / 60);
@@ -219,6 +226,14 @@ async function play(url) {
   const still = await page.evaluate(() => qa.sim.time);
   await page.keyboard.press('Escape');
   check('Escape pauses and resumes', paused[0] && still === paused[1] && !(await page.evaluate(() => qa.game.paused)));
+  await page.keyboard.press('KeyC');
+  await page.keyboard.press('Escape');
+  await page.click('#pause [data-open=settings]');
+  await page.fill('[name=volume]', '0.7');
+  const kept = await page.evaluate(() => [qa.stage.rig.mode, qa.game.saved.volume]);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  check('changing the volume leaves the camera alone', kept[0] === modes[0] && kept[1] === 0.7, kept.join(', '));
   await page.keyboard.up('KeyW');
   await page.waitForFunction(() => qa.game.mixer.running && qa.game.mixer.loops.size >= 9, null, { timeout: 15_000 });
   const sound = await page.evaluate(() => ({ running: qa.game.mixer.running, missing: qa.game.mixer.missing }));
@@ -248,6 +263,7 @@ async function play(url) {
   // Wreck for real: chase down whatever is ahead and drive into the back of it.
   await page.evaluate(() => {
     const { sim, game } = qa, { traffic, player, track } = sim;
+    game.saved.best = null;
     game.driver = (c) => {
       let gap = Infinity, d = player.d;
       for (let i = 0; i < traffic.count; i++) {
@@ -259,9 +275,11 @@ async function play(url) {
     };
     qa.hold(false);
   });
-  await page.waitForSelector('#results.on', { timeout: 30_000 });
-  const run = await page.evaluate(() => ({ phase: qa.game.phase, best: JSON.parse(localStorage.getItem('nightline90')).best }));
-  check('a crash ends the run and saves the best', run.phase === 'wrecked' && run.best.score > 500, `best ${run.best.score}`);
+  const run = await (await page.waitForFunction(() => qa.game.phase === 'wrecked' && {
+    best: JSON.parse(localStorage.getItem('nightline90')).best?.score, score: Math.round(qa.sim.scoring.score), early: !document.querySelector('#results.on'),
+  }, null, { timeout: 30_000 })).jsonValue();
+  check('a crash saves the best run at once, before the results show', run.early && run.best > 500 && run.best === run.score, `best ${run.best}`);
+  await page.waitForSelector('#results.on');
   await shot('8-results');
   const restarted = await page.evaluate(() => {
     qa.game.driver = null;
@@ -310,6 +328,14 @@ async function play(url) {
   check('soak: shader programs unchanged', soak.now === soak.programs, `${soak.now}`);
   check('desktop run: no page problems', problems.length === 0, problems.slice(0, 5).join(' | '));
   receipts.soak = soak;
+
+  await page.evaluate(() => (qa.hold(false), qa.stage.renderer.getContext().getExtension('WEBGL_lose_context').loseContext()));
+  await page.waitForSelector('#failure.on');
+  const stopped = await page.evaluate(() => qa.sim.time);
+  for (const key of ['Escape', 'KeyR']) await page.keyboard.press(key);
+  await page.waitForTimeout(300);
+  const lost = await page.evaluate(() => ({ time: qa.sim.time, message: !!document.querySelector('#failure.on'), sound: qa.game.mixer.running }));
+  check('a lost graphics context stops the game behind its message', lost.time === stopped && lost.message && !lost.sound);
   await browser.close();
 }
 
