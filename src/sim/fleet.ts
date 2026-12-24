@@ -17,7 +17,10 @@ export const FLEET = [
   { id: 'suv', length: 4.8, width: 1.95, height: 1.74, share: 24, heavy: false },
   { id: 'pickup', length: 5.9, width: 2.04, height: 1.95, share: 12, heavy: false },
   { id: 'van', length: 7.2, width: 2.3, height: 3.0, share: 7, heavy: true },
-  { id: 'semi', length: 21, width: 2.6, height: 4.1, share: 10, heavy: true },
+  { id: 'semi', length: 21, width: 2.6, height: 4.1, share: 9, heavy: true },
+  { id: 'coach', length: 12.6, width: 2.55, height: 3.3, share: 4, heavy: true },
+  { id: 'box', length: 8.2, width: 2.4, height: 3.5, share: 6, heavy: true },
+  { id: 'hauler', length: 17.4, width: 2.6, height: 3.9, share: 5, heavy: true },
 ] as const satisfies readonly Archetype[];
 
 export const PLAYER_LENGTH = 4.72;

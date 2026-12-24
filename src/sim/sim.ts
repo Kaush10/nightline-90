@@ -1,4 +1,4 @@
-import { LANE } from '../world/corridor';
+import { type Branch, GORE_D, inFork, lanesInReach, pavement } from '../world/fork';
 import { HAZARDS } from '../world/hazards';
 import { LaneSchedule, laneCentre, laneAt, MAX_LANES } from '../world/lanes';
 import { makeSection, sectionAt, type Track } from '../world/track';
@@ -17,7 +17,14 @@ export type SimEvent =
   | { readonly kind: 'pass'; readonly side: -1 | 1; readonly clearance: number; readonly closing: number; readonly heavy: boolean }
   | { readonly kind: 'bump'; readonly force: number; readonly side: -1 | 0 | 1 }
   | { readonly kind: 'barrel'; readonly index: number }
+  /** High beams flashed. `answered` when a driver ahead is going to make room. */
+  | { readonly kind: 'flash'; readonly answered: boolean }
+  /** Past the nose of the fork, on one road or the other. */
+  | { readonly kind: 'route'; readonly branch: Branch }
   | { readonly kind: 'wreck' };
+
+/** Overdrive charge each kind of score is worth. */
+const CHARGE = { 'near-miss': 0.09, needle: 0.2, slipstream: 0.09, flyover: 0.5, tier: 0 } as const satisfies Record<ScoreEvent['kind'], number>;
 
 /** Player pose for one rendered frame, between two fixed steps. */
 export interface Pose {
@@ -45,6 +52,7 @@ export class Sim {
   private readonly hitBarrels = new Set<number>();
   private nextHazard = 0;
   private readonly section = makeSection();
+  private readonly edges = { left: 0, right: 0 };
 
   constructor(readonly track: Track, seed = 90) {
     this.lanes = new LaneSchedule(track);
@@ -88,7 +96,7 @@ export class Sim {
   }
 
   flash(): void {
-    this.traffic.flash(this.player);
+    this.events.push({ kind: 'flash', answered: this.traffic.flash(this.player) >= 0 });
   }
 
   private remember(): void {
@@ -108,7 +116,9 @@ export class Sim {
     if (this.wrecked) this.tumble();
     else {
       player.draft = scoring.draft;
+      const forked = inFork(player.s);
       player.step(STEP, controls);
+      if (forked !== inFork(player.s)) this.crossFork(!forked);
       if (player.wallWreck || player.damage >= 1) this.wreck();
       else if (player.contact.side !== 0) scoring.breakCombo();
     }
@@ -119,10 +129,16 @@ export class Sim {
     this.meetHazards();
     scoring.step(STEP, player.v, tucked);
     for (const e of scoring.events) {
-      if (e.kind !== 'tier') player.boost = Math.min(1, player.boost + (e.kind === 'needle' ? 0.2 : 0.09));
+      player.boost = Math.min(1, player.boost + CHARGE[e.kind]);
       this.events.push(e);
     }
     scoring.events.length = 0;
+  }
+
+  private crossFork(entering: boolean): void {
+    const flyover = this.player.d > GORE_D;
+    if (entering) this.events.push({ kind: 'route', branch: flyover ? 'flyover' : 'expressway' });
+    else if (flyover) this.scoring.flyover();
   }
 
   private wreck(): void {
@@ -143,8 +159,8 @@ export class Sim {
     p.d += p.slip * STEP;
     p.slip *= 1 - 0.8 * STEP;
     this.pushClear();
-    const road = sectionAt(p.s, this.section), room = PLAYER_WIDTH / 2 + 0.12;
-    const left = room - road.shoulderL, right = road.lanes * LANE + road.shoulderR - room;
+    const { left: l, right: r } = pavement(p.s, p.d, sectionAt(p.s, this.section), this.edges), room = PLAYER_WIDTH / 2 + 0.12;
+    const left = l + room, right = r - room;
     if (p.d < left || p.d > right) p.slip = -p.slip * 0.5;
     p.d = Math.max(left, Math.min(right, p.d));
     p.roll = Math.sin(this.time * 9) * 0.05 * Math.min(1, p.v / 30);
@@ -177,13 +193,14 @@ export class Sim {
   /** Collisions, passes and drafting against every vehicle. Returns true while tucked into a slipstream. */
   private meetTraffic(): boolean {
     const { traffic, player, scoring } = this;
+    const forked = inFork(player.s), flyover = player.d > GORE_D;
     let tucked = false;
     for (let i = 0; i < traffic.count; i++) {
       const rel = this.track.delta(player.s, traffic.s[i]!);
       const ahead = rel > 0 ? 1 : 0;
       const crossed = ahead !== traffic.ahead[i];
       traffic.ahead[i] = ahead;
-      if (rel > 60 || rel < -30) continue;
+      if (rel > 60 || rel < -30 || (forked && traffic.d[i]! > GORE_D !== flyover)) continue;
       const across = traffic.d[i]! - player.d;
       const side = across < 0 ? -1 : 1;
       const bodiesD = (traffic.width[i]! + PLAYER_WIDTH) / 2, bodiesS = (traffic.length[i]! + PLAYER_LENGTH) / 2;
@@ -240,7 +257,7 @@ export class Sim {
       if (rel > 12) return;
       const hit = Math.abs(rel) < h.halfLength + PLAYER_LENGTH / 2 && Math.abs(player.d - h.d) < h.halfWidth + PLAYER_WIDTH / 2;
       if (!hit || this.hitBarrels.has(index)) continue;
-      if (h.kind === 'truck') return this.wreck();
+      if (h.kind !== 'barrel') return this.wreck();
       this.hitBarrels.add(index);
       player.v *= 0.95;
       player.damage += 0.06;
@@ -254,27 +271,27 @@ export class Sim {
 export function autopilot(sim: Sim, speed: number, out: Controls): Controls {
   const { player, traffic, track, lanes } = sim;
   // Judge lanes from where the car is already drifting, so a change of mind never swings it into a neighbour.
-  const here = laneAt(player.d + player.lateral * 0.4);
+  const here = laneAt(player.d + player.lateral * 0.4), reach = lanesInReach(player.s, player.d);
   let best = here, bestRoom = -Infinity, bestPace = 0;
   for (let lane = 0; lane < MAX_LANES; lane++) {
     const open = lanes.openAhead(lane, player.s);
-    if (open === 0 && lane !== here) continue;
+    if ((open === 0 && lane !== here) || !(reach & (1 << lane))) continue;
     // Pace is the speed that still allows slowing down for whatever ends this lane's clear stretch.
     let room = Math.min(280, open - 30), pace = open > 300 ? speed : Math.max(0, open - 30) * 0.4;
     const step = Math.sign(lane - here);
     for (let i = 0; i < traffic.count; i++) {
       const rel = track.delta(player.s, traffic.s[i]!);
       if (rel < -40 || rel > 320) continue;
-      const reach = (traffic.length[i]! + PLAYER_LENGTH) / 2;
+      const bodies = (traffic.length[i]! + PLAYER_LENGTH) / 2;
       const inLane = Math.abs(traffic.d[i]! - laneCentre(lane)) < 2.7;
       if (inLane && rel > 0) {
-        room = Math.min(room, rel - reach);
-        pace = Math.min(pace, traffic.v[i]! + Math.max(-8, rel - reach - 14) * 0.42);
+        room = Math.min(room, rel - bodies);
+        pace = Math.min(pace, traffic.v[i]! + Math.max(-8, rel - bodies - 14) * 0.42);
       }
       const crossing = step !== 0 && (traffic.d[i]! - laneCentre(here)) * step > 1 && (laneCentre(lane) - traffic.d[i]!) * step > -2.7;
       // Room to change lanes includes the distance closed while changing.
       const closing = (player.v - traffic.v[i]!) * Math.sign(rel);
-      if (crossing && Math.abs(rel) < reach + 8 + Math.max(0, closing) * 2) room = -Infinity;
+      if (crossing && Math.abs(rel) < bodies + 8 + Math.max(0, closing) * 2) room = -Infinity;
     }
     room -= Math.abs(lane - here) * 14;
     if (room > bestRoom) {

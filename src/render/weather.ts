@@ -1,7 +1,9 @@
 import {
-  BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry, InterleavedBufferAttribute, type Mesh,
+  BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry, InterleavedBufferAttribute, type Mesh, Vector3, Vector4,
 } from 'three';
 import { rng } from '../sim/rng';
+import { TUNNEL } from '../world/corridor';
+import { makeFrame, type Track } from '../world/track';
 import { plainMesh, shader } from './shaders';
 import { InstanceStream } from './stream';
 
@@ -30,17 +32,35 @@ const RAIN_DROPS = 9000;
 export class Rain {
   readonly mesh: Mesh;
   private readonly geometry = new InstancedBufferGeometry();
+  private readonly mouth = { value: new Vector4(0, 0, 0, 1) };
+  private readonly gates: readonly { readonly at: Vector3; readonly out: Vector3 }[];
 
-  constructor() {
+  constructor(track: Track) {
+    this.gates = ([[TUNNEL.from, -1], [TUNNEL.to, 1]] as const).map(([s, way]) => {
+      const f = track.sample(s, makeFrame());
+      return { at: new Vector3(f.px, f.py, f.pz), out: new Vector3(f.fx, 0, f.fz).normalize().multiplyScalar(way) };
+    });
     const random = rng(11);
     this.geometry.setAttribute('position', new BufferAttribute(new Float32Array([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0]), 3));
     this.geometry.setIndex(QUAD_INDEX);
     this.geometry.setAttribute('iSeed', new InstancedBufferAttribute(Float32Array.from({ length: RAIN_DROPS * 4 }, random), 4));
-    this.mesh = plainMesh(this.geometry, shader({ vert: 'rain', blend: 'add', depthWrite: false, doubleSided: true }), 90);
+    this.mesh = plainMesh(this.geometry, shader({ vert: 'rain', uniforms: { uMouth: this.mouth }, blend: 'add', depthWrite: false, doubleSided: true }), 90);
   }
 
   setDensity(share: number): void {
     this.geometry.instanceCount = Math.round(RAIN_DROPS * share);
+  }
+
+  /** Stop the rain at the tunnel's mouth, and altogether once that is out of sight. */
+  shelter(s: number, camera: Vector3): void {
+    const under = Math.min(s - TUNNEL.from, TUNNEL.to - s);
+    this.mesh.visible = under < 60;
+    if (Math.abs(under) > 60) {
+      this.mouth.value.set(0, 0, 0, 1);
+      return;
+    }
+    const { at, out } = this.gates[s < TUNNEL.emerald ? 0 : 1]!;
+    this.mouth.value.set(out.x, out.y, out.z, out.dot(camera) - out.dot(at));
   }
 }
 

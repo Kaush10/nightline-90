@@ -6,7 +6,7 @@ import { type Sim } from '../sim/sim';
 import { Move, MAX_ONCOMING, MAX_TRAFFIC } from '../sim/traffic';
 import { makeFrame, type Track } from '../world/track';
 import { need, type Model } from './assets';
-import type { LampField } from './lamps';
+import type { LampField, Overhead } from './lamps';
 import { LIGHT_LOOKS, writeLight } from './lightField';
 import { materialDefines, materialUniforms, plainMesh, shader } from './shaders';
 import { InstanceStream } from './stream';
@@ -55,6 +55,7 @@ export class Vehicles {
   private readonly batches = [this.near, this.far];
   private readonly lamps: Lamps[] = [];
   private readonly frame = makeFrame();
+  private readonly lamp: Overhead = { right: 0, up: 0, ahead: 0, power: 0 };
   private eye!: Vector3;
   private subject!: Vector3;
 
@@ -63,11 +64,10 @@ export class Vehicles {
       const model = need(kit, id);
       this.lamps.push(flatten(model));
       const material = shader({ vert: 'solid', uniforms: { ...materialUniforms, ...uniforms, uFade: { value: 0 } }, defines: { ...materialDefines, VEHICLE: 1 }, doubleSided: true });
-      for (const [list, lod] of [[this.near, model.lod0], [this.far, model.lod1 ?? model.lod0]] as const) {
-        const b = batch(lod, material);
-        list.push(b);
-        this.meshes.push(b.mesh);
-      }
+      const near = batch(model.lod0, material), far = model.lod1 ? batch(model.lod1, material) : near;
+      this.near.push(near);
+      this.far.push(far);
+      this.meshes.push(...new Set([near.mesh, far.mesh]));
     }
   }
 
@@ -132,7 +132,7 @@ export class Vehicles {
     lights: Float32Array, slot: number, decals: Decals, spray: Spray, s: number, d: number, rel: number, drift: number, way: 1 | -1,
     kind: number, seed: number, brake: number, turn: number, v: number, time: number,
   ): number {
-    const f = this.track.sample(s, this.frame);
+    const f = this.track.sampleAt(s, d, this.frame);
     const { length, width, heavy } = FLEET[kind]!;
     const x = f.px + f.rx * d, y = f.py + f.ry * d, z = f.pz + f.rz * d;
     let fx = (f.fx + f.rx * drift) * way, fy = (f.fy + f.ry * drift) * way, fz = (f.fz + f.rz * drift) * way;
@@ -143,12 +143,12 @@ export class Vehicles {
 
     const b = (Math.abs(rel) < LOD_FAR ? this.near : this.far)[kind]!;
     const out = b.buffer.array as Float32Array, o = b.count++ * STRIDE;
-    const lamp = this.field.nearest(s);
+    const lamp = this.field.overhead(s, d, this.lamp);
     const paint = heavy ? TRAILERS[Math.floor(seed * TRAILERS.length)]! : PAINTS[Math.floor(seed * PAINTS.length)]!;
     out[o] = x; out[o + 1] = y; out[o + 2] = z; out[o + 3] = brake;
     out[o + 4] = fx; out[o + 5] = fy; out[o + 6] = fz; out[o + 7] = turn;
     out[o + 8] = f.ux; out[o + 9] = f.uy; out[o + 10] = f.uz; out[o + 11] = this.field.at(s, d, 1);
-    out[o + 12] = (lamp.d - d) * way; out[o + 13] = lamp.h; out[o + 14] = this.track.delta(s, lamp.s) * way; out[o + 15] = lamp.power * this.field.open(s);
+    out[o + 12] = lamp.right * way; out[o + 13] = lamp.up; out[o + 14] = lamp.ahead * way; out[o + 15] = lamp.power;
     out[o + 16] = paint[0]; out[o + 17] = paint[1]; out[o + 18] = paint[2]; out[o + 19] = seed;
 
     if (rel < 260 && rel > -40) {

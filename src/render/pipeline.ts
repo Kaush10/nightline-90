@@ -18,6 +18,8 @@ export class Pipeline {
   readonly rush = { value: 0 };
   readonly shock = { value: 0 };
   readonly fade = { value: 1 };
+  /** How wet the windshield is: 1 in the storm, 0 after a while under a roof. */
+  readonly soaked = { value: 1 };
   private world = target(4, 4, 0, true, true);
   private cabin = target(4, 4);
   private readonly down: WebGLRenderTarget[] = Array.from({ length: BLOOM_LEVELS }, () => target(4, 4));
@@ -36,7 +38,7 @@ export class Pipeline {
   private readonly filmPass: RawShaderMaterial;
   private readonly glass = {
     uUnproject: { value: new Matrix4() }, uGlassOrigin: { value: new Vector3() }, uGlassX: { value: new Vector3() }, uGlassY: { value: new Vector3() },
-    uWiperA: { value: new Vector4() }, uWiperB: { value: new Vector4() }, uStroke: { value: 0 }, uStrokeTime: { value: 1 }, uSpeed: { value: 0 },
+    uWiperA: { value: new Vector4() }, uWiperB: { value: new Vector4() }, uStroke: { value: 0 }, uStrokeTime: { value: 1 }, uSpeed: { value: 0 }, uSoaked: this.soaked,
   };
 
   constructor(private readonly renderer: WebGLRenderer) {

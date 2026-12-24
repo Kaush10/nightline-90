@@ -14,6 +14,7 @@ export type ScoreEvent =
   | { readonly kind: 'near-miss'; readonly grade: NearGrade; readonly side: -1 | 1; readonly points: number }
   | { readonly kind: 'needle'; readonly points: number }
   | { readonly kind: 'slipstream'; readonly points: number }
+  | { readonly kind: 'flyover'; readonly points: number }
   | { readonly kind: 'tier'; readonly tier: number };
 
 /** Seconds a chain lasts without another link. */
@@ -112,6 +113,11 @@ export class Scoring {
     }
     this.lastSide = side;
     this.sinceLast = 0;
+  }
+
+  /** The player came down off the flyover in one piece. */
+  flyover(): void {
+    this.events.push({ kind: 'flyover', points: this.award(1000) });
   }
 
   breakCombo(): void {

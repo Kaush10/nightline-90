@@ -33,7 +33,7 @@ void main() {
   vec3 run = foot - uCamFoot;
   float D = length(run);
   float facing = facingGain(toCam);
-  if (dist > 900. || D < 2. || facing == 0.) {
+  if (iPos.w == 0. || dist > 900. || D < 2. || facing == 0.) {
     gl_Position = vec4(2., 2., 2., 1.);
     return;
   }

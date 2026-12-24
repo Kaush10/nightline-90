@@ -202,7 +202,7 @@ export class Game {
           if (e.grade === 'razor') stage.rig.shake(0.16);
           hud.event(e);
           break;
-        case 'needle': case 'slipstream': case 'tier':
+        case 'needle': case 'slipstream': case 'tier': case 'flyover':
           hud.event(e);
           break;
         case 'bump':
@@ -222,7 +222,7 @@ export class Game {
           this.throwSparks(70, 0, 13);
           hud.show(false);
           break;
-        case 'pass':
+        case 'pass': case 'flash': case 'route':
           break;
         default: {
           const _exhaustive: never = e;

@@ -1,0 +1,117 @@
+import type { Model } from './assets';
+import { Forge, type Outline } from './forge';
+
+/*
+ * The traffic that is built in code: coach, delivery truck and driverless hauler. Origin on the road under the
+ * middle of the vehicle, nose along -z. Sizes match FLEET.
+ */
+
+/** Upright cross-section with cut corners at the top. */
+const shell = (half: number, y0: number, y1: number, cut: number): Outline => [[-half, y0], [half, y0], [half, y1 - cut], [half - cut * 1.3, y1], [-half + cut * 1.3, y1], [-half, y1 - cut]];
+
+/** The same panel on both flanks. */
+const flanks = (f: Forge, x: number, y0: number, y1: number, z0: number, z1: number, topX = x) => {
+  for (const k of [-1, 1]) f.quad([x * k, y0, z1], [x * k, y0, z0], [topX * k, y1, z0], [topX * k, y1, z1]);
+};
+
+const axles = (f: Forge, half: number, radius: number, at: readonly number[]) => {
+  for (const z of at) {
+    for (const k of [-1, 1]) {
+      const [x0, x1] = k > 0 ? [half - 0.34, half] : [-half, -half + 0.34];
+      f.use('rubber').drum(x0, x1, radius, z, radius, 14).use('rim').drum(k > 0 ? x1 : x0 - 0.02, k > 0 ? x1 + 0.02 : x0, radius, z, radius * 0.56, 10);
+    }
+  }
+};
+
+/** Head, tail and signal lamps in mirrored pairs, as panels and as lights. */
+const lamps = (f: Forge, front: readonly [x: number, y: number, z: number], back: readonly [x: number, y: number, z: number], wide = 0.36) => {
+  for (const k of [-1, 1]) {
+    const [hx, hy, hz] = front, [tx, ty, tz] = back, turn = k < 0 ? 'turn_l' : 'turn_r';
+    f.use('lamp_head').box(k * hx - wide / 2, hy - 0.09, hz - 0.03, k * hx + wide / 2, hy + 0.09, hz, 'k').lamp('head', k * hx, hy, -hz + 0.05, 1);
+    f.use('lamp_tail').box(k * tx - 0.11, ty - 0.3, tz, k * tx + 0.11, ty, tz + 0.03, 'f').lamp('tail', k * tx, ty - 0.15, -tz - 0.05, -1);
+    f.use('lamp_brake').box(k * tx - 0.11, ty + 0.02, tz, k * tx + 0.11, ty + 0.16, tz + 0.03, 'f');
+    f.use(`lamp_${turn}`).box(k * tx - 0.11, ty + 0.18, tz, k * tx + 0.11, ty + 0.32, tz + 0.03, 'f').lamp(turn, k * tx, ty + 0.25, -tz - 0.05, -1);
+    f.box(k * hx - wide / 2, hy - 0.2, hz - 0.03, k * hx + wide / 2, hy - 0.11, hz, 'k');
+  }
+};
+
+/** Amber lamps along the roof line, front and back. */
+const markers = (f: Forge, half: number, y: number, z0: number, z1: number) => {
+  f.use('lamp_marker');
+  for (const x of [-half + 0.12, -0.3, 0, 0.3, half - 0.12]) f.box(x - 0.05, y, z0, x + 0.05, y + 0.06, z0 + 0.08).box(x - 0.05, y, z1 - 0.08, x + 0.05, y + 0.06, z1);
+  for (const x of [-half + 0.12, half - 0.12]) f.lamp('marker', x, y + 0.03, -z0).lamp('marker', x, y + 0.03, -z1);
+};
+
+/** Night coach: a long lit saloon under a rounded roof. */
+function coach(): Model {
+  const f = new Forge(), half = 1.275, z0 = -6.3, z1 = 6.3;
+  flanks(f.use('paint'), half, 0.34, 1.34, z0 + 0.35, z1);
+  flanks(f.use('window_cabin'), half, 1.38, 2.52, z0 + 1.15, z1 - 0.5, half - 0.05);
+  flanks(f.use('glass'), half, 1.38, 2.52, z0 + 0.45, z0 + 1.1, half - 0.05);
+  flanks(f.use('paint'), half, 1.34, 1.38, z0 + 0.35, z1);
+  flanks(f, half, 1.38, 2.52, z1 - 0.5, z1, half - 0.05);
+  flanks(f, half - 0.05, 2.52, 2.92, z0 + 0.35, z1);
+  flanks(f.use('accent_cyan'), half + 0.012, 1.12, 1.17, z0 + 0.5, z1 - 0.3);
+  flanks(f.use('paint'), half - 0.05, 2.92, 3.2, z0 + 0.45, z1, half - 0.42);
+  f.quad([-0.86, 3.2, z1], [0.86, 3.2, z1], [0.86, 3.2, z0 + 0.45], [-0.86, 3.2, z0 + 0.45]).use('trim').box(-0.75, 3.2, -1.6, 0.75, 3.3, 2.4, 'b').box(-half, 0.3, z0 + 0.4, half, 0.36, z1, 't');
+  // Tall wraparound screen, destination board above it, bumper and lamps below.
+  f.use('glass').quad([half - 0.06, 1.06, z0], [-half + 0.06, 1.06, z0], [-half + 0.12, 2.5, z0 + 0.3], [half - 0.12, 2.5, z0 + 0.3]);
+  for (const k of [-1, 1]) f.quad([k * (half - 0.06), 1.06, z0], [k * half, 1.06, z0 + 0.45], [k * (half - 0.05), 2.52, z0 + 0.45], [k * (half - 0.12), 2.5, z0 + 0.3]);
+  f.use('trim').quad([half - 0.12, 2.5, z0 + 0.3], [-half + 0.12, 2.5, z0 + 0.3], [-0.9, 3.18, z0 + 0.45], [0.9, 3.18, z0 + 0.45]);
+  f.use('accent_warm').quad([0.72, 2.62, z0 + 0.3], [-0.72, 2.62, z0 + 0.3], [-0.72, 2.84, z0 + 0.34], [0.72, 2.84, z0 + 0.34]);
+  f.use('paint').box(-half, 0.34, z0, half, 1.06, z0 + 0.45, 'kb').use('trim').box(-0.8, 0.42, z0 - 0.02, 0.8, 0.62, z0, 'k');
+  // Tail: engine grille, small screen.
+  f.use('paint').quad([-half, 0.34, z1], [half, 0.34, z1], [half - 0.05, 2.92, z1], [-half + 0.05, 2.92, z1]).quad([-half + 0.05, 2.92, z1], [half - 0.05, 2.92, z1], [0.86, 3.2, z1], [-0.86, 3.2, z1]);
+  f.use('trim').box(-0.8, 0.6, z1, 0.8, 1.3, z1 + 0.02, 'f').use('glass').box(-0.95, 1.7, z1, 0.95, 2.5, z1 + 0.02, 'f').use('plate').box(-0.18, 1.36, z1, 0.18, 1.5, z1 + 0.03, 'f');
+  axles(f, half - 0.02, 0.5, [-3.75, 3.1, 4.4]);
+  lamps(f, [0.92, 0.82, z0], [1.05, 1.2, z1]);
+  markers(f, 0.92, 3.18, z0 + 0.45, z1);
+  return f.model('coach');
+}
+
+/** Short-nosed cab in front of a tall square box with a lit fascia. */
+function box(): Model {
+  const f = new Forge(), half = 1.2, z0 = -4.1, z1 = 4.1, front = -2.05;
+  f.use('trailer').box(-half, 0.95, front, half, 3.46, z1, 'b');
+  f.use('steel_dark').box(-half - 0.02, 0.86, front - 0.02, half + 0.02, 0.97, z1 + 0.02, 't').box(-0.42, 0.45, z0 + 0.6, 0.42, 0.86, z1 - 0.2, 't');
+  for (const y of [1.55, 2.15, 2.75]) f.use('trim').box(-half + 0.14, y, z1, half - 0.14, y + 0.03, z1 + 0.012, 'f');
+  f.use('steel').box(-0.22, 1.02, z1, 0.22, 1.1, z1 + 0.05, 'f').use('steel_dark').box(-half + 0.1, 0.5, z1 - 0.1, half - 0.1, 0.62, z1 + 0.06);
+  flanks(f.use('accent_magenta'), half + 0.014, 3.2, 3.28, front + 0.2, z1 - 0.2);
+  flanks(f.use('paint_dark'), half + 0.01, 1.35, 1.95, front + 0.4, z1 - 0.8);
+  // Cab: bonnet, raked screen, roof running up to a wind deflector.
+  const w = 1.02;
+  f.use('paint').box(-w, 0.42, z0, w, 1.22, z0 + 0.85, 'kb').box(-w, 0.42, z0 + 0.85, w, 1.42, front, 'kbf');
+  f.quad([w, 1.22, z0 + 0.85], [-w, 1.22, z0 + 0.85], [-w, 1.42, z0 + 0.95], [w, 1.42, z0 + 0.95]);
+  f.use('glass').quad([w - 0.06, 1.42, z0 + 0.95], [-w + 0.06, 1.42, z0 + 0.95], [-w + 0.14, 2.2, z0 + 1.35], [w - 0.14, 2.2, z0 + 1.35]);
+  flanks(f, w, 1.44, 2.16, z0 + 1.15, front - 0.15, w - 0.1);
+  flanks(f.use('paint'), w, 1.42, 1.46, z0 + 0.95, front);
+  f.quad([w - 0.1, 2.2, z0 + 1.35], [-w + 0.1, 2.2, z0 + 1.35], [-w + 0.05, 2.95, front], [w - 0.05, 2.95, front]);
+  flanks(f, w - 0.1, 2.16, 2.9, front - 0.1, front, w - 0.1);
+  f.use('trim').box(-0.62, 0.62, z0 - 0.02, 0.62, 1.06, z0, 'k').box(-w - 0.03, 0.4, z0 - 0.06, w + 0.03, 0.56, z0 + 0.1);
+  for (const k of [-1, 1]) f.box(k * 1.3 - 0.06, 1.5, z0 + 0.98, k * 1.3 + 0.06, 1.86, z0 + 1.1);
+  axles(f, half - 0.08, 0.44, [-2.95, 2.35]);
+  lamps(f, [0.8, 0.88, z0], [1.04, 0.62, z1 + 0.06], 0.3);
+  markers(f, half, 3.42, front, z1);
+  return f.model('box');
+}
+
+/** Driverless hauler: no cab, a wedge of sensors for a nose and one smooth body lit along its skirts. */
+function hauler(): Model {
+  const f = new Forge(), half = 1.3, z0 = -8.7, z1 = 8.7;
+  const nose = shell(1.02, 0.42, 1.28, 0.12), brow = shell(1.24, 0.3, 2.75, 0.3), shoulder = shell(half, 0.3, 3.8, 0.34);
+  f.use('paint').cap(nose, z0, 1).skin(nose, z0, brow, z0 + 1.5).skin(brow, z0 + 1.5, shoulder, z0 + 3.1);
+  f.use('trailer').skin(shoulder, z0 + 3.25, shoulder, z1).cap(shoulder, z1, -1).use('trim').skin(shell(half - 0.06, 0.34, 3.74, 0.34), z0 + 3.1, shell(half - 0.06, 0.34, 3.74, 0.34), z0 + 3.25);
+  // Sensor visor across the nose, light bar under it, lidar on the roof.
+  f.use('glass').quad([1.06, 1.34, z0 + 0.03], [-1.06, 1.34, z0 + 0.03], [-1.14, 2.0, z0 + 0.72], [1.14, 2.0, z0 + 0.72]);
+  f.use('accent_cyan').box(-0.98, 1.14, z0 - 0.03, 0.98, 1.2, z0, 'k').box(-0.16, 3.96, -5.7, 0.16, 4.02, -5.4).use('trim').box(-0.3, 3.78, -5.85, 0.3, 3.96, -5.25, 'b');
+  flanks(f.use('accent_cyan'), half + 0.012, 0.52, 0.58, z0 + 3.3, z1 - 0.1);
+  flanks(f.use('paint_dark'), half + 0.008, 0.3, 0.5, z0 + 3.3, z1 - 0.1);
+  for (let k = 0; k < 5; k++) flanks(f, half + 0.01, 0.7, 3.4, z0 + 5.1 + k * 2.35, z0 + 5.16 + k * 2.35);
+  f.use('trim').box(-1.1, 0.75, z1, 1.1, 3.35, z1 + 0.015, 'f').use('hazard_white').box(-1.16, 0.62, z1, 1.16, 0.7, z1 + 0.03, 'f').use('lamp_tail').box(-0.9, 3.42, z1, 0.9, 3.48, z1 + 0.03, 'f');
+  axles(f, half - 0.04, 0.5, [-6.6, -5.45, 5.2, 6.4]);
+  lamps(f, [0.72, 0.86, z0], [1.13, 0.98, z1], 0.44);
+  markers(f, half - 0.5, 3.78, z0 + 3.3, z1);
+  return f.model('hauler');
+}
+
+export const fleetKit = (): ReadonlyMap<string, Model> => new Map([coach(), box(), hauler()].map((model) => [model.name, model]));

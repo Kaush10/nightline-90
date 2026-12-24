@@ -60,5 +60,15 @@
   { "name": "piano",            "color": [0.004, 0.004, 0.005], "rough": 0.08, "metal": 0.0, "fx": "gloss" },
   { "name": "ambient_strip",    "color": [0.02, 0.02, 0.02], "rough": 0.3, "metal": 0.0, "emit": [1.0, 1.0, 1.0], "fx": "strip" },
   { "name": "screen_cluster",   "color": [0.0, 0.0, 0.0], "rough": 0.1, "metal": 0.0, "fx": "screen_cluster" },
-  { "name": "screen_center",    "color": [0.0, 0.0, 0.0], "rough": 0.1, "metal": 0.0, "fx": "screen_center" }
+  { "name": "screen_center",    "color": [0.0, 0.0, 0.0], "rough": 0.1, "metal": 0.0, "fx": "screen_center" },
+  { "name": "halogen",         "color": [0.9, 0.88, 0.8], "rough": 0.3, "metal": 0, "emit": [19, 17.2, 13.4], "fx": "on" },
+  { "name": "stone",           "color": [0.2, 0.185, 0.165], "rough": 0.7, "metal": 0, "fx": "facade_deep" },
+  { "name": "stone_brown",     "color": [0.115, 0.075, 0.055], "rough": 0.7, "metal": 0, "fx": "facade_deep" },
+  { "name": "curtain_black",   "color": [0.01, 0.011, 0.013], "rough": 0.16, "metal": 0.5, "fx": "facade_curtain" },
+  { "name": "curtain_blue",    "color": [0.016, 0.03, 0.04], "rough": 0.07, "metal": 0.45, "fx": "facade_curtain" },
+  { "name": "shopfront",       "color": [0.02, 0.02, 0.022], "rough": 0.1, "metal": 0.1, "fx": "shopfront" },
+  { "name": "neon",            "color": [0.01, 0.01, 0.012], "rough": 0.3, "metal": 0, "fx": "neon" },
+  { "name": "tunnel_wall",     "color": [0.21, 0.195, 0.17], "rough": 0.55, "metal": 0, "fx": "tunnel" },
+  { "name": "tunnel_steel",    "color": [0.1, 0.115, 0.1], "rough": 0.45, "metal": 0.1, "fx": "tunnel" },
+  { "name": "tube",            "color": [0.9, 0.8, 0.6], "rough": 0.3, "metal": 0, "fx": "tube" }
 ]

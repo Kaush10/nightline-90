@@ -1,4 +1,5 @@
-import { LANE } from '../world/corridor';
+import { FORK, LANE } from '../world/corridor';
+import { branchMask, inFork, laneRank, nearFork } from '../world/fork';
 import { laneCentre, MAX_LANES, type LaneSchedule } from '../world/lanes';
 import { makeSection, sectionAt, type Track } from '../world/track';
 import { FLEET, PLAYER_LENGTH } from './fleet';
@@ -20,6 +21,9 @@ const SHIFTS = [26, -26, 13, -13] as const;
 const PLAN_MOVES = 4;
 /** Rows either side of a dead end searched for a vehicle to move. */
 const PLAN_REACH = 12;
+
+/** Share of drivers headed for the flyover's lanes who actually take them. */
+const QUIET = 0.2;
 
 /** What a driver is doing about lanes. */
 export const enum Move { Cruise, Signal, Change }
@@ -111,7 +115,7 @@ export class Traffic {
     }
   }
 
-  /** The player flashed the high beams: the nearest car ahead in the same lane makes room. */
+  /** The player flashed the high beams: the nearest car ahead in the same lane makes room. Returns it, or -1. */
   flash(player: PlayerView): number {
     let best = -1, nearest = 170;
     for (let i = 0; i < this.count; i++) {
@@ -186,7 +190,8 @@ export class Traffic {
     const v = this.v[i]!, lane = this.lane[i]!;
     const heavy = isHeavy(this.kind[i]!);
     const nudge = this.nudge[i]!;
-    const wish = this.cruise[i]! * (nudge > 0 ? 1.42 : nudge < 0 ? 0.84 : 1);
+    // Easing off is judged from the speed it is doing: held up behind others, it may already be well below its cruise.
+    const wish = nudge > 0 ? this.cruise[i]! * 1.42 : nudge < 0 ? Math.min(this.cruise[i]!, Math.max(v, 12)) * 0.84 : this.cruise[i]!;
     const strong = nudge > 0 ? 5.5 : heavy ? 1.1 : 2.2;
     const headway = nudge > 0 ? 0.6 : 1.5;
     let worst = 0;
@@ -211,7 +216,8 @@ export class Traffic {
   /** Room for vehicle i in `lane`, looking `scale` times the usual safety distance. */
   private fits(i: number, lane: number, scale: number, player: PlayerView): boolean {
     const s = this.s[i]!, v = this.v[i]!;
-    if (this.lanes.openAhead(lane, s) < 720) return false;
+    // A lane that will close too is still the way out of one that ends first.
+    if (this.lanes.openAhead(lane, s) < Math.min(720, this.lanes.openAhead(this.lane[i]!, s) + 200)) return false;
     for (let j = 0; j < this.count; j++) {
       if (j === i || !this.occupies(j, lane)) continue;
       const gap = this.rel[j]! - this.rel[i]!;
@@ -222,7 +228,7 @@ export class Traffic {
     const toPlayer = -this.rel[i]!;
     const lateral = Math.abs(player.d - laneCentre(lane));
     if (lateral < LANE * 0.95) {
-      const reach = toPlayer < 0 ? 14 + Math.max(0, player.v - v) * 3.2 : 16 + Math.max(0, v - player.v) * 2;
+      const reach = toPlayer < 0 ? 14 + Math.max(0, player.v - v) * 3.2 : Math.min(16, 5 + player.v) + Math.max(0, v - player.v) * 2;
       if (Math.abs(toPlayer) < reach + this.length[i]! / 2) return false;
     }
     return true;
@@ -250,7 +256,8 @@ export class Traffic {
     const open = this.lanes.openAhead(lane, s);
     if (open < 700) {
       const scale = open < 220 ? 0.25 : 0.7;
-      for (const next of [lane - 1, lane + 1]) if (this.fits(i, next, scale, player)) return this.begin(i, next);
+      const first = this.seed[i]! < 0.5 ? -1 : 1;
+      for (const next of [lane + first, lane - first]) if (this.fits(i, next, scale, player)) return this.begin(i, next);
       return;
     }
     if (this.yielding[i]! > 0) {
@@ -263,12 +270,13 @@ export class Traffic {
     if (this.patience[i]! > 0) return;
     this.patience[i] = 0.6 + this.random() * 1.2;
     const slowed = this.cruise[i]! - this.v[i]! > 2;
-    const keepRight = isHeavy(this.kind[i]!) && lane < sectionAt(s, this.section).lanes - 2.5;
-    if (keepRight) {
-      if (this.fits(i, lane + 1, 0.7, player)) this.begin(i, lane + 1);
+    if (isHeavy(this.kind[i]!)) {
+      const last = nearFork(s) ? FORK.gore - 1 : sectionAt(s, this.section).lanes - 2.5;
+      const next = lane < last ? lane + 1 : nearFork(s) && lane > last ? lane - 1 : lane;
+      if (next !== lane && this.fits(i, next, 0.7, player)) this.begin(i, next);
       return;
     }
-    if (isHeavy(this.kind[i]!) || !(slowed || this.random() < 0.05)) return;
+    if (!(slowed || this.random() < 0.05)) return;
     const first = slowed || this.random() < 0.5 ? -1 : 1;
     for (const next of [lane + first, lane - first]) {
       if (this.fits(i, next, slowed ? 0.7 : 1, player) && this.keepsLineOpen(i, next)) return this.begin(i, next);
@@ -316,9 +324,10 @@ export class Traffic {
     this.pace = Math.max(PACE, player.v);
     for (let row = 0; row < ROWS; row++) {
       let mask = 0;
-      const s = player.s + row * SLICE * this.pace;
+      const s = this.track.wrap(player.s + row * SLICE * this.pace);
       for (let l = 0; l < MAX_LANES; l++) if (this.lanes.openAhead(l, s) > 0) mask |= 1 << l;
-      this.base[row] = mask;
+      // Past the nose only the player's own road counts: a clear flyover is no help on the expressway.
+      this.base[row] = inFork(s) ? mask & branchMask(player.d) : mask;
     }
     this.shift.fill(0);
     this.clearRows = this.sweep();
@@ -329,9 +338,12 @@ export class Traffic {
       let best = -1, bestShift = 0, furthest = reached;
       for (let i = 0; i < this.count; i++) {
         if (Math.abs(this.meets(i, this.shift[i]!) - reached * SLICE) > PLAN_REACH * SLICE) continue;
+        // A quick car with open road ahead clears the way by itself. Holding it back would keep the wall standing,
+        // so it is the first choice for a push.
+        const leaving = this.cruise[i]! > this.v[i]! + 3 && this.roomFor(i, SHIFTS[0]) >= 0;
         for (const move of SHIFTS) {
-          if (this.nudge[i]! * move < 0 || this.roomFor(i, move) < 0) continue;
-          const score = this.sweep(i, move) - (isHeavy(this.kind[i]!) ? 1 : 0);
+          if (this.nudge[i]! * move < 0 || (leaving && move < 0) || this.roomFor(i, move) < 0) continue;
+          const score = this.sweep(i, move) - (isHeavy(this.kind[i]!) ? 1 : 0) + (leaving ? 0.5 : 0);
           if (score > furthest) {
             furthest = score;
             best = i;
@@ -382,8 +394,7 @@ export class Traffic {
   private settle(i: number, lane: number): number {
     const own = this.seed[i]! - 0.5;
     if (isHeavy(this.kind[i]!)) return 27 + own * 3;
-    const last = Math.max(1, Math.round(sectionAt(this.s[i]!, this.section).lanes) - 1);
-    return 28.5 + (1 - Math.min(1, lane / last)) * 13 + own * 4;
+    return 28.5 + (1 - laneRank(this.s[i]!, lane, sectionAt(this.s[i]!, this.section).lanes)) * 13 + own * 4;
   }
 
   /** How many vehicles the road around s should carry, from the lanes open there. */
@@ -407,13 +418,17 @@ export class Traffic {
     const laneCount = Math.floor(sectionAt(s, this.section).lanes + 0.03);
     const kind = this.pickKind();
     const heavy = isHeavy(kind);
-    const lane = heavy ? laneCount - 1 - Math.floor(this.random() * 2) : Math.floor(this.random() * laneCount);
-    if (this.lanes.openAhead(lane, s) < 500) return;
+    // Trucks keep out of the flyover, which is signed for cars only and stays quiet: the fast way round, for fewer passes.
+    const fork = nearFork(s), roll = this.random();
+    const lane = !heavy ? Math.floor(roll * laneCount) : fork ? Math.min(FORK.gore, laneCount) - 1 : laneCount - 1 - Math.floor(roll * 2);
+    if (this.lanes.openAhead(lane, s) < 500 || (fork && lane > FORK.gore && this.random() > QUIET)) return;
     const { length, width } = FLEET[kind]!;
+    // Two or three lanes a side leave less room to weave, so the fork gets longer gaps.
+    const spread = !fork ? 1 : lane > FORK.gore ? 3 : 1.8;
     for (let j = 0; j < this.count; j++) {
       if (!this.occupies(j, lane)) continue;
       const gap = Math.abs(this.track.delta(this.s[j]!, s)) - (length + this.length[j]!) / 2;
-      if (gap < 20 + this.random() * 24) return;
+      if (gap < (20 + this.random() * 24) * spread) return;
     }
     const i = this.count;
     this.kind[i] = kind;
@@ -455,7 +470,7 @@ export class Oncoming {
     for (let i = 0; i < MAX_ONCOMING; i++) {
       this.seed[i] = random();
       this.lane[i] = i % 3;
-      this.kind[i] = i % 9 === 2 ? 6 : i % 13 === 5 ? 5 : Math.floor(random() * 5);
+      this.kind[i] = i % 9 === 2 ? 6 : i % 13 === 5 ? 5 : i % 11 === 7 ? 7 + (i % 3) : Math.floor(random() * 5);
       this.v[i] = 34 - this.lane[i]! * 3 + random() * 1.5;
     }
   }

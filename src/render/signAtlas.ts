@@ -4,15 +4,19 @@ import { SIGN_ART, type SignArt } from '../world/signs';
 const FONT = 'Overpass, "Highway Gothic", Arial, sans-serif';
 const GREEN = '#00573a';
 
-/** Cells of the atlas in units of a guide sign's height. Guides are 2 x 1, boards 2 x 0.714, the rest 1 x 1. */
+/** Cells of the atlas in units of a guide sign's height. Guides are 2 x 1, boards 2 x 0.714, blades 0.3 x 1.5. */
 interface Cell { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
+
+const SIZES: Record<SignArt['kind'], readonly [number, number]> = {
+  guide: [2, 1], warning: [2, 1], board: [2, 2 / 2.8], plate: [1.6, 0.8], diamond: [0.8, 0.8], square: [0.8, 0.8], blade: [0.3, 1.5],
+};
 
 function arrange(): { cells: readonly Cell[]; width: number; height: number } {
   const cells: Cell[] = [];
   const width = 8;
   let x = 0, y = 0, row = 0;
   for (const art of SIGN_ART) {
-    const w = art.kind === 'guide' || art.kind === 'board' ? 2 : art.kind === 'plate' ? 1.6 : 0.8, h = art.kind === 'guide' ? 1 : art.kind === 'board' ? 2 / 2.8 : 0.8;
+    const [w, h] = SIZES[art.kind];
     if (x + w > width || (row && Math.abs(h - row) > 0.01)) {
       x = 0;
       y += row;
@@ -172,6 +176,30 @@ function board(c: CanvasRenderingContext2D, art: Extract<SignArt, { kind: 'board
   text(c, art.lines[1]!, x, h * 0.69, h * 0.19, max, 700);
 }
 
+function warning(c: CanvasRenderingContext2D, art: Extract<SignArt, { kind: 'warning' }>, w: number, h: number): void {
+  c.fillStyle = '#f0b400';
+  c.fillRect(0, 0, w, h);
+  c.strokeStyle = c.fillStyle = '#141414';
+  c.lineWidth = h * 0.03;
+  round(c, h * 0.04, h * 0.04, w - h * 0.08, h * 0.92, h * 0.06);
+  c.stroke();
+  text(c, art.lines[0]!, w / 2, h * 0.33, h * 0.26, w * 0.86, 800);
+  text(c, art.lines[1]!, w / 2, h * 0.68, h * 0.22, w * 0.88, 800);
+}
+
+function blade(c: CanvasRenderingContext2D, art: Extract<SignArt, { kind: 'blade' }>, w: number, h: number): void {
+  const [ground, first, second] = BOARD_INK[art.palette];
+  c.fillStyle = ground;
+  c.fillRect(0, 0, w, h);
+  c.lineWidth = w * 0.045;
+  c.strokeStyle = second;
+  round(c, w * 0.09, w * 0.09, w * 0.82, h - w * 0.18, w * 0.16);
+  c.stroke();
+  const step = (h - w * 0.5) / art.word.length;
+  c.fillStyle = first;
+  [...art.word].forEach((letter, i) => text(c, letter, w / 2, w * 0.25 + step * (i + 0.54), Math.min(step * 1.05, w * 0.82), w * 0.62, 900));
+}
+
 function diamond(c: CanvasRenderingContext2D, art: Extract<SignArt, { kind: 'diamond' }>, w: number): void {
   c.fillStyle = '#f0b400';
   c.fillRect(0, 0, w, w);
@@ -259,6 +287,8 @@ export async function signAtlas(unit: number, anisotropy: number): Promise<{ tex
     c.clip();
     if (art.kind === 'guide') guide(c, art, w, h);
     else if (art.kind === 'board') board(c, art, w, h);
+    else if (art.kind === 'warning') warning(c, art, w, h);
+    else if (art.kind === 'blade') blade(c, art, w, h);
     else if (art.kind === 'plate') plate(c, art, w, h);
     else if (art.kind === 'diamond') diamond(c, art, w);
     else square(c, art, w);

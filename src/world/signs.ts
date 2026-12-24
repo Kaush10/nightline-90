@@ -10,12 +10,17 @@ export type SignArt =
     readonly arrow?: 'down' | 'right';
     readonly only?: boolean;
   }
+  | { readonly kind: 'warning'; readonly id: string; readonly lines: readonly string[] }
+  /** Upright neon, one letter above the next. */
+  | { readonly kind: 'blade'; readonly id: string; readonly word: string; readonly palette: 'magenta' | 'cyan' | 'warm' }
   | { readonly kind: 'board'; readonly id: string; readonly lines: readonly string[]; readonly palette: 'magenta' | 'cyan' | 'warm' }
   | { readonly kind: 'diamond'; readonly id: string; readonly symbol: 'merge' | 'curve' | 'wet' }
   | { readonly kind: 'plate'; readonly id: string; readonly text: string }
   | { readonly kind: 'square'; readonly id: string; readonly lines: readonly string[]; readonly tone: 'white' | 'blue' | 'green' };
 
 const I90 = (dir: string) => [{ route: '90', dir }];
+const I9094 = [{ route: '90', dir: 'EAST' }, { route: '94', dir: 'EAST' }];
+const I290 = [{ route: '290', dir: 'WEST' }];
 
 export const SIGN_ART = [
   { kind: 'guide', id: 'chicago', shields: I90('EAST'), lines: ['Chicago'], arrow: 'down' },
@@ -33,9 +38,19 @@ export const SIGN_ART = [
   { kind: 'guide', id: 'fullerton', exit: 'EXIT 47', lines: ['Fullerton Ave'], note: '1/2 MILE' },
   { kind: 'guide', id: 'ohio', exit: 'EXIT 50', lines: ['Ohio St'], note: 'EXPRESS LANES' },
   { kind: 'guide', id: 'rockford', shields: I90('WEST'), lines: ['Schaumburg', 'Rockford'], arrow: 'down' },
+  { kind: 'guide', id: 'stay-1', shields: I9094, lines: ['THE LOOP'], note: 'LEFT 3 LANES' },
+  { kind: 'guide', id: 'flyover-1', shields: I290, lines: ['Skyline Flyover'], note: 'RIGHT 2 LANES' },
+  { kind: 'guide', id: 'stay', shields: I9094, lines: ['THE LOOP'], arrow: 'down' },
+  { kind: 'guide', id: 'flyover', shields: I290, lines: ['Skyline', 'Flyover'], arrow: 'right' },
+  { kind: 'guide', id: 'byrne', shields: I9094, lines: ['Jane Byrne', 'Interchange'], note: '1/2 MILE' },
+  { kind: 'guide', id: 'wacker-1', lines: ['Lower', 'Wacker Dr'], note: '1 MILE' },
+  { kind: 'guide', id: 'wacker', lines: ['Lower', 'Wacker Dr'], arrow: 'down' },
+  { kind: 'guide', id: 'congress', exit: 'EXIT 51H', lines: ['Congress Pkwy'], arrow: 'right' },
+  { kind: 'warning', id: 'clearance', lines: ['LOWER WACKER', 'CLEARANCE 13 FT 6 IN'] },
   { kind: 'board', id: 'noodle', lines: ['LAKE EFFECT', 'NOODLE BAR'], palette: 'magenta' },
   { kind: 'board', id: 'signal', lines: ['SIGNAL 90.1', 'ALL NIGHT RADIO'], palette: 'cyan' },
   { kind: 'board', id: 'pie', lines: ['MILWAUKEE AVE', 'PIE & COFFEE 24H'], palette: 'warm' },
+  { kind: 'board', id: 'theatre', lines: ['THE MERIDIAN', 'TWO SHOWS NIGHTLY'], palette: 'warm' },
   { kind: 'diamond', id: 'merge', symbol: 'merge' },
   { kind: 'diamond', id: 'curve', symbol: 'curve' },
   { kind: 'diamond', id: 'wet', symbol: 'wet' },
@@ -43,6 +58,12 @@ export const SIGN_ART = [
   { kind: 'square', id: 'speed', lines: ['SPEED', 'LIMIT', '70'], tone: 'white' },
   { kind: 'square', id: 'tollway', lines: ['ILLINOIS', '90', 'TOLLWAY'], tone: 'blue' },
   { kind: 'square', id: 'mile', lines: ['EAST', '90', 'MILE 66'], tone: 'green' },
+  { kind: 'square', id: 'cars-only', lines: ['CARS', 'ONLY'], tone: 'white' },
+  { kind: 'blade', id: 'jazz', word: 'JAZZ', palette: 'cyan' },
+  { kind: 'blade', id: 'hotel', word: 'HOTEL', palette: 'magenta' },
+  { kind: 'blade', id: 'meridian', word: 'THEATRE', palette: 'warm' },
+  { kind: 'blade', id: 'pizza', word: 'PIZZA', palette: 'warm' },
+  { kind: 'blade', id: 'lounge', word: 'LOUNGE', palette: 'magenta' },
 ] as const satisfies readonly SignArt[];
 
 export type SignId = (typeof SIGN_ART)[number]['id'];

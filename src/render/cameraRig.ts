@@ -1,6 +1,6 @@
 import { type PerspectiveCamera, Vector3 } from 'three';
 import type { Sim } from '../sim/sim';
-import { LANE } from '../world/corridor';
+import { pavement } from '../world/fork';
 import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
 import type { Hero } from './hero';
 
@@ -41,6 +41,7 @@ export class CameraRig {
   private readonly up = new Vector3(0, 1, 0);
   private readonly frame = makeFrame();
   private readonly section = makeSection();
+  private readonly edges = { left: 0, right: 0 };
   private sideD = Number.NaN;
   private rush = 0;
   private pull = 0;
@@ -113,7 +114,7 @@ export class CameraRig {
     const z = inside ? -hero.eye.z - this.pull * 0.0055 : 1.02;
     this.position.copy(position).addScaledVector(right, x).addScaledVector(up, y).addScaledVector(fwd, z);
     // The driver looks into the bend, and down the road a little.
-    const f = this.track.sample(pose.s, this.frame);
+    const f = this.track.sampleAt(pose.s, pose.d, this.frame);
     const glance = Math.max(-0.12, Math.min(0.12, f.kappa * 26 + pose.steer * 0.022));
     this.target.copy(this.position).addScaledVector(fwd, 10).addScaledVector(right, glance * 10).addScaledVector(up, inside ? -0.62 : -0.55);
     this.up.copy(up).addScaledVector(right, this.sway * 0.0018);
@@ -152,14 +153,12 @@ export class CameraRig {
     }
 
     this.sideD = damp(this.sideD, pose.d, 9, dt);
-    const c = sectionAt(pose.s, this.section);
-    const minD = -c.shoulderL + 0.45, maxD = c.lanes * LANE + c.shoulderR - 0.45;
-    const d = Math.max(minD, Math.min(maxD, this.sideD + Math.sin(orbit) * radius));
-    const f = track.sample(track.wrap(pose.s - Math.cos(orbit) * radius), this.frame);
+    const { left, right } = pavement(pose.s, pose.d, sectionAt(pose.s, this.section), this.edges);
+    const d = Math.max(left + 0.45, Math.min(right - 0.45, this.sideD + Math.sin(orbit) * radius));
+    const f = track.sampleAt(pose.s - Math.cos(orbit) * radius, d, this.frame);
     this.position.set(f.px + f.rx * d + f.ux * height, f.py + f.ry * d + f.uy * height, f.pz + f.rz * d + f.uz * height);
     this.up.set(f.ux, f.uy, f.uz).addScaledVector(this.target.set(f.rx, f.ry, f.rz), this.sway * 0.0022);
-    const at = track.sample(track.wrap(pose.s + ahead), this.frame);
-    const td = pose.d + (this.sideD - pose.d) * 0.35 + pose.psi * ahead * 0.3;
+    const td = pose.d + (this.sideD - pose.d) * 0.35 + pose.psi * ahead * 0.3, at = track.sampleAt(pose.s + ahead, td, this.frame);
     this.target.set(at.px + at.rx * td + at.ux * aim, at.py + at.ry * td + at.uy * aim, at.pz + at.rz * td + at.uz * aim);
     return this.aspectFov(fov);
   }

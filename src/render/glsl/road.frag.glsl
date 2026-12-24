@@ -10,6 +10,7 @@ in vec3 vNormal;
 in vec3 vLight;
 in vec4 vRoad;
 in vec4 vShape;
+in vec4 vSide;
 
 /* Alpha is how mirror-like the wet surface is here. The light-pillar pass blends by it. */
 layout(location = 0) out vec4 outColor;
@@ -33,6 +34,33 @@ float ripples(vec2 p, float t) {
     sum += sin(ring * 44.) * exp(-ring * ring * 260.) * (1. - age) * (1. - age);
   }
   return sum;
+}
+
+/* The two tubes over this carriageway, mirrored in the wet concrete. */
+vec3 tubes(vec3 R, float x, float across, float lanes, float s) {
+  float k = TUBE_H / max(R.y, .012), at = x + across * k, blur = .15 + k * .034;
+  float sum = exp(-sq((at - LANE) / blur)) + exp(-sq((at - (lanes - 1.) * LANE) / blur));
+  return mix(SODIUM, EMERALD, smoothstep(EMERALD_FROM - 8., EMERALD_FROM + 8., s)) * sum * 1.9 / blur;
+}
+
+/* Shopfronts, neon and windows of the street walls, mirrored in the wet street. */
+vec3 street(vec3 R, vec3 sky, float x, float across, float along, float lanes, float s) {
+  float k = (across > 0. ? lanes * LANE + 10. - x : x + (vShape.z > .5 ? 10. : 34.)) / max(abs(across), .02);
+  float height = R.y * k, at = (s + along * k) / 8.5, id = hash(vec2(floor(at), across > 0. ? 3. : 7.)), f = abs(fract(at) - .5);
+  vec3 tint = id > .72 ? vec3(1.5, .20, .72) : id > .50 ? vec3(.20, 1.05, 1.35) : vec3(1.45, .82, .34);
+  float shops = smoothstep(11., 2., height) * (.35 + 1.2 * hash(vec2(id, 5.))) * smoothstep(.5, .32, f);
+  float rooms = .16 * step(.52, hash(vec2(floor(at * 3.), floor(height / 3.9)))) * smoothstep(90., 20., height);
+  float seen = smoothstep(.02, .10, abs(across)) * exp(-k * .006);
+  return sky * mix(.30, 1., smoothstep(45., 130., height)) + (tint * shops + vec3(1.1, .78, .45) * rooms) * seen;
+}
+
+/* A painted arrow in a lane, 7 m long. `u` runs along it, `x` across from its middle. Turned ones lean to the right. */
+float arrow(float u, float x, float turned, float aa) {
+  float bend = turned * max(u - 3.2, 0.) * .55;
+  x -= bend;
+  float shaft = step(0., u) * step(u, 5.) * line(x, 0., .11, aa);
+  float head = step(4.6, u) * step(u, 7.) * (1. - smoothstep((7. - u) * .30 - aa, (7. - u) * .30 + aa, abs(x)));
+  return max(shaft, head);
 }
 
 void main() {
@@ -76,7 +104,14 @@ void main() {
   tone *= mix(1., .55, water);
 
   float grit = 0.;
-  if (!paved) {
+  bool plaza = !paved && vShape.x > .4 && vShape.x < .8 && vShape.y < .5;
+  if (plaza) {
+    /* Downtown pavement: big concrete flags, soaked. */
+    vec2 flag = abs(fract(vec2(s, x) / 1.8) - .5);
+    tone = vec3(.080, .077, .072) * (.55 + .7 * mid.r) * (1. - .4 * step(.485, flag.x));
+    wet = .45 + .4 * smoothstep(.4, .7, broad.r);
+    water = smoothstep(.55, .75, broad.r);
+  } else if (!paved) {
     /* Verge: soaked winter grass, or track ballast in the rail median. */
     vec3 grass = mix(vec3(.018, .019, .012), vec3(.040, .034, .021), mid.r) * (.6 + .9 * fine.g);
     vec3 ballast = vec3(.040, .038, .037) * (.45 + 1.1 * fine.a);
@@ -101,6 +136,15 @@ void main() {
     /* Diagonal hatching where the shoulder is wide enough to be a gore. */
     float gore = step(5., vRoad.w) * smoothstep(.5, .9, x - right) * (1. - smoothstep(vRoad.w - 1.3, vRoad.w - .9, x - right));
     paint = max(paint, gore * line(mod(s + (x - right) * 1.1, 9.), 4.5, .26, aa * 1.6));
+    /* The fork: arrows over each lane, solid lines where it is too late to cross, and chevrons up to the nose. */
+    float ahead = FORK_FROM - s;
+    if (vShape.z < .5 && ahead > 4. && ahead < 720.) {
+      float lane = floor(x / LANE), away = abs(lane - 3.);
+      if (ahead > 40. && away > .5 && x > 0. && x < right) paint = max(paint, arrow(mod(-ahead, 85.) - 20., lx, step(3., lane), aa) * .9);
+      if (ahead < 260.) paint = max(paint, max(line(x, 3. * LANE, .10, aa), line(x, 4. * LANE, .10, aa)));
+      float inside = step(3. * LANE, x) * step(x, 4. * LANE);
+      paint = max(paint, step(ahead, 130.) * inside * line(mod(s - abs(lx) * 1.3, 6.5), 3.2, .32, aa * 1.6));
+    }
     /* Raised reflectors between dashes. */
     float stud = step(abs(mod(s, 24.4) - 7.6), .07 + dist * .0011) * step(abs(x - k * LANE), .05 + dist * .0004);
     paint = max(paint, stud * step(.5, k) * step(k, lanes - .6) * 1.6);
@@ -115,7 +159,8 @@ void main() {
   float lobe = exp(-sq(across / spread)) + .55 * exp(-sq((across - reach * .05) / (spread * .45)));
   float head = uHeadPower * lobe * smoothstep(1.2, 7., reach) * exp(-reach * .026) * (13. / (7. + reach * .8));
 
-  vec3 light = vLight + uFogLow * 1.5 + uFlash * vec3(1.2, 1.4, 1.8);
+  float roof = vSide.z;
+  vec3 light = vLight + uFogLow * 1.5 * (1. - .6 * roof) + uFlash * vec3(1.2, 1.4, 1.8);
   vec3 color = tone * light;
   color += tone * head * vec3(.92, .97, 1.05) * .85;
   color = mix(color, paintColor * (light * .62 + head * vec3(1.0, 1.05, 1.1) * 1.15), clamp(paint, 0., 1.));
@@ -123,16 +168,22 @@ void main() {
   /* Sky mirrored in the film, stronger towards grazing angles. */
   float facing = clamp(dot(N, V), .02, 1.);
   float ring = 0.;
-  if (paved && dist < 26.) ring = ripples(q, uTime * 1.3) * (1. - dist / 26.) * (.10 + .90 * water);
+  if (paved && dist < 26.) ring = ripples(q, uTime * 1.3) * (1. - dist / 26.) * (.10 + .90 * water) * step(roof, .5);
   float fresnel = .025 + .975 * pow(1. - facing, 5.);
   vec3 R = reflect(-V, normalize(N + vec3(ring * .10, 0., ring * .08) + (vec3(fine.g, .5, fine.b) - .5) * .05 * detail));
   R.y = abs(R.y);
   float mirror = wet * (1. - .55 * clamp(paint, 0., 1.)) * (1. - grit * .7);
-  color += skyColor(R) * fresnel * mirror * .95;
+  vec3 seen = skyColor(R);
+  if (roof + vSide.w > .01) {
+    float way = vShape.z > .5 ? -1. : 1., across = dot(R.xz, vSide.xy) * way, along = dot(R.xz, vec2(vSide.y, -vSide.x)) * way;
+    if (roof > .01) seen = mix(seen, uFogLow * .25 + tubes(R, x, across, lanes, s), roof);
+    else seen = mix(seen, street(R, seen, x, across, along * way, lanes, s), vSide.w);
+  }
+  color += seen * fresnel * mirror * .95;
   color += vLight * mirror * fresnel * .30 + vLight * ring * .05 * mirror;
 
   /* Splash glints picked out by the beams. */
-  if (paved && dist < 60.) {
+  if (paved && dist < 60. && roof < .5) {
     vec2 g = q * vec2(3.1, 5.);
     float drop = step(.985, hash(floor(g) + floor(uTime * 14.) * 1.7));
     vec2 f = fract(g) - .5;

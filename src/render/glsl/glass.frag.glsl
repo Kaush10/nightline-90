@@ -13,6 +13,8 @@ uniform vec4 uWiperB;
 uniform float uStroke;
 uniform float uStrokeTime;
 uniform float uSpeed;
+/* 1 in the storm, 0 when nothing has fallen on the glass for a while. */
+uniform float uSoaked;
 
 in vec2 vUv;
 layout(location = 0) out vec4 outColor;
@@ -51,7 +53,7 @@ void main() {
   vec2 g = vec2(dot(hit, uGlassX), dot(hit, uGlassY));
 
   float age = min(dryTime(g, uWiperA), dryTime(g, uWiperB));
-  float wet = age > 50. ? 1. : smoothstep(.05, 2.4, age) * .55;
+  float wet = (age > 50. ? 1. : smoothstep(.05, 2.4, age) * .55) * (.18 + .82 * uSoaked);
   /* Airflow drags beads up the glass as speed builds. */
   vec2 flow = g - vec2(0., uTime * uSpeed * .010);
   vec2 stretch = vec2(1., 1. + uSpeed * .020);

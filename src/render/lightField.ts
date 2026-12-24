@@ -5,8 +5,8 @@ import { InstanceStream, type Ribbon } from './stream';
 /** Floats per light: position + half width, colour + halo (negative adds a rain cone), road foot + facing. */
 export const LIGHT_STRIDE = 12;
 const OMNI = -9;
-/** Room for everything that moves: vehicles, trains, jets and the player. */
-const MOVING = 1500;
+/** Room for everything that moves: vehicles, trains, jets, the skyways' traffic and the player. */
+const MOVING = 2400;
 
 export type Rgb = readonly [number, number, number];
 
@@ -15,6 +15,8 @@ export interface LightLook { readonly color: Rgb; readonly halo: number; readonl
 export const LIGHT_LOOKS: Readonly<Record<string, LightLook>> = {
   sodium: { color: [13, 6.6, 2.0], halo: 6.4, cone: true, width: 0.75 },
   led: { color: [9, 7.6, 5.6], halo: 5.4, cone: true, width: 0.6 },
+  halogen: { color: [14, 12.6, 10], halo: 6.2, cone: true, width: 1 },
+  emerald: { color: [1.2, 9, 3.6], halo: 5, cone: true, width: 0.9 },
   head: { color: [8.5, 9.6, 11.5], halo: 2.3, width: 0.16 },
   tail: { color: [5.2, 0.14, 0.10], halo: 0.95, width: 0.26 },
   turn_l: { color: [6.4, 2.5, 0.16], halo: 0.95, width: 0.14 },

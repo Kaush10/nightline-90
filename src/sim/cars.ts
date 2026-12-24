@@ -1,0 +1,39 @@
+/** How a player car drives. Everything the driving model reads that differs from car to car. */
+export interface Tune {
+  /** Engine output over mass, m2/s3, and the hardest launch the tyres will take, m/s2. */
+  readonly power: number;
+  readonly traction: number;
+  readonly drag: number;
+  /** Cornering force before the tyres let go, m/s2. */
+  readonly grip: number;
+  /** How sharply slip builds side force. Low lets the tail drift, high keeps it planted. */
+  readonly bite: number;
+  /** How quickly the nose answers the wheel, 1/s. */
+  readonly turnIn: number;
+  /** Extra shove of overdrive, m/s2. */
+  readonly overdrive: number;
+}
+
+export interface Car {
+  readonly id: string;
+  readonly name: string;
+  readonly line: string;
+  readonly tune: Tune;
+}
+
+export const CARS = [
+  {
+    id: 'gt90', name: 'GT-90 Fastback', line: 'Balanced. Does everything well.',
+    tune: { power: 520, traction: 9.5, drag: 6.7e-4, grip: 16.2, bite: 7.2, turnIn: 19, overdrive: 3.4 },
+  },
+  {
+    id: 'kspec', name: 'K-Spec Aero Saloon', line: 'All downforce. Sticks and turns, tops out sooner.',
+    tune: { power: 500, traction: 11.2, drag: 7.8e-4, grip: 18.6, bite: 9.6, turnIn: 23, overdrive: 3.2 },
+  },
+  {
+    id: 'interceptor', name: 'Wangan Midwest Interceptor', line: 'Built for the top end. Slides if you rush it.',
+    tune: { power: 590, traction: 8.6, drag: 5.9e-4, grip: 14.8, bite: 5.6, turnIn: 16.5, overdrive: 4 },
+  },
+] as const satisfies readonly Car[];
+export type CarId = (typeof CARS)[number]['id'];
+export const carOf = (id: CarId) => CARS.find((c) => c.id === id)!;

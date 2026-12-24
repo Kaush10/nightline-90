@@ -1,7 +1,9 @@
-import { CLOSURES, LANE } from './corridor';
+import { CLOSURES, FORK, LANE } from './corridor';
 import { makeSection, sectionAt, type Track } from './track';
 
 const CELL = 10;
+/** Every reason a lane is shut: road works, and the gore between the two roads of the fork. */
+export const SHUT = [...CLOSURES, { lane: FORK.gore, from: FORK.from, to: FORK.to }] as const;
 export const MAX_LANES = 6;
 const FAR = 4000;
 
@@ -19,7 +21,7 @@ export class LaneSchedule {
       const shut = Array.from({ length: this.cells }, (_, c) => {
         const s = c * CELL;
         return sectionAt(s, section).lanes < lane + 0.97
-          || CLOSURES.some((k) => k.lane === lane && s >= k.from - CELL && s <= k.to);
+          || SHUT.some((k) => k.lane === lane && s >= k.from - CELL && s <= k.to);
       });
       let run = shut.includes(true) ? 0 : FAR;
       for (let c = this.cells * 2 - 1; c >= 0; c--) {

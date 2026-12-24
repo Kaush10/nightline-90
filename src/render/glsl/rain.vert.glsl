@@ -5,6 +5,8 @@ uniform vec3 uLampColor;
 uniform vec3 uHeadPos;
 uniform vec3 uHeadDir;
 uniform float uHeadPower;
+/* Plane across the mouth of the tunnel, relative to the camera. Rain falls on its positive side. */
+uniform vec4 uMouth;
 centroid out vec2 vUv;
 flat out vec3 vColor;
 
@@ -31,4 +33,5 @@ void main() {
   float near = smoothstep(.5, 2.2, dist) * smoothstep(17., 9., dist);
   vColor = (uFogLow * 1.1 + uLampColor * .045 + cone * vec3(.26, .28, .31)) * near * (.45 + .8 * iSeed.w) / (1. + len * .22);
   gl_Position = projectionMatrix * viewMatrix * vec4(at, 1.);
+  if (dot(uMouth.xyz, p - uCam) + uMouth.w < 0.) gl_Position = vec4(2., 2., 2., 1.);
 }

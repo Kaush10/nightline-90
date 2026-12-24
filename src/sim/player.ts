@@ -1,5 +1,7 @@
 import { LANE } from '../world/corridor';
+import { pavement } from '../world/fork';
 import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
+import { CARS, type Tune } from './cars';
 import { PLAYER_WIDTH } from './fleet';
 
 /** Everything the driver can ask for, already merged from keyboard, gamepad and touch. */
@@ -16,10 +18,6 @@ export const makeControls = (): Controls => ({ steer: 0, throttle: 0, brake: 0, 
 
 const G = 9.81;
 const WHEELBASE = 2.78;
-const POWER = 520;
-const TRACTION = 9.5;
-const DRAG = 6.7e-4;
-const BOOST_ACCEL = 3.4;
 /** Charge overdrive needs before it fires. Once burning, it runs to empty. */
 export const BOOST_READY = 0.08;
 const BRAKING = 12.5;
@@ -67,6 +65,7 @@ export class Player {
   damage = 0;
   /** Extra acceleration from drafting, set by the scoring engine's slipstream. */
   draft = 0;
+  tune: Tune = CARS[0].tune;
   readonly contact: Contact = { wall: 0, side: 0 };
 
   private pitchV = 0;
@@ -75,6 +74,7 @@ export class Player {
   private shiftT = 0;
   private readonly frame = makeFrame();
   private readonly section = makeSection();
+  private readonly edges = { left: 0, right: 0 };
 
   constructor(private readonly track: Track) {}
 
@@ -100,9 +100,9 @@ export class Player {
   }
 
   step(dt: number, input: Controls): void {
-    const road = this.track.sample(this.s, this.frame);
+    const road = this.track.sampleAt(this.s, this.d, this.frame);
     const cross = sectionAt(this.s, this.section);
-    const v = this.v;
+    const v = this.v, { tune } = this;
 
     const quick = Math.sign(input.steer) !== Math.sign(this.steer) || Math.abs(input.steer) < Math.abs(this.steer);
     this.steer += clamp(input.steer - this.steer, -dt * (quick ? 10 : 7), dt * (quick ? 10 : 7));
@@ -110,18 +110,18 @@ export class Player {
     const right = cross.lanes * LANE;
     const onShoulder = this.d < 0.4 || this.d > right - 0.4;
     // Standing water at speed and on the shoulders lets the tyres float.
-    const grip = (16.2 - 2.6 * ramp(v, 62, 104)) * (onShoulder ? 0.86 : 1);
+    const grip = (tune.grip - 2.6 * ramp(v, 62, 104)) * (onShoulder ? 0.86 : 1);
 
     // Steering lock shrinks with speed so full lock always asks for about the same cornering force.
     const lock = Math.min(0.5, (WHEELBASE * 14.5) / Math.max(v * v, 1));
     const along = v * Math.cos(this.psi) - this.slip * Math.sin(this.psi);
-    const ds = along / (1 - road.kappa * this.d);
+    const ds = along / (road.run - road.kappa * this.d);
     const hands = 1 - Math.min(1, Math.abs(input.steer) * 1.6);
     const settle = (input.stabilise ? 4.2 : 1.5) * Math.max(hands, input.stabilise ? 1 : 0);
     const wanted = (v * lock * shape(this.steer)) / WHEELBASE + road.kappa * ds * 0.93 - this.psi * settle;
-    this.yawRate += (wanted - this.yawRate) * Math.min(1, dt * (v > 60 ? 16 : 19));
+    this.yawRate += (wanted - this.yawRate) * Math.min(1, dt * tune.turnIn * (v > 60 ? 0.842 : 1));
 
-    const stiffness = (input.stabilise ? 10 : 7.2) * this.slip;
+    const stiffness = (input.stabilise ? Math.max(10, tune.bite) : tune.bite) * this.slip;
     const side = -grip * Math.tanh(stiffness / grip);
     this.slide = Math.max(this.slide - dt * 3, ramp(Math.abs(stiffness), grip * 0.85, grip * 1.6));
     const gravity = G * Math.sin(road.bank);
@@ -135,10 +135,10 @@ export class Player {
     this.boost = this.boosting ? Math.max(0, this.boost - dt / 5.5) : Math.min(1, this.boost + dt / 26);
     this.shiftT = Math.max(0, this.shiftT - dt);
 
-    let a = -DRAG * v * v - 0.35 - G * road.grade;
-    if (this.shiftT === 0) a += input.throttle * Math.min(TRACTION, POWER / Math.max(v, 8));
+    let a = -tune.drag * v * v - 0.35 - G * road.grade;
+    if (this.shiftT === 0) a += input.throttle * Math.min(tune.traction, tune.power / Math.max(v, 8));
     if (input.throttle < 0.05) a -= 0.9;
-    if (this.boosting) a += BOOST_ACCEL;
+    if (this.boosting) a += tune.overdrive;
     a += this.draft * 1.6 - this.braking * Math.min(1, v / 4) * BRAKING - this.slide * 1.8;
     if (onShoulder) a -= Math.min(v * 0.02, 1.3);
     this.ax = a;
@@ -146,7 +146,9 @@ export class Player {
 
     this.s = this.track.wrap(this.s + ds * dt);
     this.d += this.lateral * dt;
-    this.touchWalls(dt, -cross.shoulderL + HALF_WIDTH + 0.12, right + cross.shoulderR - HALF_WIDTH - 0.12);
+    const { edges } = this;
+    pavement(this.s, this.d, cross, edges);
+    this.touchWalls(dt, edges.left + HALF_WIDTH + 0.12, edges.right - HALF_WIDTH - 0.12);
 
     this.shiftGears(dt);
     this.moveBody(dt);

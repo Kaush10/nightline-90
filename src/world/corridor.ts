@@ -20,17 +20,25 @@ const OHARE = [
   leg(700, 60), leg(197), leg(700, 62), leg(409), leg(650, -54), leg(750, 66), leg(486), leg(700, 50), leg(574),
 ];
 const KENNEDY = [leg(700, 22), leg(650, -16), leg(970), leg(600, 14), leg(600, -12), leg(668)];
-/** The interchange home. New districts go before it, and it changes so that the loop still turns 360 degrees and closes. */
-const RETURN = [leg(1450, 200), leg(180), leg(650, -60), leg(191)];
-export const LEGS: readonly Leg[] = [...ADDAMS, ...OHARE, ...KENNEDY, ...RETURN];
+const BYRNE = [leg(360), leg(840, -76), leg(380), leg(900, 60), leg(400)];
+const LOOP = [leg(480), leg(720, 64), leg(600), leg(460, 44), leg(460)];
+const WACKER = [
+  leg(260), leg(560, 74), leg(50), leg(400, -44), leg(60), leg(520, 82), leg(50), leg(400, -40), leg(60), leg(430, 56),
+];
+/** The way home. New districts go before it, and it changes so that the loop still turns 360 degrees and closes. */
+const RETURN = [leg(1222), leg(640, -80), leg(1513)];
+export const LEGS: readonly Leg[] = [...ADDAMS, ...OHARE, ...KENNEDY, ...BYRNE, ...LOOP, ...WACKER, ...RETURN];
 
 const total = (legs: readonly Leg[]) => legs.reduce((sum, l) => sum + l.len, 0);
 const OHARE_START = total(ADDAMS);
 const KENNEDY_START = OHARE_START + total(OHARE);
-/** Where the Kennedy trench climbs out into the interchange that closes the loop. */
-export const INTERCHANGE_START = KENNEDY_START + total(KENNEDY) + 112;
+const BYRNE_START = KENNEDY_START + total(KENNEDY);
+const LOOP_START = BYRNE_START + total(BYRNE);
+const WACKER_START = LOOP_START + total(LOOP);
+/** Where the road comes back up into the storm and heads for the start of the loop. */
+export const HOME_START = WACKER_START + total(WACKER) + 220;
 
-export type DistrictId = 'addams' | 'ohare' | 'kennedy';
+export type DistrictId = 'addams' | 'ohare' | 'kennedy' | 'byrne' | 'loop' | 'wacker';
 export interface District {
   readonly id: DistrictId;
   readonly name: string;
@@ -41,10 +49,14 @@ export const DISTRICTS: readonly District[] = [
   { id: 'addams', name: 'Jane Addams Tollway', detail: 'I-90, Schaumburg', start: 0 },
   { id: 'ohare', name: "O'Hare Approach", detail: 'I-90 and I-190', start: OHARE_START },
   { id: 'kennedy', name: 'Kennedy Expressway', detail: 'I-90 and I-94', start: KENNEDY_START },
+  { id: 'byrne', name: 'Jane Byrne Interchange', detail: 'I-90/94 and I-290', start: BYRNE_START },
+  { id: 'loop', name: 'The Loop', detail: 'Downtown Chicago', start: LOOP_START },
+  { id: 'wacker', name: 'Lower Wacker Drive', detail: 'Clearance 13 ft 6 in', start: WACKER_START },
 ];
 
 export function districtAt(s: number): District {
   let found = DISTRICTS[0]!;
+  if (s >= HOME_START) return found;
   for (const district of DISTRICTS) if (s >= district.start) found = district;
   return found;
 }
@@ -53,7 +65,8 @@ export function districtAt(s: number): District {
 export const ELEVATION: readonly (readonly [number, number])[] = [
   [0, 0], [900, 0.5], [1550, 6.5], [2300, -1.5], [3150, 5], [3900, 0], [4500, 1],
   [5300, 9], [6150, 2], [7000, 3], [7600, 12], [8500, 3], [9500, 0],
-  [10100, -3], [11000, -6], [12400, -5], [13400, -3], [14250, 10], [15000, 17], [15700, 8],
+  [10100, -3], [11000, -6], [12400, -5], [13400, -3], [14300, 8], [15100, 19], [15900, 24], [16700, 13],
+  [17500, 8], [18400, 10], [19150, 8], [20150, -12], [21200, -9], [22000, -12], [22900, 2], [23600, 10], [24400, 3], [25000, 5],
 ];
 
 /** Cross-section of the corridor. Each key ramps from the previous values over `over` metres. */
@@ -67,7 +80,7 @@ export interface Section {
   oncoming: number;
   /** 1 where the road runs between retaining walls. */
   trench: number;
-  /** 1 where the road is on a structure above the ground. */
+  /** How high the road stands above the ground, in storeys of 8 m. */
   raised: number;
 }
 interface SectionKey extends Section { readonly at: number; readonly over: number }
@@ -91,8 +104,22 @@ export const SECTIONS: readonly SectionKey[] = [
   { at: 12650, over: 240, lanes: 4, shoulderL: 3, shoulderR: 3, median: 13, oncoming: 4, trench: 1, raised: 0 },
   { at: 13250, over: 320, lanes: 4, shoulderL: 2.6, shoulderR: 3.2, median: 3, oncoming: 3, trench: 0, raised: 0 },
   { at: 13750, over: 240, lanes: 4, shoulderL: 2.6, shoulderR: 3.2, median: 3, oncoming: 3, trench: 0, raised: 1 },
-  { at: 15750, over: 260, ...D1, lanes: 4, median: 3, oncoming: 4 },
+  { at: 14060, over: 320, lanes: 6, shoulderL: 2.6, shoulderR: 3.2, median: 3, oncoming: 3, trench: 0, raised: 2 },
+  // Six lanes run on well past the fork, so nobody coming down off the flyover meets a lane that ends.
+  { at: 16600, over: 300, lanes: 6, shoulderL: 2.4, shoulderR: 2.6, median: 9.4, oncoming: 3, trench: 0, raised: 0 },
+  { at: 17400, over: 240, lanes: 5, shoulderL: 2.4, shoulderR: 2.6, median: 9.4, oncoming: 3, trench: 0, raised: 0 },
+  { at: 19260, over: 260, lanes: 4, shoulderL: 1.5, shoulderR: 1.8, median: 3.6, oncoming: 3, trench: 1, raised: 0 },
+  { at: 22480, over: 260, lanes: 4, shoulderL: 2.6, shoulderR: 3.2, median: 3, oncoming: 3, trench: 0, raised: 0 },
+  { at: 22860, over: 260, lanes: 4, shoulderL: 2.6, shoulderR: 3.2, median: 3, oncoming: 3, trench: 0, raised: 1 },
+  { at: 25000, over: 260, ...D1, lanes: 4, median: 3, oncoming: 4 },
 ];
+
+/** Lower Wacker: the stretch under the city, and where its lights turn from sodium to emerald. */
+export const TUNNEL = { from: 19728, to: 22404, emerald: 22044 } as const;
+/** Its cross-section: walls and light tubes by offset d, column rows down the median, ceiling height and depth of the beams. */
+export const TUNNEL_SHAPE = { left: -19.95, right: 17.05, ceiling: 6.1, beam: 1, tubes: [3.7, 11.1, -10.3, -14], columns: [-2.75, -4.35] } as const;
+/** 0 in the storm, 1 once the tunnel's roof is `over` metres behind the car. */
+export const indoors = (s: number, over = 30) => Math.max(0, Math.min(1, Math.min(s - TUNNEL.from, TUNNEL.to - s) / over));
 
 /** Lanes shut for road works, shown as a red X on the gantries upstream. Lane 0 is the leftmost. */
 export interface Closure { readonly lane: number; readonly from: number; readonly to: number }
@@ -103,4 +130,13 @@ export const CLOSURES: readonly Closure[] = [
   { lane: 4, from: 9000, to: 9330 },
   { lane: 0, from: 10950, to: 11300 },
   { lane: 4, from: 12050, to: 12400 },
+  { lane: 4, from: 18180, to: 18480 },
+  { lane: 0, from: 23900, to: 24200 },
 ];
+
+/**
+ * The fork at the Jane Byrne. Lane `gore` ends in a crash cushion at `from`. The lanes to its left stay on the
+ * expressway. The lanes to its right peel off onto a flyover that rises `lift` metres and swings `spread` metres
+ * out, and come back down beside the expressway at `to`.
+ */
+export const FORK = { from: 15240, to: 16560, gore: 3, spread: 58, lift: 11 } as const;

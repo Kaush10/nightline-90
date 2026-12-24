@@ -1,4 +1,5 @@
 import { ELEVATION, LEGS, SECTIONS, type Leg, type Section } from './corridor';
+import { onRamp, peelOff } from './fork';
 
 /** Orthonormal road frame at one point of the centreline, plus what the driver feels there. */
 export interface Frame {
@@ -15,10 +16,12 @@ export interface Frame {
   grade: number;
   /** superelevation in radians, positive when the right side is lower */
   bank: number;
+  /** metres of pavement along d = 0 for each metre of s. 1 except on the ramp, which takes a longer way round */
+  run: number;
 }
 
 export const makeFrame = (): Frame => ({
-  px: 0, py: 0, pz: 0, fx: 0, fy: 0, fz: -1, rx: 1, ry: 0, rz: 0, ux: 0, uy: 1, uz: 0, kappa: 0, grade: 0, bank: 0,
+  px: 0, py: 0, pz: 0, fx: 0, fy: 0, fz: -1, rx: 1, ry: 0, rz: 0, ux: 0, uy: 1, uz: 0, kappa: 0, grade: 0, bank: 0, run: 1,
 });
 
 const STRIDE = 15;
@@ -167,6 +170,15 @@ export class Track {
     out.rx = mix(D, a, b, t, 6); out.ry = mix(D, a, b, t, 7); out.rz = mix(D, a, b, t, 8);
     out.ux = mix(D, a, b, t, 9); out.uy = mix(D, a, b, t, 10); out.uz = mix(D, a, b, t, 11);
     out.kappa = mix(D, a, b, t, 12); out.grade = mix(D, a, b, t, 13); out.bank = mix(D, a, b, t, 14);
+    out.run = 1;
+    return out;
+  }
+
+  /** The frame under road coordinates (s, d), which is the ramp's own frame for a car that took the flyover. */
+  sampleAt(s: number, d: number, out: Frame): Frame {
+    this.sample(s, out);
+    const at = this.wrap(s);
+    if (onRamp(at, d)) peelOff(at, out);
     return out;
   }
 }

@@ -110,6 +110,7 @@ export class Hud {
       case 'near-miss': return this.call(GRADE[e.grade], e.points, e.grade === 'razor' ? 'razor' : e.side < 0 ? 'left' : 'right');
       case 'needle': return this.call('Threaded', e.points, 'needle');
       case 'slipstream': return this.call('Slipstream', e.points, '');
+      case 'flyover': return this.call('Flyover clear', e.points, 'needle');
       case 'tier': return this.call(TIERS[e.tier]!.name, 0, 'tier');
     }
     const _exhaustive: never = e;

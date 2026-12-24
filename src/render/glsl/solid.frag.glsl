@@ -15,6 +15,9 @@ uniform vec4 uGauges; /* speed, gear, lit bars, signed boost */
 uniform vec4 uRadio;  /* map position, clock, combo */
 uniform vec3 uAccent;
 #endif
+#ifdef STATIC
+const float TUBES[4] = float[4](TUBE_LIST);
+#endif
 uniform float uFade;
 
 in vec3 vWorld;
@@ -90,6 +93,62 @@ vec3 rooms(vec2 uv, vec2 bay, vec3 eye, float seed, float lit, float dist, out f
   return warm * room * average * open;
 }
 
+/*
+ * Whole suites behind a wall of windows, in one pass and on no extra geometry. A ray from the eye goes through the
+ * glass into a room one to three bays wide, picks up its furniture on the way, and ends on whichever surface it meets.
+ * `pane` is the glass within a bay: left, bottom, width, height, as shares of the bay.
+ */
+vec3 suites(vec2 uv, vec2 bay, vec4 pane, vec3 eye, float seed, float lit, float dist, out float glassy) {
+  vec2 grid = uv / bay, cell = floor(grid), f = grid - cell;
+  vec2 blur = clamp(fwidth(grid), .001, .5);
+  float smear = smoothstep(.22, .5, max(blur.x, blur.y));
+  float open = mix(pulse(f.x - pane.x, pane.z, blur.x) * pulse(f.y - pane.y, pane.w, blur.y), pane.z * pane.w, smear);
+  glassy = open;
+
+  float storey = hash(vec2(cell.y, seed * 61.)), wide = 1. + floor(storey * 2.99), shift = floor(storey * 17.);
+  float suite = floor((cell.x + shift) / wide), id = hash(vec2(suite, cell.y) + seed * 37.);
+  float on = step(1. - lit, mix(id, storey, .35));
+  float average = mix(lit * .8, on, 1. - smear);
+  vec3 tone = id > .80 ? vec3(.66, .90, 1.10) : id > .30 ? vec3(1.10, .78, .44) : vec3(1.12, .60, .27);
+  vec3 room = vec3(.40);
+  if (dist < 300. && on > 0.) {
+    vec3 size = vec3(wide * bay.x, bay.y, 4.5 + 5. * hash(vec2(id, 3.)));
+    vec3 p = vec3((grid.x + shift - suite * wide) * bay.x, f.y * bay.y, 0.);
+    vec3 ray = vec3(eye.xy, max(eye.z, .05));
+    vec3 far = (step(0., ray) * size - p) / (ray + vec3(1e-4));
+    float hit = min(far.x, min(far.y, far.z));
+    vec3 q = p + ray * hit;
+    float deep = q.z / size.z;
+    if (hit == far.y) {
+      /* Ceiling panels in rows, or the floor. */
+      vec2 tile = fract(q.xz / vec2(1.8, 2.4));
+      room = ray.y > 0. ? vec3(.42 + 2.6 * step(.30, tile.x) * step(tile.x, .74) * step(.34, tile.y) * step(tile.y, .62)) : vec3(.20, .17, .15);
+    } else {
+      room = vec3(hit == far.z ? .62 : .40);
+      /* Pictures, doors and shelves on the walls. */
+      vec2 w = hit == far.z ? q.xy : vec2(q.z, q.y), panel = floor(w / vec2(1.6, bay.y));
+      float h = hash(panel + id * 91.);
+      vec2 m = fract(w / vec2(1.6, bay.y));
+      room *= 1. - .55 * step(.45, h) * step(.16, m.x) * step(m.x, .84) * step(.30 * step(.7, h), m.y) * step(m.y, .62);
+    }
+    room *= 1.15 - .55 * deep;
+    /* Desks, plants and people at two depths, dark against the room. */
+    for (int k = 0; k < 2; k++) {
+      float z = 1.1 + 2.2 * float(k) + id, t = z / ray.z;
+      if (t > hit) break;
+      vec2 at = (p + ray * t).xy;
+      float slot = floor(at.x / 1.15), what = hash(vec2(slot, id * 53. + float(k)));
+      float along = abs(fract(at.x / 1.15) - .5), tall = what < .34 ? .78 : what < .55 ? 1.25 - along : what > .90 ? 1.72 - 2.6 * along * along : 0.;
+      float reach = what > .90 ? .20 : .46;
+      room *= 1. - .78 * step(at.y, tall) * step(along, reach) * (1. - .35 * float(k));
+    }
+    /* Blinds let down to different heights. */
+    float blind = hash(cell * 1.3 + seed * 19.);
+    if (blind > .55 && f.y > 1.75 - blind) room = vec3(.50 + .12 * step(.5, fract(uv.y * 9.)));
+  }
+  return tone * room * average * open;
+}
+
 vec3 facade(int kind, vec3 N, vec3 V, float dist, inout vec3 base, inout float rough, float seed) {
   vec3 up = vec3(0., 1., 0.);
   vec3 side = normalize(cross(up, N) + 1e-4);
@@ -107,6 +166,19 @@ vec3 facade(int kind, vec3 N, vec3 V, float dist, inout vec3 base, inout float r
     base = mix(base * (.7 + .7 * course), vec3(.008), glassy);
   } else if (kind == FX_FACADE_HALL) {
     glow = rooms(vUv, vec2(4., 4.6), eye, seed, .95, dist, glassy) * 1.15;
+  } else if (kind == FX_FACADE_DEEP) {
+    /* Punched windows in stone, with a sill of shadow under each. */
+    glow = suites(vUv, vec2(2.4, 3.9), vec4(.20, .24, .60, .56), eye, seed, .40, dist, glassy) * .95;
+    float course = texture(uNoise, vUv * vec2(.05, .9)).g, stain = texture(uNoise, vec2(vUv.x * .21 + seed, vUv.y * .016)).r;
+    base = mix(base * (.55 + .55 * course) * (.55 + .8 * stain), vec3(.008), glassy);
+  } else if (kind == FX_FACADE_CURTAIN) {
+    /* Glass from slab to slab between fine mullions. */
+    glow = suites(vUv, vec2(1.6, 3.9), vec4(.05, .17, .90, .80), eye, seed, .36, dist, glassy) * .85;
+  } else if (kind == FX_SHOPFRONT) {
+    glow = suites(vUv, vec2(4., 5.4), vec4(.03, .07, .94, .76), eye, seed, .97, dist, glassy) * 1.5;
+    /* Lit fascia over the glass, a different colour for each shop. */
+    float shop = hash(vec2(floor(vUv.x / 12.), seed * 23.)), band = step(4.65, vUv.y) * step(vUv.y, 5.2);
+    glow += band * (shop > .66 ? vec3(1.9, .24, .75) : shop > .33 ? vec3(.24, 1.3, 1.65) : vec3(1.9, 1.05, .40)) * step(.25, texture(uNoise, vec2(vUv.x * .23, shop)).g);
   } else {
     glow = rooms(vUv, vec2(3., 3.8), eye, seed, .42, dist, glassy) * .95;
   }
@@ -177,7 +249,8 @@ void main() {
   vec3 base = vColor.rgb;
   float rough = vColor.a, metal = vEmit.a;
   vec3 glow = vec3(0.);
-  float gloss = 0., retro = 0.;
+  float gloss = 0., retro = 0., lamps = vLight;
+  vec3 near = vec3(0.);
   float seed = vTint.y;
 
   switch (vFx) {
@@ -262,6 +335,40 @@ void main() {
       glow = face * face * 2.4 * matrix * (.92 + .08 * step(.5, fract(vUv.y * 3. - uTime * .7)));
       break;
     }
+    case FX_NEON: {
+      vec4 rect = uSignRects[int(vTint.x + .5)];
+      vec3 face = texture(uSigns, rect.xy + clamp(vUv, .003, .997) * rect.zw).rgb;
+      glow = face * (.4 + 3.4 * face) * (.93 + .07 * sin(uTime * 41. + seed * 60.));
+      break;
+    }
+#ifdef STATIC
+    case FX_TUBE: {
+      /* One tube in twenty is on its way out. */
+      float dying = step(.95, seed) * step(.55, fract(sin(floor(uTime * 13.) * 12.7) * 43.7));
+      glow = (vTint.x > .5 ? EMERALD : SODIUM) * 8.5 * (1. - .8 * dying);
+      break;
+    }
+    case FX_TUNNEL: {
+      /* Walls and steel are lit by the four tubes along the ceiling, worked out here because they are so close. */
+      vec3 n = vec3(dot(N, vBasis[0]), dot(N, vBasis[1]), dot(N, vBasis[2]));
+      float sum = 0.;
+      for (int i = 0; i < 4; i++) {
+        vec2 to = vec2(TUBES[i], TUBE_H) - vLocal.xy;
+        float r2 = dot(to, to) + .12;
+        sum += (max(dot(n.xy, to), 0.) + .30 * abs(n.z) * sqrt(r2)) / r2;
+      }
+      near = (vTint.x > .5 ? EMERALD : SODIUM) * sum * 1.15;
+      lamps = 0.;
+      vec2 p = vUv + seed * 7.;
+      float stain = texture(uNoise, vec2(p.x * .19, p.y * .03)).g, grime = texture(uNoise, p * .35).a;
+      base *= (.45 + .75 * stain) * (.75 + .4 * grime) * (.55 + .45 * smoothstep(-.2, 1.6, vLocal.y));
+      rough = mix(rough, .22, smoothstep(.5, .75, stain));
+      break;
+    }
+#endif
+    case FX_FACADE_DEEP: case FX_FACADE_CURTAIN: case FX_SHOPFRONT:
+      /* Street lamps only reach the lower storeys of anything this tall. */
+      lamps *= exp(-max(vLocal.y - 6., 0.) * .06);
     case FX_FACADE_OFFICE: case FX_FACADE_GLASS: case FX_FACADE_LOFT: case FX_FACADE_TOWER: case FX_FACADE_HALL:
       glow = facade(vFx, N, V, dist, base, rough, seed);
       gloss = .8;
@@ -284,7 +391,7 @@ void main() {
   float sky = .5 + .5 * N.y;
   vec3 lit = uFogLow * (.55 + 1.5 * sky);
 #ifdef STATIC
-  lit += uLampColor * vLight * (.34 + .66 * max(N.y, 0.));
+  lit += uLampColor * lamps * (.34 + .66 * max(N.y, 0.)) + near;
 #else
   vec3 lampDir = normalize(vBasis * vec3(vLamp.x, vLamp.y, vLamp.z));
   lit += uLampColor * vLight * (.10 + .90 * max(dot(N, lampDir), 0.));

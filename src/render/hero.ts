@@ -2,7 +2,7 @@ import { type BufferGeometry, type IUniform, Matrix4, type Mesh, type RawShaderM
 import type { Sim } from '../sim/sim';
 import { makeFrame, type Track } from '../world/track';
 import { need, type Model } from './assets';
-import type { LampField } from './lamps';
+import type { LampField, Overhead } from './lamps';
 import { LIGHT_LOOKS, writeLight } from './lightField';
 import { materialDefines, materialUniforms, plainMesh, shader, shared } from './shaders';
 
@@ -50,6 +50,7 @@ export class Hero {
   private readonly cabinLamp = new Vector4(0, 9, 0, 0);
   private readonly parts: HeroPart[] = [];
   private readonly sweeps: readonly [number, number];
+  private readonly over: Overhead = { right: 0, up: 0, ahead: 0, power: 0 };
   private spin = 0;
   private readonly frame = makeFrame();
   private readonly chassis = new Matrix4();
@@ -98,7 +99,7 @@ export class Hero {
   /** Place the car for this frame. Runs before the camera, which hangs off the result. */
   place(sim: Sim, dt: number): void {
     const { pose, player } = sim, { body } = this;
-    const f = this.track.sample(pose.s, this.frame);
+    const f = this.track.sampleAt(pose.s, pose.d, this.frame);
     const cos = Math.cos(pose.psi), sin = Math.sin(pose.psi);
     const { position, right, up, fwd } = body;
     position.set(f.px + f.rx * pose.d, f.py + f.ry * pose.d, f.pz + f.rz * pose.d);
@@ -117,8 +118,8 @@ export class Hero {
     this.spin = (this.spin + (pose.v / WHEEL_RADIUS) * dt) % (Math.PI * 2);
     this.stroke = (this.stroke + dt / WIPE_TIME) % 1;
     this.state.set(player.braking > 0.05 || sim.wrecked ? 1 : 0, sim.wrecked ? 1 : 0, sim.wrecked ? 1 : 0, 1);
-    const lamp = this.field.nearest(pose.s);
-    this.lamp.set(lamp.d - pose.d, lamp.h, this.track.delta(pose.s, lamp.s), this.field.at(pose.s, pose.d, 1));
+    const over = this.field.overhead(pose.s, pose.d, this.over);
+    this.lamp.set(over.right, over.up, over.ahead, this.field.at(pose.s, pose.d, 1));
     this.cabinLamp.copy(this.lamp).w *= 0.3;
 
     shared.uHeadPos.value.copy(position).addScaledVector(fwd, 2.15).addScaledVector(up, 0.66);

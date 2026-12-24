@@ -3,6 +3,7 @@ import {
   AddEquation, DstAlphaFactor, OneFactor, OneMinusSrcAlphaFactor, ZeroFactor, Vector3,
 } from 'three';
 import registry from '../../assets/materials.json';
+import { FORK, TUNNEL, TUNNEL_SHAPE } from '../world/corridor';
 import { SIGN_ART, signVariant } from '../world/signs';
 import { noiseTexture } from './noise';
 
@@ -31,6 +32,15 @@ export const shared = {
   uPixel: { value: 0.001 },
 } satisfies Record<string, IUniform>;
 
+/** Numbers from the route that shaders work light and paint out from. */
+const float = (x: number) => x.toFixed(2);
+export const routeDefines: Record<string, string> = {
+  TUBE_LIST: TUNNEL_SHAPE.tubes.map(float).join(', '),
+  TUBE_H: float(TUNNEL_SHAPE.ceiling - TUNNEL_SHAPE.beam - 0.19),
+  EMERALD_FROM: float(TUNNEL.emerald),
+  FORK_FROM: float(FORK.from),
+};
+
 const effects = [...new Set(registry.map((m) => m.fx ?? 'plain'))];
 export const materialIndex: ReadonlyMap<string, number> = new Map(registry.map((m, i) => [m.name, i]));
 
@@ -44,6 +54,7 @@ export const materialDefines: Record<string, string | number> = {
   MATERIALS: registry.length,
   SIGNS: SIGN_ART.length,
   PLATE: signVariant('plate'),
+  ...routeDefines,
   ...Object.fromEntries(effects.map((fx, i) => [`FX_${fx.toUpperCase()}`, i])),
 };
 
@@ -58,10 +69,12 @@ interface ShaderOptions {
   readonly depthTest?: boolean;
   readonly depthWrite?: boolean;
   readonly doubleSided?: boolean;
+  /** Wins over whatever else lies at the same depth. */
+  readonly onTop?: boolean;
 }
 
 /** Material for one of our GLSL programs. All blends leave destination alpha alone: it holds road wetness. */
-export function shader({ vert, frag = vert, uniforms = {}, defines = {}, blend = 'opaque', depthTest = true, depthWrite, doubleSided = false }: ShaderOptions): RawShaderMaterial {
+export function shader({ vert, frag = vert, uniforms = {}, defines = {}, blend = 'opaque', depthTest = true, depthWrite, doubleSided = false, onTop = false }: ShaderOptions): RawShaderMaterial {
   const blending: Blending = blend === 'opaque' ? NoBlending : CustomBlending;
   const material = new RawShaderMaterial({
     glslVersion: GLSL3,
@@ -74,6 +87,9 @@ export function shader({ vert, frag = vert, uniforms = {}, defines = {}, blend =
     depthTest,
     depthWrite: depthWrite ?? blend === 'opaque',
     side: doubleSided ? DoubleSide : FrontSide,
+    polygonOffset: onTop,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -2,
   });
   if (blend !== 'opaque') {
     material.blendEquation = AddEquation;

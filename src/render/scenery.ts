@@ -2,6 +2,7 @@ import {
   BufferGeometry, InstancedBufferGeometry, InterleavedBufferAttribute, type IUniform, type Mesh,
 } from 'three';
 import type { AssetName, Layout, Placement } from '../world/layout';
+import { SIGN_ART } from '../world/signs';
 import { makeFrame, type Frame, type Track } from '../world/track';
 import { need, type Emitter, type Model } from './assets';
 import type { LampField } from './lamps';
@@ -138,11 +139,16 @@ export class Scenery {
 
   private bake(p: Placement, model: Model, lights: { s: number; values: Float32Array }[]): Float32Array {
     const out = new Float32Array(INSTANCE_STRIDE);
-    const a = this.track.sample(p.s, makeFrame());
+    const a = this.track.sampleAt(p.s, p.d, makeFrame());
     const variant = p.variant + p.seed;
     const bent = model.length > 1;
-    if (bent) {
-      const b = this.track.sample(p.s + model.length * p.stretch, makeFrame());
+    if (p.span) {
+      p.span.forEach(({ s, d, h, x, y, z, rx, ry, rz }, k) => {
+        out.set([x, y, z, k ? variant : p.tall], k * 4);
+        out.set([rx, ry, rz, this.field.at(this.track.wrap(s), d, h)], k * 4 + 8);
+      });
+    } else if (bent) {
+      const b = this.track.sampleAt(p.s + model.length * p.stretch, p.dEnd ?? p.d, makeFrame());
       const ends: [Frame, number][] = [[a, p.d], [b, p.dEnd ?? p.d]];
       if (p.flip) ends.reverse();
       const sign = p.flip ? -1 : 1;
@@ -175,7 +181,10 @@ export class Scenery {
       const colors = [[0.12, 5.2, 1.3], [7, 0.16, 0.1], [5.4, 2.2, 0.1]] as const;
       look = { color: colors[p.variant as 0 | 1 | 2], halo: 1.5, width: 0.42 };
     } else if (e.kind === 'sign') look = { color: [0.10, 0.95, 0.42], halo: 0, width: 2.6 };
-    else if (e.kind === 'arrow') look = { color: [6, 2.5, 0.12], halo: 2.2, width: 0.9 };
+    else if (e.kind === 'blade') {
+      const art = SIGN_ART[p.variant]!;
+      look = { ...LIGHT_LOOKS['palette' in art ? art.palette : 'warm']!, halo: 0, width: 1.5 };
+    } else if (e.kind === 'arrow') look = { color: [6, 2.5, 0.12], halo: 2.2, width: 0.9 };
     if (!look) throw new Error(`Asset ${p.asset} has an unknown light "${e.kind}"`);
     halo = look.halo * (look.cone ? -1 : 1) * (e.count > 3 ? 1.9 : 1);
     const boost = Math.min(2.6, Math.sqrt(e.count));
