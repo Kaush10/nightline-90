@@ -3,7 +3,7 @@ import { rng } from '../sim/rng';
 import type { AssetName, Yard } from './layout';
 
 /** The lake is on the passenger side. Beyond the toll plaza the shipping channel opens on both sides. */
-export function layShore({ track, at, put, arc, guide, run, lamp, cover, signals, building, edgeR, farL, glint }: Yard): void {
+export function layShore({ track, at, put, arc, guide, lamp, cover, signals, building, edgeR, farL, glint }: Yard): void {
   const random = rng(312), frame = makeFrame();
   guide(22900, [['lake', 1.5]]);
   guide(24400, [['oak', 1.5]]);
@@ -15,8 +15,13 @@ export function layShore({ track, at, put, arc, guide, run, lamp, cover, signals
   guide(39700, [['chicago', 2]]);
   for (const s of [23500, 26300, 28700, 31160, 36450, 38000]) signals(s);
   for (const s of [23700, 24800, 25940, 27340, 28600, 29920]) {
-    put('lake_arch', s, -2);
+    put(s === 23700 || s === 25940 || s === 28600 ? 'lake_bow' : 'lake_arch', s, -2);
     cover(s - 2, s + 2);
+  }
+  for (let i = 0; i < 10; i++) {
+    const right = 24930 + i * 32, left = right + 620;
+    put('curve_right', right, farL(at(right)) - 1, { yaw: -.25 });
+    put('curve_left', left, edgeR(at(left)) + 1, { yaw: .25 });
   }
   const towers: readonly AssetName[] = ['tower_facet', 'slab_curtain', 'tower_deco', 'slab_stone', 'tower_corn', 'campus_twin'];
   for (let i = 0, s = 23000; s < 30500; i++, s += 85 + random() * 45) {
@@ -30,8 +35,12 @@ export function layShore({ track, at, put, arc, guide, run, lamp, cover, signals
   }
   for (const s of [31280, 31318]) put('toll_arch', s, 8, { stretch: .72 });
   for (const start of [31800, 34168]) {
-    run('sky_truss', start, start + 896, () => -1.2);
-    for (let s = start; s < start + 896; s += 32) lamp(s, 13.8, 14, 1.2);
+    // Rise towards the navigation span, then settle back to the approach height.
+    for (let i = 0; i < 28; i++) {
+      const s = start + 32 * i;
+      put('sky_truss', s, -1.2, { dEnd: -1.2, variant: i });
+    }
+    for (let s = start; s < start + 896; s += 32) lamp(s, 13.8, 12.25, 1.05);
   }
   for (const s of [32950, 33430, 33910]) put('sky_pylon', s, -1.2);
   for (let s = 30560, i = 0; s < 38400; s += 156, i++) {

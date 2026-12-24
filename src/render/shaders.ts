@@ -4,6 +4,7 @@ import {
 } from 'three';
 import registry from '../../assets/materials.json';
 import { FORK, TUNNEL, TUNNEL_SHAPE } from '../world/corridor';
+import { BEND } from '../world/layout';
 import { SIGN_ART, signVariant } from '../world/signs';
 import { noiseTexture } from './noise';
 
@@ -36,6 +37,7 @@ export const shared = {
 /** Numbers from the route that shaders work light and paint out from. */
 const float = (x: number) => x.toFixed(2);
 export const routeDefines: Record<string, string> = {
+  TRUSS_LENGTH: float(BEND.sky_truss!),
   TUBE_LIST: TUNNEL_SHAPE.tubes.map(float).join(', '),
   TUBE_H: float(TUNNEL_SHAPE.ceiling - TUNNEL_SHAPE.beam - 0.19),
   EMERALD_FROM: float(TUNNEL.emerald),

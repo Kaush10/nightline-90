@@ -44,6 +44,7 @@ export class Hud {
   private readonly comboBox = element<HTMLElement>('#combo');
   private readonly comboBar = element<HTMLElement>('#combo-fill');
   private readonly draft = element<HTMLElement>('#draft');
+  private readonly wake = element<HTMLElement>('#draft i');
   private readonly damage = element<HTMLElement>('#damage-fill');
   private readonly sign = element<HTMLElement>('#district');
   private readonly signName = new Readout(element('#district-name'));
@@ -93,7 +94,8 @@ export class Hud {
     this.boost.parentElement!.classList.toggle('low', !player.boosting && player.boost < BOOST_READY);
     fill(this.damage, Math.min(1, player.damage));
     this.damage.parentElement!.classList.toggle('on', player.damage > 0.02);
-    this.draft.classList.toggle('on', scoring.draft > 0.5);
+    this.draft.classList.toggle('on', scoring.draft > .18);
+    if (scoring.draft > .18) fill(this.wake, scoring.draft);
     const { combo } = scoring, factor = TIERS[scoring.tier]!.factor * scoring.multiplier;
     this.comboBox.classList.toggle('on', combo > 0);
     if (combo > 0) {
@@ -105,6 +107,7 @@ export class Hud {
     this.combo = combo;
     const toFork = FORK.from - pose.s, choosing = toFork > 0 && toFork < FORK_NOTICE;
     this.fork.classList.toggle('on', choosing);
+    if (this.sign.hidden !== choosing) this.sign.hidden = choosing;
     if (choosing) {
       const flyover = branchAt(pose.d) === 'flyover';
       this.forkSides[0]!.classList.toggle('yours', !flyover);

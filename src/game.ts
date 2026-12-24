@@ -37,7 +37,7 @@ export class Game {
   private tempo = 1;
   private readonly manual = makeControls();
   private readonly auto = makeControls();
-  private readonly mix: MixInput = { speed: 0, rpm: 0.2, throttle: 0, slide: 0, boosting: false, scraping: false, cabin: 0, open: 1, tunnel: 0, presence: 0 };
+  private readonly mix: MixInput = { speed: 0, rpm: 0.2, throttle: 0, slide: 0, boosting: false, scraping: false, cabin: 0, open: 1, crossing: 0, rain: 1, draft: 0, tunnel: 0, presence: 0 };
   private readonly train = { distance: Infinity, pan: 0 };
   private readonly jet = { distance: Infinity, pan: 0 };
 
@@ -45,7 +45,6 @@ export class Game {
     readonly sim: Sim, readonly stage: Stage, private readonly input: Input, private readonly hud: Hud, private readonly menu: Menu, private readonly mixer: Mixer, private readonly saved: Saved,
   ) {
     stage.rig.mode = saved.camera;
-    stage.onLightning = () => mixer.thunder();
     bindPhoto(stage, () => this.act('photo'), () => this.act('confirm'));
     this.title(0);
   }
@@ -192,7 +191,7 @@ export class Game {
     }
     this.scrape();
     stage.pipeline.shock.value *= Math.exp(-gap * 3.2);
-    stage.pipeline.rush.value = Math.pow(Math.min(1.1, sim.pose.v / 92), 2.2) + (sim.player.boosting ? 0.45 : 0);
+    stage.pipeline.rush.value = Math.pow(Math.min(1.1, sim.pose.v / 92), 2.2) + .16 * sim.player.draft + (sim.player.boosting ? 0.45 : 0);
     stage.pipeline.fade.value = Math.min(1, stage.pipeline.fade.value + gap * 4.5);
     stage.update(dt, this.phase !== 'title');
     stage.render();
@@ -237,10 +236,14 @@ export class Game {
       mixer.event(e);
       switch (e.kind) {
         case 'near-miss':
-          if (e.grade === 'razor') stage.rig.shake(0.16);
+          stage.rig.shake(e.grade === 'razor' ? .19 : e.grade === 'close' ? .12 : .065);
           hud.event(e);
           break;
-        case 'needle': case 'slipstream': case 'tier': case 'flyover': case 'route':
+        case 'needle':
+          stage.rig.shake(.21);
+          hud.event(e);
+          break;
+        case 'slipstream': case 'tier': case 'flyover': case 'route':
           hud.event(e);
           break;
         case 'bump':
@@ -263,7 +266,7 @@ export class Game {
         case 'flash':
           stage.hero.flash();
           break;
-        case 'pass':
+        case 'thunder': case 'pass':
           break;
         default: {
           const _exhaustive: never = e;
@@ -306,8 +309,11 @@ export class Game {
     mix.boosting = player.boosting;
     mix.scraping = player.contact.side !== 0 && pose.v > 4;
     mix.cabin = rig.seated ? 1 : 0;
-    mix.open = stage.shelter(pose.s) * stage.storm.intensity;
+    mix.open = stage.field.open(pose.s);
+    mix.crossing = stage.field.crossing(pose.s);
     mix.tunnel = indoors(pose.s);
+    mix.rain = sim.storm.intensity;
+    mix.draft = player.draft;
     mix.presence = this.phase === 'drive' ? 1 : 0.35;
     this.train.distance = movers.train.distance;
     this.train.pan = movers.train.pan(hero.body.right);

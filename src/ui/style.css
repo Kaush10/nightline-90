@@ -41,8 +41,9 @@ output, dd, b { font-variant-numeric: tabular-nums; }
 .boost.low i { background: #fff5; }
 .boost.hot { box-shadow: 0 0 18px var(--accent); }
 .boost.hot i { background: #fff; }
-#draft { display: block; margin-top: 8px; font-size: 16px; font-weight: 600; opacity: 0; transition: opacity .2s; }
+#draft { position: absolute; top: 100%; left: 0; width: 100px; margin-top: 6px; font-size: 16px; font-weight: 600; opacity: 0; transition: opacity .2s; }
 #draft.on { opacity: 1; }
+#draft i { display: block; height: 3px; background: #8af7e5; box-shadow: 0 0 8px #2cefb6; transform-origin: left; }
 .tally { position: absolute; left: var(--pad); top: calc(var(--pad) * .8); }
 #score { font-size: 36px; font-weight: 700; letter-spacing: -.02em; line-height: 1; }
 .damage { width: 132px; height: 4px; margin-top: 9px; border-radius: 2px; background: rgb(255 255 255 / .17); opacity: 0; transition: opacity .3s; overflow: hidden; }
@@ -59,7 +60,8 @@ output, dd, b { font-variant-numeric: tabular-nums; }
 .call { display: flex; gap: 12px; align-items: baseline; font-size: 27px; font-weight: 700; opacity: 0; }
 .call b { font-weight: 600; font-size: 22px; color: var(--dim); }
 .call.razor, .call.needle { font-size: 38px; font-weight: 800; }
-.call.razor span, .call.needle span { color: var(--accent); }
+.call.razor span { color: var(--accent); }
+.call.needle span { color: #9bffe4; text-shadow: 0 0 16px #00a879, 0 1px 5px #000; }
 .call.tier { font-size: 33px; }
 .call.on { animation: call 1.35s cubic-bezier(.2, .8, .3, 1) both; }
 @keyframes call { 0% { opacity: 0; transform: translateY(16px) scale(1.12); } 12%, 62% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-12px); } }
@@ -69,8 +71,8 @@ output, dd, b { font-variant-numeric: tabular-nums; }
 .sign.show { animation: sign 4.6s ease both; }
 @keyframes sign { 0% { opacity: 0; transform: translateY(-26px); } 9%, 86% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 
-#fork { position: absolute; left: 50%; top: calc(var(--pad) * .8); display: grid; grid-template-columns: 1fr 1fr; gap: 4px; text-align: center; text-shadow: none; opacity: 0; transform: translate(-50%, -20px); transition: opacity .3s, transform .3s; }
-#fork.on { opacity: 1; transform: translate(-50%, 0); }
+#fork { position: absolute; right: var(--pad); top: calc(var(--pad) * .8); display: grid; grid-template-columns: 1fr 1fr; gap: 4px; text-align: center; text-shadow: none; opacity: 0; transform: translateY(-20px); transition: opacity .3s, transform .3s; }
+#fork.on { opacity: 1; transform: none; }
 #fork div { min-width: 190px; padding: 11px 20px 8px; background: rgb(0 48 32 / .62); color: rgb(243 245 242 / .62); border-radius: 11px 4px 4px 11px; transition: background .2s, color .2s; }
 #fork div + div { border-radius: 4px 11px 11px 4px; }
 #fork .yours { background: var(--sign); color: var(--ink); box-shadow: inset 0 0 0 3px var(--sign), inset 0 0 0 5px #eef3ef; }
@@ -170,7 +172,9 @@ input[type=range] { width: 176px; accent-color: #ffb347; }
   .call.razor, .call.needle { font-size: 28px; }
   .sign { top: 78px; right: 50%; translate: 50%; }
   .sign b { font-size: 20px; white-space: nowrap; }
-  #fork { top: 78px; }
+  #fork { top: 88px; right: 50%; translate: 50%; }
+  #fork.on ~ #calls { top: 30%; }
+  .call { white-space: nowrap; }
   #fork div { min-width: 146px; padding: 9px 12px 6px; }
   #fork b { font-size: 17px; }
   #fork span { font-size: 13px; }

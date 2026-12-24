@@ -21,7 +21,7 @@ export function layDowntown(yard: Yard): void {
   wacker(yard);
 }
 
-function byrne({ track, at, edgeR, farL, put, run, lamp, building, arc, signals, glint, cover, board }: Yard, random: () => number): void {
+function byrne({ track, at, edgeR, farL, put, run, lamp, building, arc, signals, cover, board }: Yard, random: () => number): void {
   arc(13500, [['byrne', 1.5]]);
   arc(14080, [['stay-1', 0.8], ['flyover-1', 3.6]]);
   signals(14280);
@@ -48,13 +48,10 @@ function byrne({ track, at, edgeR, farL, put, run, lamp, building, arc, signals,
     let pier = 20, light = 0;
     for (let i = 0; i + 1 < posts.length; i++) {
       const a = posts[i]!, b = posts[i + 1]!, length = b.run - a.run;
-      put('skyway_deck', a.s, a.d, { span: [a, b], stretch: length / 12 });
+      put(light <= length ? 'skyway_lit' : 'skyway_deck', a.s, a.d, { span: [a, b], stretch: length / 12 });
       if (a.h > 5 && a.h < 18 && a.d > farL(at(a.s)) && a.d < edgeR(at(a.s))) cover(a.s - 7, a.s + 7);
       light -= length;
-      if (light < 0) {
-        light = 38;
-        for (const side of [-4.8, 4.8]) glint({ s: a.s, d: a.d + side * a.rx, h: a.h + 6.5, size: 0.35, halo: 3.1, color: [8, 4.3, 1.4] });
-      }
+      if (light <= 0) light = 38;
       pier -= length;
       if (pier < 0 && a.h > -9 && !onRoad(a.s, a.d, 5) && !all.some((p) => p.h < a.h - 4 && near(p, a.s, a.d, 9))) {
         pier = 40;
@@ -131,7 +128,7 @@ function loop({ at, edgeR, farL, put, lamp, building, guide, arc, signals, cover
 
   for (const s of [17090, 17960, 18400, 19040]) {
     const c = at(s), wide = edgeR(c) - farL(c) + 2 * SIDEWALK + 4;
-    put('skybridge', s, (edgeR(c) + farL(c)) / 2, { h: 16.5, stretch: wide / 60 });
+    put('skybridge', s, (edgeR(c) + farL(c)) / 2, { h: s === 17960 ? 12.5 : 16.5, tall: s === 18400 ? 1.4 : 1, stretch: wide / 60 });
     cover(s - 3, s + 3);
   }
   board(16990, 34, 0.1, 'theatre', 22);
@@ -177,6 +174,11 @@ function wacker({ at, edgeR, farL, put, lamp, building, signals, cover }: Yard):
   for (let s: number = TUNNEL.from; s < TUNNEL.to; s += bay) {
     const shaft = emerald(s) && ((s - TUNNEL.emerald) / bay) % 6 === 3;
     put(shaft ? 'tunnel_shaft' : 'tunnel_bay', s, 0, { dEnd: 0, variant: emerald(s) ? 1 : 0 });
+  }
+  // Emergency exits sit between the ribs, with a second door at each cross passage.
+  for (let s = TUNNEL.from + 48, i = 0; s < TUNNEL.to - 16; s += i++ % 3 ? 96 : 132) {
+    put('service_door', s, TUNNEL_SHAPE.right - .06);
+    if (i % 3 === 0) put('service_door', s + 8, TUNNEL_SHAPE.right - .06);
   }
   for (let s = TUNNEL.from + 4; s < TUNNEL.to; s += 8) for (const d of TUNNEL_SHAPE.tubes.slice(0, 2)) lamp(s, d, 5, 0.42, true);
   for (let s = TUNNEL.from + 8; s < TUNNEL.to; s += 16) lamp(s, -12.2, 5, 1.2, true);

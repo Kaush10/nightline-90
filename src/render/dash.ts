@@ -9,7 +9,7 @@ import type { Look } from './garage';
 const W = 1024, H = 640, HALF = H / 2, DENSITY = 0.75;
 const FONT = 'Overpass, Arial, sans-serif';
 const EVERY = 1 / 15;
-const INK = '#eef4f8', DIM = '#7d8b96', UNLIT = '#151b21';
+const INK = '#eef4f8', DIM = '#bccdd6', UNLIT = '#151b21';
 const BARS = 44;
 /** Top left corner of the route map. */
 const MAP_X = 44, MAP_Y = HALF + 44;
@@ -85,11 +85,11 @@ export class Dash {
     c.fillStyle = '#030507';
     c.fillRect(0, 0, W, W);
     for (let i = 0; i < 10; i++) label(String(i), (i % 5 + 0.5) * 200, H + 160 + Math.floor(i / 5) * 192, 186, 'center', INK);
-    label(metric ? 'KM/H' : 'MPH', W / 2, HALF * 0.80, 30, 'center');
-    label('GEAR', 62, HALF * 0.66, 24);
+    label(metric ? 'KM/H' : 'MPH', W / 2, HALF * 0.80, 36, 'center');
+    label('GEAR', 104, HALF * 0.69, 29, 'center');
     label(badge, W / 2, 50, 24, 'center', INK, 700);
     label('10:47', 62, 58, 24);
-    label('BOOST', W - 62, HALF * 0.66, 24, 'right');
+    label('BOOST', W - 62, HALF * 0.69, 29, 'right');
     label('38°F  RAIN', W - 62, 58, 24, 'right');
     c.fillStyle = UNLIT;
     c.fillRect(W - 250, HALF * 0.40, 188, 26);

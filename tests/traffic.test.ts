@@ -178,6 +178,30 @@ describe('traffic', () => {
     expect(moved).toBe(true);
   });
 
+  it('clears the driving line before a faster car closes a 70 m gap', () => {
+    const sim = new Sim(track, 11), { traffic, player } = sim;
+    sim.reset(1000, 1, 68);
+    traffic.count = 1;
+    traffic.kind[0] = 0;
+    traffic.length[0] = 4.6;
+    traffic.width[0] = 1.86;
+    traffic.s[0] = 1070;
+    traffic.lane[0] = traffic.target[0] = 1;
+    traffic.d[0] = laneCentre(1);
+    traffic.v[0] = traffic.cruise[0] = 26;
+    traffic.move[0] = Move.Cruise;
+    const controls = makeControls();
+    sim.flash();
+    for (let i = 0; i < 240; i++) {
+      sim.advance(STEP, controls);
+      if (i === 40) expect(traffic.move[0]).toBe(Move.Signal);
+    }
+    expect(player.s).toBeGreaterThan(traffic.s[0]!);
+    expect(traffic.lane[0]).toBe(2);
+    expect(player.damage).toBe(0);
+    expect(sim.wrecked).toBe(false);
+  });
+
   it('answers a flash with its right signal at once, and moves over only when the lane beside it is clear', () => {
     const sim = new Sim(track, 7), { traffic, player } = sim;
     sim.reset(1000, 1, 30);

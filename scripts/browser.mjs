@@ -12,7 +12,7 @@ const FLAGS = ['--ignore-gpu-blocklist', '--enable-gpu', '--mute-audio', '--auto
 if (process.platform === 'win32') FLAGS.push('--use-angle=d3d11');
 if (process.platform === 'darwin') FLAGS.push('--use-angle=metal');
 
-export async function openGame(url, { engine = 'chromium', width = 1920, height = 1080, scale = 1, touch = false, uncapped = false, prepare = async () => {} } = {}) {
+export async function openGame(url, { engine = 'chromium', width = 1920, height = 1080, scale = 1, touch = false, uncapped = false, held = false, prepare = async () => {} } = {}) {
   const browser = engine === 'webkit' ? await webkit.launch() : await chromium.launch({
     channel: 'chromium', executablePath: process.env.CHROMIUM_EXECUTABLE_PATH, headless: true,
     args: uncapped ? [...FLAGS, '--disable-gpu-vsync', '--disable-frame-rate-limit'] : FLAGS,
@@ -30,7 +30,16 @@ export async function openGame(url, { engine = 'chromium', width = 1920, height 
     if (r.status() >= 400) problems.push(`HTTP ${r.status()}: ${r.url()}`);
   });
   await prepare(page);
-  await page.goto(`${url}?qa`);
+  await page.goto(`${url}?qa${held ? "=held" : ""}`);
   await page.waitForFunction(() => window.qa || document.querySelector('#failure.on'), null, { timeout: 60_000 });
   return { browser, page, problems };
+}
+
+/** Install after the initial warm-up. Count shader compilation even when a program never links. */
+export function watchShaders() {
+  const gl = qa.stage.renderer.getContext();
+  const compile = gl.compileShader.bind(gl), link = gl.linkProgram.bind(gl);
+  window.compiles = window.links = 0;
+  gl.compileShader = (shader) => (window.compiles++, compile(shader));
+  gl.linkProgram = (program) => (window.links++, link(program));
 }

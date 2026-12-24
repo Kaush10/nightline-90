@@ -33,6 +33,7 @@ function headwayRatio(v: number, headway: number, strong: number, gap: number, l
   return Math.max(0, want) / Math.max(0.6, gap);
 }
 
+const TOTAL_SHARE = FLEET.reduce((sum, f) => sum + f.share, 0);
 const isHeavy = (kind: number) => FLEET[kind]!.heavy;
 
 export interface PlayerView { s: number; d: number; v: number }
@@ -62,6 +63,8 @@ export class Traffic {
   /** Seconds a flashed driver keeps trying to clear the lane. */
   readonly yielding = new Float32Array(MAX_TRAFFIC);
   private readonly patience = new Float32Array(MAX_TRAFFIC);
+  private readonly columns = [this.s, this.d, this.prevS, this.prevD, this.v, this.accel, this.cruise, this.lane, this.target,
+    this.move, this.moveT, this.kind, this.seed, this.length, this.width, this.ahead, this.nudge, this.yielding, this.patience];
 
   /** Rows of clear line ahead of the player at the latest think, before the solver acts. */
   clearRows = ROWS;
@@ -104,7 +107,7 @@ export class Traffic {
       this.v[i] = v;
       this.s[i] = this.track.wrap(this.s[i]! + v * dt);
       this.nudge[i] = Math.sign(this.nudge[i]!) * Math.max(0, Math.abs(this.nudge[i]!) - dt);
-      this.yielding[i] = Math.max(0, this.yielding[i]! - dt);
+      if (this.move[i] !== Move.Change) this.yielding[i] = Math.max(0, this.yielding[i]! - dt);
       this.patience[i] = Math.max(0, this.patience[i]! - dt);
       this.steer(i, dt);
     }
@@ -120,7 +123,7 @@ export class Traffic {
     let best = -1, nearest = 170;
     for (let i = 0; i < this.count; i++) {
       const gap = this.track.delta(player.s, this.s[i]!);
-      if (gap > 0 && gap < nearest && Math.abs(this.d[i]! - player.d) < LANE * 0.6) {
+      if (gap > 0 && gap < nearest && this.move[i] !== Move.Change && Math.abs(this.d[i]! - player.d) < LANE * 0.6) {
         best = i;
         nearest = gap;
       }
@@ -143,7 +146,7 @@ export class Traffic {
         this.moveT[i]! += dt;
         return;
       case Move.Change: {
-        const time = isHeavy(this.kind[i]!) ? 3.4 : this.yielding[i]! > 0 ? 1.7 : 2.3;
+        const time = isHeavy(this.kind[i]!) ? 3.4 : this.yielding[i]! > 0 ? 1.42 : 2.3;
         const t = Math.min(1, this.moveT[i]! / time + dt / time);
         this.moveT[i] = t * time;
         const from = laneCentre(this.lane[i]!), to = laneCentre(this.target[i]!);
@@ -177,7 +180,7 @@ export class Traffic {
       const i = order[rank]!;
       this.accel[i] = this.follow(i, rank, player);
       if (this.move[i] === Move.Cruise) this.considerLane(i, player);
-      else if (this.move[i] === Move.Signal && this.moveT[i]! >= SIGNAL_LEAD) this.finishSignal(i, player);
+      else if (this.move[i] === Move.Signal && this.moveT[i]! >= (this.yielding[i]! > 0 ? .48 : SIGNAL_LEAD)) this.finishSignal(i, player);
     }
     this.solveGaps(player);
   }
@@ -258,7 +261,8 @@ export class Traffic {
     if (open < 700) {
       const scale = open < 220 ? 0.25 : 0.7;
       const first = this.seed[i]! < 0.5 ? -1 : 1;
-      for (const next of [lane + first, lane - first]) if (this.fits(i, next, scale, player)) return this.begin(i, next);
+      if (this.fits(i, lane + first, scale, player)) return this.begin(i, lane + first);
+      if (this.fits(i, lane - first, scale, player)) return this.begin(i, lane - first);
       return;
     }
     if (this.yielding[i]! > 0) {
@@ -279,7 +283,8 @@ export class Traffic {
     }
     if (!(slowed || this.random() < 0.05)) return;
     const first = slowed || this.random() < 0.5 ? -1 : 1;
-    for (const next of [lane + first, lane - first]) {
+    for (let sign = 1; sign >= -1; sign -= 2) {
+      const next = lane + first * sign;
       if (this.fits(i, next, slowed ? 0.7 : 1, player) && this.keepsLineOpen(i, next)) return this.begin(i, next);
     }
   }
@@ -385,8 +390,7 @@ export class Traffic {
   private remove(i: number): void {
     const last = --this.count;
     if (i === last) return;
-    for (const a of [this.s, this.d, this.prevS, this.prevD, this.v, this.accel, this.cruise, this.lane, this.target,
-      this.move, this.moveT, this.kind, this.seed, this.length, this.width, this.ahead, this.nudge, this.yielding, this.patience]) {
+    for (const a of this.columns) {
       a[i] = a[last]!;
     }
   }
@@ -410,8 +414,10 @@ export class Traffic {
   }
 
   private pickKind(): number {
-    let roll = this.random() * FLEET.reduce((sum, f) => sum + f.share, 0);
-    return Math.max(0, FLEET.findIndex((f) => (roll -= f.share) < 0));
+    let roll = this.random() * TOTAL_SHARE;
+    let kind = 0;
+    while (roll >= FLEET[kind]!.share) roll -= FLEET[kind++]!.share;
+    return kind;
   }
 
   private trySpawn(player: PlayerView, at: number): void {

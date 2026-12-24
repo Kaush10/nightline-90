@@ -1,23 +1,40 @@
 import type { Model } from './assets';
-import { Forge } from './forge';
+import { Forge, round } from './forge';
 
 /** Paired tied arches, suspended walkway, and a continuous strip of light under the handrail. */
-function footbridge(): Model {
+function footbridge(bow: boolean): Model {
   const f = new Forge();
   for (const z of [-2.2, 2.2]) {
-    const arch = (x: number) => 7.4 + 13 * (1 - (x / 36) ** 2);
+    const arch = (x: number) => 7.4 + (bow ? 9 + x * .16 : 13) * (1 - (x / 36) ** 2);
     for (let x = -36; x < 36; x += 3) {
       const y = arch(x), h = arch(x + 3);
       f.use('hazard_white').beam([x, y, z], [x + 3, h, z], 0.7, 0.9);
-      f.use('accent_cyan').beam([x, y - 0.46, z], [x + 3, h - 0.46, z], 0.16);
-      if (x > -36) f.use('steel').beam([x, 7.1, z], [x, y, z], 0.10);
+      f.use(bow ? 'accent_warm' : 'accent_cyan').beam([x, y - 0.46, z], [x + 3, h - 0.46, z], 0.16);
+      if (x > -36) {
+        const foot = bow ? x + (x % 6 ? 3 : -3) : x;
+        f.use('steel').beam([foot, 7.1, z], [x, y, z], .12);
+        f.beam([x, 7.1, z], [x, 8.4, z], .09);
+        if (x % 6 === 0 && z > 0) f.beam([x, y, z], [x, y, -z], .36);
+      }
     }
     f.use('steel_dark').box(-37, 6.4, z - .25, 37, 7.2, z + .25);
     f.use('accent_warm').beam([-36, 8.4, z], [36, 8.4, z], .15);
   }
   for (const x of [-34, 34]) f.use('concrete').box(x - 1, -9, -2.4, x + 1, 6.5, 2.4);
-  for (let x = -30; x <= 30; x += 6) f.lamp('cyan', x, 8, -2.3);
-  return f.use('concrete').box(-37, 6.6, -2.2, 37, 7, 2.2).model('lake_arch');
+  for (let x = -30; x <= 30; x += 6) f.lamp(bow ? 'warm' : 'cyan', x, 8, -2.3);
+  return f.use('concrete').box(-37, 6.6, -2.2, 37, 7, 2.2).model(bow ? 'lake_bow' : 'lake_arch');
+}
+
+/** Double amber reflector set on the outside of Oak Street's reversing bends. */
+function marker(direction: number): Model {
+  const f = new Forge().use('steel').box(-.07, 0, -.07, .07, 2, .07);
+  f.use('trim').box(-.74, 1.28, -.08, .74, 2.8, .08);
+  for (const x of [-.52, .06]) {
+    const point = (x + .42) * direction;
+    f.use('accent_warm').beam([x * direction, 1.48, .12], [point, 2.04, .12], .1, .19)
+      .beam([point, 2.04, .12], [x * direction, 2.6, .12], .1, .19);
+  }
+  return f.model(direction > 0 ? 'curve_right' : 'curve_left');
 }
 
 /** A through truss. Segments bend between consecutive road frames. */
@@ -27,12 +44,23 @@ function truss(): Model {
     f.use('steel_green').beam([x, -2, 0], [x, -2, -32], 2, 3)
       .beam([x, 15, 0], [x, 15, -32], 1, 1.4).beam([x, -2, 0], [x, 15, 0], 1.1)
       .beam([x, 0, 0], [x, 15, -16], .82).beam([x, 15, -16], [x, 0, -32], .82);
+    // Gussets, lower chord and the triangular knee of each portal.
+    const knee = x * .76;
+    f.beam([x, 8.5, 0], [knee, 15, 0], .72);
+    f.beam([x, 9.2, 0], [x, 15, -6], .46);
+    f.box(x - .75, 12.8, -.84, x + .75, 15.8, .84);
+    f.beam([x, 7.5, 0], [x, 7.5, -32], .38);
     f.use('accent_warm').beam([x, .6, 0], [x, .6, -32], .12);
     f.lamp('warm', x, 12, 1);
   }
-  f.use('steel_green').beam([-25, 15, 0], [25, 15, 0], 1.3)
-    .beam([-25, 15, 0], [25, 15, -32], .65).beam([25, 15, 0], [-25, 15, -32], .65);
-  for (const x of [-15, 15]) f.use('lamp_sodium').box(x - 2, 14, -.42, x + 2, 14.4, .42).lamp('sodium', x, 14, 0);
+  f.use('steel_green').beam([-25, 15, 0], [25, 15, 0], .93)
+    .beam([-25, 15, 0], [25, 15, -32], .44).beam([25, 15, 0], [-25, 15, -32], .44);
+  f.beam([-22, 12.8, 0], [22, 12.8, 0], .54);
+  for (let x = -20; x < 20; x += 4) {
+    const y = x % 8 ? 15 : 12.8;
+    f.beam([x, y, 0], [x + 4, 27.8 - y, 0], .24);
+  }
+  for (const x of [-15, 15]) f.use('lamp_sodium').box(x - 2, 12.3, -.42, x + 2, 12.55, .42).lamp('sodium', x, 12.25, 0);
   return f.model('sky_truss', 32);
 }
 
@@ -63,10 +91,20 @@ function crane(): Model {
     f.beam([-11, 9, z], [9, 38, z], 1.5).beam([11, 9, z], [-9, 38, z], 1.5);
     f.beam([-64, 46, z], [33, 46, z], 2.4).beam([0, 46, z], [0, 78, z], 2.5);
     for (const x of [-63, -36, 31]) f.use('steel').beam([x, 47, z], [0, 77, z], .65);
+    // Lattice boom with a machinery house and a suspended spreader.
+    f.use('steel_rust').beam([-64, 50, z], [33, 50, z], .65);
+    for (let x = -64; x < 32; x += 6) {
+      const y = (x + 64) % 12 === 0 ? 46 : 50;
+      f.beam([x, y, z], [x + 6, 96 - y, z], .55);
+    }
+    f.use('lamp_red').box(-64, 50, z - .4, -63, 51, z + .4);
     f.use('accent_warm').beam([-64, 45, z], [33, 45, z], .42);
     for (const x of [-63, -40, -17, 6, 30]) f.lamp('sodium', x, 45, -z);
     f.lamp('red', 0, 78, -z);
   }
+  f.use('steel_dark').box(14, 50, -9, 31, 57, 9);
+  f.use('window_cabin').box(13.8, 52, -9.1, 22, 53.5, 9.1);
+  f.use('steel_dark');
   for (let x = -62; x < 32; x += 8) f.use('steel_dark').beam([x, 46, -11], [x, 46, 11], 1.4);
   for (const z of [-8, 8]) f.beam([-38, 46, z], [-38, 19, z], .34);
   return f.use('steel_rust').box(-40, 15, -9, -36, 19, 9).use('window_cabin').box(-17, 42, -3, -10, 45, 3).model('cargo_crane');
@@ -80,14 +118,26 @@ function refinery(): Model {
       f.use('steel').box(-12, y, z - 11, 12, y + 1, z + 11);
       for (const x of [-10, 0, 10]) f.use('accent_warm').box(x, y, z - 11.2, x + 2.2, y + .75, z + 11.2).lamp('warm', x, y, -z);
     }
-    for (const x of [-9, 0, 9]) f.use('steel_rust').beam([x, 15, z], [x, 56 + x, z], 5);
+    for (const x of [-9, 0, 9]) {
+      const top = 59 + x + z * .35;
+      f.use('steel_rust').prism(round(2.8, 9, x, z), 15, top);
+      f.use('steel').beam([x, top, z], [x, top, z * .55], .85)
+        .beam([x, top, z * .55], [x, 15, z * .55], .85);
+      f.use('accent_warm').prism(round(3, 9, x, z), top - 2, top - 1.6);
+    }
   }
   f.use('steel_dark').beam([0, 0, 0], [0, 92, 0], 3.5);
   for (let y = 50; y < 90; y += 10) f.use('hazard_white').box(-2, y, -2, 2, y + 4, 2);
-  f.use('flare').beam([0, 92, 0], [2, 102, 0], 4).beam([2, 101, 0], [6, 108, 0], 2);
+  // Several tapered tongues peel off the stack in the wind.
+  for (const z of [-1.1, 0, 1.1]) {
+    const height = z === 0 ? 110 : 104 + z * 2;
+    const middle = round(2.2, 6, 1.6, z);
+    f.use('flare').loft(round(.95, 6, 0, z), 92, middle, 98)
+      .loft(middle, 98, round(.12, 6, 6 + z, z * 2), height);
+  }
   return f.lamp('flare', 1, 98, 0).model('refinery');
 }
 
 export const shoreKit = (): ReadonlyMap<string, Model> => new Map(
-  [footbridge(), truss(), pylon(), crane(), refinery()].map((model) => [model.name, model]),
+  [footbridge(false), footbridge(true), marker(1), marker(-1), truss(), pylon(), crane(), refinery()].map((model) => [model.name, model]),
 );

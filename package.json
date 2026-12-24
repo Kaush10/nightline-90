@@ -11,7 +11,8 @@
     "test": "vitest run",
     "models": "node scripts/build-models.mjs",
     "audio": "node scripts/generate-audio.mjs",
-    "verify": "node scripts/verify.mjs"
+    "verify": "node scripts/verify.mjs",
+    "endurance": "node scripts/endurance.mjs"
   },
   "dependencies": {
     "@fontsource/overpass": "^5.3.1",

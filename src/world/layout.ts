@@ -22,9 +22,9 @@ export const ARCHITECTURE_ASSETS = [
 ] as const;
 /** Built in code by src/render/cityKit.ts. A kit file with a model of the same name replaces it. */
 export const CITY_ASSETS = [
-  'lake_arch', 'cargo_crane', 'refinery', 'sky_truss', 'sky_pylon',
+  'lake_arch', 'lake_bow', 'curve_right', 'curve_left', 'cargo_crane', 'refinery', 'sky_truss', 'sky_pylon',
   'tower_monolith', 'tower_braced', 'tower_facet', 'tower_deco', 'tower_corn', 'slab_curtain', 'slab_stone', 'podium_brutal', 'podium_shop', 'skybridge', 'blade_sign',
-  'skyway_deck', 'skyway_pier', 'ramp_girder', 'halogen_mast', 'gantry_arc', 'tunnel_bay', 'tunnel_shaft', 'tunnel_portal', 'crash_cushion',
+  'skyway_deck', 'skyway_lit', 'skyway_pier', 'service_door', 'ramp_girder', 'halogen_mast', 'gantry_arc', 'tunnel_bay', 'tunnel_shaft', 'tunnel_portal', 'crash_cushion',
 ] as const;
 export type AssetName = (typeof HIGHWAY_ASSETS)[number] | (typeof ARCHITECTURE_ASSETS)[number] | (typeof CITY_ASSETS)[number];
 
@@ -96,7 +96,7 @@ const RETURN_LIGHTS_END = 36700;
 /** Lengths of the bend segments, as authored in the kit. */
 export const BEND: Partial<Record<AssetName, number>> = {
   barrier_jersey: 10, barrier_glare: 10, guardrail: 10, wall_trench: 12, wall_sound: 12, rail_viaduct: 24, rail_track: 12, rail_station: 48,
-  sky_truss: 32, skyway_deck: 12, ramp_girder: 12, tunnel_bay: 12, tunnel_shaft: 12,
+  sky_truss: 32, skyway_deck: 12, skyway_lit: 12, ramp_girder: 12, tunnel_bay: 12, tunnel_shaft: 12,
 };
 
 /** Ground height beside the road relative to the pavement: up on the trench rim, down below structures. */
@@ -372,6 +372,24 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
   layDowntown(yard);
   layShore(yard);
 
+  // Break the office park into clusters with parking ramps and setback roofs.
+  for (const s of [690, 1830, 2720, 3860]) {
+    building('parking_deck', s, 27, 1, -.12, .74);
+    building('campus_atrium', s - 50, 185, -1, .28, 1.55);
+  }
+  // An apron on the far side of the approach, with a blue taxiway and green centreline.
+  building('terminal_hall', 7610, 163, 1, -.18);
+  building('ohare_tower', 7770, 110, 1, 0, 1.18);
+  for (let i = 0; i < 66; i++) {
+    const s = 7210 + i * 12;
+    glints.push({ s, d: 43 + 9 * Math.sin(i * .09), h: .85, size: .23, halo: 2, color: [0.35, 1.4, 10] });
+    if (i % 2 === 0) glints.push({ s, d: 64, h: .85, size: .2, halo: 1.6, color: [.3, 6, 2] });
+  }
+  // A second skyline rises behind the low brickwork on the trench rim.
+  for (const s of [10160, 10820, 11280, 11760, 12640, 13020]) {
+    building('slab_stone', s, 134, 1, -.24, .68 + random() * .45);
+    building('campus_twin', s - 120, 155, -1, .16, 1.25);
+  }
   return {
     placements,
     lamps: lamps.sort((a, b) => a.s - b.s),

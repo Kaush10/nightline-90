@@ -130,6 +130,14 @@ function slabStone(): Model {
   f.box(-1.1, H - 0.4, -18.9, 26.4, H + 1.1, 18.9);
   // Escapes and downpipes read as fine dark lines at night.
   f.use('steel_dark').box(8, 6, -18.4, 8.3, H, -18, 'tb').box(17, 6, -18.4, 17.3, H, -18, 'tb');
+  // Zig-zag fire escapes on the side facing approaching traffic.
+  for (let y = 10; y < H - 7; y += 7.8) {
+    f.box(3, y, 18, 11, y + .22, 19.8, 'f');
+    f.beam([3, y + 1.25, 19.8], [11, y + 1.25, 19.8], .1);
+    f.beam([3, y, 19.8], [3, y + 1.25, 19.8], .11);
+    f.beam([11, y, 19.8], [11, y + 1.25, 19.8], .11);
+    if (y > 10) f.beam([3, y - 7.8, 19], [11, y, 19], 1.1, .28);
+  }
   return f.model('slab_stone');
 }
 
@@ -187,18 +195,34 @@ function bladeSign(): Model {
 }
 
 /** Elevated ramp: box girder with parapets, for the flyovers that wind through the interchange. */
-function skywayDeck(): Model {
+function skywayDeck(lit: boolean): Model {
   const f = new Forge();
   f.use('concrete_dark').sweep([[4.5, 0], [-4.5, 0]], 12);
   f.use('concrete').sweep([[-4.5, 0], [-4.5, 0.95], [-4.9, 0.95], [-4.9, -0.6], [-2.4, -2.1], [2.4, -2.1], [4.9, -0.6], [4.9, 0.95], [4.5, 0.95], [4.5, 0]], 12);
   f.use('accent_warm').sweep([[-4.92, 0.62], [-4.94, 0.52]], 12).sweep([[4.94, 0.52], [4.92, 0.62]], 12);
-  return f.model('skyway_deck', 12);
+  for (const side of [-1, 1]) {
+    const x = 2.1 * side;
+    f.use('steel_dark').sweep([[x - .14, -2.09], [x - .14, -2.42], [x + .14, -2.42], [x + .14, -2.09]], 12);
+    f.use('steel').sweep([[x - .28, -2.42], [x + .28, -2.42]], 12);
+    if (lit) {
+      const outer = side * 4.72;
+      f.use('steel_dark').beam([outer, .9, 0], [outer, 5.9, 0], .15)
+        .beam([outer, 5.9, 0], [side * 3.2, 6.6, 0], .14);
+      f.use('lamp_sodium').beam([side * 3.2, 6.6, 0], [side * 2.3, 6.6, 0], .22);
+      f.lamp('sodium', side * 2.75, 6.45, 0);
+    }
+  }
+  return f.model(lit ? 'skyway_lit' : 'skyway_deck', 12);
 }
 
 /** Hammerhead pier, hung from the deck above so it reaches the ground wherever that is. */
 function skywayPier(): Model {
   const f = new Forge().use('concrete');
   f.loft(rect(-1.1, -0.8, 1.1, 0.8), -4.4, rect(-3.4, -1, 3.4, 1), -2.1).box(-1.1, -52, -0.8, 1.1, -4.4, 0.8, 'tb');
+  for (const sign of [-1, 1]) {
+    f.use('steel_dark').beam([sign * .85, -8, 0], [sign * 3.2, -2.25, 0], .8, .55);
+    f.use('accent_warm').beam([sign * .8, -5, .82], [sign * .8, -2.6, 1.02], .1);
+  }
   return f.model('skyway_pier');
 }
 
@@ -273,7 +297,13 @@ function tunnelBay(open: boolean): Forge {
     const z = -(k + 0.5) * 4;
     const spans = open && z < hole.z1 && z > hole.z0 ? [[left, hole.x0], [hole.x1, right]] as const : [[left, right]] as const;
     for (const [a, b] of spans) f.box(a, low, z - 0.24, b, low + 0.06, z + 0.24, 'lrt').box(a, low + 0.06, z - 0.05, b, ceiling, z + 0.05, 'lrtb');
-    for (const x of columns) post(x, z);
+    // Knee braces and the bearing plates at the loaded ends of the cross beams.
+    for (const x of columns) {
+      post(x, z);
+      f.box(x - .4, low - .5, z - .32, x + .4, low - .32, z + .32);
+      f.beam([x, low - 1.65, z], [x + Math.sign(x + 3.5) * 1.8, low, z], .26, .32);
+    }
+    f.beam([right - .25, 3.55, z], [right - 2, low, z], .26, .34);
     f.box(right - 0.32, -0.2, z - 0.2, right, low, z + 0.2, 'tbr').box(left, -0.2, z - 0.2, left + 0.32, low, z + 0.2, 'tbl');
   }
   // Girders over the columns, then pipes and cable trays along the walls.
@@ -286,6 +316,19 @@ function tunnelBay(open: boolean): Forge {
     f.use('tube').sweep([[x - 0.13, low - 0.12], [x - 0.09, low - 0.19], [x + 0.09, low - 0.19], [x + 0.13, low - 0.12]], L);
   }
   return f;
+}
+
+function serviceDoor(): Model {
+  const f = new Forge();
+  f.use('steel_dark').box(-.15, .1, -1.44, .12, 3.55, 1.44);
+  f.use('steel_green').box(-.19, .2, -.92, -.15, 2.62, .92);
+  f.use('hazard_white').box(-.24, 1.17, -.87, -.18, 1.24, .87);
+  for (const z of [-1.18, 1.18]) {
+    for (let i = 0; i < 8; i++) f.use('hazard_yellow').beam([-.18, .55 + i * .32, z - .18], [-.18, .79 + i * .32, z + .18], .06, .14);
+  }
+  f.use('lamp_led').box(-.32, 3.12, -.94, -.15, 3.24, .94);
+  f.use('lamp_red').box(-.48, 2.76, 1.22, -.14, 3.0, 1.47);
+  return f.lamp('red', -.52, 2.87, -1.34).lamp('cyan', -.36, 3.12, 0).model('service_door');
 }
 
 /** The mouth of the tunnel: a concrete headwall with the street running over it. */
@@ -317,7 +360,7 @@ function crashCushion(): Model {
 
 export const cityKit = (): ReadonlyMap<string, Model> => new Map([
   towerMonolith(), towerBraced(), towerFacet(), towerDeco(), towerCorn(), slabCurtain(), slabStone(), podiumBrutal(), podiumShop(), skybridge(), bladeSign(),
-  skywayDeck(), skywayPier(), rampGirder(), halogenMast(), gantryArc(), tunnelBay(false).model('tunnel_bay', 12), tunnelBay(true).model('tunnel_shaft', 12), tunnelPortal(), crashCushion(),
+  skywayDeck(false), skywayDeck(true), skywayPier(), serviceDoor(), rampGirder(), halogenMast(), gantryArc(), tunnelBay(false).model('tunnel_bay', 12), tunnelBay(true).model('tunnel_shaft', 12), tunnelPortal(), crashCushion(),
 ].map((model) => [model.name, model]));
 
 /** Barrier beyond the point where its joints and drain holes can be seen: the profile and its two reflectors. */

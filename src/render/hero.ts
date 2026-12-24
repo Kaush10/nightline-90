@@ -56,6 +56,7 @@ export class Hero {
   private look: Look = LOOKS.gt90;
   /** Position of the wipers in their stroke, 0 to 1, and seconds per stroke. */
   stroke = 0;
+  flow = 0;
   readonly strokeTime = WIPE_TIME;
   private readonly state = new Vector4(0, 0, 0, 1);
   private readonly lamp = new Vector4(0, 9, 0, 0);
@@ -174,6 +175,7 @@ export class Hero {
     right.set(right.x * cr - ux * sr, right.y * cr - uy * sr, right.z * cr - uz * sr);
 
     this.spin = (this.spin + (pose.v / WHEEL_RADIUS) * dt) % (Math.PI * 2);
+    this.flow += pose.v * dt * .0024;
     this.stroke = (this.stroke + dt / WIPE_TIME) % 1;
     this.state.set(player.braking > 0.05 || sim.wrecked ? 1 : 0, sim.wrecked ? 1 : 0, sim.wrecked ? 1 : 0, 1);
     this.flashT += dt;
@@ -214,15 +216,19 @@ export class Hero {
 
   /** The car's own lamps: a tail bar that streaks on the wet road behind it. */
   writeLights(lights: Float32Array, slot: number, sim: Sim): number {
-    const { position: p, right, up, fwd } = this.body;
-    const heading = Math.atan2(fwd.x, -fwd.z), brake = this.state.x;
-    const put = (x: number, h: number, z: number, look: (typeof LIGHT_LOOKS)[string], power: number, width: number, facing: number) => {
-      const gx = p.x + right.x * x + fwd.x * z, gy = p.y + right.y * x + fwd.y * z, gz = p.z + right.z * x + fwd.z * z;
-      writeLight(lights, slot++, gx + up.x * h, gy + up.y * h, gz + up.z * h, gx, gy, gz, width,
-        look.color[0] * power, look.color[1] * power, look.color[2] * power, look.halo * (0.8 + 0.3 * brake), facing);
-    };
-    for (const x of this.look.tails) put(x, 0.86, -2.3, LIGHT_LOOKS.tail!, 0.75 + brake * 1.5, 0.3, heading + Math.PI);
-    if (!sim.wrecked) for (const x of [-0.72, 0.72]) put(x, 0.62, 2.25, LIGHT_LOOKS.head!, 1 + 3 * this.beams, 0.12 + 0.2 * this.beams, heading);
+    const { fwd } = this.body;
+    const heading = Math.atan2(fwd.x, -fwd.z);
+    for (const x of this.look.tails) this.lampAt(lights, slot++, x, .86, -2.3, LIGHT_LOOKS.tail!, .75 + this.state.x * 1.5, .3, heading + Math.PI);
+    if (!sim.wrecked) for (let side = -1; side <= 1; side += 2) {
+      this.lampAt(lights, slot++, side * .72, .62, 2.25, LIGHT_LOOKS.head!, 1 + 3 * this.beams, .12 + .2 * this.beams, heading);
+    }
     return slot;
+  }
+
+  private lampAt(lights: Float32Array, slot: number, x: number, h: number, z: number, look: (typeof LIGHT_LOOKS)[string], power: number, width: number, facing: number): void {
+    const { position: p, right, up, fwd } = this.body;
+    const gx = p.x + right.x * x + fwd.x * z, gy = p.y + right.y * x + fwd.y * z, gz = p.z + right.z * x + fwd.z * z;
+    writeLight(lights, slot, gx + up.x * h, gy + up.y * h, gz + up.z * h, gx, gy, gz, width,
+      look.color[0] * power, look.color[1] * power, look.color[2] * power, look.halo * (0.8 + 0.3 * this.state.x), facing);
   }
 }

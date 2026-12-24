@@ -56,7 +56,19 @@ void main() {
   vec3 right = mix(iRightFrom.xyz, iRightTo.xyz, clamp(t, 0., 1.));
   vec3 fwd = normalize(iTo.xyz - iFrom.xyz);
   vec3 up = normalize(cross(right, fwd));
-  vec3 rel = origin + right * position.x + up * position.y * iFrom.w;
+  vec3 local = position;
+  if (vFx == FX_FLARE) {
+    float lift = (position.y - 92.) * .06;
+    float gust = uTime * 9. - lift * 4. + fract(iTo.w) * 42.;
+    local.xz += lift * vec2(2.1 * sin(gust), 1.6 * cos(gust * 1.4));
+    local.y += lift * (2.2 * sin(gust * .7) + sin(gust * 2.3));
+  }
+  // The upper chords follow a parabola across 28 joined truss panels.
+  if (uLength == TRUSS_LENGTH) {
+    float span = (floor(iTo.w) + t) / 14. - 1.;
+    local.y += smoothstep(13.1, 14.3, position.y) * 7. * (1. - span * span);
+  }
+  vec3 rel = origin + right * local.x + up * local.y * iFrom.w;
   vBasis = mat3(normalize(right), up, fwd);
   vNormal = vBasis * (normal * vec3(1., 1., -1.));
   vLight = mix(iRightFrom.w, iRightTo.w, clamp(t, 0., 1.));

@@ -15,7 +15,7 @@ void main() {
   float born = floor(uTime * 1.55 + iPhase);
   vec2 r = vec2(hash(vec2(born, iPhase * 91.)), hash(vec2(iPhase * 57., born))) - .5;
   float speed = iFwd.w;
-  vec3 back = -iFwd.xyz * (life * (1.6 + speed * .105) * iTint.w);
+  vec3 back = -iFwd.xyz * (life * (1.6 + speed * .13) * iTint.w);
   vec3 right = normalize(cross(iFwd.xyz, vec3(0., 1., 0.)));
   float rise = (.25 + sqrt(life) * (.30 + speed * .008)) * iTint.w;
   vec3 at = iPos.xyz + back + right * r.x * (.7 + life * 1.9) * iTint.w + vec3(0., rise * (.55 + r.y), 0.);
@@ -30,6 +30,6 @@ void main() {
   vSeed = fract(iPhase * 13.7 + born * .37);
   float strength = iPos.w * smoothstep(0., .08, life) * pow(1. - life, 1.5) * smoothstep(1.2, 4.5, dist) * exp(-dist * .006);
   vec3 light = uFogLow * 2.1 + uLampColor * .12 + iTint.rgb * (1. - life) * .55;
-  vColor = vec4(light, strength);
+  vColor = vec4(light, strength * (.44 + .74 * uStorm));
   gl_Position = iPos.w < .01 ? vec4(2., 2., 2., 1.) : clip;
 }

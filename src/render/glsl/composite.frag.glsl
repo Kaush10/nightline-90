@@ -31,13 +31,18 @@ void main() {
   float edge = dot(fromCentre, fromCentre) * 4.;
   vec3 c;
   float amount = uRush * smoothstep(.10, 1.3, edge) * .040 + uShock * .02;
-  if (amount > .0004) {
+  vec2 spread = fromCentre * amount;
+  vec2 pixels = spread * vec2(textureSize(uScene, 0));
+  float span2 = dot(pixels, pixels);
+  if (span2 > 25.) {
     /* Radial smear towards the screen edge as speed builds. */
     float jitter = hash(gl_FragCoord.xy + fract(uTime) * 61.);
     c = vec3(0.);
-    for (int i = 0; i < 6; i++) c += texture(uScene, vUv - fromCentre * amount * (float(i) + jitter) / 6.).rgb;
+    for (int i = 0; i < 6; i++) c += texture(uScene, vUv - spread * (float(i) + jitter) / 6.).rgb;
     c /= 6.;
-  } else c = texture(uScene, vUv).rgb;
+  } else if (span2 > 1.) {
+    c = (texture(uScene, vUv - spread * .25).rgb + texture(uScene, vUv - spread * .75).rgb) * .5;
+  } else c = texture(uScene, vUv - spread * .5).rgb;
   c += texture(uBloom, vUv).rgb * uBloomGain;
   c *= uExposure * (1. - .40 * smoothstep(.35, 1.9, edge * mix(1., uAspect * .6, .3)));
   c = aces(c);

@@ -12,7 +12,7 @@ uniform vec4 uWiperA;
 uniform vec4 uWiperB;
 uniform float uStroke;
 uniform float uStrokeTime;
-uniform float uSpeed;
+uniform float uFlow;
 /* 1 in the storm, 0 when nothing has fallen on the glass for a while. */
 uniform float uSoaked;
 
@@ -49,6 +49,10 @@ vec3 beads(vec2 g, float cell, vec2 stretch, float cover, float t) {
 }
 
 void main() {
+  if (uSoaked < .001) {
+    outColor = vec4(texture(uScene, vUv).rgb, 0.);
+    return;
+  }
   vec4 far = uUnproject * vec4(vUv * 2. - 1., 1., 1.);
   vec3 dir = far.xyz - far.w * uCam;
   vec3 n = cross(uGlassX, uGlassY);
@@ -56,27 +60,30 @@ void main() {
   vec2 g = vec2(dot(hit, uGlassX), dot(hit, uGlassY));
 
   float age = min(dryTime(g, uWiperA), dryTime(g, uWiperB));
-  float wet = (age > 50. ? 1. : smoothstep(.05, 2.4, age) * .55) * (.18 + .82 * uSoaked);
+  // The blade leaves a narrow meniscus. Fine droplets reappear first.
+  float swept = 1. - step(50., age);
+  float ridge = swept * exp(-sq((age - .018) * 72.)) * uSoaked;
+  float wet = mix(1., smoothstep(.035, 1.08, age) * .58, swept) * uSoaked;
   /* Airflow drags beads up the glass as speed builds. */
-  if (wet < .001) {
+  if (wet + ridge < .001) {
     outColor = vec4(texture(uScene, vUv).rgb, 0.);
     return;
   }
-  vec2 flow = g - vec2(0., uTime * uSpeed * .010);
-  vec2 stretch = vec2(1., 1. + uSpeed * .020);
+  vec2 flow = g - vec2(0., uFlow);
   float t = uTime;
-  vec3 big = beads(flow, .030, stretch, wet * .60, t);
-  vec3 mid = beads(flow + 3.3, .0145, stretch, wet * .85, t * 1.2);
+  vec3 big = beads(flow, .023, vec2(1., 1.65), wet * .54, t);
+  vec3 mid = beads(g + vec2(3.3, 3.3 - .29 * uFlow), .012, vec2(1., 1.25), wet * .74, t * 1.2);
   vec3 small = beads(g + 7.1, .0062, vec2(1.), wet * .95, t * .7);
   vec3 lens = big + mid * (1. - big.z) + small * (1. - big.z) * (1. - mid.z);
 
-  vec2 offset = -lens.xy * vec2(.050, .075) * lens.z;
+  vec2 offset = -lens.xy * vec2(.031, .046) * lens.z + vec2(.001, .004) * ridge;
   vec3 clear = texture(uScene, vUv + offset).rgb;
   vec3 soft = texture(uBlur, vUv + offset * .5).rgb;
-  float haze = wet * (age > 50. ? .46 : .10);
+  float haze = wet * (age > 50. ? .27 : .07);
   vec3 c = mix(clear, clear * .78 + soft * .80 + uFogLow * .14, haze);
   float rim = lens.z * smoothstep(.35, 1., length(lens.xy));
   c *= 1. - .34 * rim;
   c += soft * lens.z * .30 + lens.z * smoothstep(.55, .95, -lens.y + lens.x * .3) * (soft * .8 + uFogLow * .35);
+  c += (soft + uFogLow) * (.24 * ridge + .42 * rim * max(lens.y, 0.));
   outColor = vec4(c, 0.);
 }
