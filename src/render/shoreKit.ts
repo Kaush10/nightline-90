@@ -41,7 +41,7 @@ function marker(direction: number): Model {
 function truss(): Model {
   const f = new Forge();
   for (const x of [-25, 25]) {
-    f.use('steel_green').beam([x, -2, 0], [x, -2, -32], 2, 3)
+    f.use('truss_steel').beam([x, -2, 0], [x, -2, -32], 2, 3)
       .beam([x, 15, 0], [x, 15, -32], 1, 1.4).beam([x, -2, 0], [x, 15, 0], 1.1)
       .beam([x, 0, 0], [x, 15, -16], .82).beam([x, 15, -16], [x, 0, -32], .82);
     // Gussets, lower chord and the triangular knee of each portal.
@@ -50,17 +50,32 @@ function truss(): Model {
     f.beam([x, 9.2, 0], [x, 15, -6], .46);
     f.box(x - .75, 12.8, -.84, x + .75, 15.8, .84);
     f.beam([x, 7.5, 0], [x, 7.5, -32], .38);
-    f.use('accent_warm').beam([x, .6, 0], [x, .6, -32], .12);
+    // Rolled flanges, splice plates and fasteners on the inside face.
+    const inside = x - Math.sign(x) * .62;
+    for (const z of [-.56, .56]) f.use('steel').beam([x, 0, z], [x, 15, z], 1.4, .105);
+    for (const y of [14.3, 15.72]) f.beam([x, y, 0], [x, y, -32], 1.48, .12);
+    for (const z of [0, -16]) {
+      const y = z ? 15 : 1.62;
+      f.use('truss_steel').quad([inside, y - 1.65, z - 1.5], [inside, y - 1.65, z + 1.5],
+        [inside, y + 1.02, z + .6], [inside, y + 1.02, z - .6]);
+      for (let i = -2; i <= 2; i++) f.use('steel').box(inside - .063, y - 1.36, z + i * .44, inside + .063, y - 1.24, z + i * .44 + .12);
+    }
+    f.use('steel_rust').beam([x, .6, 0], [x, .6, -32], .12);
     f.lamp('warm', x, 12, 1);
   }
-  f.use('steel_green').beam([-25, 15, 0], [25, 15, 0], .93)
+  f.use('truss_steel').beam([-25, 15, 0], [25, 15, 0], .93)
     .beam([-25, 15, 0], [25, 15, -32], .44).beam([25, 15, 0], [-25, 15, -32], .44);
   f.beam([-22, 12.8, 0], [22, 12.8, 0], .54);
   for (let x = -20; x < 20; x += 4) {
     const y = x % 8 ? 15 : 12.8;
     f.beam([x, y, 0], [x + 4, 27.8 - y, 0], .24);
   }
-  for (const x of [-15, 15]) f.use('lamp_sodium').box(x - 2, 12.3, -.42, x + 2, 12.55, .42).lamp('sodium', x, 12.25, 0);
+  for (const y of [12.53, 13.06]) f.use('steel').beam([-22, y, 0], [22, y, 0], .9, .10);
+  for (const x of [-15, 15]) {
+    f.use('trim').box(x - 1.86, 12.13, -.57, x + 1.86, 12.62, .57);
+    for (const k of [-1, 0, 1]) f.use('lamp_sodium').box(x + k - .42, 12.05, -.42, x + k + .42, 12.13, .42, 't');
+    f.lamp('sodium', x, 12, 0);
+  }
   return f.model('sky_truss', 32);
 }
 
@@ -120,16 +135,23 @@ function refinery(): Model {
     }
     for (const x of [-9, 0, 9]) {
       const top = 59 + x + z * .35;
-      f.use('steel_rust').prism(round(2.8, 9, x, z), 15, top);
+      const radius = 1.9 + (x + 9) * .064;
+      f.use('stack_steel').prism(round(radius, 12, x, z), 15, top);
+      for (let y = 23; y < top - 3; y += 9) f.use('steel_dark').prism(round(radius + .65, 12, x, z), y, y + .55);
+      f.use('steel').beam([x + radius, 14, z], [x + radius, top, z], .36);
       f.use('steel').beam([x, top, z], [x, top, z * .55], .85)
         .beam([x, top, z * .55], [x, 15, z * .55], .85);
       f.use('accent_warm').prism(round(3, 9, x, z), top - 2, top - 1.6);
     }
   }
-  f.use('steel_dark').beam([0, 0, 0], [0, 92, 0], 3.5);
+  f.use('stack_steel').loft(round(2.15, 12), 0, round(1.53, 12), 92);
+  for (const x of [-3, 3]) {
+    f.use('stack_steel').beam([x, 12, -2], [x * .64, 89, -2], .53);
+    for (let y = 34; y < 86; y += 9) f.beam([x, y, -2], [-x, y + 9, -2], .25);
+  }
   for (let y = 50; y < 90; y += 10) f.use('hazard_white').box(-2, y, -2, 2, y + 4, 2);
   // Several tapered tongues peel off the stack in the wind.
-  for (const z of [-1.1, 0, 1.1]) {
+  for (const z of [-1.5, -.7, 0, .65, 1.45]) {
     const height = z === 0 ? 110 : 104 + z * 2;
     const middle = round(2.2, 6, 1.6, z);
     f.use('flare').loft(round(.95, 6, 0, z), 92, middle, 98)
@@ -138,6 +160,20 @@ function refinery(): Model {
   return f.lamp('flare', 1, 98, 0).model('refinery');
 }
 
+/** Stepped limestone armour and a cut-stone cap below the lakeside rail. */
+function revetment(): Model {
+  const f = new Forge();
+  f.use('concrete_dark').sweep([[.44, -.08], [1.44, -.08], [5.8, -5.6], [6., -9]], 24);
+  for (let row = 0; row < 4; row++) {
+    const x = .52 + row * .97, y = -.09 - row * .98;
+    for (let i = 0; i < 8; i++) {
+      const z = -3 * i, shift = .16 * Math.sin(i * 85 + row * 23);
+      f.use((i + row) % 3 ? 'concrete' : 'concrete_dark').box(x, y - 1.32, z - 2.96, x + 1.36 + shift, y + shift, z, 'lb');
+    }
+  }
+  return f.model('revetment', 24);
+}
+
 export const shoreKit = (): ReadonlyMap<string, Model> => new Map(
-  [footbridge(false), footbridge(true), marker(1), marker(-1), truss(), pylon(), crane(), refinery()].map((model) => [model.name, model]),
+  [revetment(), footbridge(false), footbridge(true), marker(1), marker(-1), truss(), pylon(), crane(), refinery()].map((model) => [model.name, model]),
 );

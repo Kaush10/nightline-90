@@ -1,4 +1,5 @@
 #include common
+#include reflection
 
 uniform sampler2D uScene;
 uniform sampler2D uBlur;
@@ -49,14 +50,12 @@ vec3 beads(vec2 g, float cell, vec2 stretch, float cover, float t) {
 }
 
 void main() {
-  if (uSoaked < .001) {
-    outColor = vec4(texture(uScene, vUv).rgb, 0.);
-    return;
-  }
   vec4 far = uUnproject * vec4(vUv * 2. - 1., 1., 1.);
   vec3 dir = far.xyz - far.w * uCam;
   vec3 n = cross(uGlassX, uGlassY);
   vec3 hit = uCam + dir * dot(uGlassOrigin - uCam, n) / dot(dir, n) - uGlassOrigin;
+  vec3 reflection = environment(uGlassOrigin + hit, reflect(normalize(dir), n), .115);
+  vec3 ghost = reflection * (.017 + .038 * sq(1. - abs(dot(normalize(dir), n))));
   vec2 g = vec2(dot(hit, uGlassX), dot(hit, uGlassY));
 
   float age = min(dryTime(g, uWiperA), dryTime(g, uWiperB));
@@ -66,7 +65,7 @@ void main() {
   float wet = mix(1., smoothstep(.035, 1.08, age) * .58, swept) * uSoaked;
   /* Airflow drags beads up the glass as speed builds. */
   if (wet + ridge < .001) {
-    outColor = vec4(texture(uScene, vUv).rgb, 0.);
+    outColor = vec4(texture(uScene, vUv).rgb + ghost, 0.);
     return;
   }
   vec2 flow = g - vec2(0., uFlow);
@@ -85,5 +84,5 @@ void main() {
   c *= 1. - .34 * rim;
   c += soft * lens.z * .30 + lens.z * smoothstep(.55, .95, -lens.y + lens.x * .3) * (soft * .8 + uFogLow * .35);
   c += (soft + uFogLow) * (.24 * ridge + .42 * rim * max(lens.y, 0.));
-  outColor = vec4(c, 0.);
+  outColor = vec4(c + ghost * (1. + rim * 3.), 0.);
 }

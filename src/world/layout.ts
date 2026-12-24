@@ -22,7 +22,7 @@ export const ARCHITECTURE_ASSETS = [
 ] as const;
 /** Built in code by src/render/cityKit.ts. A kit file with a model of the same name replaces it. */
 export const CITY_ASSETS = [
-  'lake_arch', 'lake_bow', 'curve_right', 'curve_left', 'cargo_crane', 'refinery', 'sky_truss', 'sky_pylon',
+  'revetment', 'lake_arch', 'lake_bow', 'curve_right', 'curve_left', 'cargo_crane', 'refinery', 'sky_truss', 'sky_pylon',
   'tower_monolith', 'tower_braced', 'tower_facet', 'tower_deco', 'tower_corn', 'slab_curtain', 'slab_stone', 'podium_brutal', 'podium_shop', 'skybridge', 'blade_sign',
   'skyway_deck', 'skyway_lit', 'skyway_pier', 'service_door', 'ramp_girder', 'halogen_mast', 'gantry_arc', 'tunnel_bay', 'tunnel_shaft', 'tunnel_portal', 'crash_cushion',
 ] as const;
@@ -49,6 +49,13 @@ export interface Placement {
   readonly hazard?: number;
 }
 
+export interface Cover {
+  readonly from: number;
+  readonly to: number;
+  /** Angled deck, with the same endpoints as the rendered box girder. */
+  readonly span?: readonly [Post, Post];
+}
+
 /** A street lamp head, for baking light onto the road and lighting cars. */
 export interface Lamp {
   readonly s: number; readonly d: number; readonly h: number; readonly power: number;
@@ -67,7 +74,7 @@ export interface Layout {
   readonly lamps: readonly Lamp[];
   readonly glints: readonly Glint[];
   /** Stretches of road under a bridge, sorted. */
-  readonly covers: readonly { readonly from: number; readonly to: number }[];
+  readonly covers: readonly Cover[];
 }
 
 /** Rail in the median: how far the track runs, and where trains appear and leave, under the bridges at either end. */
@@ -96,7 +103,7 @@ const RETURN_LIGHTS_END = 36700;
 /** Lengths of the bend segments, as authored in the kit. */
 export const BEND: Partial<Record<AssetName, number>> = {
   barrier_jersey: 10, barrier_glare: 10, guardrail: 10, wall_trench: 12, wall_sound: 12, rail_viaduct: 24, rail_track: 12, rail_station: 48,
-  sky_truss: 32, skyway_deck: 12, skyway_lit: 12, ramp_girder: 12, tunnel_bay: 12, tunnel_shaft: 12,
+  sky_truss: 32, revetment: 24, skyway_deck: 12, skyway_lit: 12, ramp_girder: 12, tunnel_bay: 12, tunnel_shaft: 12,
 };
 
 /** Ground height beside the road relative to the pavement: up on the trench rim, down below structures. */
@@ -119,7 +126,7 @@ export interface Yard {
   readonly signals: (s: number) => void;
   readonly board: (s: number, d: number, yaw: number, id: SignId, h?: number) => void;
   readonly glint: (glint: Glint) => void;
-  readonly cover: (from: number, to: number) => void;
+  readonly cover: (from: number, to: number, span?: Cover['span']) => void;
 }
 
 export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
@@ -127,7 +134,7 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
   const placements: Placement[] = [];
   const lamps: Lamp[] = [];
   const glints: Glint[] = [];
-  const covers: { from: number; to: number }[] = [];
+  const covers: Cover[] = [];
   const OHARE = DISTRICTS.find((x) => x.id === 'ohare')!.start, LOOP = DISTRICTS.find((x) => x.id === 'loop')!.start, END = track.length;
 
   const at = (s: number): Section => sectionAt(track.wrap(s), makeSection());
@@ -213,6 +220,7 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
   const signals = (s: number) => {
     const c = at(s);
     put('gantry_smart', s, middle(c), { stretch: span(c) });
+    for (const side of [-1, 1]) lamp(s, middle(c) + side * 13 * span(c), 5.6, .32, true);
     for (let l = 0; l < Math.round(c.lanes); l++) {
       const shut = SHUT.some((k) => k.lane === l && k.from - s < 760 && k.to - s > 40);
       const ending = !shut && lanes.openAhead(l, s) < 420;
@@ -224,7 +232,10 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
   const guide = (s: number, ids: readonly (readonly [SignId, number])[], frame: AssetName = 'gantry_truss', size = 1) => {
     const c = at(s);
     put(frame, s, middle(c), { stretch: span(c) });
-    for (const [id, lane] of ids) put('sign_large', s - 1.35, laneCentre(lane), { h: 5.3, stretch: size, tall: size, variant: signVariant(id) });
+    for (const [id, lane] of ids) {
+      put('sign_large', s - 1.35, laneCentre(lane), { h: 5.3, stretch: size, tall: size, variant: signVariant(id) });
+      lamp(s - 1.6, laneCentre(lane), 5.3, .5, true);
+    }
   };
   const arc: Yard['arc'] = (s, ids) => guide(s, ids, 'gantry_arc', 1.4);
   guide(440, [['chicago', 1.2], ['roselle-half', 3.6]]);
@@ -367,7 +378,7 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
 
   const yard: Yard = {
     track, at, edgeR, farL, put, run, lamp, building, guide, arc, signals, board,
-    glint: (g) => void glints.push(g), cover: (from, to) => void covers.push({ from, to }),
+    glint: (g) => void glints.push(g), cover: (from, to, span) => void covers.push({ from, to, span }),
   };
   layDowntown(yard);
   layShore(yard);

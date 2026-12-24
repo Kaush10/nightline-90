@@ -78,13 +78,14 @@ export class Hero {
     const car = need(kit, 'gt90'), cabin = need(kit, 'cockpit');
     /* Street light barely reaches the seats, so the cabin has a dimmer lamp and no rain on its surfaces. */
     const add = (list: Hero['exterior'], name: string, geometry: Model['lod0'], rest: Matrix4) => {
-      const inside = list === this.interior;
+      const inside = list === this.interior, glass = name === 'glazing';
       const model = { value: new Matrix4() };
       const material = shader({
-        vert: 'solid', defines: inside ? { ...materialDefines, CABIN: 1 } : materialDefines, doubleSided: true,
+        vert: 'solid', defines: inside ? { ...materialDefines, CABIN: 1 } : glass ? { ...materialDefines, GLAZING: 1 } : materialDefines,
+        doubleSided: true, blend: glass ? 'over' : 'opaque',
         uniforms: { ...materialUniforms, ...uniforms, uModel: model, uState: { value: this.state }, uTint: { value: this.paint }, uLivery: { value: this.livery }, uLamp: { value: inside ? this.cabinLamp : this.lamp }, uFade: { value: 0 } },
       });
-      const mesh = plainMesh(geometry, material, 2);
+      const mesh = plainMesh(geometry, material, glass ? 52 : 2);
       list.push(mesh);
       this.parts.push({ name, model, rest });
     };
@@ -92,6 +93,7 @@ export class Hero {
     this.shells = garage(kit);
     add(this.exterior, 'body', car.lod0, still);
     for (const [name, part] of car.parts) if (part.geometry) add(this.exterior, name, part.geometry, part.matrix);
+    add(this.exterior, 'glazing', this.shells.gt90.at(-1)!, still);
     for (const { geometry } of this.exterior) {
       const uniforms = { uModel: { value: new Matrix4() }, uStrength: this.strength };
       const part = plainMesh(geometry, shader({ vert: 'ghost', blend: 'over', uniforms }), 55);

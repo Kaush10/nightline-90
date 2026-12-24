@@ -1,11 +1,8 @@
 #include common
 
 uniform vec3 uLampColor;
-/* spacing between street lamps, distance to the opposite row, strength of the opposite row */
-uniform vec3 uLampRow;
-uniform vec3 uHeadPos;
-uniform vec3 uHeadDir;
-uniform float uHeadPower;
+#include reflection
+#include headlight
 uniform sampler2D uSigns;
 uniform vec4 uSignRects[SIGNS];
 uniform vec3 uStrip;
@@ -37,28 +34,6 @@ flat in vec4 vLamp;
 flat in mat3 vBasis;
 
 layout(location = 0) out vec4 outColor;
-
-/* What a wet or glossy surface sees: sky above, dark road below, and the street lamps sliding by. */
-vec3 surroundings(vec3 R, float rough, float gloss) {
-  vec3 sky = skyColor(vec3(R.x, max(R.y, .02), R.z));
-  vec3 c = mix(uFogLow * .30, sky, smoothstep(-.10, .06, R.y));
-  /* Traffic, windows and lamps down the road blur into one bright line at the horizon. */
-  c += uLampColor * gloss * .75 * exp(-sq((R.y - .035) / .055));
-  if (vLamp.w > .001) {
-    vec3 local = vec3(dot(R, vBasis[0]), dot(R, vBasis[1]), dot(R, vBasis[2]));
-    if (local.y > .04) {
-      float k = vLamp.y / local.y;
-      vec2 hit = local.xz * k;
-      float along = mod(hit.y - vLamp.z + uLampRow.x * .5, uLampRow.x) - uLampRow.x * .5;
-      float near = hit.x - vLamp.x, far = near + sign(vLamp.x) * uLampRow.y;
-      float blur = .55 + rough * 9. + k * .02;
-      float spotA = exp(-(near * near + along * along * .32) / (blur * blur));
-      float spotB = exp(-(far * far + along * along * .32) / (blur * blur * 1.6)) * uLampRow.z;
-      c += uLampColor * (spotA + spotB) * vLamp.w * mix(3.2, 26., gloss) / (1. + rough * 14.) * exp(-k * .012);
-    }
-  }
-  return c;
-}
 
 float pulse(float x, float width, float aa) {
   return smoothstep(-aa, aa, x) * (1. - smoothstep(width - aa, width + aa, x));
@@ -132,8 +107,8 @@ vec3 suites(vec2 uv, vec2 bay, vec4 pane, vec3 eye, float seed, float lit, float
   float open = mix(pulse(f.x - pane.x, pane.z, blur.x) * pulse(f.y - pane.y, pane.w, blur.y), pane.z * pane.w, smear);
   glassy = open;
 
-  float storey = hash(vec2(cell.y, seed * 61.)), wide = 1. + floor(storey * 2.99), shift = floor(storey * 17.);
-  float suite = floor((cell.x + shift) / wide), id = hash(vec2(suite, cell.y) + seed * 37.);
+  float storey, wide, shift, suite;
+  float id = tenant(cell, seed, storey, wide, shift, suite);
   float on = step(1. - lit, mix(id, storey, .35));
   float average = mix(lit * .8, on, 1. - smear);
   vec3 tone = id > .80 ? vec3(.66, .90, 1.10) : id > .30 ? vec3(1.10, .78, .44) : vec3(1.12, .60, .27);
@@ -209,17 +184,11 @@ vec3 facade(int kind, vec3 N, vec3 V, float dist, inout vec3 base, inout float r
     float course = texture(uNoise, vUv * vec2(.05, .9)).g, stain = texture(uNoise, vec2(vUv.x * .21 + seed, vUv.y * .016)).r;
     base = mix(base * (.55 + .55 * course) * (.55 + .8 * stain), vec3(.008), glassy);
   } else if (kind == FX_FACADE_CURTAIN) {
-    /* Reflected bands of neighbouring windows travel across the unlit panes. */
     glow = suites(vUv, vec2(1.6, 3.9), vec4(.05, .17, .90, .80), eye, seed, .36, dist, false, glassy) * .85;
-    vec2 reflected = vUv + eye.xy * (22. / max(.24, eye.z));
-    float block = texture(uNoise, reflected * vec2(.008, .004) + seed).b;
-    glow += vec3(.065, .12, .17) * smoothstep(.42, .75, block) * glassy;
     base *= .52 + .55 * glassy;
   } else if (kind == FX_SHOPFRONT) {
     glow = suites(vUv, vec2(4., 5.4), vec4(.02, .09, .96, .72), eye, seed, .80, dist, true, glassy) * 1.35;
-    /* Lit fascia over the glass, a different colour for each shop. */
-    float shop = hash(vec2(floor(vUv.x / 12.), seed * 23.)), band = step(4.65, vUv.y) * step(vUv.y, 5.2);
-    glow += band * (shop > .66 ? vec3(1.9, .24, .75) : shop > .33 ? vec3(.24, 1.3, 1.65) : vec3(1.9, 1.05, .40)) * step(.25, texture(uNoise, vec2(vUv.x * .23, shop)).g);
+    glow += shopBand(vUv, seed);
   } else {
     glow = rooms(vUv, vec2(3., 3.8), eye, seed, .42, dist, glassy) * .95;
   }
@@ -287,6 +256,20 @@ void main() {
   vec3 N = normalize(vNormal);
   if (!gl_FrontFacing) N = -N;
 
+#ifdef GLAZING
+  float facingGlass = max(0., dot(N, V));
+  float fresnelGlass = .095 + .82 * pow(1. - facingGlass, 5.);
+  vec3 image = environment(vWorld, reflect(-V, N), .082);
+  vec2 pane = abs(dot(N, vBasis[0])) > .6 ? vLocal.zy : vLocal.xy;
+  vec3 drops = beads(pane * 75.);
+  float tint = .47 + .27 * smoothstep(1.14, 1.27, vLocal.y);
+  float fog = fogAmount(dist);
+  float opacity = gl_FrontFacing ? mix(tint, .97, fresnelGlass) : .30;
+  vec3 reflected = image * fresnelGlass * (gl_FrontFacing ? 1. : .16);
+  reflected += vec3(.004, .007, .009) + image * .085 * drops.z * uStorm;
+  outColor = vec4(mix(reflected, skyColor(-V) * opacity, fog), opacity);
+  return;
+#endif
   vec3 base = vColor.rgb;
   float rough = vColor.a, metal = vEmit.a;
   vec3 glow = vec3(0.);
@@ -305,6 +288,35 @@ void main() {
       gloss = 1.;
       break;
     case FX_GLOSS: gloss = 1.; break;
+#if !defined(STATIC) && !defined(VEHICLE)
+    case FX_UPHOLSTERY: {
+      vec2 leather = vLocal.xy + vLocal.z * vec2(.61, .73);
+      float pebble = texture(uNoise, leather * 3.7).a;
+      float weave = sin(leather.x * 740.) * sin(leather.y * 780.);
+      vec3 trim = uLivery.w < .5 ? vec3(.97, .96, 1.1) : uLivery.w < 1.5 ? vec3(.55, .97, 1.28) : vec3(1.64, 1.2, .77);
+      base *= trim * (.68 + .65 * pebble + .12 * weave);
+      rough = uLivery.w < .5 ? .64 : uLivery.w < 1.5 ? .88 : .42;
+      glow = base * .27;
+      break;
+    }
+    case FX_TYRE: {
+      float angle = atan(vLocal.z, vLocal.y);
+      float radius = length(vLocal.yz);
+      float groove = smoothstep(.34, .48, abs(fract(angle * 13.37 + abs(vLocal.x) * 5.) - .5));
+      float sidewall = 1. - smoothstep(.318, .345, radius);
+      float ribs = smoothstep(.55, .96, sin(radius * 1100.)) * sidewall;
+      base *= mix(1.65 - groove, 2.2 + .82 * ribs, sidewall);
+      rough = .54 + .28 * groove;
+      break;
+    }
+    case FX_ROTOR: {
+      float r = length(vLocal.yz), a = atan(vLocal.z, vLocal.y);
+      float perforation = length(vec2(fract(a * 5.73 + floor(r * 64.) * .18) - .5, fract(r * 64.) - .5));
+      base *= (.81 + .17 * sin(r * 2100.)) * smoothstep(.09, .21, perforation);
+      glow = base * .15;
+      break;
+    }
+#endif
     case FX_RETRO: retro = 1.; break;
     case FX_CONCRETE: {
       /* Board marks, panel tone and rain running down the face. */
@@ -320,11 +332,47 @@ void main() {
     case FX_BRAKE: glow = vEmit.rgb * (vState.x + .035); break;
     case FX_TURN_L: glow = vEmit.rgb * vState.y * step(.5, fract(uTime * 1.55 + vTint.w)); break;
     case FX_TURN_R: glow = vEmit.rgb * vState.z * step(.5, fract(uTime * 1.55 + vTint.w)); break;
-    case FX_FLARE: glow = vEmit.rgb * mix(vec3(1., 1.55, 2.), vec3(.68, .26, .1), smoothstep(94., 109., vLocal.y)) * (.83 + .33 * sin(uTime * 19. + seed * 50. + vLocal.y)); break;
-    case FX_ON: glow = vEmit.rgb; break;
+    case FX_WEATHERED:
+    case FX_STACK: {
+      vec2 p = vLocal.zy + vLocal.x * vec2(.92, .13) + seed * 14.;
+      float oxide = texture(uNoise, p * vec2(.16, .042)).g;
+      float pits = texture(uNoise, p * .42).a;
+      float rust = smoothstep(.56, .84, .82 * oxide + .26 * pits);
+      base = mix(base * (.72 + .5 * pits), vec3(.205, .066, .024), rust);
+      metal *= 1. - .82 * rust;
+      rough += .32 * rust;
+      if (vFx == FX_STACK) {
+        vec3 delta = vLocal - vec3(1., 98., 0.);
+        near = vec3(3., .58, .10) * (1. + .17 * sin(uTime * 12. + seed * 70.)) / (1. + dot(delta,delta) * .0013);
+      }
+      break;
+    }
+    case FX_FLARE: {
+      float turbulence = texture(uNoise, vLocal.xy * .095 - vec2(.08,.17) * uTime + seed).g;
+      float core = smoothstep(94., 110., vLocal.y + (turbulence - .55) * 9.);
+      glow = mix(vec3(21., 8.3, 1.54), vec3(3.1, .28, .016), core) * (.35 + 1.23 * turbulence);
+      break;
+    }
+    case FX_ON: {
+      glow = vEmit.rgb;
+#ifdef STATIC
+      // Faceted diffusers sit behind a dark metal rim.
+      if (vEmit.r > 7.) {
+        float flutes = .74 + .26 * cos(vUv.x * 82.);
+        glow *= mix(.27 * flutes, .45, smoothstep(12., 55., dist)) * (.52 + .48 * abs(dot(N,V)));
+      }
+#endif
+      break;
+    }
     case FX_BEACON: glow = vEmit.rgb * (.25 + 1.2 * pow(.5 + .5 * sin(uTime * 2.1 + seed * 6.28), 4.)); break;
     case FX_STROBE: glow = vEmit.rgb * step(.92, fract(uTime * 1.9 - vTint.x * .125)); break;
-    case FX_STRIP: glow = uStrip; break;
+    case FX_STRIP:
+#ifdef CABIN
+      glow = uStrip * .63;
+#else
+      glow = uStrip * .053;
+#endif
+      break;
     case FX_SIGN: {
       vec4 rect = uSignRects[int(vTint.x + .5)];
       vec3 face = texture(uSigns, rect.xy + vec2(clamp(vUv.x, .003, .997), clamp(vUv.y, .003, .997)) * rect.zw).rgb;
@@ -388,9 +436,7 @@ void main() {
     }
 #ifdef STATIC
     case FX_TUBE: {
-      /* One tube in twenty is on its way out. */
-      float dying = step(.95, seed) * step(.55, fract(sin(floor(uTime * 13.) * 12.7) * 43.7));
-      glow = (vTint.x > .5 ? EMERALD : SODIUM) * 8.5 * (1. - .8 * dying);
+      glow = tubeLight(vTint.x + seed);
       break;
     }
     case FX_TUNNEL: {
@@ -402,16 +448,20 @@ void main() {
         float r2 = dot(to, to) + .12;
         sum += (max(dot(n.xy, to), 0.) + .30 * abs(n.z) * sqrt(r2)) / r2;
       }
-      near = (vTint.x > .5 ? EMERALD : SODIUM) * sum * 1.15;
+      float fixture = 1. / (1. + sq((vLocal.z + 6.) * .55));
+      vec3 localLight = tubeLight(vTint.x + seed) * .2;
+      near = localLight * sum * 1.55 * fixture;
       // Grazing bounce under the deck. Cross beams cast narrow bands of shade.
       float bay = abs(mod(vLocal.z, 4.) - 2.);
       float pool = 1. / (1. + sq((abs(vLocal.x - 7.4) - 3.7) * .76));
       near *= .70 + .30 * smoothstep(.22, 1.1, bay);
-      near += (vTint.x > .5 ? EMERALD : SODIUM) * pool * smoothstep(4.6, 6., vLocal.y)
+      near += localLight * fixture * pool * smoothstep(4.6, 6., vLocal.y)
         * (.22 + .88 * smoothstep(.15, 1.35, bay));
       lamps = 0.;
-      vec2 p = vUv + seed * 7.;
+      vec2 p = vec2(vLocal.z + vLocal.x, vLocal.y) + seed * 7.;
       float stain = texture(uNoise, vec2(p.x * .19, p.y * .03)).g, grime = texture(uNoise, p * .35).a;
+      float seep = smoothstep(.42, .72, stain + .22 * (grime - .5)) * smoothstep(.25, 4.3, vLocal.y);
+      base *= mix(vec3(1.), vec3(.44, .36, .29), seep);
       base *= (.45 + .75 * stain) * (.75 + .4 * grime) * (.55 + .45 * smoothstep(-.2, 1.6, vLocal.y));
       rough = mix(rough, .22, smoothstep(.5, .75, stain));
       break;
@@ -437,6 +487,31 @@ void main() {
 #endif
   }
 
+#if !defined(STATIC) && !defined(CABIN)
+  if (vFx == FX_HEAD || vFx == FX_TAIL || vFx == FX_BRAKE) {
+    // Prismatic return facets over a row of individual emitters.
+    vec2 cell = fract(vLocal.xy * vec2(88., 142.)) - .5;
+    float optics = .42 + 1.27 * exp(-dot(cell, cell) * 11.) + .19 * cos(46. * vLocal.x);
+    glow *= mix(optics, 1., smoothstep(4., 13., dist));
+    gloss = .85;
+  }
+  float soil = 0.;
+  if (vFx == FX_PAINT) {
+    vec2 skin = vec2(vLocal.z + .78 * vLocal.x, vLocal.y) + vTint.w;
+    float spray = texture(uNoise, skin * vec2(.18, .46)).g;
+    float grit = texture(uNoise, skin * vec2(.75, .28)).a;
+    soil = (1. - smoothstep(.18, .58, vLocal.y + .19 * (spray - .5))) * (.25 + .64 * grit);
+#ifdef VEHICLE
+    soil *= .65 + .54 * vTint.w;
+    float drip = texture(uNoise, skin * vec2(1.3, .031)).g;
+    soil += .34 * smoothstep(.51, .89, drip) * vTint.w;
+#else
+    soil *= .46;
+#endif
+    base = mix(base, vec3(.084, .074, .062), soil);
+    gloss -= .62 * soil;
+  }
+#endif
   /* Diffuse light: street lamps from above, storm sky, the player's beams. */
   vec3 diffuse = base * (1. - metal * .85);
   float sky = .5 + .5 * N.y;
@@ -460,9 +535,7 @@ void main() {
   vec3 beam = vWorld - uHeadPos;
   float reach = dot(beam, uHeadDir);
   if (uHeadPower > 0. && reach > .5 && reach < 260.) {
-    float radial = length(beam - uHeadDir * reach);
-    float cone = exp(-sq(radial / (1.1 + reach * .17)));
-    float head = uHeadPower * cone * exp(-reach * .020) * (16. / (9. + reach * .7));
+    float head = headlights(beam, reach, dot(beam, uHeadRight));
     vec3 toLamp = -beam / max(length(beam), .01);
     color += diffuse * head * max(dot(N, toLamp), 0.) * 1.5 + base * retro * head * 1.1;
   }
@@ -470,17 +543,42 @@ void main() {
   /* Everything is soaked, so even matte surfaces carry a thin reflective film on top. */
   float film = max(gloss, .30 * smoothstep(-.1, .7, N.y) + .10);
   float facing = clamp(dot(N, V), .02, 1.);
-  vec3 mirror = mix(vec3(.045), base, metal) + .17 * step(.9, gloss);
+  vec3 mirror = mix(vec3(.045), base, metal) + .11 * step(.9, gloss);
   mirror += (1. - mirror) * pow(1. - facing, 5.);
   vec3 R = reflect(-V, N);
   float coat = mix(rough, .06, gloss * .8);
-  vec3 seen = surroundings(R, coat, gloss);
+  vec3 seen = mix(uFogLow * .18, skyColor(R), smoothstep(-.16, .05, R.y));
+  if (dist < 110. && (gloss > .1 || metal > .2)) {
+    seen = mix(environment(vWorld, R, coat), seen, smoothstep(68., 110., dist));
+  }
 #ifdef CABIN
   /* The roof keeps nearly all of that out. */
   seen *= .065;
   color += uAccent * .036 * exp(-gap * 9.) * (1. - abs(N.y) * .5);
 #endif
+#if !defined(STATIC) && !defined(CABIN)
+  if (vFx == FX_PAINT) {
+    // A broad tinted metallic layer below a narrow, neutral dielectric coat.
+    vec3 flake = dist < 68. ? textureLod(uDistrict, R, 3.65).rgb : seen;
+    float coatF = .18 + .80 * pow(1. - facing, 5.);
+    float sparkle = texture(uNoise, (vLocal.xy + vLocal.z * vec2(.81, .51)) * 3.9).a;
+    color += flake * (base * .68 + .055) * (1. + .65 * (sparkle - .5));
+    // Resolve the nearest luminaire below the probe's angular resolution.
+    vec3 L = vBasis * (vLamp.xyz - vLocal * vec3(1., 1., -1.));
+    float lobe = 1. / (1. + 62. * (1. - dot(R, normalize(L))));
+    float power = min(vLight, 1.5) / (1. + .0028 * dot(L, L));
+    seen += uLampColor * power * (7. * lobe * lobe + .86 * lobe);
+    color += seen * coatF * (1. - .83 * soil);
+  } else {
+    color += seen * mirror * mix(film, 1., metal);
+  }
+  color += base * (.095 + .065 * metal);
+  if (vFx == FX_PAINT) color += .042 * uLampColor * smoothstep(.04, .64, N.y) * min(1., vLight);
+  if (vFx != FX_TYRE && vFx != FX_ROTOR && metal < .6)
+    color *= .44 + .56 * smoothstep(.06, .32, vLocal.y);
+#else
   color += seen * mirror * mix(film, 1., metal);
+#endif
 #if !defined(STATIC) && !defined(CABIN)
   /* Beads of water stand on the bodywork, each with a bright side towards the lamps. */
   if (gloss > .9 && dist < 9.) {
@@ -492,5 +590,6 @@ void main() {
   }
 #endif
   color += glow;
-  outColor = vec4(mix(color, skyColor(-V), fogAmount(dist) * (1. - uFade)), 0.);
+  float haze = max(fogAmount(dist) * (1. - uFade), smoothstep(5200., 7400., dist));
+  outColor = vec4(mix(color, skyColor(-V), haze), 0.);
 }

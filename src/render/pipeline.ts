@@ -53,7 +53,7 @@ export class Pipeline {
     this.windshield.renderOrder = 100;
     this.windshield.visible = false;
     this.filmPass = pass('composite', {
-      uScene: this.source, uBloom: this.soft, uBloomGain: { value: 0.13 }, uExposure: { value: 1.3 }, uRush: this.rush, uShock: this.shock, uFadeOut: this.fade, uAspect: this.aspect,
+      uScene: this.source, uBloom: this.soft, uBloomGain: { value: 0.096 }, uExposure: { value: 1.21 }, uRush: this.rush, uShock: this.shock, uFadeOut: this.fade, uAspect: this.aspect,
     });
     this.quad = new Mesh(triangle, this.filmPass);
     this.quad.frustumCulled = false;

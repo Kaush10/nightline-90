@@ -25,7 +25,7 @@ import { shoreKit } from './shoreKit';
 import { signAtlas } from './signAtlas';
 import { SkywayTraffic } from './skywayTraffic';
 import { Vehicles } from './vehicles';
-import { breakers, Decals, Rain, Sparks, Spray, SURF } from './weather';
+import { breakers, Decals, lake, Rain, Sparks, Spray, SURF } from './weather';
 
 /** Scenery buffers refill each time the player has moved this far. */
 const WINDOW_STEP = 24;
@@ -49,7 +49,7 @@ export type Paint = keyof typeof PAINTS;
 
 /** Everything drawn. Built once from the corridor and the asset kits, then told the simulation's state each frame. */
 export class Stage {
-  readonly camera = new PerspectiveCamera(60, 1, 0.12, 5200);
+  readonly camera = new PerspectiveCamera(60, 1, 0.12, 9200);
   readonly rig: CameraRig;
   readonly hero: Hero;
   readonly movers: Movers;
@@ -69,6 +69,7 @@ export class Stage {
   private readonly road: RoadMesh;
   private readonly backdrop: Backdrop;
   private readonly surf: Mesh;
+  private readonly water = lake();
   private readonly rain: Rain;
   private readonly skyways: SkywayTraffic;
   private readonly ramp: Mesh;
@@ -113,7 +114,7 @@ export class Stage {
     this.vehicles = new Vehicles(new Map([...fleetKit(), ...kits.traffic]), track, field, uniforms);
     this.hero = new Hero(kits.player, track, field, uniforms);
     this.movers = new Movers(track, kits.highway, kits.architecture, uniforms);
-    this.backdrop = new Backdrop(track, kits.architecture, uniforms);
+    this.backdrop = new Backdrop(track);
     this.rig = new CameraRig(track, this.camera);
     this.rain = new Rain(track);
     this.surf = breakers(track);
@@ -124,7 +125,7 @@ export class Stage {
     this.world.add(
       plainMesh(this.road.geometry, shader({ vert: 'road', defines: routeDefines, doubleSided: true }), 20), this.ramp, this.backdrop.skyline, this.backdrop.sky,
       ...this.scenery.meshes, ...this.vehicles.meshes, ...this.movers.meshes, ...this.hero.exterior, ...this.hero.ghost,
-      this.decals.shadows, this.decals.pools, this.lights.pillars, this.lights.halos, this.spray.mesh, this.sparks.mesh, this.rain.mesh, this.surf,
+      this.decals.shadows, this.decals.pools, this.lights.pillars, this.lights.halos, this.spray.mesh, this.sparks.mesh, this.rain.mesh, this.surf, this.water,
     );
     this.cabin.add(...this.hero.interior, this.pipeline.windshield);
     this.world.add(this.cabin);
@@ -188,6 +189,7 @@ export class Stage {
       const first = Math.max(0, Math.floor((pose.s - BACK - SURF.start) / SURF.step));
       const last = Math.min((SURF.end - SURF.start) / SURF.step, Math.ceil((pose.s + 800 - SURF.start) / SURF.step));
       this.surf.visible = last > first;
+      this.water.visible = pose.s > SURF.start - 560 && pose.s < 36800;
       this.surf.geometry.setDrawRange(first * 6, Math.max(0, last - first) * 6);
       this.road.show(pose.s - 140, pose.s + 1900);
     }
@@ -203,10 +205,10 @@ export class Stage {
     slot = this.skyways.write(pose.s, sim.time, camera.position, data, slot);
     if (!rig.rigid) slot = hero.writeLights(data, slot, sim);
     const { position: p, fwd, right } = hero.body;
-    this.decals.shadow(p.x, p.y, p.z, fwd.x, fwd.y, fwd.z, right.x, right.y, right.z, 2.6, 1.18, 0.9);
+    this.decals.shadow(p.x, p.y, p.z, fwd.x, fwd.y, fwd.z, right.x, right.y, right.z, 2.6, 1.18, .98);
     const inside = indoors(pose.s);
     if (pose.v > 14 && !rig.rigid) {
-      for (const side of REAR_TYRES) this.spray.emit(p.x - fwd.x * 1.7 + right.x * side, p.y, p.z - fwd.z * 1.7 + right.z * side, fwd.x, fwd.y, fwd.z, pose.v, .59 * (1 - .72 * inside), .59, .48);
+      for (const side of REAR_TYRES) this.spray.emit(p.x - fwd.x * 1.7 + right.x * side, p.y, p.z - fwd.z * 1.7 + right.z * side, fwd.x, fwd.y, fwd.z, pose.v, .59 * (1 - .93 * inside), .59, .48);
     }
     this.decals.end();
     this.spray.end();
@@ -235,6 +237,8 @@ export class Stage {
   render(): void {
     const { rig, hero, sim } = this;
     this.renderer.info.reset();
+    const { position, up, fwd } = hero.body;
+    this.scenery.probe.capture(this.renderer, sim.pose.s, this.up.copy(position).addScaledVector(up, 1.15), fwd, sim.pose.v);
     const inside = rig.seated && !sim.wrecked;
     this.cabin.visible = inside;
     for (const mesh of hero.exterior) mesh.visible = !inside;

@@ -1,3 +1,5 @@
+import { rng } from '../sim/rng';
+import { makeFrame, type Track } from '../world/track';
 import type { BufferGeometry } from 'three';
 import { TUNNEL_SHAPE } from '../world/corridor';
 import { GORE_D, GORE_HALF, RAMP_MID } from '../world/fork';
@@ -308,12 +310,25 @@ function tunnelBay(open: boolean): Forge {
   }
   // Girders over the columns, then pipes and cable trays along the walls.
   for (const x of columns) f.sweep([[x - 0.2, low + 0.1], [x - 0.2, low - 0.34], [x + 0.2, low - 0.34], [x + 0.2, low + 0.1]], L);
-  f.use('steel_rust').sweep([[right - 0.62, 4.5], [right - 0.34, 4.5], [right - 0.34, 4.78], [right - 0.62, 4.78]], L, true);
-  f.use('steel').sweep([[left + 0.36, 4.1], [left + 0.36, 4.35], [left + 0.7, 4.35], [left + 0.7, 4.1]], L, true);
+  // Sectioned steam and conduit runs, supported on saddle brackets at the piers.
+  for (const side of [-1, 1]) {
+    const wall = side > 0 ? right : left;
+    for (const [y, radius] of [[3.16, .115], [3.55, .18], [4.18, .09]] as const) {
+      const x = wall - side * .48;
+      f.use(y < 4 ? 'steel_rust' : 'steel').sweep(round(radius, 10, x, y), L, true);
+      f.use('steel_dark').skin(round(radius + .042, 10, x, y), -6.12, round(radius + .042, 10, x, y), -5.94);
+    }
+    for (const z of [-2, -10]) f.use('steel').beam([wall, 2.96, z], [wall - side * .76, 2.96, z], .08, .12)
+      .beam([wall - side * .74, 2.96, z], [wall - side * .74, 4.38, z], .08);
+    f.use('trim').box(wall - .045, 1.7, -8.7, wall + .045, 2.48, -5.1, 'tb');
+    for (let i = 0; i < 7; i++) f.use('steel_dark').beam([wall - side * .06, 1.74 + i * .115, -8.66], [wall - side * .06, 1.74 + i * .115, -5.14], .06);
+  }
   f.use('hazard_white').sweep([[right - 0.02, 1.35], [right - 0.02, 1.5]], L).sweep([[left + 0.02, 1.5], [left + 0.02, 1.35]], L);
   for (const x of tubes) {
-    f.use('trim').sweep([[x - 0.26, low], [x - 0.26, low - 0.12], [x - 0.13, low - 0.12]], L).sweep([[x + 0.13, low - 0.12], [x + 0.26, low - 0.12], [x + 0.26, low]], L);
-    f.use('tube').sweep([[x - 0.13, low - 0.12], [x - 0.09, low - 0.19], [x + 0.09, low - 0.19], [x + 0.13, low - 0.12]], L);
+    // One gasketed fixture per bay and row. The lens only emits downwards.
+    f.use('steel_dark').box(x - .27, low - .16, -7.65, x + .27, low, -4.35);
+    for (const z of [-7.48, -4.62]) f.use('steel').box(x - .28, low - .21, z, x + .28, low, z + .1);
+    f.use('tube').box(x - .148, low - .19, -7.36, x + .148, low - .16, -4.64, 't');
   }
   return f;
 }
@@ -369,4 +384,46 @@ export function farBarrier(): BufferGeometry {
   f.use('concrete').sweep([[0.31, 0], [0.31, 0.1], [0.17, 0.36], [0.1, 1.05], [-0.1, 1.05], [-0.17, 0.36], [-0.31, 0.1], [-0.31, 0]], 10).use('hazard_yellow');
   for (const z of [-2.52, -7.52]) f.quad([-0.04, 1.1, z], [0.04, 1.1, z], [0.04, 1.21, z], [-0.04, 1.21, z]);
   return f.model('barrier_far').lod0;
+}
+
+/** Infill beyond the street-level lots. Three bands behind the Loop, all on
+ * one city grid. Reserve the approaches, including the Lower Wacker exit. */
+export function skyline(track: Track): BufferGeometry {
+  const f = new Forge(), random = rng(312606), frame = makeFrame();
+  const occupied: [number, number][] = [];
+  for (const depth of [245, 490, 900]) {
+    for (const side of [-1, 1]) for (let s = 16520; s < 19700; s += 94 + 65 * random()) {
+      track.sample(s, frame);
+      const d = side * (depth + 114 * random());
+      const x = Math.round((frame.px + frame.rx * d) / 80) * 80;
+      const z = Math.round((frame.pz + frame.rz * d) / 80) * 80;
+      if (occupied.some(([a, b]) => Math.hypot(a - x, b - z) < 100)) continue;
+      let clear = true;
+      for (let station = 13800; station < 23900; station += 60) {
+        track.sample(station, frame);
+        if (Math.hypot(frame.px - x, frame.pz - z) < 210) { clear = false; break; }
+      }
+      if (!clear) continue;
+      occupied.push([x, z]);
+      const width = 16 + 14 * random(), length = 15 + 15 * random();
+      const height = 62 + 242 * random() ** 1.7, tiers = 1 + Math.floor(3 * random());
+      const face = random() > .6 ? 'stone_brown' : random() > .5 ? 'curtain_blue' : 'curtain_black';
+      let foot = -12;
+      for (let j = 0; j < tiers; j++) {
+        const w = width * (1 - .22 * j), l = length * (1 - .18 * j);
+        const top = height * (1 - .17 * (tiers - j - 1));
+        f.use(face).box(x - w, foot, z - l, x + w, top, z + l, 'tb');
+        f.use('roof').box(x - w, top - .1, z - l, x + w, top + 1, z + l, 'b');
+        foot = top;
+      }
+      const crown = height + 4 + 13 * random();
+      f.use('concrete_dark').box(x - 7, height, z - 8, x + 7, crown, z + 8, 'b');
+      if (random() < .34) {
+        const tip = crown + 8 + 27 * random();
+        f.use('steel').beam([x, crown, z], [x, tip, z], .92);
+        f.use('lamp_red').box(x - .63, tip, z - .63, x + .63, tip + 1.55, z + .63);
+      }
+    }
+  }
+  return f.model('skyline').lod0;
 }

@@ -64,9 +64,9 @@ export class Rain {
   }
 }
 
-const SPRAY_SOURCES = 90, PUFFS = 12;
+const SPRAY_SOURCES = 90, PUFFS = 6;
 
-/** Water thrown up behind tyres: a dozen looping puffs per vehicle. */
+/** Six puffs at each rear tyre, staggered across both wakes. */
 export class Spray {
   readonly mesh: Mesh;
   private readonly quads = quads(12, SPRAY_SOURCES * PUFFS, ['iPos', 'iFwd', 'iTint']);
@@ -88,7 +88,7 @@ export class Spray {
     const power = strength * Math.min(1, (speed - 8) / 22);
     for (let k = 0; k < PUFFS; k++) {
       const o = this.count++ * 12;
-      data[o] = x; data[o + 1] = y; data[o + 2] = z; data[o + 3] = power * 0.34;
+      data[o] = x; data[o + 1] = y; data[o + 2] = z; data[o + 3] = power * .59;
       data[o + 4] = fx; data[o + 5] = fy; data[o + 6] = fz; data[o + 7] = speed;
       data[o + 8] = 0.55 * red + 0.05; data[o + 9] = 0.05; data[o + 10] = 0.05; data[o + 11] = size;
     }
@@ -194,24 +194,41 @@ export class Sparks {
   }
 }
 
-export const SURF = { start: 23000, end: 30400, step: 2 } as const;
+export const SURF = { start: 23000, end: 30400, step: 1 } as const;
 
 /** Spray breaks over the seawall. The lower edge follows the bank and the upper edge blows inland. */
 export function breakers(track: Track): Mesh {
   const f = makeFrame(), section = makeSection(), geometry = new BufferGeometry();
-  const points = [], uv = [], indices = [];
+  const points = [], normals = [], uv = [], indices = [];
   for (let s: number = SURF.start; s <= SURF.end; s += SURF.step) {
     track.sample(s, f);
     const c = sectionAt(s, section), edge = c.lanes * LANE + c.shoulderR, i = points.length / 3;
     for (const t of [0, 1]) {
-      const d = edge + 2.4 - t * 1.5;
+      const d = edge + 4.1;
+      normals.push(-f.rx, 0, -f.rz);
       points.push(f.px + f.rx * d, f.py + f.ry * d - .3, f.pz + f.rz * d);
       uv.push(s - SURF.start, t);
     }
     if (i) indices.push(i - 2, i - 1, i, i, i - 1, i + 1);
   }
   geometry.setAttribute('position', new BufferAttribute(new Float32Array(points), 3));
+  geometry.setAttribute('normal', new BufferAttribute(new Float32Array(normals), 3));
   geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
   geometry.setIndex(indices);
   return plainMesh(geometry, shader({ vert: 'breakers', blend: 'over', doubleSided: true }), 65);
+}
+
+/** Metre grid near the eye. The outer rings are level all the way to the horizon. */
+export function lake(): Mesh {
+  const geometry = new BufferGeometry(), points = [], indices = [];
+  const edge = 68, span = 2 * edge + 1;
+  const distance = (i: number) => Math.abs(i) === edge ? i * 84 : i;
+  for (let y = -edge; y <= edge; y++) for (let x = -edge; x <= edge; x++) {
+    const i = points.length / 3;
+    points.push(distance(x), -1.5, distance(y));
+    if (x > -edge && y > -edge) indices.push(i - span - 1, i - 1, i, i, i - span, i - span - 1);
+  }
+  geometry.setAttribute('position', new BufferAttribute(new Float32Array(points), 3));
+  geometry.setIndex(indices);
+  return plainMesh(geometry, shader({ vert: 'lake' }), 22);
 }

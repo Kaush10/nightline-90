@@ -1,5 +1,5 @@
 import {
-  BufferGeometry, InstancedBufferGeometry, InterleavedBufferAttribute, type IUniform, type Mesh,
+  BufferAttribute, BufferGeometry, InstancedBufferAttribute, InstancedBufferGeometry, InterleavedBufferAttribute, type IUniform, type Mesh,
 } from 'three';
 import type { AssetName, Layout, Placement } from '../world/layout';
 import { SIGN_ART } from '../world/signs';
@@ -8,6 +8,7 @@ import { need, type Emitter, type Model } from './assets';
 import { farBarrier } from './cityKit';
 import type { LampField } from './lamps';
 import { LIGHT_LOOKS, LIGHT_STRIDE, writeLight } from './lightField';
+import { ProbeGeometry, type DistrictProbe } from './probe';
 import { materialDefines, materialUniforms, plainMesh, shader } from './shaders';
 import { InstanceStream, Ribbon } from './stream';
 
@@ -17,6 +18,8 @@ export const BACK = 110;
 /** Where a model hands over to its simpler self, metres ahead. */
 const NEAR = 300, NEAR_BARRIER = 200;
 const RANGE: Partial<Record<AssetName, number>> = {
+  tunnel_bay: 510, tunnel_shaft: 510, revetment: 570,
+  tower_monolith: 7600, tower_braced: 7600,
   barrier_jersey: 760, barrier_glare: 760, guardrail: 700, barrel: 620, sign_post: 500, sign_diamond: 600, tree_bare_a: 620, tree_bare_b: 620,
 };
 const DEFAULT_RANGE = 1350;
@@ -57,10 +60,13 @@ interface Layer {
   readonly to: number;
 }
 
+interface BakedLight { s: number; values: Float32Array; flare?: boolean }
+
 /** All fixed scenery: one draw per model and level of detail, refilled as the window slides forward. */
 export class Scenery {
   readonly meshes: Mesh[] = [];
   readonly lights: Ribbon;
+  readonly probe: DistrictProbe;
   private readonly layers: Layer[] = [];
   private readonly barrels: number[] = [];
   private barrelLayer: Layer | null = null;
@@ -69,27 +75,31 @@ export class Scenery {
   constructor(
     private readonly track: Track, layout: Layout, kits: ReadonlyMap<string, Model>, private readonly field: LampField, uniforms: Record<string, IUniform>,
   ) {
-    const materials = new Map<number, ReturnType<typeof shader>>();
+    const reflectors = new ProbeGeometry();
+    const materials = new Map<string, ReturnType<typeof shader>>();
     const groups = new Map<AssetName, Placement[]>();
     for (const p of layout.placements) {
       const group = groups.get(p.asset);
       if (group) group.push(p);
       else groups.set(p.asset, [p]);
     }
-    const lights: { s: number; values: Float32Array }[] = [];
+    const lights: BakedLight[] = [];
 
     for (const [asset, placements] of groups) {
       const model = need(kits, asset);
       const range = RANGE[asset] ?? DEFAULT_RANGE;
+      const landmark = asset === 'tower_monolith' || asset === 'tower_braced';
       const records = placements.map((p) => ({ s: p.s, hazard: p.hazard, values: this.bake(p, model, lights) }));
+      reflectors.add(model, records);
       const ribbon = new Ribbon(track, INSTANCE_STRIDE, records);
       const add = (lod: BufferGeometry, from: number, to: number) => {
         const { geometry, buffer } = instanced(lod, ribbon.capacity(to - from) + 1);
-        const material = materials.get(model.length) ?? shader({
-          vert: 'solid', uniforms: { ...materialUniforms, ...uniforms, uLength: { value: model.length }, uFade: { value: 0 } },
+        const key = landmark ? 'landmark' : String(model.length);
+        const material = materials.get(key) ?? shader({
+          vert: 'solid', uniforms: { ...materialUniforms, ...uniforms, uLength: { value: model.length }, uFade: { value: landmark ? .42 : 0 } },
           defines: { ...materialDefines, STATIC: 1 }, doubleSided: true,
         });
-        materials.set(model.length, material);
+        materials.set(key, material);
         const mesh = plainMesh(geometry, material, 10);
         this.meshes.push(mesh);
         const layer = { ribbon, buffer, mesh, geometry, from, to };
@@ -101,7 +111,7 @@ export class Scenery {
         add(model.lod0, -BACK, near);
         add(far, near, range);
       } else {
-        const layer = add(model.lod0, -BACK, range);
+        const layer = add(model.lod0, landmark ? -2900 : -BACK, range);
         if (asset === 'barrel') {
           this.barrelLayer = layer;
           this.barrelData = ribbon.data.slice();
@@ -119,7 +129,16 @@ export class Scenery {
       writeLight(values, 0, x, y, z, x, y - 4, z, 0, ...g.color, g.halo, null);
       lights.push({ s: g.s, values });
     }
+    this.probe = reflectors.build(track, uniforms);
     this.lights = new Ribbon(track, LIGHT_STRIDE, lights);
+    const stacks = new InstancedBufferGeometry();
+    const origins = lights.filter(l => l.flare)
+      .flatMap(({ values }) => Array.from({ length: 12 }, (_, i) => [values[0]!, values[1]!, values[2]!, i / 12]).flat());
+    stacks.setAttribute('position', new BufferAttribute(new Float32Array([-1,-1,0, 1,-1,0, 1,1,0, -1,1,0]), 3));
+    stacks.setIndex([0, 1, 2, 0, 2, 3]);
+    stacks.setAttribute('iStack', new InstancedBufferAttribute(new Float32Array(origins), 4));
+    stacks.instanceCount = origins.length / 4;
+    this.meshes.push(plainMesh(stacks, shader({ vert: 'smoke', blend: 'over' }), 64));
   }
 
   /** Refill every layer for a window starting at s. */
@@ -146,7 +165,7 @@ export class Scenery {
     this.fill(layer, windowS);
   }
 
-  private bake(p: Placement, model: Model, lights: { s: number; values: Float32Array }[]): Float32Array {
+  private bake(p: Placement, model: Model, lights: BakedLight[]): Float32Array {
     const out = new Float32Array(INSTANCE_STRIDE);
     const a = this.track.sampleAt(p.s, p.d, makeFrame());
     const variant = p.variant + p.seed;
@@ -178,7 +197,7 @@ export class Scenery {
   }
 
   /** Turn a model's lamp marker into a light record at its world position, with its foot on the road below. */
-  private bakeLight(p: Placement, e: Emitter, o: Float32Array, length: number, road: Frame, lights: { s: number; values: Float32Array }[]): void {
+  private bakeLight(p: Placement, e: Emitter, o: Float32Array, length: number, road: Frame, lights: BakedLight[]): void {
     const t = e.fwd / length, v = (k: number) => o[k]!;
     const x = v(0) + (v(4) - v(0)) * t + v(8) * e.right, z = v(2) + (v(6) - v(2)) * t + v(10) * e.right;
     const y = v(1) + (v(5) - v(1)) * t + v(9) * e.right + e.up * p.tall;
@@ -199,6 +218,6 @@ export class Scenery {
     const boost = Math.min(2.6, Math.sqrt(e.count));
     const values = new Float32Array(LIGHT_STRIDE);
     writeLight(values, 0, x, y, z, x, footY, z, look.width * (e.count > 3 ? 1.7 : 1), look.color[0] * boost, look.color[1] * boost, look.color[2] * boost, halo, facing);
-    lights.push({ s: p.s, values });
+    lights.push({ s: p.s, values, flare: e.kind === 'flare' });
   }
 }

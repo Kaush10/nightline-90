@@ -4,6 +4,7 @@ import {
 import { FLEET } from '../sim/fleet';
 import { type Sim } from '../sim/sim';
 import { Move, MAX_ONCOMING, MAX_TRAFFIC } from '../sim/traffic';
+import { indoors } from '../world/corridor';
 import { makeFrame, type Track } from '../world/track';
 import { need, type Model } from './assets';
 import { Forge } from './forge';
@@ -159,13 +160,17 @@ export class Vehicles {
     out[o + 16] = paint[0]; out[o + 17] = paint[1]; out[o + 18] = paint[2]; out[o + 19] = seed;
 
     if (rel < 260 && rel > -40) {
-      decals.shadow(x, y, z, fx, fy, fz, rx, ry, rz, length / 2 + 0.35, width / 2 + 0.3, 0.86);
+      decals.shadow(x, y, z, fx, fy, fz, rx, ry, rz, length / 2 + 0.35, width / 2 + 0.3, 0.95);
       if (way > 0 ? rel < 200 : rel < 240) decals.pool(x + fx * (length / 2 + 9), y + fy * (length / 2 + 9), z + fz * (length / 2 + 9), fx, fy, fz, rx, ry, rz, 9.5, 2.9, way > 0 ? 0.075 : 0.05);
     }
     if (rel < 130 && rel > -30 && v > 14) {
-      const back = length * 0.42, red = way > 0 ? 1 : 0;
-      if (heavy) for (let side = -1; side <= 1; side += 2) spray.emit(x - fx * back + rx * side, y, z - fz * back + rz * side, fx, fy, fz, v, 3, 1.7, red);
-      else spray.emit(x - fx * back, y, z - fz * back, fx, fy, fz, v, 0.5, 0.95, red);
+      const back = length * .33, red = way > 0 ? 1 : 0;
+      const strength = (heavy ? 1.7 : .54) * (1 - .93 * indoors(s));
+      for (let side = -1; side <= 1; side += 2) {
+        const tyre = side * width * .414;
+        spray.emit(x - fx * back + rx * tyre, y - fy * back + ry * tyre, z - fz * back + rz * tyre,
+          fx, fy, fz, v, strength, heavy ? 1.26 : .69, red);
+      }
     }
 
     const { data, n: count } = this.lamps[kind]!;

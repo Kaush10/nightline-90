@@ -4,7 +4,7 @@
   { "name": "glass",            "color": [0.006, 0.008, 0.010], "rough": 0.05, "metal": 0.0, "fx": "gloss" },
   { "name": "trim",             "color": [0.012, 0.012, 0.013], "rough": 0.62, "metal": 0.0 },
   { "name": "chrome",           "color": [0.72, 0.74, 0.78], "rough": 0.14, "metal": 1.0, "fx": "gloss" },
-  { "name": "rubber",           "color": [0.010, 0.010, 0.011], "rough": 0.85, "metal": 0.0 },
+  { "name": "rubber",           "color": [0.010, 0.010, 0.011], "rough": 0.85, "metal": 0.0, "fx": "tyre" },
   { "name": "rim",              "color": [0.28, 0.29, 0.32], "rough": 0.28, "metal": 0.9 },
   { "name": "plate_own",        "color": [0.02, 0.02, 0.02], "rough": 0.45, "metal": 0.0, "fx": "plate" },
   { "name": "plate",            "color": [0.62, 0.66, 0.72], "rough": 0.45, "metal": 0.0, "fx": "retro" },
@@ -55,8 +55,8 @@
   { "name": "window_cabin",     "color": [0.05, 0.05, 0.05], "rough": 0.1, "metal": 0.0, "fx": "window_cabin" },
 
   { "name": "dash",             "color": [0.022, 0.020, 0.022], "rough": 0.78, "metal": 0.0 },
-  { "name": "dash_soft",        "color": [0.060, 0.050, 0.046], "rough": 0.88, "metal": 0.0 },
-  { "name": "leather",          "color": [0.018, 0.016, 0.018], "rough": 0.55, "metal": 0.0 },
+  { "name": "dash_soft",        "color": [0.060, 0.050, 0.046], "rough": 0.88, "metal": 0.0, "fx": "upholstery" },
+  { "name": "leather",          "color": [0.018, 0.016, 0.018], "rough": 0.55, "metal": 0.0, "fx": "upholstery" },
   { "name": "piano",            "color": [0.004, 0.004, 0.005], "rough": 0.08, "metal": 0.0, "fx": "gloss" },
   { "name": "ambient_strip",    "color": [0.02, 0.02, 0.02], "rough": 0.3, "metal": 0.0, "emit": [1.0, 1.0, 1.0], "fx": "strip" },
   { "name": "screen_cluster",   "color": [0.0, 0.0, 0.0], "rough": 0.1, "metal": 0.0, "fx": "screen_cluster" },
@@ -73,5 +73,10 @@
   { "name": "tube",            "color": [0.9, 0.8, 0.6], "rough": 0.3, "metal": 0, "fx": "tube" },
   { "name": "rim_white",       "color": [0.55, 0.56, 0.58], "rough": 0.3, "metal": 0.15 },
   { "name": "flare",           "color": [1, 0.27, 0.04], "rough": 1, "metal": 0, "emit": [22, 5, 0.4], "fx": "flare" },
-  { "name": "rim_gold",        "color": [0.5, 0.29, 0.08], "rough": 0.26, "metal": 0.85 }
+  { "name": "rim_gold",        "color": [0.5, 0.29, 0.08], "rough": 0.26, "metal": 0.85 },
+  { "name": "rotor",           "color": [0.29, 0.28, 0.27], "rough": 0.36, "metal": 0.65, "fx": "rotor" },
+  { "name": "caliper",         "color": [0.62, 0.043, 0.016], "rough": 0.27, "metal": 0.16, "fx": "gloss" },
+  { "name": "bolster",         "color": [0.096, 0.088, 0.081], "rough": 0.56, "metal": 0.0, "fx": "upholstery" },
+  { "name": "truss_steel",     "color": [0.083, 0.152, 0.135], "rough": 0.5, "metal": 0.48, "fx": "weathered" },
+  { "name": "stack_steel",     "color": [0.20, 0.16, 0.124], "rough": 0.58, "metal": 0.33, "fx": "stack" }
 ]

@@ -1,7 +1,7 @@
 import { BufferAttribute, BufferGeometry } from 'three';
 import type { CarId } from '../sim/cars';
 import { need, type Model } from './assets';
-import { Forge } from './forge';
+import { Forge, type Outline } from './forge';
 import { materialIndex } from './shaders';
 import type { Accent, Paint } from './stage';
 
@@ -27,7 +27,7 @@ export const LOOKS: Record<CarId, Look> = {
   interceptor: { badge: 'INTERCEPTOR', paint: 'lake', accent: 'amber', livery: [0.62, 0.55, 0.42, 2], tach: { foot: 16, bend: 2, wide: 9, red: 0.82 }, tails: [-0.56, 0.56], track: 0.045 },
 };
 
-/** Geometry for the five exterior meshes, in the order Hero draws them. */
+/** Body, four wheels, then the separate glazing pass. */
 export type Shell = readonly BufferGeometry[];
 
 type Knots = readonly (readonly [at: number, value: number])[];
@@ -235,19 +235,107 @@ function dressCoupe(body: BufferGeometry): BufferGeometry {
   return f.model('coupe').lod0;
 }
 
-/** Build all three cars from the one model. Every shell stays loaded, so changing cars is a pointer swap. */
+/** The glasshouse has a second skin inside the doors, a parcel shelf, seats
+ * and real gaps around the head restraints. Warp them with the shell. */
+function cabin(id: CarId): BufferGeometry {
+  const f = new Forge(), sport = id === 'kspec';
+  const cushion = (x: number, z: number, w: number, depth: number): Outline => [
+    [x - w * .78, z + depth], [x + w * .78, z + depth], [x + w, z + depth * .5], [x + w, z - depth * .5],
+    [x + w * .78, z - depth], [x - w * .78, z - depth], [x - w, z - depth * .5], [x - w, z + depth * .5],
+  ];
+  f.use('cabin').box(-.78, .29, -.69, .78, .41, 1.48).box(-.74, .68, .92, .74, .83, 1.54);
+  f.use('dash_soft').box(-.76, .51, -.86, .76, .78, -.46);
+  f.use('ambient_strip').beam([-.72, .746, -.45], [.72, .746, -.45], .006);
+  f.use('piano').box(-.14, .38, -.55, .14, .58, .65);
+  for (const side of [-1, 1]) {
+    const x = side * .366;
+    f.use('cabin').box(side * .764 - .025, .39, -.58, side * .764 + .025, .84, 1.03);
+    f.use('bolster').prism(cushion(x, .12, .257, .255), .41, .51, 'leather')
+      .loft(cushion(x, .30, .237, .095), .48, cushion(x, .46, .215, .074), .955)
+      .lid(cushion(x, .46, .215, .074), .955);
+    for (const k of [-1, 1]) {
+      const edge = x + k * .19;
+      f.use('leather').beam([edge, .48, .18], [edge, .915, .345], .078, .12);
+      f.use('chrome').beam([x + k * .071, .93, .466], [x + k * .071, 1.038, .48], .014);
+      f.use('trim').beam([edge, .52, .40], [edge, .90, .535], .012);
+    }
+    const pad = cushion(x, .48, sport ? .144 : .121, .075);
+    const crown = cushion(x, .49, .104, .061);
+    f.use(sport ? 'piano' : 'bolster').loft(cushion(x, .47, .117, .064), sport ? .936 : .992, pad, 1.023)
+      .loft(pad, 1.023, pad, 1.102).loft(pad, 1.102, crown, 1.132).lid(crown, 1.132);
+    // Follow the inward sweep of the glass below the roof rail.
+    const width = sport ? .046 : .029;
+    f.use('trim').quad([side * .753, .83, .33 - width], [side * .753, .83, .33 + width],
+      [side * .493, 1.142, .427 + width], [side * .493, 1.142, .427 - width]);
+    f.use('steel_dark').beam([side * .55, .18, 1.32], [side * .773, .35, 1.32], .055);
+    for (const z of [-1.46, 1.32]) {
+      f.use('steel').beam([side * .65, .34, z], [side * .704, .69, z + .05], .052);
+      f.use('trim').beam([side * .67, .36, z], [side * .69, .52, z + .025], .092);
+    }
+  }
+  // Steering rim and spokes visible through the side glass.
+  const rim = (angle: number): Point => [-.38 + .17 * Math.cos(angle), .758 + .17 * Math.sin(angle), -.302 - .062 * Math.sin(angle)];
+  for (let i = 0; i < 28; i++) f.use('leather').beam(rim(i * Math.PI / 14), rim((i + 1) * Math.PI / 14), .032);
+  f.use('trim').beam(rim(0), rim(Math.PI), .043).beam([-.38, .76, -.302], rim(1.5 * Math.PI), .038);
+  return f.model('inside').lod0;
+}
+
+/** Split by triangle. Mirror inserts stay opaque. Only index buffers differ. */
+function glazing(body: BufferGeometry): [BufferGeometry, BufferGeometry] {
+  const p = body.getAttribute('position'), mat = body.getAttribute('aMat'), indices = body.index!.array;
+  const glass = materialIndex.get('glass'), paint = materialIndex.get('paint');
+  const shell: number[] = [], panes: number[] = [];
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = indices[i]!, b = indices[i + 1]!, c = indices[i + 2]!;
+    const pane = mat.getX(a) === glass && Math.abs(p.getX(a)) < .97;
+    (pane ? panes : shell).push(a, b, c);
+  }
+  for (let i = 0; i < mat.count; i++) {
+    if (mat.getX(i) === paint && Math.abs(p.getX(i)) < .89 &&
+        Math.hypot(p.getY(i) - .352, p.getZ(i) + (p.getZ(i) < 0 ? 1.46 : -1.32)) < .224) {
+      mat.setX(i, materialIndex.get('caliper')!);
+    }
+  }
+  const windows = new BufferGeometry();
+  for (const [key, attribute] of Object.entries(body.attributes)) windows.setAttribute(key, attribute);
+  windows.setIndex(panes);
+  body.setIndex(shell);
+  return [body, windows];
+}
+
+/** Projector bezels and individual light guides follow the bumper curvature. */
+function optics(body: BufferGeometry, id: CarId): BufferGeometry {
+  const f = new Forge(), nose = new Skin(f, body, -1, .46, .57);
+  const centers = id === 'kspec' ? [.545, .645, .745] : id === 'gt90' ? [.586, .713] : [.574, .732];
+  for (const x of centers) {
+    const r = id === 'interceptor' ? .047 : .036;
+    f.use('trim');
+    nose.round(x, .517, 0, r + .009, .004);
+    f.use('chrome');
+    nose.round(x, .517, r * .78, r, .009);
+    f.use('lamp_head');
+    nose.round(x, .517, 0, r * .68, .012);
+  }
+  if (id === 'gt90') {
+    const tail = new Skin(f, body, 1, .75, .80);
+    f.use('lamp_tail');
+    for (let k = 0; k < 9; k++) tail.panel(.30 + k * .052, .323 + k * .052, .757, .79, .011);
+  }
+  return f.model('optics').lod0;
+}
+
 export function garage(kit: ReadonlyMap<string, Model>): Record<CarId, Shell> {
   const car = need(kit, 'gt90'), parts = [...car.parts.values()].flatMap((part) => part.geometry ?? []);
-  const wheels = (rim: string) => parts.map((g) => recoat(g, { rim }));
-  // The GT's light bar goes dark behind the new lamps. The one in the rear window stays.
-  const dark = (g: BufferGeometry) => recoat(g, { lamp_tail: 'piano', lamp_brake: 'piano' }, (y) => y < 1);
-  const build = (warp: (p: Point) => Point, dress: (body: BufferGeometry) => BufferGeometry) => {
-    const body = dark(bend(car.lod0, warp));
-    return join(body, dress(body));
+  const build = (id: CarId, rim: string, warp?: (p: Point) => Point, dress?: (body: BufferGeometry) => BufferGeometry): Shell => {
+    const trimmed = join(car.lod0, cabin(id));
+    const shaped = warp ? bend(trimmed, warp) : trimmed;
+    const body = dress ? recoat(shaped, { lamp_tail: 'piano', lamp_brake: 'piano' }, y => y < 1) : shaped;
+    const [opaque, glass] = glazing(join(dress ? join(body, dress(body)) : body, optics(body, id)));
+    return [opaque, ...parts.map(g => recoat(g, { rim, steel: 'rotor' })), glass];
   };
   return {
-    gt90: [car.lod0, ...parts],
-    kspec: [build(saloon, dressSaloon), ...wheels('rim_white')],
-    interceptor: [build(coupe, dressCoupe), ...wheels('rim_gold')],
+    gt90: build('gt90', 'rim'),
+    kspec: build('kspec', 'rim_white', saloon, dressSaloon),
+    interceptor: build('interceptor', 'rim_gold', coupe, dressCoupe),
   };
 }

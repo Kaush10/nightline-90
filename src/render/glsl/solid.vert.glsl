@@ -60,7 +60,7 @@ void main() {
   if (vFx == FX_FLARE) {
     float lift = (position.y - 92.) * .06;
     float gust = uTime * 9. - lift * 4. + fract(iTo.w) * 42.;
-    local.xz += lift * vec2(2.1 * sin(gust), 1.6 * cos(gust * 1.4));
+    local.xz += lift * vec2(2.1 * sin(gust + position.z), 1.6 * cos(gust * 1.4 + position.x));
     local.y += lift * (2.2 * sin(gust * .7) + sin(gust * 2.3));
   }
   // The upper chords follow a parabola across 28 joined truss panels.

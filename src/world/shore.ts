@@ -30,7 +30,8 @@ export function layShore({ track, at, put, arc, guide, lamp, cover, signals, bui
   }
   building('tower_braced', 25180, 94, -1);
   building('tower_monolith', 27710, 150, -1, .25);
-  for (let s = 23100; s < 30300; s += 24) {
+  for (let s = 23000; s < 30400; s += 24) {
+    put('revetment', s, edgeR(at(s)), { dEnd: edgeR(at(s + 24)) });
     glint({ s, d: edgeR(at(s)) + .45, h: 1.15, color: [.18, 2.6, 4.5], halo: .9, size: .18 });
   }
   for (const s of [31280, 31318]) put('toll_arch', s, 8, { stretch: .72 });
