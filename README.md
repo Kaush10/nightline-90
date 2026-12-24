@@ -3,11 +3,22 @@
 A night drive on I-90 into Chicago, in the rain, at speeds you should not try. Runs in the browser at
 120 frames per second on a gaming desktop.
 
-Weave through traffic on a 16 km loop: the Jane Addams Tollway past Schaumburg, the curves by O'Hare under
-landing jets, and the Kennedy trench with trains running in the median. Pass close, chain the passes, and
-do not hit anything.
+Weave through traffic on a 25.5 km loop. The Jane Addams Tollway runs past Schaumburg, the road curves by O'Hare
+under landing jets, and the Kennedy drops into its trench with trains in the median. Then the Jane Byrne stacks
+its flyovers overhead and splits the road, the Loop closes in on both sides, and Lower Wacker takes you under it
+all. Pass close, chain the passes, and do not hit anything.
 
 **Play:** https://kaushrajesh.com/nightline-90/
+
+## Cars
+
+Pick one on the title screen while it drives. The swap is live, and Drive carries on from the same spot.
+
+| Car | Top speed | Character |
+| --- | --- | --- |
+| GT-90 Fastback | 201 mph | Balanced |
+| K-Spec Aero Saloon | 189 mph | Hardest launch, most grip, quickest to turn in |
+| Wangan Midwest Interceptor | 219 mph | Strongest overdrive, and a tail that slides if you rush it |
 
 ## Controls
 
@@ -25,6 +36,11 @@ do not hit anything.
 Scoring rewards clearance and speed. A near miss is under 1.5 m, a close call under 0.95 m and a razor under
 0.5 m. Passing between two vehicles is a needle. Tucking in behind one is a slipstream. Every three links in a
 chain raise the multiplier, and so does each speed tier from 120 mph.
+
+At the Jane Byrne, the left three lanes stay on the expressway and the right two climb the Skyline Flyover, which
+pays a bonus and half a tank of overdrive at the far end. Drive into the nose between them and the run is over.
+
+A driver you flash signals right and moves over once the next lane is clear.
 
 ## Develop
 
@@ -55,5 +71,11 @@ executable) and `npm run audio` with a sound generation key.
 | `assets` | Blender scripts for every model, and the shared material table |
 
 To add a district, put its legs before `RETURN` in `src/world/corridor.ts` and reshape `RETURN` so the loop
-closes. Add its elevation, cross-section and closures there, its scenery and signs in `src/world/layout.ts`, and
-its weather in `src/render/atmosphere.ts`. Traffic, collision and streaming follow from the tables.
+closes. Add its elevation, cross-section and closures there, its scenery and signs in `src/world/layout.ts` or
+`src/world/downtown.ts`, and its weather in `src/render/atmosphere.ts`. Traffic, collision and streaming follow
+from the tables.
+
+Downtown and the three newest traffic vehicles are built in code, in `src/render/cityKit.ts` and
+`src/render/fleetKit.ts`. A model of the same name in one of the `.glb` kits replaces the built one. The second and
+third player cars are reshaped from the first at load, in `src/render/garage.ts`; their handling is in
+`src/sim/cars.ts`.

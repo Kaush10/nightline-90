@@ -11,7 +11,11 @@ import { openGame } from './browser.mjs';
 import { withSlot } from './gate.mjs';
 
 const BUDGET = { frameMs: 8.33, fps: 120, cpuMs: 3.5, calls: 120, distMb: 80 };
-const DISTRICTS = [['Jane Addams', 1900], ["O'Hare", 7000], ['Kennedy', 11000], ['Interchange', 14100]];
+/** Where the timing run drives, and through which camera. */
+const DISTRICTS = [
+  ['Jane Addams', 1900, 'close'], ["O'Hare", 7000, 'cockpit'], ['Kennedy', 11000, 'far'],
+  ['Jane Byrne', 14700, 'hood'], ['The Loop', 17300, 'cockpit'], ['Lower Wacker', 20400, 'close'],
+];
 const MODES = ['close', 'cockpit', 'far', 'hood'];
 
 const out = process.argv[2] ?? '.audit/qa';
@@ -89,13 +93,13 @@ async function measure(url, sizes) {
     await page.waitForTimeout(140);
     await page.setViewportSize({ width, height });
     await page.evaluate(() => qa.hold(false));
-    for (const [i, [name, s]] of DISTRICTS.entries()) {
+    for (const [name, s, mode] of DISTRICTS) {
       await page.evaluate(({ s, mode }) => {
         const { sim, stage } = qa;
         stage.rig.mode = mode;
         sim.reset(s, 2, 62);
         stage.rig.cut(sim);
-      }, { s, mode: MODES[i] });
+      }, { s, mode });
       await page.waitForTimeout(500);
       const from = await page.evaluate((mark) => {
         qa.clear();
@@ -118,7 +122,7 @@ async function measure(url, sizes) {
         `${got.drawn}, ${Math.round(got.metres)} m, ${got.traffic} vehicles, GL ${got.error}`);
       const gaps = got.gaps.slice(5);
       legs.push({
-        size: label, name, camera: MODES[i], frames: gaps.length, fps: Math.round((1000 * gaps.length) / gaps.reduce((sum, gap) => sum + gap, 0)), frame50: ms(quantile(gaps, 0.5)), frame95: ms(quantile(gaps, 0.95)), frame99: ms(quantile(gaps, 0.99)), worst: ms(Math.max(...gaps)),
+        size: label, name, camera: mode, frames: gaps.length, fps: Math.round((1000 * gaps.length) / gaps.reduce((sum, gap) => sum + gap, 0)), frame50: ms(quantile(gaps, 0.5)), frame95: ms(quantile(gaps, 0.95)), frame99: ms(quantile(gaps, 0.99)), worst: ms(Math.max(...gaps)),
         gpu50: got.gpu.length ? ms(quantile(got.gpu, 0.5)) : null, gpu95: got.gpu.length ? ms(quantile(got.gpu, 0.95)) : null, calls: Math.max(...got.calls), traffic: got.traffic, drawn: got.drawn, load: load(),
       });
     }
@@ -217,6 +221,22 @@ async function play(url) {
   const opened = await page.evaluate(() => qa.game.menu.inSettings);
   await page.keyboard.press('Escape');
   check('settings open, and Escape goes back', opened && await page.locator('#title.on').isVisible());
+  const cars = [];
+  for (const name of ['GT-90 Fastback', 'K-Spec Aero Saloon', 'Wangan Midwest Interceptor']) {
+    const from = await page.evaluate(() => ({ s: qa.sim.pose.s, programs: qa.stage.renderer.info.programs.length, geometries: qa.stage.renderer.info.memory.geometries }));
+    await page.click(`#cars label:has-text("${name}")`);
+    await page.waitForTimeout(300);
+    cars.push(await page.evaluate((from) => {
+      const { sim, stage, game } = qa, { info } = stage.renderer;
+      return {
+        car: game.saved.car, power: sim.player.tune.power, accent: game.saved.accent, vertices: stage.hero.exterior[0].geometry.getAttribute('position').count,
+        live: game.phase === 'title' && sim.pose.s > from.s && sim.pose.s < from.s + 60, resident: info.programs.length === from.programs && info.memory.geometries === from.geometries,
+      };
+    }, from));
+    await shot(`1-title-${cars.at(-1).car}`);
+  }
+  const all = (key) => new Set(cars.map((c) => c[key])).size === 3;
+  check('three cars, swapped live with nothing left to load', cars.every((c) => c.live && c.resident) && ['car', 'power', 'accent', 'vertices'].every(all), cars.map((c) => c.car).join(', '));
   const before = await page.evaluate(() => qa.sim.pose.s);
   await page.click('#play');
   await page.waitForFunction(() => qa.stage.rig.handover === 1, null, { timeout: 8000 });
@@ -233,6 +253,9 @@ async function play(url) {
   await page.keyboard.up('KeyD');
   const moved = await page.evaluate(() => qa.sim.player.d);
   check('keyboard steers, accelerates and boosts', boosted.boost && moved > lateral + 0.1, `${(boosted.v * 2.237).toFixed(0)} mph, ${(moved - lateral).toFixed(2)} m right`);
+  await page.keyboard.press('KeyH');
+  const beams = await (await page.waitForFunction(() => qa.stage.hero.beams, null, { timeout: 2000 })).jsonValue();
+  check('H flashes the high beams', beams > 0.5);
   const modes = [];
   for (let i = 0; i < 4; i++) {
     await page.keyboard.press('KeyC');
@@ -267,6 +290,20 @@ async function play(url) {
   await shot('4-ohare-jet');
   await scene(10900, 1, 118, 'far', 2.8);
   await shot('5-kennedy-train');
+
+  await scene(15080, 4, 100, 'close', 1.2);
+  const fork = await page.evaluate(() => ({ sign: document.querySelector('#fork.on .yours b')?.textContent, distance: document.querySelector('#fork-distance').textContent }));
+  check('the fork is signed on the way in, with the road the car is lined up for', !!fork.sign && /mi|ft/.test(fork.distance), `${fork.sign}, ${fork.distance}`);
+  await shot('6-byrne-fork');
+  await scene(17400, 2, 100, 'cockpit', 2);
+  await shot('6-loop-cockpit');
+  const heard = () => page.evaluate(() => ({ echo: qa.game.mixer.levels.echo, rain: qa.game.mixer.levels.rain_outside }));
+  await scene(19500, 1, 100, 'close', 1);
+  const above = await heard();
+  await scene(20500, 1, 100, 'close', 2);
+  const below = await heard();
+  check('the tunnel shuts out the rain and rings', above.echo === 0 && above.rain > 0.3 && below.echo > 0.5 && below.rain === 0, `echo ${above.echo} to ${below.echo.toFixed(2)}, rain ${above.rain.toFixed(2)} to ${below.rain}`);
+  await shot('6-wacker-tunnel');
 
   // Chain four passes and pull up beside a truck. Traffic is random, so start further on until one has room beside it.
   let chain, scored, truck = false;
