@@ -4,7 +4,7 @@ export interface QualityLevel {
   readonly pixels: number;
   readonly samples: number;
   readonly rain: number;
-  /** How far vehicles and lights are drawn, metres. */
+  /** How far vehicles and their lamps are drawn, metres. */
   readonly reach: number;
 }
 export const LEVELS: readonly QualityLevel[] = [

@@ -1,27 +1,18 @@
 import { type InstancedBufferGeometry, type InstancedInterleavedBuffer, type IUniform, MathUtils, type Mesh, Vector3 } from 'three';
-import { DISTRICTS } from '../world/corridor';
+import { AIRFIELD, RAIL_LINES } from '../world/layout';
 import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
 import { need, type Model } from './assets';
 import { LIGHT_LOOKS, writeLight } from './lightField';
 import { instanced, INSTANCE_STRIDE, writeRigid } from './scenery';
 import { materialDefines, materialUniforms, plainMesh, shader } from './shaders';
 
-/** A stretch of line. Trains appear and leave under the bridges at either end. */
-interface Line { readonly from: number; readonly to: number; readonly rail: number; readonly gauge: number }
-const LINES: readonly Line[] = [
-  { from: 4600, to: 6490, rail: 7.8, gauge: 2.05 },
-  { from: 10020, to: 13180, rail: 0.52, gauge: 3.7 },
-];
 const CAR = 15.2, CARS = 6, SPACING = 640;
 const RACING = 47, AGAINST = 33;
 /** How far ahead of the player a train's nose is when they reach a line. */
 const LEAD = 105;
 const TRAIN_CAPACITY = 40;
 
-/** Where jets cross the road on final approach, and where another lands alongside it. */
-const CROSSING = 7420, ALONGSIDE = 5150;
 const JET_SPEED = 74;
-const OHARE = DISTRICTS.find((d) => d.id === 'ohare')!.start;
 
 interface Mover { readonly mesh: Mesh; readonly geometry: InstancedBufferGeometry; readonly buffer: InstancedInterleavedBuffer; readonly model: Model; count: number }
 
@@ -61,8 +52,8 @@ export class Movers {
   private crossing = 9e9;
   private alongside = 9e9;
   private time = 0;
-  private readonly near = LINES.map(() => false);
-  private readonly departure = LINES.map(() => 0);
+  private readonly near = RAIL_LINES.map(() => false);
+  private readonly departure = RAIL_LINES.map(() => 0);
 
   constructor(private readonly track: Track, highway: ReadonlyMap<string, Model>, architecture: ReadonlyMap<string, Model>, uniforms: Record<string, IUniform>) {
     const make = (model: Model, capacity: number): Mover => {
@@ -96,7 +87,7 @@ export class Movers {
   }
 
   private runTrains(playerS: number, playerV: number, camera: Vector3, lights: Float32Array, slot: number): number {
-    for (const [i, line] of LINES.entries()) {
+    for (const [i, line] of RAIL_LINES.entries()) {
       const near = playerS > line.from - 1300 && playerS < line.to + 200;
       if (near && !this.near[i]) {
         // Time the departures so a train is running beside the road as the player arrives.
@@ -144,26 +135,26 @@ export class Movers {
   }
 
   private flyJets(playerS: number, playerV: number, camera: Vector3, dt: number, lights: Float32Array, slot: number): number {
-    const before = this.track.delta(playerS, CROSSING);
+    const before = this.track.delta(playerS, AIRFIELD.crossing);
     this.crossing += JET_SPEED * dt;
     this.alongside += JET_SPEED * dt;
     if (before < 1500 && before > -300 && this.crossing > 900) {
       // Time the pass so the jet roars over just ahead of the windshield.
       this.crossing = before > 260 ? Math.max(-1700, (-JET_SPEED * (before - 170)) / Math.max(playerV, 42)) : -1700;
     }
-    const beside = this.track.delta(playerS, ALONGSIDE);
+    const beside = this.track.delta(playerS, AIRFIELD.alongside);
     if (beside < 260 && beside > -900 && this.alongside > 1500) this.alongside = -620;
 
-    const c = sectionAt(CROSSING, this.section);
+    const c = sectionAt(AIRFIELD.crossing, this.section);
     if (this.crossing < 900 && Math.abs(before) < 2600) {
-      const f = this.track.sample(CROSSING, this.frame), flat = Math.hypot(f.fx, f.fz);
+      const f = this.track.sample(AIRFIELD.crossing, this.frame), flat = Math.hypot(f.fx, f.fz);
       const rx = -f.fz / flat, rz = f.fx / flat, off = -this.crossing;
       const height = 34 + Math.max(0, off) * 0.055 + Math.max(0, -off) * -0.03;
       const x = f.px + rx * (off + c.lanes * 2), z = f.pz + rz * (off + c.lanes * 2);
       slot = this.drawJet(x, f.py + Math.max(height, 4), z, Math.atan2(-rx, rz), camera, lights, slot);
     }
-    if (this.alongside < 1500 && playerS > OHARE - 900 && playerS < CROSSING + 200) {
-      const g = this.track.sample(this.track.wrap(ALONGSIDE + 500), this.ahead);
+    if (this.alongside < 1500 && Math.abs(beside) < 2470) {
+      const g = this.track.sample(this.track.wrap(AIRFIELD.alongside + 500), this.ahead);
       const flat = Math.hypot(g.fx, g.fz), hx = g.fx / flat, hz = g.fz / flat, u = this.alongside - 500;
       // Straight final onto the runway beyond the left-hand verge.
       const x = g.px + hx * u + hz * 175, z = g.pz + hz * u - hx * 175;

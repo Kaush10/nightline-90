@@ -13,7 +13,7 @@ the engine shades each face by its material name, so a mesh carries no colours o
 - `emit_*` markers sit at the visible centre of each lamp. Halos and wet-road streaks start there.
 - "Bend" assets are segments from y = 0 to y = length. The engine curves them along the road, so both
   ends must match when segments repeat.
-- LOD1 replaces LOD0 past roughly 90 m for vehicles and 260 m for scenery. Keep the silhouette and lamps.
+- LOD1 replaces LOD0 past roughly 90 m for vehicles and 300 m for scenery. Keep the silhouette and lamps.
 - Corridor-wide assets put x = 0 on the left edge of the driver's leftmost lane. Lanes are 3.7 m wide and
   run to the right. The Kennedy section spans x = -37 (far wall) to x = 22 (near wall), with a rail median
   from x = -16 to x = -3.

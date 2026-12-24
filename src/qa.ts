@@ -1,6 +1,7 @@
 import type { Game } from './game';
 import type { Stage } from './render/stage';
 import { autopilot } from './sim/sim';
+import { DISTRICTS } from './world/corridor';
 
 const RING = 7200;
 
@@ -21,7 +22,7 @@ export function attach(game: Game, stage: Stage, frame: (now: number) => void): 
   requestAnimationFrame(run);
   Object.assign(window, {
     qa: {
-      game, stage, sim: game.sim, autopilot,
+      game, stage, sim: game.sim, autopilot, districts: DISTRICTS.length,
       /** Freeze the loop so frames can be stepped by hand. */
       hold: (on: boolean) => (held = on),
       step: (seconds: number, dt = 1 / 60) => {

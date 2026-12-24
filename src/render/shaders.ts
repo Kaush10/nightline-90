@@ -1,6 +1,6 @@
 import {
   type BufferGeometry, CustomBlending, DoubleSide, FrontSide, GLSL3, type IUniform, Mesh, RawShaderMaterial, type Blending, NoBlending,
-  AddEquation, DstAlphaFactor, OneFactor, OneMinusSrcAlphaFactor, ZeroFactor, Vector2, Vector3,
+  AddEquation, DstAlphaFactor, OneFactor, OneMinusSrcAlphaFactor, ZeroFactor, Vector3,
 } from 'three';
 import registry from '../../assets/materials.json';
 import { SIGN_ART, signVariant } from '../world/signs';
@@ -27,10 +27,8 @@ export const shared = {
   uHeadDir: { value: new Vector3(0, 0, -1) },
   uHeadRight: { value: new Vector3(1, 0, 0) },
   uHeadPower: { value: 0 },
-  uRain: { value: 1 },
   uVelocity: { value: new Vector3() },
   uPixel: { value: 0.001 },
-  uAspect: { value: new Vector2(1, 1) },
 } satisfies Record<string, IUniform>;
 
 const effects = [...new Set(registry.map((m) => m.fx ?? 'plain'))];

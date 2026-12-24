@@ -7,13 +7,11 @@ uniform mat4 uUnproject;
 uniform vec3 uGlassOrigin;
 uniform vec3 uGlassX;
 uniform vec3 uGlassY;
-uniform vec2 uGlassSize;
 /* Wiper pivots on the glass (x, y), blade length and sweep angle; and where the stroke is, 0 to 1. */
 uniform vec4 uWiperA;
 uniform vec4 uWiperB;
 uniform float uStroke;
 uniform float uStrokeTime;
-uniform float uRain;
 uniform float uSpeed;
 
 in vec2 vUv;
@@ -52,7 +50,6 @@ void main() {
 
   float age = min(dryTime(g, uWiperA), dryTime(g, uWiperB));
   float wet = age > 50. ? 1. : smoothstep(.05, 2.4, age) * .55;
-  wet *= uRain;
   /* Airflow drags beads up the glass as speed builds. */
   vec2 flow = g - vec2(0., uTime * uSpeed * .010);
   vec2 stretch = vec2(1., 1. + uSpeed * .020);

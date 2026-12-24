@@ -7,7 +7,6 @@ in vec4 iFoot;
 
 uniform vec3 uCamFoot;
 uniform float uPixel;
-uniform vec2 uAspect;
 
 out vec2 vUv;
 flat out vec3 vColor;

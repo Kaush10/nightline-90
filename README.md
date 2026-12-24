@@ -54,5 +54,6 @@ executable) and `npm run audio` with a sound generation key.
 | `src/ui` | Driving display, menus, keyboard, gamepad and touch input, saved settings |
 | `assets` | Blender scripts for every model, and the shared material table |
 
-To add a district, append its legs, elevation, cross-section and closures in `src/world/corridor.ts`, then
-place its scenery in `src/world/layout.ts`. Traffic, signs, collision and streaming follow from those tables.
+To add a district, put its legs before `RETURN` in `src/world/corridor.ts` and reshape `RETURN` so the loop
+closes. Add its elevation, cross-section and closures there, its scenery and signs in `src/world/layout.ts`, and
+its weather in `src/render/atmosphere.ts`. Traffic, collision and streaming follow from the tables.

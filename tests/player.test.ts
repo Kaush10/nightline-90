@@ -3,7 +3,7 @@ import { makeControls, MPH, Player } from '../src/sim/player';
 import { Sim, STEP } from '../src/sim/sim';
 import { LANE } from '../src/world/corridor';
 import { laneCentre } from '../src/world/lanes';
-import { Track } from '../src/world/track';
+import { makeSection, sectionAt, Track } from '../src/world/track';
 
 const track = new Track();
 const START = 250;
@@ -131,6 +131,24 @@ describe('fixed-step simulation', () => {
     expect(sim.wrecked).toBe(false);
     expect(sim.scoring.score).toBe(0);
     expect(sim.player.v).toBe(30);
+  });
+
+  it('keeps a wrecked car between the walls, however many lanes the road has', () => {
+    const sim = new Sim(track), { player } = sim, c = makeControls();
+    for (const start of [900, 7400]) {
+      const lanes = Math.round(sectionAt(start, makeSection()).lanes);
+      sim.reset(start, lanes - 1, 60);
+      player.damage = 1;
+      sim.advance(STEP, c);
+      expect(sim.wrecked).toBe(true);
+      expect(Math.abs(player.d - laneCentre(lanes - 1))).toBeLessThan(0.2);
+      player.slip = 12;
+      for (let t = 0; t < 3; t += STEP) {
+        sim.advance(STEP, c);
+        const road = sectionAt(player.s, makeSection());
+        expect(player.d).toBeLessThan(road.lanes * LANE + road.shoulderR - 0.99);
+      }
+    }
   });
 
   it('spins a wrecked car round other vehicles, never through them', () => {

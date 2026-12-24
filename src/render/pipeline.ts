@@ -35,7 +35,7 @@ export class Pipeline {
   private readonly filmPass: RawShaderMaterial;
   private readonly glass = {
     uUnproject: { value: new Matrix4() }, uGlassOrigin: { value: new Vector3() }, uGlassX: { value: new Vector3() }, uGlassY: { value: new Vector3() },
-    uGlassSize: { value: new Vector2() }, uWiperA: { value: new Vector4() }, uWiperB: { value: new Vector4() }, uStroke: { value: 0 }, uStrokeTime: { value: 1 }, uSpeed: { value: 0 },
+    uWiperA: { value: new Vector4() }, uWiperB: { value: new Vector4() }, uStroke: { value: 0 }, uStrokeTime: { value: 1 }, uSpeed: { value: 0 },
   };
 
   constructor(private readonly renderer: WebGLRenderer) {
@@ -134,7 +134,6 @@ export class Pipeline {
     turn(w.origin, glass.uGlassOrigin.value).add(body.position);
     turn(w.x, glass.uGlassX.value);
     turn(w.y, glass.uGlassY.value);
-    glass.uGlassSize.value.set(w.size[0], w.size[1]);
     glass.uWiperA.value.copy(w.wipers[0]);
     glass.uWiperB.value.copy(w.wipers[1]);
     glass.uUnproject.value.copy(unproject);

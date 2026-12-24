@@ -8,16 +8,16 @@ import { laneCentre } from '../src/world/lanes';
 import { Track } from '../src/world/track';
 
 const track = new Track();
-const scan = (rows: Uint8Array) => scanGaps(rows, 4, { reached: 0, lanes: 0 });
+const scan = (rows: Uint8Array) => scanGaps(rows, 4);
 
 describe('gap solver', () => {
   it('finds a line through staggered cars and none through a wall', () => {
     const rows = new Uint8Array(ROWS).fill(0b1111);
     rows[10] = 0b0111;
     rows[20] = 0b1110;
-    expect(scan(rows).reached).toBe(ROWS);
+    expect(scan(rows)).toBe(ROWS);
     rows[30] = 0;
-    expect(scan(rows).reached).toBe(30);
+    expect(scan(rows)).toBe(30);
   });
 
   it('rejects a slalom that leaves no room to change lanes, and accepts it with room', () => {
@@ -26,7 +26,7 @@ describe('gap solver', () => {
       rows.fill(0b0001, 0, 10);
       rows.fill(0b0011, 10, 10 + space);
       rows.fill(0b0010, 10 + space);
-      return scan(rows).reached;
+      return scan(rows);
     };
     expect(slalom(CHANGE_ROWS - 1)).toBeLessThan(ROWS);
     expect(slalom(CHANGE_ROWS + 1)).toBe(ROWS);
@@ -55,7 +55,7 @@ describe('traffic', () => {
       soak(seed, start, speed, 60, ({ traffic }) => {
         samples++;
         // A dead end met within 2.5 s is one the player is already committed to.
-        const wall = traffic.gaps.reached * SLICE < 2.5;
+        const wall = traffic.clearRows * SLICE < 2.5;
         run = wall ? run + 0.1 : 0;
         longest = Math.max(longest, run);
         if (wall) total++;

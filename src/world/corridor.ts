@@ -19,17 +19,16 @@ const ADDAMS = [leg(636), leg(700, 18), leg(191), leg(800, -30), leg(303), leg(6
 const OHARE = [
   leg(700, 60), leg(197), leg(700, 62), leg(409), leg(650, -54), leg(750, 66), leg(486), leg(700, 50), leg(574),
 ];
-const KENNEDY = [
-  leg(700, 22), leg(650, -16), leg(970), leg(600, 14), leg(600, -12), leg(668),
-  leg(1450, 200), leg(180), leg(650, -60), leg(191),
-];
-export const LEGS: readonly Leg[] = [...ADDAMS, ...OHARE, ...KENNEDY];
+const KENNEDY = [leg(700, 22), leg(650, -16), leg(970), leg(600, 14), leg(600, -12), leg(668)];
+/** The interchange home. New districts go before it, and it changes so that the loop still turns 360 degrees and closes. */
+const RETURN = [leg(1450, 200), leg(180), leg(650, -60), leg(191)];
+export const LEGS: readonly Leg[] = [...ADDAMS, ...OHARE, ...KENNEDY, ...RETURN];
 
 const total = (legs: readonly Leg[]) => legs.reduce((sum, l) => sum + l.len, 0);
 const OHARE_START = total(ADDAMS);
 const KENNEDY_START = OHARE_START + total(OHARE);
 /** Where the Kennedy trench climbs out into the interchange that closes the loop. */
-export const INTERCHANGE_START = KENNEDY_START + 4300;
+export const INTERCHANGE_START = KENNEDY_START + total(KENNEDY) + 112;
 
 export type DistrictId = 'addams' | 'ohare' | 'kennedy';
 export interface District {

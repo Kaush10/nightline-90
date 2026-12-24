@@ -21,7 +21,7 @@ const MOODS: Record<DistrictId | 'interchange', Mood> = {
   interchange: { fogLow: [0.183, 0.139, 0.110], fogHigh: [0.088, 0.075, 0.081], glow: [0.19, 0.110, 0.066], density: 0.00118, lamp: [1.28, 0.80, 0.42], row: [52, 26, 0.45] },
 };
 const RAMP = 420;
-const KEYS = [...DISTRICTS.map((d) => ({ at: d.start, mood: MOODS[d.id] })), { at: INTERCHANGE_START, mood: MOODS.interchange }];
+const KEYS = [...DISTRICTS.map((d) => ({ at: d.start, mood: MOODS[d.id] })), { at: INTERCHANGE_START, mood: MOODS.interchange }].sort((a, b) => a.at - b.at);
 
 /** Blend the mood for the player's position into the shared shader inputs. */
 export function setAtmosphere(track: Track, s: number): void {

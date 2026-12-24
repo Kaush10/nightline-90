@@ -3,7 +3,6 @@
 uniform vec4 uMatColor[MATERIALS];
 uniform vec4 uMatEmit[MATERIALS];
 uniform int uMatFx[MATERIALS];
-uniform vec3 uLampColor;
 
 in float aMat;
 

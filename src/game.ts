@@ -213,7 +213,7 @@ export class Game {
           this.throwSparks(70, 0, 13);
           hud.show(false);
           break;
-        case 'pass': case 'flash':
+        case 'pass':
           break;
         default: {
           const _exhaustive: never = e;
@@ -242,7 +242,7 @@ export class Game {
       saved.best = run;
       store(saved);
     }
-    this.menu.results(run, best, record);
+    this.menu.results(run, best, record, scoring.distance >= this.sim.track.length);
   }
 
   /** Point the microphones: where trains and jets are relative to the camera, and what is overhead. */

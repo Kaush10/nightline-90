@@ -11,12 +11,13 @@ export const TIERS = [
 
 export type NearGrade = 'near' | 'close' | 'razor';
 export type ScoreEvent =
-  | { readonly kind: 'near-miss'; readonly grade: NearGrade; readonly side: -1 | 1; readonly points: number; readonly heavy: boolean }
+  | { readonly kind: 'near-miss'; readonly grade: NearGrade; readonly side: -1 | 1; readonly points: number }
   | { readonly kind: 'needle'; readonly points: number }
   | { readonly kind: 'slipstream'; readonly points: number }
   | { readonly kind: 'tier'; readonly tier: number };
 
-const COMBO_TIME = 4.5;
+/** Seconds a chain lasts without another link. */
+export const COMBO_TIME = 4.5;
 const NEEDLE_WINDOW = 0.55;
 const MIN_CLOSING = 6;
 /** Seconds before a tier already called out may be called out again. */
@@ -103,7 +104,7 @@ export class Scoring {
     if (!found) return;
     this.nearMisses++;
     const points = this.award(found.points * (heavy ? 1.5 : 1));
-    this.events.push({ kind: 'near-miss', grade: found.grade, side, points, heavy });
+    this.events.push({ kind: 'near-miss', grade: found.grade, side, points });
     if (this.lastSide === -side && this.sinceLast < NEEDLE_WINDOW) {
       this.events.push({ kind: 'needle', points: this.award(600) });
       this.lastSide = 0;

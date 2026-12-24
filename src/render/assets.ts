@@ -9,7 +9,6 @@ export interface Emitter {
   readonly right: number;
   readonly up: number;
   readonly fwd: number;
-  readonly size: number;
   /** How many lamps this marker stands for after merging close neighbours. */
   readonly count: number;
   /** Direction the lamp shines, or null for all round. */
@@ -88,7 +87,7 @@ function cluster(raw: Emitter[]): Emitter[] {
       continue;
     }
     const n = o.count + 1, mix = (a: number, b: number) => (a * o.count + b) / n;
-    out[i] = { ...o, count: n, right: mix(o.right, e.right), up: mix(o.up, e.up), fwd: mix(o.fwd, e.fwd), size: Math.max(o.size, e.size) };
+    out[i] = { ...o, count: n, right: mix(o.right, e.right), up: mix(o.up, e.up), fwd: mix(o.fwd, e.fwd) };
   }
   return out;
 }
@@ -105,7 +104,7 @@ function toModel(root: Object3D): Model {
       const f = child.userData.facing as [number, number, number] | undefined;
       raw.push({
         kind: emitter[1]!, right: child.position.x, up: child.position.y, fwd: -child.position.z,
-        size: child.userData.size as number, count: 1, facing: f ? { right: f[0], fwd: -f[2] } : null,
+        count: 1, facing: f ? { right: f[0], fwd: -f[2] } : null,
       });
     } else if (child.name.endsWith('_LOD0')) lod0 = merge(child);
     else if (child.name.endsWith('_LOD1')) lod1 = merge(child);

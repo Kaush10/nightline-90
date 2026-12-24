@@ -6,9 +6,8 @@ import { makeFrame, makeSection, sectionAt, Track } from '../src/world/track';
 const track = new Track();
 
 describe('track', () => {
-  it('is a 15 to 17 km closed loop with no jump at the seam', () => {
+  it('is a closed loop of at least 15 km with no jump at the seam', () => {
     expect(track.length).toBeGreaterThan(15000);
-    expect(track.length).toBeLessThan(17000);
     const a = track.sample(track.length - 0.01, makeFrame()), b = track.sample(0.01, makeFrame());
     expect(Math.hypot(a.px - b.px, a.py - b.py, a.pz - b.pz)).toBeLessThan(0.05);
     expect(a.fx * b.fx + a.fy * b.fy + a.fz * b.fz).toBeGreaterThan(0.99999);

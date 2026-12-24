@@ -1,5 +1,4 @@
-// Runs a command while holding one of two machine-wide slots, so heavy GPU jobs never pile up.
-// Usage: node scripts/gate.mjs <command> [...args]
+// Two machine-wide slots, so heavy GPU jobs never pile up.
 import { spawn } from 'node:child_process';
 import { mkdirSync, openSync, writeSync, closeSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -45,8 +44,3 @@ export const exec = (cmd, args, options = {}) =>
     child.on('error', reject);
     child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`${cmd} exited with ${code}`))));
   });
-
-if (process.argv[1]?.endsWith('gate.mjs')) {
-  const [cmd, ...args] = process.argv.slice(2);
-  await withSlot(() => exec(cmd, args)).catch((e) => { console.error(e.message); process.exitCode = 1; });
-}

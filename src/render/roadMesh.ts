@@ -33,7 +33,7 @@ export class RoadMesh {
       sectionAt(s, c);
       const tint = lampTint(s), ground = groundBeside(c);
       const flat = Math.hypot(f.fx, f.fz), hx = -f.fz / flat, hz = f.fx / flat;
-      const slab = s > 9750 && s < 13400 ? 1 : s > 13750 && s < 15900 ? 0.8 : c.raised;
+      const slab = Math.max(c.trench, c.raised);
       let col = 0;
       /** Vertex at road offset d, lifted by h, then `out` metres level to the side for the verges. */
       const vertex = (d: number, h: number, out: number, x: number, lanes: number, shoulder: number, kind: readonly [number, number, number], lit: number) => {

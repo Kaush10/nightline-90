@@ -4,7 +4,6 @@ uniform vec3 uHeadPos;
 uniform vec3 uHeadDir;
 uniform vec3 uHeadRight;
 uniform float uHeadPower;
-uniform float uRain;
 
 in vec3 vWorld;
 in vec3 vNormal;
@@ -124,7 +123,7 @@ void main() {
   /* Sky mirrored in the film, stronger towards grazing angles. */
   float facing = clamp(dot(N, V), .02, 1.);
   float ring = 0.;
-  if (paved && dist < 26.) ring = ripples(q, uTime * 1.3) * uRain * (1. - dist / 26.) * (.10 + .90 * water);
+  if (paved && dist < 26.) ring = ripples(q, uTime * 1.3) * (1. - dist / 26.) * (.10 + .90 * water);
   float fresnel = .025 + .975 * pow(1. - facing, 5.);
   vec3 R = reflect(-V, normalize(N + vec3(ring * .10, 0., ring * .08) + (vec3(fine.g, .5, fine.b) - .5) * .05 * detail));
   R.y = abs(R.y);
@@ -137,7 +136,7 @@ void main() {
     vec2 g = q * vec2(3.1, 5.);
     float drop = step(.985, hash(floor(g) + floor(uTime * 14.) * 1.7));
     vec2 f = fract(g) - .5;
-    color += drop * exp(-dot(f, f) * 26.) * uRain * (head * .9 + dot(vLight, vec3(.12))) * (1. - dist / 60.) * vec3(.75, .8, .9);
+    color += drop * exp(-dot(f, f) * 26.) * (head * .9 + dot(vLight, vec3(.12))) * (1. - dist / 60.) * vec3(.75, .8, .9);
   }
 
   outColor = vec4(applyFog(color, vWorld), clamp(mirror * (.52 + .60 * water + .24 * rut) + ring * .35, 0., 1.) * (1. - fogAmount(dist) * .55));

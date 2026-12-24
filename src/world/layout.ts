@@ -55,7 +55,28 @@ export interface Layout {
   readonly covers: readonly { readonly from: number; readonly to: number }[];
 }
 
+/** Rail in the median: how far the track runs, and where trains appear and leave, under the bridges at either end. */
+export interface RailLine {
+  readonly asset: 'rail_track' | 'rail_viaduct';
+  readonly track: readonly [number, number];
+  readonly from: number;
+  readonly to: number;
+  /** Narrowest median the track fits in. */
+  readonly median: number;
+  /** Height of the rails, and each track's distance from the middle. */
+  readonly rail: number;
+  readonly gauge: number;
+}
+export const RAIL_LINES: readonly RailLine[] = [
+  { asset: 'rail_track', track: [9720, 13320], from: 10020, to: 13180, median: 12.5, rail: 0.52, gauge: 3.7 },
+  { asset: 'rail_viaduct', track: [4584, 6504], from: 4600, to: 6490, median: 8.8, rail: 7.8, gauge: 2.05 },
+];
+/** Where jets cross the road on final approach, and where another lands alongside it. */
+export const AIRFIELD = { crossing: 7420, alongside: 5150 } as const;
+
 const HALF_TURN = Math.PI;
+/** Where the tall lighting of the interchange gives way to the tollway's. */
+const RETURN_LIGHTS_END = 15700;
 /** Lengths of the bend segments, as authored in the kit. */
 export const BEND: Partial<Record<AssetName, number>> = {
   barrier_jersey: 10, barrier_glare: 10, guardrail: 10, wall_trench: 12, wall_sound: 12, rail_viaduct: 24, rail_track: 12, rail_station: 48,
@@ -100,8 +121,7 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
   run('barrier_jersey', 0, SEAM, (c) => farL(c) - 0.35);
   run('wall_trench', 9900, 13344, (c) => edgeR(c) + 0.75, {}, (c) => c.trench > 0.9);
   run('wall_trench', 9900, 13344, (c) => farL(c) - 0.75, { flip: true }, (c) => c.trench > 0.9);
-  run('rail_track', 9720, 13320, (c) => edgeL(c) - c.median / 2, {}, (c) => c.median > 12.5);
-  run('rail_viaduct', 4584, 6504, (c) => edgeL(c) - c.median / 2, {}, (c) => c.median > 8.8);
+  for (const { asset, track: [from, to], median } of RAIL_LINES) run(asset, from, to, (c) => edgeL(c) - c.median / 2, {}, (c) => c.median > median);
   run('rail_station', 11496, 11592, (c) => edgeL(c) - c.median / 2);
   run('wall_sound', 960, 1260, (c) => edgeR(c) + 7);
   run('wall_sound', 2040, 2328, (c) => farL(c) - 7, { flip: true });
@@ -113,7 +133,7 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
   for (let s = 20; s < END - 26; s += 52) {
     const c = at(s);
     if (inTrench(s) || (s > 4560 && s < 6540)) continue;
-    if (s < OHARE || s > 15700) {
+    if (s < OHARE || s > RETURN_LIGHTS_END) {
       put('lamp_twin', s, edgeL(c) - c.median / 2, { h: 0.9 });
       lamp(s, edgeL(c) - c.median / 2 + 3.4, 14, 1.15);
       lamp(s, edgeL(c) - c.median / 2 - 3.4, 14, 1);
@@ -128,7 +148,7 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
       lamp(s + 26, farL(c) + 2.2, 13, 1.1);
     }
   }
-  for (let s = 4580; s < 6540; s += 46) {
+  for (let s = 4580; s < 6540; s += 52) {
     const c = at(s);
     put('lamp_arm', s, edgeR(c) + 1.7, { h: c.raised > 0.3 ? 0.6 : 0 });
     lamp(s, edgeR(c) - 2.2, 13, 1.3);
@@ -146,7 +166,7 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
   };
   for (const s of [1420, 1560, 1700, 3080, 3260, 5150, 5400, 6700, 6900, 7300, 7650, 7950, 8900, 9080]) mast(s, edgeR(at(s)) + 26 + random() * 14);
   for (const s of [1490, 1640, 3170, 5280, 6800, 7450, 7800, 9000]) mast(s, farL(at(s)) - 26 - random() * 14);
-  for (let s = INTERCHANGE_START - 250; s < 15700; s += 170) {
+  for (let s = INTERCHANGE_START - 250; s < RETURN_LIGHTS_END; s += 170) {
     mast(s, edgeR(at(s)) + 34);
     mast(s + 85, farL(at(s)) - 30);
   }
@@ -288,7 +308,7 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
 
   /* Airfield: approach lights marching over the road towards a runway, then the field itself. */
   for (let i = -9; i <= 9; i++) {
-    const s = 7420 + i * 8, d = i * 34;
+    const s = AIRFIELD.crossing + i * 8, d = i * 34;
     const c = at(s);
     if (d > farL(c) - 12 && d < edgeR(c) + 10) continue;
     put('approach_lights', s, d, { h: groundBeside(c), yaw: HALF_TURN / 2, variant: i + 9 });

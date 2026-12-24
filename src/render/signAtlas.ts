@@ -126,7 +126,7 @@ function guide(c: CanvasRenderingContext2D, art: Extract<SignArt, { kind: 'guide
 }
 
 const BOARD_INK = {
-  amber: ['#140a02', '#ffb347', '#ff8a1c'], magenta: ['#1a0214', '#ff5fb0', '#ffd0e6'], cyan: ['#02141a', '#5fe6ff', '#d9fbff'], warm: ['#1a0d04', '#ffd9a0', '#ff9a4d'],
+  magenta: ['#1a0214', '#ff5fb0', '#ffd0e6'], cyan: ['#02141a', '#5fe6ff', '#d9fbff'], warm: ['#1a0d04', '#ffd9a0', '#ff9a4d'],
 } as const;
 
 function board(c: CanvasRenderingContext2D, art: Extract<SignArt, { kind: 'board' }>, w: number, h: number): void {
@@ -165,7 +165,7 @@ function board(c: CanvasRenderingContext2D, art: Extract<SignArt, { kind: 'board
     c.lineTo(w * 0.17, h * 0.26);
     c.fill();
   }
-  const x = art.palette === 'amber' ? w / 2 : w * 0.64, max = art.palette === 'amber' ? w * 0.9 : w * 0.64;
+  const x = w * 0.64, max = w * 0.64;
   c.fillStyle = first;
   text(c, art.lines[0]!, x, h * 0.36, h * 0.27, max, 900);
   c.fillStyle = second;
@@ -244,7 +244,7 @@ function square(c: CanvasRenderingContext2D, art: Extract<SignArt, { kind: 'squa
 
 /** Paint every sign once at boot into a single texture. Waits for the font so no sign falls back. */
 export async function signAtlas(unit: number, anisotropy: number): Promise<{ texture: CanvasTexture; rects: Vector4[] }> {
-  await Promise.all([600, 700, 900].map((weight) => document.fonts.load(`${weight} 40px Overpass`)));
+  await Promise.all([600, 700, 800, 900].map((weight) => document.fonts.load(`${weight} 40px Overpass`)));
   const { cells, width, height } = arrange();
   const canvas = document.createElement('canvas');
   canvas.width = width * unit;

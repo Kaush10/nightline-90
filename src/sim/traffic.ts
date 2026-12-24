@@ -1,11 +1,13 @@
 import { LANE } from '../world/corridor';
 import { laneCentre, MAX_LANES, type LaneSchedule } from '../world/lanes';
 import { makeSection, sectionAt, type Track } from '../world/track';
-import { FLEET } from './fleet';
-import { ROWS, scanGaps, SLICE, type GapScan } from './gaps';
+import { FLEET, PLAYER_LENGTH } from './fleet';
+import { ROWS, scanGaps, SLICE } from './gaps';
 import { rng } from './rng';
 
 export const MAX_TRAFFIC = 96;
+/** Vehicles per kilometre of open lane. */
+const DENSITY = 8;
 const BEHIND = -190;
 const AHEAD = 1500;
 /** Decisions run at 30 Hz, motion at the full step rate. */
@@ -26,7 +28,7 @@ const isHeavy = (kind: number) => FLEET[kind]!.heavy;
 
 export interface PlayerView { s: number; d: number; v: number }
 
-/** Same-direction traffic in flat arrays. Index i is one vehicle for its whole life. */
+/** Same-direction traffic in flat arrays. When a vehicle leaves, the last one takes over its index. */
 export class Traffic {
   count = 0;
   readonly s = new Float64Array(MAX_TRAFFIC);
@@ -52,9 +54,8 @@ export class Traffic {
   readonly yielding = new Float32Array(MAX_TRAFFIC);
   private readonly patience = new Float32Array(MAX_TRAFFIC);
 
-  /** Gap scan ahead of the player from the latest think, for the solver, autopilot and tests. */
-  readonly gaps: GapScan = { reached: ROWS, lanes: 0 };
-
+  /** Rows of clear line ahead of the player at the latest think, before the solver acts. */
+  clearRows = ROWS;
 
   private readonly free = new Uint8Array(ROWS);
   private readonly order = new Int16Array(MAX_TRAFFIC);
@@ -68,8 +69,6 @@ export class Traffic {
     private readonly track: Track,
     private readonly lanes: LaneSchedule,
     seed: number,
-    /** Vehicles per kilometre of open lane. */
-    public density = 8,
   ) {
     this.random = rng(seed);
 
@@ -202,7 +201,7 @@ export class Traffic {
       against(gap, this.v[j]!);
       seen++;
     }
-    const toPlayer = -this.rel[i]! - (this.length[i]! + 4.7) / 2;
+    const toPlayer = -this.rel[i]! - (this.length[i]! + PLAYER_LENGTH) / 2;
     if (toPlayer > -2 && toPlayer < 120 && Math.abs(player.d - this.d[i]!) < 1.9) against(toPlayer, player.v);
     const open = this.lanes.openAhead(lane, this.s[i]!);
     if (open < 170 && this.move[i] !== Move.Change) against(Math.max(1, open - 25), 0);
@@ -281,7 +280,6 @@ export class Traffic {
   private readonly shift = new Float32Array(MAX_TRAFFIC);
   /** Open lanes per row before any vehicle is placed. */
   private readonly base = new Uint8Array(ROWS);
-  private readonly trial: GapScan = { reached: 0, lanes: 0 };
   private pace = PACE;
 
   /** Seconds until the player draws level with vehicle i after it moves by `extra` metres. */
@@ -290,7 +288,7 @@ export class Traffic {
   }
 
   /** Sweep the road ahead, optionally with vehicle `moved` displaced or also filling `extraLane`. */
-  private sweep(out: GapScan, moved = -1, extra = 0, extraLane = -1): number {
+  private sweep(moved = -1, extra = 0, extraLane = -1): number {
     this.free.set(this.base);
     for (let i = 0; i < this.count; i++) {
       const half = (this.length[i]! + 6.5) / 2 / Math.max(3, this.pace - this.v[i]!);
@@ -302,12 +300,12 @@ export class Traffic {
       const from = Math.max(0, Math.round((at - half) / SLICE)), to = Math.min(ROWS, Math.round((at + half) / SLICE));
       for (let row = from; row < to; row++) this.free[row]! &= ~mask;
     }
-    return scanGaps(this.free, MAX_LANES, out).reached;
+    return scanGaps(this.free, MAX_LANES);
   }
 
   private keepsLineOpen(i: number, lane: number): boolean {
     const at = this.meets(i, 0);
-    return at < 0 || at > ROWS * SLICE || this.sweep(this.trial, i, 0, lane) === ROWS;
+    return at < 0 || at > ROWS * SLICE || this.sweep(i, 0, lane) === ROWS;
   }
 
   /**
@@ -323,16 +321,17 @@ export class Traffic {
       this.base[row] = mask;
     }
     this.shift.fill(0);
-    if (this.sweep(this.gaps) === ROWS) return;
+    this.clearRows = this.sweep();
+    if (this.clearRows === ROWS) return;
     for (let i = 0; i < this.count; i++) this.shift[i] = this.nudge[i]! * 9;
-    let reached = this.sweep(this.trial);
+    let reached = this.sweep();
     for (let k = 0; k < PLAN_MOVES && reached < ROWS; k++) {
       let best = -1, bestShift = 0, furthest = reached;
       for (let i = 0; i < this.count; i++) {
         if (Math.abs(this.meets(i, this.shift[i]!) - reached * SLICE) > PLAN_REACH * SLICE) continue;
         for (const move of SHIFTS) {
           if (this.nudge[i]! * move < 0 || this.roomFor(i, move) < 0) continue;
-          const score = this.sweep(this.trial, i, move) - (isHeavy(this.kind[i]!) ? 1 : 0);
+          const score = this.sweep(i, move) - (isHeavy(this.kind[i]!) ? 1 : 0);
           if (score > furthest) {
             furthest = score;
             best = i;
@@ -343,7 +342,7 @@ export class Traffic {
       if (best < 0) return;
       this.shift[best]! += bestShift;
       this.nudge[best] = Math.sign(bestShift) * 1.4;
-      reached = this.sweep(this.trial);
+      reached = this.sweep();
     }
   }
 
@@ -395,7 +394,7 @@ export class Traffic {
       const at = s + BEHIND + ((AHEAD - BEHIND) * k) / samples;
       for (let l = 0; l < MAX_LANES; l++) if (this.lanes.openAhead(l, at) > 0) open++;
     }
-    return Math.min(MAX_TRAFFIC, Math.round(((open / samples) * this.density * (AHEAD - BEHIND)) / 1000));
+    return Math.min(MAX_TRAFFIC, Math.round(((open / samples) * DENSITY * (AHEAD - BEHIND)) / 1000));
   }
 
   private pickKind(): number {

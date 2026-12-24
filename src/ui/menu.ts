@@ -84,10 +84,10 @@ export class Menu {
     this.toastTimer = setTimeout(() => this.toastNode.classList.remove('on'), 1100);
   }
 
-  results(run: BestRun, best: BestRun | null, record: boolean): void {
-    element('#result-head').textContent = run.miles > 9.5 ? 'You made it a full loop' : 'End of the line';
+  results(run: BestRun, best: BestRun | null, record: boolean, looped: boolean): void {
+    element('#result-head').textContent = looped ? 'You made it a full loop' : 'End of the line';
     element('#result-score output').textContent = run.score.toLocaleString('en-US');
-    element('#result-score span').textContent = record ? 'New best' : `Best ${best!.score.toLocaleString('en-US')}`;
+    element('#result-score span').textContent = record ? 'New best' : best ? `Best ${best.score.toLocaleString('en-US')}` : '';
     element('#result-chain').textContent = `${run.combo} ${run.combo === 1 ? 'pass' : 'passes'}`;
     element('#result-speed').textContent = this.speed(run.topMph);
     element('#result-distance').textContent = this.saved.metric ? `${(run.miles * KM_PER_MILE).toFixed(1)} km` : `${run.miles.toFixed(1)} mi`;

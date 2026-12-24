@@ -1,7 +1,7 @@
 import { LANE } from '../world/corridor';
 import { HAZARDS } from '../world/hazards';
 import { LaneSchedule, laneCentre, laneAt, MAX_LANES } from '../world/lanes';
-import type { Track } from '../world/track';
+import { makeSection, sectionAt, type Track } from '../world/track';
 import { FLEET, PLAYER_LENGTH, PLAYER_WIDTH } from './fleet';
 import { type Controls, Player } from './player';
 import { type ScoreEvent, Scoring } from './scoring';
@@ -17,8 +17,7 @@ export type SimEvent =
   | { readonly kind: 'pass'; readonly side: -1 | 1; readonly clearance: number; readonly closing: number; readonly heavy: boolean }
   | { readonly kind: 'bump'; readonly force: number; readonly side: -1 | 0 | 1 }
   | { readonly kind: 'barrel'; readonly index: number }
-  | { readonly kind: 'flash'; readonly target: number }
-  | { readonly kind: 'wreck'; readonly speed: number };
+  | { readonly kind: 'wreck' };
 
 /** Player pose for one rendered frame, between two fixed steps. */
 export interface Pose {
@@ -48,6 +47,7 @@ export class Sim {
   private readonly lives = new Uint32Array(MAX_TRAFFIC);
   private readonly hitBarrels = new Set<number>();
   private nextHazard = 0;
+  private readonly section = makeSection();
 
   constructor(readonly track: Track, seed = 90) {
     this.lanes = new LaneSchedule(track);
@@ -92,11 +92,7 @@ export class Sim {
   }
 
   flash(): void {
-    this.events.push({ kind: 'flash', target: this.traffic.flash(this.player) });
-  }
-
-  isBarrelHit(index: number): boolean {
-    return this.hitBarrels.has(index);
+    this.traffic.flash(this.player);
   }
 
   private remember(): void {
@@ -137,7 +133,7 @@ export class Sim {
     if (this.wrecked) return;
     this.wrecked = true;
     this.spin = (this.player.psi + this.player.slip * 0.05 >= 0 ? 1 : -1) * (1.6 + Math.min(3.4, this.player.v * 0.035));
-    this.events.push({ kind: 'wreck', speed: this.player.v });
+    this.events.push({ kind: 'wreck' });
   }
 
   /** Spin down to a stop, bouncing between the walls. */
@@ -148,12 +144,13 @@ export class Sim {
     this.spin *= 1 - 0.75 * STEP;
     p.v = Math.max(0, p.v - drop);
     p.s = this.track.wrap(p.s + p.v * STEP);
-    const lanes = 5 * LANE;
     p.d += p.slip * STEP;
     p.slip *= 1 - 0.8 * STEP;
-    if (p.d < -1.2 || p.d > lanes + 1.2) p.slip = -p.slip * 0.5;
-    p.d = Math.max(-1.2, Math.min(lanes + 1.2, p.d));
     this.pushClear();
+    const road = sectionAt(p.s, this.section), room = PLAYER_WIDTH / 2 + 0.12;
+    const left = room - road.shoulderL, right = road.lanes * LANE + road.shoulderR - room;
+    if (p.d < left || p.d > right) p.slip = -p.slip * 0.5;
+    p.d = Math.max(left, Math.min(right, p.d));
     p.roll = Math.sin(this.time * 9) * 0.05 * Math.min(1, p.v / 30);
     p.throttle = 0;
     p.braking = 1;

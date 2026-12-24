@@ -1,5 +1,5 @@
 import { MPH } from '../sim/player';
-import { type ScoreEvent, TIERS } from '../sim/scoring';
+import { COMBO_TIME, type ScoreEvent, TIERS } from '../sim/scoring';
 import type { Sim } from '../sim/sim';
 import { districtAt, type DistrictId } from '../world/corridor';
 import type { Input } from './input';
@@ -7,7 +7,6 @@ import type { Input } from './input';
 const element = <T extends Element>(selector: string): T => document.querySelector<T>(selector)!;
 const CALLS = 4;
 const GRADE = { near: 'Near miss', close: 'Close call', razor: 'Razor' } as const;
-const COMBO_TIME = 4.5;
 
 /** Writes text only when it changes, so a still HUD costs nothing. */
 class Readout {

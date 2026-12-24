@@ -302,10 +302,10 @@ async function play(url) {
           sim.reset(at, 2, 60);
         }
       }
-      return { ...s, districts: [...s.districts].filter(Boolean), length: sim.track.length, now: stage.renderer.info.programs.length, textures: stage.renderer.info.memory.textures, geometries: stage.renderer.info.memory.geometries };
+      return { ...s, districts: [...s.districts].filter(Boolean), every: qa.districts, length: sim.track.length, now: stage.renderer.info.programs.length, textures: stage.renderer.info.memory.textures, geometries: stage.renderer.info.memory.geometries };
     }, MODES);
   } while (soak.metres < soak.length * 1.02 && soak.seconds < 900);
-  check('soak: a whole loop through all three districts', soak.metres > soak.length && soak.districts.length === 3, `${(soak.metres / 1000).toFixed(1)} km in ${soak.seconds.toFixed(0)} s of game time, ${soak.wrecks} wrecks`);
+  check('soak: a whole loop through every district', soak.metres > soak.length && soak.districts.length === soak.every, `${(soak.metres / 1000).toFixed(1)} km in ${soak.seconds.toFixed(0)} s of game time, ${soak.wrecks} wrecks`);
   check('soak: draw calls within budget everywhere', soak.calls <= BUDGET.calls, `peak ${soak.calls}`);
   check('soak: shader programs unchanged', soak.now === soak.programs, `${soak.now}`);
   check('desktop run: no page problems', problems.length === 0, problems.slice(0, 5).join(' | '));

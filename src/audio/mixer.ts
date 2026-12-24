@@ -156,7 +156,7 @@ export class Mixer {
       case 'bump': return this.play('bump', 0.4 + e.force * 0.6, e.side * 0.6, 0.9 + e.force * 0.2);
       case 'barrel': return this.play('bump', 0.7, 0, 1.35);
       case 'wreck': return this.play('wreck', 1, 0, 1);
-      case 'near-miss': case 'needle': case 'slipstream': case 'tier': case 'flash': return;
+      case 'near-miss': case 'needle': case 'slipstream': case 'tier': return;
     }
     const _exhaustive: never = e;
     return _exhaustive;

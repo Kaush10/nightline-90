@@ -198,7 +198,6 @@ export class Stage {
     shared.uVelocity.value.copy(this.velocity);
     shared.uHeadPower.value = sim.wrecked ? 0 : 1.25;
     shared.uPixel.value = (2 * Math.tan((camera.fov * Math.PI) / 360)) / this.height;
-    shared.uRain.value = 1;
     if (rig.seated) this.dash.update(sim, dt, ACCENTS[this.accent].css, this.metric);
   }
   private readonly up = new Vector3();

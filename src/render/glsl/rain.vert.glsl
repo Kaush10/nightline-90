@@ -2,7 +2,6 @@
 in vec4 iSeed;
 uniform vec3 uVelocity;
 uniform vec3 uLampColor;
-uniform float uRain;
 uniform vec3 uHeadPos;
 uniform vec3 uHeadDir;
 uniform float uHeadPower;
@@ -32,5 +31,4 @@ void main() {
   float near = smoothstep(.5, 2.2, dist) * smoothstep(17., 9., dist);
   vColor = (uFogLow * 1.1 + uLampColor * .045 + cone * vec3(.26, .28, .31)) * near * (.45 + .8 * iSeed.w) / (1. + len * .22);
   gl_Position = projectionMatrix * viewMatrix * vec4(at, 1.);
-  if (fract(iSeed.w * 7.31) > uRain) gl_Position = vec4(2., 2., 2., 1.);
 }

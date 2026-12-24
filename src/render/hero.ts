@@ -30,7 +30,6 @@ export interface Windshield {
   readonly origin: Vector3;
   readonly x: Vector3;
   readonly y: Vector3;
-  readonly size: readonly [number, number];
   /** Pivot on the glass (x, y), blade length, sweep. */
   readonly wipers: readonly [Vector4, Vector4];
 }
@@ -80,19 +79,19 @@ export class Hero {
 
     this.eye = mark(cabin, 'eye');
     const bl = mark(cabin, 'glass_bl'), br = mark(cabin, 'glass_br'), tl = mark(cabin, 'glass_tl');
-    const x = br.clone().sub(bl), y = tl.clone().sub(bl), width = x.length();
+    const x = br.clone().sub(bl), y = tl.clone().sub(bl);
     x.normalize();
     y.addScaledVector(x, -y.dot(x));
-    const height = y.length();
     y.normalize();
     const wiper = (name: 'wiper_l' | 'wiper_r'): [Vector4, number] => {
-      const part = cabin.parts.get(name)!, sweep = part.extras.sweep as number;
+      const part = cabin.parts.get(name), sweep = part?.extras.sweep;
+      if (!part || typeof sweep !== 'number') throw new Error(`Cockpit model has no ${name}`);
       const pivot = new Vector3().setFromMatrixPosition(part.matrix).sub(bl);
       part.geometry!.computeBoundingBox();
       return [new Vector4(pivot.dot(x), pivot.dot(y), part.geometry!.boundingBox!.max.x, Math.abs(sweep)), sweep];
     };
     const [l, lSweep] = wiper('wiper_l'), [r, rSweep] = wiper('wiper_r');
-    this.windshield = { origin: bl, x, y, size: [width, height], wipers: [l, r] };
+    this.windshield = { origin: bl, x, y, wipers: [l, r] };
     this.sweeps = [lSweep, rSweep];
   }
 
