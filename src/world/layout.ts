@@ -207,6 +207,8 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
   bridge('overpass_concrete', 6590, 14);
   bridge('overpass_steel', 8420, 14);
   bridge('overpass_concrete', 9320, 14);
+  bridge('overpass_steel', 13620, 14);
+  bridge('overpass_concrete', 16060, 14);
   [10020, 10290, 10470, 10700, 10960, 11160, 11380, 11690, 11860, 12080, 12330, 12520, 12760, 12990, 13180].forEach((s, i) => {
     if (i % 5 === 3) bridge('bridge_ped', s, 4);
     else bridge(i % 2 ? 'overpass_concrete' : 'overpass_steel', s, 14);
@@ -234,9 +236,9 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
   board(15400, 52, 0.25, 'noodle', -7);
 
   /* Buildings, both sides, chosen by hand per district and jittered so no two stretches match. */
-  const building = (asset: AssetName, s: number, gap: number, side: 1 | -1, turn = 0) => {
+  const building = (asset: AssetName, s: number, gap: number, side: 1 | -1, turn = 0, tall = 0.9 + random() * 0.25) => {
     const c = at(s), d = side > 0 ? edgeR(c) + gap : farL(c) - gap;
-    put(asset, s, d, { h: groundBeside(c), yaw: (side > 0 ? 0 : HALF_TURN) + turn, tall: 0.9 + random() * 0.25 });
+    put(asset, s, d, { h: groundBeside(c), yaw: (side > 0 ? 0 : HALF_TURN) + turn, tall });
   };
   const campus: readonly AssetName[] = ['campus_twin', 'campus_slab', 'parking_deck', 'campus_curve', 'campus_atrium', 'campus_slab', 'campus_twin', 'campus_curve'];
   for (let i = 0; i < 25; i++) {
@@ -306,6 +308,16 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
       s, d: base + side * (120 + random() * 330), h: groundBeside(c) + 5 + random() * 9, size: 0.3, halo: 2.2 + random() * 2,
       color: pick < 0.62 ? [6, 3.1, 0.95] : pick < 0.85 ? [4.6, 4.9, 5.4] : pick < 0.93 ? [4, 0.2, 0.1] : [0.3, 3.4, 1.4],
     });
+  }
+
+  /* The interchange: a second level of ramps sweeping round beside the road, with downtown closing in behind. */
+  run('rail_viaduct', 13960, 15880, (c) => farL(c) - 22, { h: -8, tall: 1.95 });
+  run('rail_viaduct', 14300, 15400, (c) => edgeR(c) + 20, { h: -8, tall: 1.6 });
+  const downtown: readonly AssetName[] = ['midrise_deco', 'campus_twin', 'midrise_deco', 'campus_slab', 'loft_corner'];
+  for (let i = 0; i < 34; i++) {
+    const s = 13560 + i * 78 + random() * 30, side = i % 2 ? 1 : -1;
+    building(downtown[i % downtown.length]!, s, 58 + random() * 60, side, (random() - 0.5) * 0.8, 1.1 + random() * 0.5);
+    building(downtown[(i * 3 + 1) % downtown.length]!, s + 40, 150 + random() * 90, side, random() * 6, 1.7 + random() * 0.9);
   }
 
   return {
