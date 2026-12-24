@@ -1,0 +1,317 @@
+import { rng } from '../sim/rng';
+import { CLOSURES, DISTRICTS, INTERCHANGE_START, LANE, type Section } from './corridor';
+import { HAZARDS } from './hazards';
+import { laneCentre, type LaneSchedule } from './lanes';
+import { signVariant, type SignId } from './signs';
+import { makeSection, sectionAt, type Track } from './track';
+
+/** Scenery models by kit file. Names match the asset table in assets/blender/README.md. */
+export const HIGHWAY_ASSETS = [
+  'gantry_truss', 'gantry_smart', 'gantry_cantilever', 'sign_large', 'sign_post', 'sign_diamond', 'signal_head',
+  'lamp_highmast', 'lamp_twin', 'lamp_arm', 'lamp_trench', 'barrier_jersey', 'barrier_glare', 'guardrail', 'wall_trench',
+  'wall_sound', 'overpass_steel', 'overpass_concrete', 'bridge_ped', 'toll_arch', 'rail_viaduct', 'rail_track',
+  'rail_station', 'train_car', 'barrel', 'arrow_truck', 'tree_bare_a', 'tree_bare_b', 'pylon', 'billboard_led',
+] as const;
+export const ARCHITECTURE_ASSETS = [
+  'campus_slab', 'campus_twin', 'campus_curve', 'campus_atrium', 'parking_deck', 'logistics_dock', 'logistics_tanks',
+  'water_tower', 'oasis', 'ohare_tower', 'terminal_hall', 'hangar', 'jetliner', 'approach_lights', 'loft_block',
+  'loft_corner', 'midrise_deco', 'church', 'skyline',
+] as const;
+export type AssetName = (typeof HIGHWAY_ASSETS)[number] | (typeof ARCHITECTURE_ASSETS)[number];
+
+export interface Placement {
+  readonly asset: AssetName;
+  readonly s: number;
+  readonly d: number;
+  /** Offset at the far end of a bend segment, when the road edge moves. */
+  readonly dEnd?: number;
+  readonly h: number;
+  /** Turn relative to the road, radians, positive to the right. */
+  readonly yaw: number;
+  readonly stretch: number;
+  readonly tall: number;
+  readonly variant: number;
+  readonly seed: number;
+  /** Bend segments that run against the direction of travel, so their face points the other way. */
+  readonly flip: boolean;
+  /** Index into HAZARDS for objects the player can knock away. */
+  readonly hazard?: number;
+}
+
+/** A street lamp head, for baking light onto the road and lighting cars. */
+export interface Lamp { readonly s: number; readonly d: number; readonly h: number; readonly power: number }
+
+/** A light on its own, without a model: runway lamps, distant houses. */
+export interface Glint {
+  readonly s: number; readonly d: number; readonly h: number; readonly size: number;
+  readonly color: readonly [number, number, number]; readonly halo: number;
+}
+
+export interface Layout {
+  readonly placements: readonly Placement[];
+  readonly lamps: readonly Lamp[];
+  readonly glints: readonly Glint[];
+  /** Stretches of road under a bridge, sorted. */
+  readonly covers: readonly { readonly from: number; readonly to: number }[];
+}
+
+const HALF_TURN = Math.PI;
+/** Lengths of the bend segments, as authored in the kit. */
+export const BEND: Partial<Record<AssetName, number>> = {
+  barrier_jersey: 10, barrier_glare: 10, guardrail: 10, wall_trench: 12, wall_sound: 12, rail_viaduct: 24, rail_track: 12, rail_station: 48,
+};
+
+/** Ground height beside the road relative to the pavement: up on the trench rim, down below structures. */
+export const groundBeside = (c: Section): number => c.trench * 7.5 - c.raised * 8;
+
+export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
+  const random = rng(1990);
+  const placements: Placement[] = [];
+  const lamps: Lamp[] = [];
+  const glints: Glint[] = [];
+  const covers: { from: number; to: number }[] = [];
+  const OHARE = DISTRICTS.find((x) => x.id === 'ohare')!.start, END = track.length;
+
+  const at = (s: number): Section => sectionAt(track.wrap(s), makeSection());
+  const edgeR = (c: Section) => c.lanes * LANE + c.shoulderR;
+  const edgeL = (c: Section) => -c.shoulderL;
+  const farL = (c: Section) => -(2 * c.shoulderL + c.median + c.oncoming * LANE + c.shoulderR);
+  const put = (asset: AssetName, s: number, d: number, more: Partial<Placement> = {}) => {
+    placements.push({ asset, s: track.wrap(s), d, h: 0, yaw: 0, stretch: 1, tall: 1, variant: 0, seed: random() * 0.98, flip: false, ...more });
+  };
+  /** Repeat a bend segment over [from, to) with the offset evaluated at both ends. */
+  const run = (asset: AssetName, from: number, to: number, d: (c: Section) => number, more: Partial<Placement> = {}, when?: (c: Section) => boolean) => {
+    const n = Math.max(1, Math.round((to - from) / BEND[asset]!)), len = (to - from) / n;
+    for (let i = 0; i < n; i++) {
+      const s = from + i * len, a = at(s), b = at(s + len);
+      if (when && !when(a)) continue;
+      put(asset, s, d(a), { dEnd: d(b), stretch: len / BEND[asset]!, ...more });
+    }
+  };
+  const lamp = (s: number, d: number, h: number, power: number) => lamps.push({ s: track.wrap(s), d, h, power });
+
+  /* Edges of the road. */
+  const SEAM = Math.floor(END / 10) * 10;
+  run('barrier_glare', 0, SEAM, (c) => edgeL(c) - 0.42, {}, (c) => c.median < 6);
+  run('barrier_jersey', 0, SEAM, (c) => edgeL(c) - 0.42, {}, (c) => c.median >= 6);
+  run('barrier_jersey', 0, SEAM, (c) => edgeL(c) - c.median + 0.42, {}, (c) => c.median >= 6);
+  run('guardrail', 0, SEAM, (c) => edgeR(c) + 0.25, {}, (c) => c.trench < 0.5 && c.raised < 0.5);
+  run('barrier_jersey', 0, SEAM, (c) => edgeR(c) + 0.35, {}, (c) => c.trench >= 0.5 || c.raised >= 0.5);
+  run('barrier_jersey', 0, SEAM, (c) => farL(c) - 0.35);
+  run('wall_trench', 9900, 13344, (c) => edgeR(c) + 0.75, {}, (c) => c.trench > 0.9);
+  run('wall_trench', 9900, 13344, (c) => farL(c) - 0.75, { flip: true }, (c) => c.trench > 0.9);
+  run('rail_track', 9720, 13320, (c) => edgeL(c) - c.median / 2, {}, (c) => c.median > 12.5);
+  run('rail_viaduct', 4584, 6504, (c) => edgeL(c) - c.median / 2, {}, (c) => c.median > 8.8);
+  run('rail_station', 11496, 11592, (c) => edgeL(c) - c.median / 2);
+  run('wall_sound', 960, 1260, (c) => edgeR(c) + 7);
+  run('wall_sound', 2040, 2328, (c) => farL(c) - 7, { flip: true });
+  run('wall_sound', 3400, 3640, (c) => edgeR(c) + 6);
+  run('wall_sound', 9360, 9648, (c) => edgeR(c) + 6);
+
+  /* Street lighting changes character with each district. */
+  const inTrench = (s: number) => s > 9880 && s < 13360;
+  for (let s = 20; s < END - 26; s += 52) {
+    const c = at(s);
+    if (inTrench(s) || (s > 4560 && s < 6540)) continue;
+    if (s < OHARE || s > 15700) {
+      put('lamp_twin', s, edgeL(c) - c.median / 2, { h: 0.9 });
+      lamp(s, edgeL(c) - c.median / 2 + 3.4, 14, 1.15);
+      lamp(s, edgeL(c) - c.median / 2 - 3.4, 14, 1);
+      if (c.raised < 0.1) {
+        put('lamp_arm', s + 26, edgeR(c) + 1.7);
+        lamp(s + 26, edgeR(c) - 2.2, 13, 1.1);
+      }
+    } else {
+      put('lamp_arm', s, edgeR(c) + 1.7, { h: c.raised > 0.3 ? 0.6 : 0 });
+      lamp(s, edgeR(c) - 2.2, 13, 1.25);
+      put('lamp_arm', s + 26, farL(c) - 1.7, { yaw: HALF_TURN, h: c.raised > 0.3 ? 0.6 : 0 });
+      lamp(s + 26, farL(c) + 2.2, 13, 1.1);
+    }
+  }
+  for (let s = 4580; s < 6540; s += 46) {
+    const c = at(s);
+    put('lamp_arm', s, edgeR(c) + 1.7, { h: c.raised > 0.3 ? 0.6 : 0 });
+    lamp(s, edgeR(c) - 2.2, 13, 1.3);
+  }
+  for (let s = 9912; s < 13344; s += 36) {
+    const c = at(s);
+    put('lamp_trench', s, edgeR(c) + 0.7);
+    lamp(s, edgeR(c) - 1.8, 9, 0.72);
+    put('lamp_trench', s + 18, farL(c) - 0.7, { yaw: HALF_TURN });
+    lamp(s + 18, farL(c) + 1.8, 9, 0.6);
+  }
+  const mast = (s: number, d: number) => {
+    put('lamp_highmast', s, d, { h: groundBeside(at(s)) });
+    lamp(s, d, 30, 3.4);
+  };
+  for (const s of [1420, 1560, 1700, 3080, 3260, 5150, 5400, 6700, 6900, 7300, 7650, 7950, 8900, 9080]) mast(s, edgeR(at(s)) + 26 + random() * 14);
+  for (const s of [1490, 1640, 3170, 5280, 6800, 7450, 7800, 9000]) mast(s, farL(at(s)) - 26 - random() * 14);
+  for (let s = INTERCHANGE_START - 250; s < 15700; s += 170) {
+    mast(s, edgeR(at(s)) + 34);
+    mast(s + 85, farL(at(s)) - 30);
+  }
+
+  /* Overhead structures. */
+  const span = (c: Section) => (edgeR(c) - edgeL(c) + 3.4) / 30;
+  const middle = (c: Section) => (edgeR(c) + edgeL(c)) / 2;
+  const signals = (s: number) => {
+    const c = at(s);
+    put('gantry_smart', s, middle(c), { stretch: span(c) });
+    for (let l = 0; l < Math.round(c.lanes); l++) {
+      const shut = CLOSURES.some((k) => k.lane === l && k.from - s < 760 && k.to - s > 40);
+      const ending = !shut && lanes.openAhead(l, s) < 420;
+      put('signal_head', s - 0.8, laneCentre(l), { h: 5.75, variant: shut ? 1 : ending ? 2 : 0 });
+    }
+  };
+  for (const s of [180, 700, 1240, 1740, 1980, 2560, 3130, 3480, 3830, 4250, 5890, 8740, 8930, 10600, 10890, 11990]) signals(s);
+
+  const guide = (s: number, ids: readonly (readonly [SignId, number])[]) => {
+    const c = at(s);
+    put('gantry_truss', s, middle(c), { stretch: span(c) });
+    for (const [id, lane] of ids) put('sign_large', s - 1.35, laneCentre(lane), { h: 5.3, variant: signVariant(id) });
+  };
+  guide(440, [['chicago', 1.2], ['roselle-half', 3.6]]);
+  guide(1090, [['chicago', 1.5], ['roselle', 4.4]]);
+  guide(2380, [['chicago', 1.2], ['woodfield', 4]]);
+  guide(2820, [['ohare-2', 1.4], ['golf', 4.4]]);
+  guide(4080, [['kennedy', 1], ['ohare-2', 3.2]]);
+  guide(5100, [['kennedy', 1], ['ohare', 3.4]]);
+  guide(6230, [['kennedy', 1.2], ['ohare', 3.5]]);
+  guide(8250, [['kennedy', 0.8], ['mannheim', 2.8]]);
+  guide(9560, [['loop', 1], ['cumberland', 3.2]]);
+  guide(10760, [['loop', 1.2], ['addison', 3.4]]);
+  guide(12240, [['loop', 0.8], ['ohio', 3]]);
+  guide(13520, [['rockford', 1.4]]);
+  guide(15900, [['rockford', 1.5]]);
+  const cantilever = (s: number, id: SignId) => {
+    const d = edgeR(at(s)) + 1.2;
+    put('gantry_cantilever', s, d);
+    put('sign_large', s - 1.35, d - 5.4, { h: 5.3, variant: signVariant(id) });
+  };
+  cantilever(3340, 'woodfield');
+  cantilever(7060, 'ohare');
+  cantilever(8620, 'cumberland');
+  cantilever(10180, 'addison');
+  cantilever(11420, 'fullerton');
+  cantilever(12880, 'ohio');
+  cantilever(14700, 'rockford');
+
+  const bridge = (asset: 'overpass_steel' | 'overpass_concrete' | 'bridge_ped' | 'oasis', s: number, depth: number) => {
+    put(asset, s, 0);
+    covers.push({ from: s - depth / 2, to: s + depth / 2 });
+  };
+  bridge('overpass_concrete', 2230, 14);
+  bridge('bridge_ped', 3010, 4);
+  bridge('overpass_steel', 3720, 14);
+  bridge('oasis', 4390, 24);
+  bridge('overpass_concrete', 6590, 14);
+  bridge('overpass_steel', 8420, 14);
+  bridge('overpass_concrete', 9320, 14);
+  [10020, 10290, 10470, 10700, 10960, 11160, 11380, 11690, 11860, 12080, 12330, 12520, 12760, 12990, 13180].forEach((s, i) => {
+    if (i % 5 === 3) bridge('bridge_ped', s, 4);
+    else bridge(i % 2 ? 'overpass_concrete' : 'overpass_steel', s, 14);
+  });
+  for (const s of [2660, 2690]) put('toll_arch', s, middle(at(s)), { stretch: (span(at(s)) * 30) / 34 });
+
+  /* Roadside furniture. */
+  for (const s of [330, 1960, 3440, 5820, 8880, 10840, 11930]) put('sign_diamond', s, edgeR(at(s)) + 2, { variant: signVariant('merge') });
+  for (const s of [4640, 7120, 13700, 15100]) put('sign_diamond', s, edgeR(at(s)) + 1.4, { variant: signVariant(s === 7120 ? 'wet' : 'curve') });
+  for (let s = 260; s < END; s += 610) {
+    if (inTrench(s)) continue;
+    const ids: readonly SignId[] = ['speed', 'mile', 'tollway'];
+    put('sign_post', s, edgeR(at(s)) + 2.2, { variant: signVariant(ids[Math.floor(s / 610) % 3]!) });
+  }
+  const board = (s: number, d: number, yaw: number, id: SignId, h = 0) => put('billboard_led', s, d, { yaw, h, variant: signVariant(id) });
+  board(860, 46, 0.24, 'noodle');
+  board(2130, 44, 0.2, 'signal');
+  board(3620, -78, -0.22, 'pie');
+  board(5000, 48, 0.25, 'signal');
+  board(8780, 50, 0.3, 'noodle');
+  board(10400, 38, 0.2, 'pie', 7.5);
+  board(11080, -66, -0.18, 'noodle', 7.5);
+  board(12170, 36, 0.2, 'signal', 7.5);
+  board(12930, -60, -0.2, 'pie', 7.5);
+  board(15400, 52, 0.25, 'noodle', -7);
+
+  /* Buildings, both sides, chosen by hand per district and jittered so no two stretches match. */
+  const building = (asset: AssetName, s: number, gap: number, side: 1 | -1, turn = 0) => {
+    const c = at(s), d = side > 0 ? edgeR(c) + gap : farL(c) - gap;
+    put(asset, s, d, { h: groundBeside(c), yaw: (side > 0 ? 0 : HALF_TURN) + turn, tall: 0.9 + random() * 0.25 });
+  };
+  const campus: readonly AssetName[] = ['campus_twin', 'campus_slab', 'parking_deck', 'campus_curve', 'campus_atrium', 'campus_slab', 'campus_twin', 'campus_curve'];
+  for (let i = 0; i < 25; i++) {
+    const s = 60 + i * 172 + random() * 50;
+    if (Math.abs(s - 4390) < 90) continue;
+    building(campus[(i * 3 + 1) % campus.length]!, s, 52 + random() * 70, 1, (random() - 0.5) * 0.5);
+    building(campus[(i * 5 + 2) % campus.length]!, s + 86, 60 + random() * 80, -1, (random() - 0.5) * 0.5);
+    if (i % 3 === 0) building(campus[(i + 4) % campus.length]!, s + 40, 190 + random() * 60, 1, random());
+  }
+  building('water_tower', 1980, 60, 1);
+  building('water_tower', 9240, 70, -1);
+  for (let s = 100; s < OHARE + 400; s += 290) building('pylon', s, 150, -1, HALF_TURN / 2);
+  building('terminal_hall', 5650, 120, -1);
+  building('terminal_hall', 5950, 150, -1, 0.35);
+  building('ohare_tower', 6320, 110, -1);
+  building('parking_deck', 5300, 60, -1);
+  building('parking_deck', 5480, 58, 1);
+  for (const [s, gap, side] of [[7050, 90, 1], [7250, 105, 1], [7900, 80, -1], [8100, 95, -1]] as const) building('hangar', s, gap, side);
+  for (const [s, gap, side] of [[4760, 60, 1], [5950, 64, 1], [6900, 70, -1], [8300, 62, 1], [8560, 60, -1], [8720, 70, 1], [9080, 60, -1], [9500, 74, 1]] as const) {
+    building('logistics_dock', s, gap, side);
+  }
+  for (const [s, gap, side] of [[4980, 90, -1], [8420, 100, 1], [9380, 80, -1], [14300, 120, 1], [15000, 110, -1]] as const) building('logistics_tanks', s, gap, side);
+  const row: readonly AssetName[] = ['loft_block', 'loft_corner', 'midrise_deco', 'loft_block', 'loft_corner', 'loft_block', 'midrise_deco'];
+  for (let i = 0; i < 56; i++) {
+    const s = 9930 + i * 61 + random() * 14;
+    if (Math.abs(s - 11090) > 45) building(row[i % row.length]!, s, 17 + random() * 9, 1, random() < 0.5 ? 0 : HALF_TURN / 2);
+    building(row[(i * 2 + 3) % row.length]!, s + 28, 17 + random() * 10, -1, random() < 0.5 ? 0 : HALF_TURN / 2);
+    if (i % 2) building(row[(i + 5) % row.length]!, s, 62 + random() * 40, i % 4 === 1 ? 1 : -1, random() * 6);
+  }
+  building('church', 11090, 34, 1);
+  building('church', 12700, 40, -1);
+  building('water_tower', 12420, 60, 1);
+
+  /* Trees where there is a verge. */
+  for (let s = 40; s < END; s += 23) {
+    const c = at(s);
+    if (inTrench(s) || c.raised > 0.05 || (s > 5200 && s < 8100)) continue;
+    if (random() < 0.62) put(random() < 0.5 ? 'tree_bare_a' : 'tree_bare_b', s, edgeR(c) + 13 + random() * 26, { yaw: random() * 6.28, tall: 0.75 + random() * 0.6 });
+    if (random() < 0.5) put(random() < 0.5 ? 'tree_bare_b' : 'tree_bare_a', s + 9, farL(c) - 13 - random() * 26, { yaw: random() * 6.28, tall: 0.75 + random() * 0.6 });
+  }
+
+  /* Work zones. */
+  HAZARDS.forEach((h, i) => {
+    if (h.kind === 'barrel') put('barrel', h.s, h.d, { hazard: i, yaw: random() * 6 });
+    else put('arrow_truck', h.s, h.d, { variant: h.d < LANE ? 1 : 0 });
+  });
+
+  /* Airfield: approach lights marching over the road towards a runway, then the field itself. */
+  for (let i = -9; i <= 9; i++) {
+    const s = 7420 + i * 8, d = i * 34;
+    const c = at(s);
+    if (d > farL(c) - 12 && d < edgeR(c) + 10) continue;
+    put('approach_lights', s, d, { h: groundBeside(c), yaw: HALF_TURN / 2, variant: i + 9 });
+  }
+  for (let i = 0; i < 190; i++) {
+    const along = 5350 + (i % 95) * 32, far = i < 95 ? 235 : 290;
+    glints.push({ s: along, d: farL(at(along)) - far, h: 0.6, size: 0.25, halo: 1.5, color: i % 4 ? [0.25, 0.8, 5] : [5, 5.2, 5.4] });
+  }
+  for (let i = 0; i < 60; i++) glints.push({ s: 6950 + i * 22, d: 215, h: 0.6, size: 0.22, halo: 1.3, color: i % 5 ? [0.3, 4.6, 1.2] : [0.25, 0.8, 5] });
+
+  /* Far-off streets and yards, so the dark beyond the road is a lived-in place. */
+  for (let i = 0; i < 1500; i++) {
+    const s = random() * END, side = random() < 0.5 ? 1 : -1, c = at(s);
+    const base = side > 0 ? edgeR(c) : farL(c);
+    const pick = random();
+    glints.push({
+      s, d: base + side * (120 + random() * 330), h: groundBeside(c) + 5 + random() * 9, size: 0.3, halo: 2.2 + random() * 2,
+      color: pick < 0.62 ? [6, 3.1, 0.95] : pick < 0.85 ? [4.6, 4.9, 5.4] : pick < 0.93 ? [4, 0.2, 0.1] : [0.3, 3.4, 1.4],
+    });
+  }
+
+  return {
+    placements,
+    lamps: lamps.sort((a, b) => a.s - b.s),
+    glints: glints.sort((a, b) => a.s - b.s),
+    covers: covers.sort((a, b) => a.from - b.from),
+  };
+}

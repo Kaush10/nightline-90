@@ -1,0 +1,162 @@
+import { type IUniform, Matrix4, type Mesh, Vector3, Vector4 } from 'three';
+import type { Sim } from '../sim/sim';
+import { makeFrame, type Track } from '../world/track';
+import { need, type Model } from './assets';
+import type { LampField } from './lamps';
+import { LIGHT_LOOKS, writeLight } from './lightField';
+import { materialDefines, materialUniforms, plainMesh, shader, shared } from './shaders';
+
+/** The hero car's place in the world this frame: ground contact point and body axes. */
+export interface CarBody {
+  readonly position: Vector3;
+  readonly right: Vector3;
+  readonly up: Vector3;
+  readonly fwd: Vector3;
+}
+
+interface HeroPart { readonly name: string; readonly mesh: Mesh; readonly model: { value: Matrix4 }; readonly rest: Matrix4 }
+
+const WHEEL_RADIUS = 0.35;
+const WIPE_TIME = 1.25;
+
+const mark = (model: Model, name: string): Vector3 => {
+  const part = model.parts.get(name);
+  if (!part) throw new Error(`Model ${model.name} has no "${name}" mark`);
+  return new Vector3().setFromMatrixPosition(part.matrix);
+};
+
+/** Windshield plane and wiper arcs in cockpit space, read from the model's marks. */
+export interface Windshield {
+  readonly origin: Vector3;
+  readonly x: Vector3;
+  readonly y: Vector3;
+  readonly size: readonly [number, number];
+  /** Pivot on the glass (x, y), blade length, sweep. */
+  readonly wipers: readonly [Vector4, Vector4];
+}
+
+/** The player's car: exterior with rolling, steering wheels, and the cockpit seen from the driver's seat. */
+export class Hero {
+  readonly exterior: Mesh[] = [];
+  readonly interior: Mesh[] = [];
+  readonly body: CarBody = { position: new Vector3(), right: new Vector3(1, 0, 0), up: new Vector3(0, 1, 0), fwd: new Vector3(0, 0, -1) };
+  readonly eye: Vector3;
+  readonly windshield: Windshield;
+  readonly paint = new Vector4(0.05, 0.055, 0.065, 0.3);
+  /** Position of the wipers in their stroke, 0 to 1, and seconds per stroke. */
+  stroke = 0;
+  readonly strokeTime = WIPE_TIME;
+  private readonly state = new Vector4(0, 0, 0, 1);
+  private readonly lamp = new Vector4(0, 9, 0, 0);
+  private readonly parts: HeroPart[] = [];
+  private readonly sweeps: readonly [number, number];
+  private spin = 0;
+  private readonly frame = makeFrame();
+  private readonly chassis = new Matrix4();
+  private readonly flat = new Matrix4();
+  private readonly turn = new Matrix4();
+  private readonly roll = new Matrix4();
+
+  constructor(kit: ReadonlyMap<string, Model>, private readonly track: Track, private readonly field: LampField, uniforms: Record<string, IUniform>) {
+    const car = need(kit, 'gt90'), cabin = need(kit, 'cockpit');
+    const add = (list: Mesh[], name: string, geometry: Model['lod0'], rest: Matrix4) => {
+      const model = { value: new Matrix4() };
+      const material = shader({
+        vert: 'solid', defines: materialDefines, doubleSided: true,
+        uniforms: { ...materialUniforms, ...uniforms, uModel: model, uState: { value: this.state }, uTint: { value: this.paint }, uLamp: { value: this.lamp }, uFade: { value: 0 } },
+      });
+      const mesh = plainMesh(geometry, material, 2);
+      list.push(mesh);
+      this.parts.push({ name, mesh, model, rest });
+    };
+    const still = new Matrix4();
+    add(this.exterior, 'body', car.lod0, still);
+    for (const [name, part] of car.parts) if (part.geometry) add(this.exterior, name, part.geometry, part.matrix);
+    add(this.interior, 'cabin', cabin.lod0, still);
+    for (const [name, part] of cabin.parts) if (part.geometry) add(this.interior, name, part.geometry, part.matrix);
+
+    this.eye = mark(cabin, 'eye');
+    const bl = mark(cabin, 'glass_bl'), br = mark(cabin, 'glass_br'), tl = mark(cabin, 'glass_tl');
+    const x = br.clone().sub(bl), y = tl.clone().sub(bl), width = x.length();
+    x.normalize();
+    y.addScaledVector(x, -y.dot(x));
+    const height = y.length();
+    y.normalize();
+    const wiper = (name: 'wiper_l' | 'wiper_r'): [Vector4, number] => {
+      const part = cabin.parts.get(name)!, sweep = part.extras.sweep as number;
+      const pivot = new Vector3().setFromMatrixPosition(part.matrix).sub(bl);
+      part.geometry!.computeBoundingBox();
+      return [new Vector4(pivot.dot(x), pivot.dot(y), part.geometry!.boundingBox!.max.x, Math.abs(sweep)), sweep];
+    };
+    const [l, lSweep] = wiper('wiper_l'), [r, rSweep] = wiper('wiper_r');
+    this.windshield = { origin: bl, x, y, size: [width, height], wipers: [l, r] };
+    this.sweeps = [lSweep, rSweep];
+  }
+
+  /** Place the car for this frame. Runs before the camera, which hangs off the result. */
+  place(sim: Sim, dt: number): void {
+    const { pose, player } = sim, { body } = this;
+    const f = this.track.sample(pose.s, this.frame);
+    const cos = Math.cos(pose.psi), sin = Math.sin(pose.psi);
+    const { position, right, up, fwd } = body;
+    position.set(f.px + f.rx * pose.d, f.py + f.ry * pose.d, f.pz + f.rz * pose.d);
+    fwd.set(f.fx * cos + f.rx * sin, f.fy * cos + f.ry * sin, f.fz * cos + f.rz * sin);
+    up.set(f.ux, f.uy, f.uz);
+    right.crossVectors(fwd, up);
+    this.flat.makeBasis(right, up, fwd.clone().negate());
+
+    const cp = Math.cos(pose.pitch), sp = Math.sin(pose.pitch), cr = Math.cos(pose.roll), sr = Math.sin(pose.roll);
+    const fx = fwd.x * cp + up.x * sp, fy = fwd.y * cp + up.y * sp, fz = fwd.z * cp + up.z * sp;
+    const ux = up.x * cp - fwd.x * sp, uy = up.y * cp - fwd.y * sp, uz = up.z * cp - fwd.z * sp;
+    fwd.set(fx, fy, fz);
+    up.set(ux * cr + right.x * sr, uy * cr + right.y * sr, uz * cr + right.z * sr);
+    right.set(right.x * cr - ux * sr, right.y * cr - uy * sr, right.z * cr - uz * sr);
+
+    this.spin = (this.spin + (pose.v / WHEEL_RADIUS) * dt) % (Math.PI * 2);
+    this.stroke = (this.stroke + dt / WIPE_TIME) % 1;
+    this.state.set(player.braking > 0.05 || sim.wrecked ? 1 : 0, sim.wrecked ? 1 : 0, sim.wrecked ? 1 : 0, 1);
+    const lamp = this.field.nearest(pose.s);
+    this.lamp.set(lamp.d - pose.d, lamp.h, this.track.delta(pose.s, lamp.s), this.field.at(pose.s, pose.d, 1));
+
+    shared.uHeadPos.value.copy(position).addScaledVector(fwd, 2.15).addScaledVector(up, 0.66);
+    shared.uHeadDir.value.copy(fwd).addScaledVector(up, -0.035).normalize();
+    shared.uHeadRight.value.copy(right);
+  }
+
+  /** Part matrices relative to the camera. Runs after the camera has moved. */
+  pose(sim: Sim, camera: Vector3): void {
+    const { position, right, up, fwd } = this.body, { pose } = sim;
+    const x = position.x - camera.x, y = position.y - camera.y, z = position.z - camera.z;
+    const lift = pose.heave;
+    this.chassis.makeBasis(right, up, this.scratch.copy(fwd).negate()).setPosition(x + up.x * lift, y + up.y * lift, z + up.z * lift);
+    this.flat.setPosition(x, y, z);
+    const wipe = 0.5 - 0.5 * Math.cos(this.stroke * Math.PI * 2);
+    for (const { name, model, rest } of this.parts) {
+      const out = model.value;
+      if (name.startsWith('wheel_')) {
+        this.turn.makeRotationY(name[6] === 'f' ? -pose.steer * 0.42 * Math.min(1, 26 / Math.max(pose.v, 1)) : 0);
+        out.multiplyMatrices(this.flat, rest).multiply(this.turn).multiply(this.roll.makeRotationX(-this.spin));
+        continue;
+      }
+      out.multiplyMatrices(this.chassis, rest);
+      if (name === 'steering') out.multiply(this.turn.makeRotationZ(-pose.steer * 1.15));
+      else if (name === 'wiper_l') out.multiply(this.turn.makeRotationY(this.sweeps[0] * wipe));
+      else if (name === 'wiper_r') out.multiply(this.turn.makeRotationY(this.sweeps[1] * wipe));
+    }
+  }
+  private readonly scratch = new Vector3();
+
+  /** The car's own lamps: a tail bar that streaks on the wet road behind it. */
+  writeLights(lights: Float32Array, slot: number, sim: Sim): number {
+    const { position: p, right, up, fwd } = this.body;
+    const heading = Math.atan2(fwd.x, -fwd.z), brake = this.state.x;
+    const put = (x: number, h: number, z: number, look: (typeof LIGHT_LOOKS)[string], power: number, width: number, facing: number) => {
+      const gx = p.x + right.x * x + fwd.x * z, gy = p.y + right.y * x + fwd.y * z, gz = p.z + right.z * x + fwd.z * z;
+      writeLight(lights, slot++, gx + up.x * h, gy + up.y * h, gz + up.z * h, gx, gy, gz, width,
+        look.color[0] * power, look.color[1] * power, look.color[2] * power, look.halo * (0.8 + 0.3 * brake), facing);
+    };
+    for (const x of [-0.66, 0, 0.66]) put(x, 0.86, -2.3, LIGHT_LOOKS.tail!, 0.75 + brake * 1.5, 0.3, heading + Math.PI);
+    if (!sim.wrecked) for (const x of [-0.72, 0.72]) put(x, 0.62, 2.25, LIGHT_LOOKS.head!, 1, 0.12, heading);
+    return slot;
+  }
+}

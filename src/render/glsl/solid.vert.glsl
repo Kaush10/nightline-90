@@ -1,0 +1,89 @@
+#include common
+
+uniform vec4 uMatColor[MATERIALS];
+uniform vec4 uMatEmit[MATERIALS];
+uniform int uMatFx[MATERIALS];
+uniform vec3 uLampColor;
+
+in float aMat;
+
+out vec3 vWorld;
+out vec3 vNormal;
+out vec2 vUv;
+out vec3 vLocal;
+out float vLight;
+flat out vec4 vColor;
+flat out vec4 vEmit;
+flat out int vFx;
+/* brake, left signal, right signal, lamps on */
+flat out vec4 vState;
+flat out vec4 vTint;
+/* nearest street lamp relative to the vehicle (right, up, forward) and its strength */
+flat out vec4 vLamp;
+flat out mat3 vBasis;
+
+#if defined(STATIC)
+/* Two road frames per instance. The mesh is bent between them, so segments follow curve and bank. */
+in vec4 iFrom;
+in vec4 iTo;
+in vec4 iRightFrom;
+in vec4 iRightTo;
+uniform float uLength;
+#elif defined(VEHICLE)
+in vec4 iPos;
+in vec4 iFwd;
+in vec4 iUp;
+in vec4 iLamp;
+in vec4 iTint;
+#else
+/* Model to world, relative to the camera. */
+uniform mat4 uModel;
+uniform vec4 uState;
+uniform vec4 uTint;
+uniform vec4 uLamp;
+#endif
+
+void main() {
+  int id = int(aMat + .5);
+  vColor = uMatColor[id];
+  vEmit = uMatEmit[id];
+  vFx = uMatFx[id];
+  vUv = uv;
+  vLocal = position;
+
+#if defined(STATIC)
+  float t = -position.z / uLength;
+  vec3 origin = mix(iFrom.xyz - uCam, iTo.xyz - uCam, t);
+  vec3 right = mix(iRightFrom.xyz, iRightTo.xyz, clamp(t, 0., 1.));
+  vec3 fwd = normalize(iTo.xyz - iFrom.xyz);
+  vec3 up = normalize(cross(right, fwd));
+  vec3 rel = origin + right * position.x + up * position.y * iFrom.w;
+  vBasis = mat3(normalize(right), up, fwd);
+  vNormal = vBasis * (normal * vec3(1., 1., -1.));
+  vLight = mix(iRightFrom.w, iRightTo.w, clamp(t, 0., 1.));
+  /* iTo.w packs the variant (whole part) and a random seed (fraction). */
+  vTint = vec4(floor(iTo.w), fract(iTo.w), 0., 0.);
+  vState = vec4(0.);
+  vLamp = vec4(0., 9., 0., 0.);
+#elif defined(VEHICLE)
+  vec3 right = normalize(cross(iFwd.xyz, iUp.xyz));
+  vBasis = mat3(right, iUp.xyz, iFwd.xyz);
+  vec3 rel = iPos.xyz - uCam + right * position.x + iUp.xyz * position.y - iFwd.xyz * position.z;
+  vNormal = vBasis * (normal * vec3(1., 1., -1.));
+  vLight = iUp.w;
+  vState = vec4(iPos.w, iFwd.w < -.5 ? 1. : 0., iFwd.w > .5 ? 1. : 0., 1.);
+  vTint = iTint;
+  vLamp = iLamp;
+#else
+  vBasis = mat3(uModel[0].xyz, uModel[1].xyz, -uModel[2].xyz);
+  vec3 rel = (uModel * vec4(position, 1.)).xyz;
+  vNormal = mat3(uModel) * normal;
+  vLight = uLamp.w;
+  vState = uState;
+  vTint = uTint;
+  vLamp = uLamp;
+#endif
+  /* The loop spans kilometres, so everything is placed relative to the camera to keep millimetres. */
+  vWorld = uCam + rel;
+  gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * rel, 1.);
+}

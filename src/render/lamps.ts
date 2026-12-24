@@ -1,0 +1,66 @@
+import type { Lamp, Layout } from '../world/layout';
+import type { Track } from '../world/track';
+
+const REACH = 95;
+const CELL = 10;
+
+/** Street-lamp light at any point of the corridor, for baking the road and lighting moving cars. */
+export class LampField {
+  private readonly nearestIndex: Int16Array;
+  private readonly lamps: readonly Lamp[];
+  private readonly first: Int32Array;
+
+  constructor(private readonly track: Track, private readonly layout: Layout) {
+    this.lamps = layout.lamps;
+    const cells = Math.ceil(track.length / CELL);
+    this.nearestIndex = new Int16Array(cells);
+    this.first = new Int32Array(cells);
+    for (let c = 0; c < cells; c++) {
+      const s = (c + 0.5) * CELL;
+      let best = 0, distance = Infinity;
+      this.lamps.forEach((lamp, i) => {
+        // Nearest row on the driver's side: high masts light the ground but do not slide over the bodywork.
+        const gap = Math.abs(track.delta(s, lamp.s)) + (lamp.h > 20 ? 200 : 0) + Math.abs(lamp.d - 9) * 0.3;
+        if (gap < distance) {
+          distance = gap;
+          best = i;
+        }
+      });
+      this.nearestIndex[c] = best;
+      const start = track.wrap(c * CELL - REACH);
+      let i = this.lamps.findIndex((lamp) => lamp.s >= start);
+      this.first[c] = i < 0 ? 0 : i;
+    }
+  }
+
+  nearest(s: number): Lamp {
+    return this.lamps[this.nearestIndex[Math.min(this.nearestIndex.length - 1, Math.floor(s / CELL))]!]!;
+  }
+
+  /** Sky-side occlusion: 1 in the open, falling to 0 under a bridge deck. */
+  open(s: number): number {
+    let light = 1;
+    for (const { from, to } of this.layout.covers) {
+      const inside = Math.min(s - from, to - s);
+      if (inside > -7) light = Math.min(light, 1 - Math.min(1, (inside + 7) / 9));
+    }
+    return light;
+  }
+
+  /** Irradiance on a flat surface at road coordinates (s, d, h), including shade from bridges. */
+  at(s: number, d: number, h = 0): number {
+    let sum = 0;
+    const n = this.lamps.length;
+    const start = this.first[Math.min(this.first.length - 1, Math.floor(s / CELL))]!;
+    for (let k = 0; k < n; k++) {
+      const lamp = this.lamps[(start + k) % n]!;
+      const ds = this.track.delta(s, lamp.s);
+      if (ds < -REACH) continue;
+      if (ds > REACH) break;
+      const dd = lamp.d - d, up = Math.max(1, lamp.h - h), r2 = ds * ds + dd * dd + up * up;
+      // Luminaires throw sideways along the road, so falloff is gentler than a bare bulb.
+      sum += (lamp.power * up * lamp.h * 9) / (r2 * Math.sqrt(r2) * 0.55 + 260);
+    }
+    return sum * (0.10 + 0.90 * this.open(s));
+  }
+}

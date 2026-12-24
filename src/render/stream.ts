@@ -1,0 +1,54 @@
+import type { Track } from '../world/track';
+
+/**
+ * Fixed-size records sorted by distance along the loop. The visible window is always one run (two at the
+ * seam), so moving it is a plain copy into a GPU buffer with nothing allocated.
+ */
+export class Ribbon {
+  readonly count: number;
+  private readonly keys: Float64Array;
+  readonly data: Float32Array;
+
+  constructor(private readonly track: Track, readonly stride: number, records: readonly { readonly s: number; readonly values: ArrayLike<number> }[]) {
+    const sorted = [...records].sort((a, b) => a.s - b.s);
+    this.count = sorted.length;
+    this.keys = Float64Array.from(sorted, (r) => r.s);
+    this.data = new Float32Array(this.count * stride);
+    sorted.forEach((r, i) => this.data.set(r.values, i * stride));
+  }
+
+  /** Copy every record between `from` and `to` metres (unwrapped, to - from below one loop). Returns how many. */
+  copy(from: number, to: number, out: Float32Array, offset = 0): number {
+    const L = this.track.length;
+    const a = this.track.wrap(from), b = a + (to - from);
+    let written = this.span(a, Math.min(b, L), out, offset);
+    if (b > L) written += this.span(0, b - L, out, offset + written);
+    return written;
+  }
+
+  /** Most records any window of `length` metres can hold. */
+  capacity(length: number): number {
+    let most = 0;
+    for (let i = 0, j = 0; i < this.count; i++) {
+      while (j < i + this.count && this.keys[j % this.count]! + (j >= this.count ? this.track.length : 0) < this.keys[i]! + length) j++;
+      most = Math.max(most, j - i);
+    }
+    return Math.min(this.count, most + 1);
+  }
+
+  private span(from: number, to: number, out: Float32Array, offset: number): number {
+    const a = this.lowerBound(from), b = this.lowerBound(to);
+    out.set(this.data.subarray(a * this.stride, b * this.stride), offset * this.stride);
+    return b - a;
+  }
+
+  private lowerBound(s: number): number {
+    let lo = 0, hi = this.count;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (this.keys[mid]! < s) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  }
+}

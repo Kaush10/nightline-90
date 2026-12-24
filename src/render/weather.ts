@@ -1,0 +1,177 @@
+import {
+  BufferAttribute, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute, type Mesh,
+} from 'three';
+import { rng } from '../sim/rng';
+import { plainMesh, shader } from './shaders';
+
+const QUAD = new BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3);
+const QUAD_INDEX = [0, 1, 2, 0, 2, 3];
+
+function quads(stride: number, capacity: number, names: readonly string[]): { geometry: InstancedBufferGeometry; buffer: InstancedInterleavedBuffer; data: Float32Array } {
+  const geometry = new InstancedBufferGeometry();
+  geometry.setAttribute('position', QUAD);
+  geometry.setIndex(QUAD_INDEX);
+  const data = new Float32Array(stride * capacity);
+  const buffer = new InstancedInterleavedBuffer(data, stride, 1);
+  buffer.setUsage(DynamicDrawUsage);
+  names.forEach((name, k) => geometry.setAttribute(name, new InterleavedBufferAttribute(buffer, 4, k * 4)));
+  geometry.instanceCount = 0;
+  return { geometry, buffer, data };
+}
+
+function upload(geometry: InstancedBufferGeometry, buffer: InstancedInterleavedBuffer, count: number): void {
+  geometry.instanceCount = count;
+  buffer.clearUpdateRanges();
+  buffer.addUpdateRange(0, count * buffer.stride);
+  buffer.needsUpdate = true;
+}
+
+const RAIN_DROPS = 9000;
+
+/** Falling streaks. Every drop is placed by the vertex shader, so the CPU cost is zero. */
+export class Rain {
+  readonly mesh: Mesh;
+  private readonly geometry = new InstancedBufferGeometry();
+
+  constructor() {
+    const random = rng(11);
+    this.geometry.setAttribute('position', new BufferAttribute(new Float32Array([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0]), 3));
+    this.geometry.setIndex(QUAD_INDEX);
+    this.geometry.setAttribute('iSeed', new InstancedBufferAttribute(Float32Array.from({ length: RAIN_DROPS * 4 }, random), 4));
+    this.mesh = plainMesh(this.geometry, shader({ vert: 'rain', blend: 'add', depthWrite: false, doubleSided: true }), 90);
+  }
+
+  setDensity(share: number): void {
+    this.geometry.instanceCount = Math.round(RAIN_DROPS * share);
+  }
+}
+
+const SPRAY_SOURCES = 90, PUFFS = 12;
+
+/** Water thrown up behind tyres: a dozen looping puffs per vehicle. */
+export class Spray {
+  readonly mesh: Mesh;
+  private readonly quads = quads(12, SPRAY_SOURCES * PUFFS, ['iPos', 'iFwd', 'iTint']);
+  private count = 0;
+
+  constructor() {
+    const phase = Float32Array.from({ length: SPRAY_SOURCES * PUFFS }, (_, i) => ((i % PUFFS) + ((i * 0.618) % 1)) / PUFFS);
+    this.quads.geometry.setAttribute('iPhase', new InstancedBufferAttribute(phase, 1));
+    this.mesh = plainMesh(this.quads.geometry, shader({ vert: 'spray', blend: 'over', depthWrite: false }), 70);
+  }
+
+  begin(): void {
+    this.count = 0;
+  }
+
+  emit(x: number, y: number, z: number, fx: number, fy: number, fz: number, speed: number, strength: number, size: number, red: number): void {
+    if (this.count + PUFFS > SPRAY_SOURCES * PUFFS) return;
+    const { data } = this.quads;
+    const power = strength * Math.min(1, (speed - 10) / 40);
+    for (let k = 0; k < PUFFS; k++) {
+      const o = this.count++ * 12;
+      data[o] = x; data[o + 1] = y; data[o + 2] = z; data[o + 3] = power * 0.34;
+      data[o + 4] = fx; data[o + 5] = fy; data[o + 6] = fz; data[o + 7] = speed;
+      data[o + 8] = 0.55 * red + 0.05; data[o + 9] = 0.05; data[o + 10] = 0.05; data[o + 11] = size;
+    }
+  }
+
+  end(): void {
+    upload(this.quads.geometry, this.quads.buffer, this.count);
+  }
+}
+
+const MAX_DECALS = 170;
+
+/** Flat marks on the road under and ahead of vehicles: contact shadows and pools of headlight. */
+export class Decals {
+  readonly shadows: Mesh;
+  readonly pools: Mesh;
+  private readonly dark = quads(12, MAX_DECALS, ['iPos', 'iFwd', 'iRight']);
+  private readonly light = quads(12, MAX_DECALS, ['iPos', 'iFwd', 'iRight']);
+  private darkCount = 0;
+  private lightCount = 0;
+
+  constructor() {
+    this.shadows = plainMesh(this.dark.geometry, shader({ vert: 'decal', blend: 'darken', depthWrite: false, defines: { SHADOW: 1 }, doubleSided: true }), 30);
+    this.pools = plainMesh(this.light.geometry, shader({ vert: 'decal', blend: 'add', depthWrite: false, doubleSided: true }), 31);
+  }
+
+  begin(): void {
+    this.darkCount = this.lightCount = 0;
+  }
+
+  shadow(x: number, y: number, z: number, fx: number, fy: number, fz: number, rx: number, ry: number, rz: number, halfLength: number, halfWidth: number, strength: number): void {
+    if (this.darkCount < MAX_DECALS) write(this.dark.data, this.darkCount++, x, y, z, fx, fy, fz, rx, ry, rz, halfLength, halfWidth, strength);
+  }
+
+  pool(x: number, y: number, z: number, fx: number, fy: number, fz: number, rx: number, ry: number, rz: number, halfLength: number, halfWidth: number, strength: number): void {
+    if (this.lightCount < MAX_DECALS) write(this.light.data, this.lightCount++, x, y, z, fx, fy, fz, rx, ry, rz, halfLength, halfWidth, strength);
+  }
+
+  end(): void {
+    upload(this.dark.geometry, this.dark.buffer, this.darkCount);
+    upload(this.light.geometry, this.light.buffer, this.lightCount);
+  }
+}
+
+function write(
+  out: Float32Array, i: number, x: number, y: number, z: number, fx: number, fy: number, fz: number, rx: number, ry: number, rz: number,
+  halfLength: number, halfWidth: number, strength: number,
+): void {
+  const o = i * 12;
+  out[o] = x; out[o + 1] = y + 0.025; out[o + 2] = z; out[o + 3] = strength;
+  out[o + 4] = fx; out[o + 5] = fy; out[o + 6] = fz; out[o + 7] = halfLength;
+  out[o + 8] = rx; out[o + 9] = ry; out[o + 10] = rz; out[o + 11] = halfWidth;
+}
+
+const MAX_SPARKS = 160;
+
+/** Hot metal thrown by scrapes and crashes, simulated on the CPU because only a handful ever live. */
+export class Sparks {
+  readonly mesh: Mesh;
+  private readonly quads = quads(8, MAX_SPARKS, ['iPos', 'iVel']);
+  private readonly cool = new Float32Array(MAX_SPARKS);
+  private next = 0;
+  private live = 0;
+  private readonly random = rng(5);
+
+  constructor() {
+    this.mesh = plainMesh(this.quads.geometry, shader({ vert: 'spark', blend: 'add', depthWrite: false, doubleSided: true }), 80);
+  }
+
+  burst(n: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, spread: number): void {
+    const { data } = this.quads, r = this.random;
+    for (let k = 0; k < n; k++) {
+      const i = this.next, o = i * 8;
+      this.next = (this.next + 1) % MAX_SPARKS;
+      data[o] = x; data[o + 1] = y; data[o + 2] = z; data[o + 3] = 1;
+      data[o + 4] = vx + (r() - 0.5) * spread; data[o + 5] = vy + r() * spread * 0.55; data[o + 6] = vz + (r() - 0.5) * spread;
+      data[o + 7] = 0.008 + r() * 0.012;
+      this.cool[i] = 1.1 + r() * 2.4;
+    }
+    this.live = MAX_SPARKS;
+  }
+
+  step(dt: number, floor: number): void {
+    if (!this.live) return;
+    const { data } = this.quads;
+    let hot = 0;
+    for (let i = 0; i < MAX_SPARKS; i++) {
+      const o = i * 8;
+      if (data[o + 3]! <= 0) continue;
+      hot++;
+      data[o + 3]! -= dt * this.cool[i]!;
+      data[o + 5]! -= 9.8 * dt;
+      data[o]! += data[o + 4]! * dt;
+      data[o + 1]! += data[o + 5]! * dt;
+      data[o + 2]! += data[o + 6]! * dt;
+      if (data[o + 1]! < floor) {
+        data[o + 1] = floor;
+        data[o + 5] = Math.abs(data[o + 5]!) * 0.42;
+      }
+    }
+    this.live = hot;
+    upload(this.quads.geometry, this.quads.buffer, hot ? MAX_SPARKS : 0);
+  }
+}

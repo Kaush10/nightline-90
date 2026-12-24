@@ -1,0 +1,96 @@
+import {
+  type BufferGeometry, CustomBlending, DoubleSide, FrontSide, GLSL3, type IUniform, Mesh, RawShaderMaterial, type Blending, NoBlending,
+  AddEquation, DstAlphaFactor, OneFactor, OneMinusSrcAlphaFactor, ZeroFactor, Vector2, Vector3,
+} from 'three';
+import registry from '../../assets/materials.json';
+import { SIGN_ART } from '../world/signs';
+import { noiseTexture } from './noise';
+
+const sources = import.meta.glob<string>('./glsl/*.glsl', { eager: true, query: '?raw', import: 'default' });
+const glsl = (name: string): string => sources[`./glsl/${name}.glsl`]!.replace('#include common', () => glsl('common'));
+
+/** Values every shader reads. Each is one shared object, so setting it once updates every material. */
+export const shared = {
+  uTime: { value: 0 },
+  uCam: { value: new Vector3() },
+  uCamFoot: { value: new Vector3() },
+  uFogLow: { value: new Vector3() },
+  uFogHigh: { value: new Vector3() },
+  uGlowColor: { value: new Vector3() },
+  uGlowDir: { value: new Vector3(0, 0, -1) },
+  uFogDensity: { value: 0.001 },
+  uFlash: { value: 0 },
+  uNoise: { value: noiseTexture() },
+  uLampColor: { value: new Vector3() },
+  uLampRow: { value: new Vector3(52, 26, 0.5) },
+  uHeadPos: { value: new Vector3() },
+  uHeadDir: { value: new Vector3(0, 0, -1) },
+  uHeadRight: { value: new Vector3(1, 0, 0) },
+  uHeadPower: { value: 0 },
+  uRain: { value: 1 },
+  uVelocity: { value: new Vector3() },
+  uPixel: { value: 0.001 },
+  uAspect: { value: new Vector2(1, 1) },
+} satisfies Record<string, IUniform>;
+
+const effects = [...new Set(registry.map((m) => m.fx ?? 'plain'))];
+export const materialIndex: ReadonlyMap<string, number> = new Map(registry.map((m, i) => [m.name, i]));
+
+/** Constant tables the solid shader looks materials up in, straight from the shared registry. */
+export const materialUniforms = {
+  uMatColor: { value: registry.flatMap((m) => [...m.color, m.rough]) },
+  uMatEmit: { value: registry.flatMap((m) => [...(m.emit ?? [0, 0, 0]), m.metal]) },
+  uMatFx: { value: registry.map((m) => effects.indexOf(m.fx ?? 'plain')) },
+};
+export const materialDefines: Record<string, string | number> = {
+  MATERIALS: registry.length,
+  SIGNS: SIGN_ART.length,
+  ...Object.fromEntries(effects.map((fx, i) => [`FX_${fx.toUpperCase()}`, i])),
+};
+
+export type Blend = 'opaque' | 'add' | 'wet' | 'over' | 'darken';
+
+interface ShaderOptions {
+  readonly vert: string;
+  readonly frag?: string;
+  readonly uniforms?: Record<string, IUniform>;
+  readonly defines?: Record<string, string | number>;
+  readonly blend?: Blend;
+  readonly depthTest?: boolean;
+  readonly depthWrite?: boolean;
+  readonly doubleSided?: boolean;
+}
+
+/** Material for one of our GLSL programs. All blends leave destination alpha alone: it holds road wetness. */
+export function shader({ vert, frag = vert, uniforms = {}, defines = {}, blend = 'opaque', depthTest = true, depthWrite, doubleSided = false }: ShaderOptions): RawShaderMaterial {
+  const blending: Blending = blend === 'opaque' ? NoBlending : CustomBlending;
+  const material = new RawShaderMaterial({
+    glslVersion: GLSL3,
+    vertexShader: `precision highp float;\nuniform mat4 viewMatrix;\nuniform mat4 projectionMatrix;\nin vec3 position;\nin vec3 normal;\nin vec2 uv;\n${glsl(`${vert}.vert`)}`,
+    fragmentShader: glsl(`${frag}.frag`),
+    uniforms: { ...shared, ...uniforms },
+    defines,
+    blending,
+    transparent: blend !== 'opaque',
+    depthTest,
+    depthWrite: depthWrite ?? blend === 'opaque',
+    side: doubleSided ? DoubleSide : FrontSide,
+  });
+  if (blend !== 'opaque') {
+    material.blendEquation = AddEquation;
+    material.blendSrc = blend === 'wet' ? DstAlphaFactor : blend === 'darken' ? ZeroFactor : OneFactor;
+    material.blendDst = blend === 'over' || blend === 'darken' ? OneMinusSrcAlphaFactor : OneFactor;
+    material.blendSrcAlpha = ZeroFactor;
+    material.blendDstAlpha = blend === 'over' || blend === 'darken' ? OneMinusSrcAlphaFactor : OneFactor;
+  }
+  return material;
+}
+
+/** Mesh for the hot path: never culled by Three (instances spread everywhere) and never moved. */
+export function plainMesh(geometry: BufferGeometry, material: RawShaderMaterial, order: number): Mesh<BufferGeometry, RawShaderMaterial> {
+  const mesh = new Mesh(geometry, material);
+  mesh.frustumCulled = false;
+  mesh.matrixAutoUpdate = false;
+  mesh.renderOrder = order;
+  return mesh;
+}

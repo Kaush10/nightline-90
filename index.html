@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="description" content="Drive I-90 into Chicago at night, in the rain. A browser highway game.">
+<meta name="theme-color" content="#0b0a09">
+<title>Nightline 90</title>
+<link rel="icon" href="%BASE_URL%icon.svg" type="image/svg+xml">
+</head>
+<body>
+<canvas id="view" aria-label="Nightline 90 driving view"></canvas>
+
+<div id="hud" aria-hidden="true">
+  <div class="tally">
+    <output id="score">0</output>
+    <div class="damage"><i id="damage-fill"></i></div>
+  </div>
+  <div id="district" class="sign"><b id="district-name"></b><span id="district-detail"></span></div>
+  <div id="combo">
+    <b id="multiplier"></b><span id="chain"></span>
+    <div class="bar"><i id="combo-fill"></i></div>
+  </div>
+  <div id="calls"></div>
+  <div class="drive">
+    <div class="speed"><output id="speed">0</output><span id="unit">mph</span><span id="gear" class="gear">1</span></div>
+    <div class="bar boost"><i id="boost-fill"></i></div>
+    <span id="draft">Slipstream</span>
+  </div>
+</div>
+
+<div id="touch">
+  <div id="steer-pad"><i id="steer-knob"></i></div>
+  <div class="pedals">
+    <button id="touch-flash" type="button">Flash</button>
+    <button id="touch-brake" type="button">Brake</button>
+    <button id="touch-boost" type="button">Boost</button>
+  </div>
+</div>
+<div class="corner">
+  <button id="touch-camera" type="button">Camera</button>
+  <button id="touch-pause" type="button">Pause</button>
+</div>
+<p id="toast" role="status"></p>
+
+<main id="menu">
+  <section id="loading" class="screen on">
+    <p class="load"><span>Loading the road</span><i></i></p>
+  </section>
+
+  <section id="title" class="screen">
+    <h1>Nightline
+      <svg viewBox="0 0 100 100" role="img" aria-label="90"><path d="M50 3c12 8 26 8 38 2 12 26 10 62-38 92C2 67 0 31 12 5c12 6 26 6 38-2z" fill="#f4f6f5"/><path d="M50 8c12 7 24 7 35 3 1 4 3 9 3 15H12c0-6 2-11 3-15 11 4 23 4 35-3z" fill="#b3202b"/><path d="M12 29h76c0 22-10 44-38 62C22 73 12 51 12 29z" fill="#123f86"/><text x="50" y="66" text-anchor="middle" font-size="38" font-weight="800" fill="#f4f6f5">90</text></svg>
+    </h1>
+    <p class="lede">Eastbound to Chicago. 38 degrees, heavy rain.</p>
+    <div class="row">
+      <button id="play" class="go" type="button">Drive</button>
+      <button class="quiet" type="button" data-open="settings">Settings</button>
+    </div>
+    <fieldset class="route" id="route"><legend>Start at</legend></fieldset>
+    <p class="best" id="title-best"></p>
+    <dl class="keys">
+      <div><dt>Steer</dt><dd><kbd>A</kbd><kbd>D</kbd></dd></div>
+      <div><dt>Gas, brake</dt><dd><kbd>W</kbd><kbd>S</kbd></dd></div>
+      <div><dt>Overdrive</dt><dd><kbd>Shift</kbd></dd></div>
+      <div><dt>Steady</dt><dd><kbd>Space</kbd></dd></div>
+      <div><dt>Flash lights</dt><dd><kbd>H</kbd></dd></div>
+      <div><dt>Camera</dt><dd><kbd>C</kbd></dd></div>
+      <div><dt>Restart</dt><dd><kbd>R</kbd></dd></div>
+    </dl>
+  </section>
+
+  <section id="pause" class="screen panel" aria-label="Paused">
+    <h2>Paused</h2>
+    <button id="resume" class="go" type="button">Resume</button>
+    <button class="quiet" type="button" data-restart>Restart</button>
+    <button class="quiet" type="button" data-open="settings">Settings</button>
+    <button class="quiet" type="button" data-title>Leave the road</button>
+  </section>
+
+  <section id="results" class="screen panel" aria-label="Run over">
+    <h2 id="result-head"></h2>
+    <p id="result-score"><output></output><span></span></p>
+    <dl class="stats">
+      <div><dt>Best chain</dt><dd id="result-chain"></dd></div>
+      <div><dt>Top speed</dt><dd id="result-speed"></dd></div>
+      <div><dt>Distance</dt><dd id="result-distance"></dd></div>
+    </dl>
+    <div class="row">
+      <button class="go" type="button" data-restart>Drive again</button>
+      <button class="quiet" type="button" data-title>Leave the road</button>
+    </div>
+  </section>
+
+  <section id="settings" class="screen panel" aria-label="Settings">
+    <h2>Settings</h2>
+    <form>
+      <label>Picture <select name="quality"></select></label>
+      <label>Camera <select name="camera"></select></label>
+      <fieldset class="swatches"><legend>Paint</legend><span id="paints"></span></fieldset>
+      <fieldset class="swatches"><legend>Cabin light</legend><span id="accents"></span></fieldset>
+      <label>Speed <select name="units"><option value="mph">mph</option><option value="kmh">km/h</option></select></label>
+      <label>Sound <input name="volume" type="range" min="0" max="1" step="0.05"></label>
+      <label>Music <input name="music" type="range" min="0" max="1" step="0.05"></label>
+    </form>
+    <button class="quiet" type="button" data-back>Done</button>
+  </section>
+
+  <section id="failure" class="screen panel" role="alert">
+    <h2 id="failure-head"></h2>
+    <p id="failure-text"></p>
+    <button class="go" type="button" onclick="location.reload()">Try again</button>
+  </section>
+</main>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

@@ -282,6 +282,9 @@ def export(file):
     # Blender keeps 12 bits per position by default: 2 mm on a car, 19 mm on a 48 m segment, which opens the seams.
     from io_scene_gltf2.io.exp import meshopt
     meshopt.EXP_FILTER_BITS = 18
+    # A builder that runs once per level of detail makes its lamp markers twice. Only parented ones belong to an asset.
+    for o in [o for o in bpy.context.scene.objects if o.type == "EMPTY" and not o.parent and not o.children]:
+        bpy.data.objects.remove(o)
     path = os.path.join(ROOT, "public", "models", file)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     bpy.ops.export_scene.gltf(
