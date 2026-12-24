@@ -5,6 +5,7 @@ import type { AssetName, Layout, Placement } from '../world/layout';
 import { SIGN_ART } from '../world/signs';
 import { makeFrame, type Frame, type Track } from '../world/track';
 import { need, type Emitter, type Model } from './assets';
+import { farBarrier } from './cityKit';
 import type { LampField } from './lamps';
 import { LIGHT_LOOKS, LIGHT_STRIDE, writeLight } from './lightField';
 import { materialDefines, materialUniforms, plainMesh, shader } from './shaders';
@@ -13,7 +14,8 @@ import { InstanceStream, Ribbon } from './stream';
 /** Floats per scenery instance: two road frames with height scale, variant and baked light packed in. */
 export const INSTANCE_STRIDE = 16;
 export const BACK = 110;
-const NEAR = 300;
+/** Where a model hands over to its simpler self, metres ahead. */
+const NEAR = 300, NEAR_BARRIER = 200;
 const RANGE: Partial<Record<AssetName, number>> = {
   barrier_jersey: 760, barrier_glare: 760, guardrail: 700, barrel: 620, sign_post: 500, sign_diamond: 600, tree_bare_a: 620, tree_bare_b: 620,
 };
@@ -88,9 +90,10 @@ export class Scenery {
         this.layers.push(layer);
         return layer;
       };
-      if (model.lod1 && range > NEAR) {
-        add(model.lod0, -BACK, NEAR);
-        add(model.lod1, NEAR, range);
+      const barrier = asset === 'barrier_jersey', far = barrier ? farBarrier() : model.lod1, near = barrier ? NEAR_BARRIER : NEAR;
+      if (far && range > near) {
+        add(model.lod0, -BACK, near);
+        add(far, near, range);
       } else {
         const layer = add(model.lod0, -BACK, range);
         if (asset === 'barrel') {

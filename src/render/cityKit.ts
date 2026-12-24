@@ -1,3 +1,4 @@
+import type { BufferGeometry } from 'three';
 import { TUNNEL_SHAPE } from '../world/corridor';
 import { GORE_D, GORE_HALF, RAMP_MID } from '../world/fork';
 import type { Model } from './assets';
@@ -318,3 +319,11 @@ export const cityKit = (): ReadonlyMap<string, Model> => new Map([
   towerMonolith(), towerBraced(), towerFacet(), towerDeco(), towerCorn(), slabCurtain(), slabStone(), podiumBrutal(), podiumShop(), skybridge(), bladeSign(),
   skywayDeck(), skywayPier(), rampGirder(), halogenMast(), gantryArc(), tunnelBay(false).model('tunnel_bay', 12), tunnelBay(true).model('tunnel_shaft', 12), tunnelPortal(), crashCushion(),
 ].map((model) => [model.name, model]));
+
+/** Barrier beyond the point where its joints and drain holes can be seen: the profile and its two reflectors. */
+export function farBarrier(): BufferGeometry {
+  const f = new Forge();
+  f.use('concrete').sweep([[0.31, 0], [0.31, 0.1], [0.17, 0.36], [0.1, 1.05], [-0.1, 1.05], [-0.17, 0.36], [-0.31, 0.1], [-0.31, 0]], 10).use('hazard_yellow');
+  for (const z of [-2.52, -7.52]) f.quad([-0.04, 1.1, z], [0.04, 1.1, z], [0.04, 1.21, z], [-0.04, 1.21, z]);
+  return f.model('barrier_far').lod0;
+}

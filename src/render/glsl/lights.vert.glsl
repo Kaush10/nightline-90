@@ -33,7 +33,9 @@ void main() {
   vec3 run = foot - uCamFoot;
   float D = length(run);
   float facing = facingGain(toCam);
-  if (iPos.w == 0. || dist > 900. || D < 2. || facing == 0.) {
+  /* The road only mirrors what stands low over it. A beacon high up on a tower would streak under the car, unseen. */
+  bool high = h > max(40., D * .3);
+  if (iPos.w == 0. || high || dist > 900. || D < 2. || facing == 0.) {
     gl_Position = vec4(2., 2., 2., 1.);
     return;
   }
