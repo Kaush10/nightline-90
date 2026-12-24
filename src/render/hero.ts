@@ -1,5 +1,6 @@
 import { type BufferGeometry, type IUniform, Matrix4, type Mesh, type RawShaderMaterial, Vector3, Vector4 } from 'three';
 import type { CarId } from '../sim/cars';
+import { replayAt, type Replay } from '../sim/replay';
 import type { Sim } from '../sim/sim';
 import { makeFrame, type Track } from '../world/track';
 import { need, type Model } from './assets';
@@ -41,6 +42,10 @@ export interface Windshield {
 /** The player's car: exterior with rolling, steering wheels, and the cockpit seen from the driver's seat. */
 export class Hero {
   readonly exterior: Mesh<BufferGeometry, RawShaderMaterial>[] = [];
+  readonly ghost: Mesh<BufferGeometry, RawShaderMaterial>[] = [];
+  replay?: Replay;
+  private readonly ghostPose = { s: 0, d: 0, psi: 0 };
+  private readonly strength = { value: 0 };
   readonly interior: Mesh<BufferGeometry, RawShaderMaterial>[] = [];
   readonly body: CarBody = { position: new Vector3(), right: new Vector3(1, 0, 0), up: new Vector3(0, 1, 0), fwd: new Vector3(0, 0, -1) };
   readonly eye: Vector3;
@@ -86,6 +91,12 @@ export class Hero {
     this.shells = garage(kit);
     add(this.exterior, 'body', car.lod0, still);
     for (const [name, part] of car.parts) if (part.geometry) add(this.exterior, name, part.geometry, part.matrix);
+    for (const { geometry } of this.exterior) {
+      const uniforms = { uModel: { value: new Matrix4() }, uStrength: this.strength };
+      const part = plainMesh(geometry, shader({ vert: 'ghost', blend: 'over', uniforms }), 55);
+      part.visible = false;
+      this.ghost.push(part);
+    }
     add(this.interior, 'cabin', cabin.lod0, still);
     for (const [name, part] of cabin.parts) if (part.geometry) add(this.interior, name, part.geometry, part.matrix);
 
@@ -114,6 +125,28 @@ export class Hero {
     for (const { name, rest } of this.parts) if (name.startsWith('wheel_')) rest.elements[12]! += (look.track - this.look.track) * Math.sign(rest.elements[12]!);
     this.livery.fromArray(look.livery);
     this.look = look;
+  }
+
+  /** A non-colliding replay on the original road, including the elevated fork and lap seam. */
+  trace(sim: Sim, camera: Vector3): void {
+    const { replay, ghostPose: pose, track } = this;
+    if (!replay && !this.ghost[0]!.visible) return;
+    const visible = replay && !sim.wrecked && replayAt(track, replay.path, Math.max(0, sim.recording.ticks - 1 + sim.alpha), pose);
+    const gap = track.delta(sim.pose.s, pose.s);
+    const separation = Math.hypot(gap, pose.d - sim.pose.d);
+    this.strength.value = visible ? Math.min(1, (separation - 1.6) / 3, (350 - separation) / 90) : 0;
+    for (const part of this.ghost) part.visible = this.strength.value > 0;
+    if (!replay || this.strength.value <= 0) return;
+    const f = track.sampleAt(pose.s, pose.d, this.frame), d = pose.d;
+    this.chassis.set(f.rx, f.ux, -f.fx, f.px + f.rx * d - camera.x,
+      f.ry, f.uy, -f.fy, f.py + f.ry * d - camera.y,
+      f.rz, f.uz, -f.fz, f.pz + f.rz * d - camera.z, 0, 0, 0, 1);
+    this.chassis.multiply(this.turn.makeRotationY(-pose.psi));
+    for (let i = 0; i < this.ghost.length; i++) {
+      const mesh = this.ghost[i]!;
+      mesh.geometry = this.shells[replay.car][i]!;
+      mesh.material.uniforms.uModel!.value.multiplyMatrices(this.chassis, this.parts[i]!.rest);
+    }
   }
 
   /** Flash the high beams twice. */

@@ -1,12 +1,12 @@
 import type { Controls } from '../sim/player';
 
-export type Action = 'camera' | 'flash' | 'restart' | 'pause' | 'confirm';
+export type Action = 'camera' | 'flash' | 'restart' | 'pause' | 'confirm' | 'photo';
 
 const HELD: Readonly<Record<string, 'left' | 'right' | 'gas' | 'brake' | 'boost' | 'stabilise'>> = {
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'gas', KeyW: 'gas', ArrowDown: 'brake', KeyS: 'brake',
   ShiftLeft: 'boost', ShiftRight: 'boost', Space: 'stabilise',
 };
-const PRESSED: Readonly<Record<string, Action>> = { KeyC: 'camera', KeyH: 'flash', KeyR: 'restart', Escape: 'pause', KeyP: 'pause', Enter: 'confirm' };
+const PRESSED: Readonly<Record<string, Action>> = { KeyC: 'camera', KeyH: 'flash', KeyR: 'restart', Escape: 'pause', KeyP: 'photo', Enter: 'confirm' };
 /** Standard-mapping gamepad buttons. */
 const PAD: readonly (readonly [number, Action])[] = [[2, 'flash'], [3, 'camera'], [8, 'restart'], [9, 'pause'], [0, 'confirm']];
 const DEAD_ZONE = 0.12;

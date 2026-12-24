@@ -43,10 +43,10 @@ void main() {
   float t0 = max(mirror * .16, min(.95, max(.8, camH * 1.35) / D)), t1 = mix(mirror, 1., .92);
   float t = mix(t0, t1, position.y);
   vec3 side = normalize(cross(run / D, vec3(0., 1., 0.)));
-  float halfWidth = (iPos.w * mix(t, 1., .25) + .13 + .075 * camH) * (1. + .0016 * D) * 1.7;
+  float halfWidth = (iPos.w * mix(t, 1., .25) + .13 + .075 * camH) * (1. + .0016 * D) * 1.52;
   vec3 at = uCamFoot + run * t + side * position.x * halfWidth;
   at.y += .02;
-  vUv = vec2(position.x * 1.7, position.y);
+  vUv = vec2(position.x * 1.52, position.y);
   vAlong = t;
   vGeom = vec3(camH, h, D);
   vWorld = at;
@@ -73,8 +73,9 @@ void main() {
   vGeom = vec3(iPos.w / radius, dist, hash(iPos.xz));
   vWorld = at;
   float tiny = min(1., size / (dist * uPixel * 2.6));
-  vColor = iColor.rgb * facingGain(toCam) * exp(-pow(dist * uFogDensity * .72, 1.35)) * mix(tiny, 1., .35);
+  float facing = facingGain(toCam);
+  vColor = iColor.rgb * facing * exp(-pow(dist * uFogDensity * .72, 1.35)) * mix(tiny, 1., .35);
   gl_Position = clip;
-  if (iColor.w == 0. || dist > 1700.) gl_Position = vec4(2., 2., 2., 1.);
+  if (iColor.w == 0. || dist > 1700. || facing == 0.) gl_Position = vec4(2., 2., 2., 1.);
 }
 #endif

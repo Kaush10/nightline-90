@@ -1,12 +1,11 @@
 import { type Mesh, NoToneMapping, PerspectiveCamera, Scene, Vector3, WebGLRenderer, type IUniform } from 'three';
 import { type CarId, carOf, CARS } from '../sim/cars';
-import { rng } from '../sim/rng';
 import type { Sim } from '../sim/sim';
 import { buildLayout } from '../world/layout';
 import { FORK, indoors, TUNNEL } from '../world/corridor';
 import type { Track } from '../world/track';
 import { loadKit } from './assets';
-import { Lightning, setAtmosphere } from './atmosphere';
+import { Storm, setAtmosphere } from './atmosphere';
 import { Backdrop } from './backdrop';
 import { CameraRig } from './cameraRig';
 import { cityKit } from './cityKit';
@@ -22,10 +21,11 @@ import { AutoQuality, displayInterval, LEVELS } from './quality';
 import { RoadMesh } from './roadMesh';
 import { BACK, MAX_RANGE, Scenery } from './scenery';
 import { plainMesh, routeDefines, shader, shared } from './shaders';
+import { shoreKit } from './shoreKit';
 import { signAtlas } from './signAtlas';
 import { SkywayTraffic } from './skywayTraffic';
 import { Vehicles } from './vehicles';
-import { Decals, Rain, Sparks, Spray } from './weather';
+import { breakers, Decals, Rain, Sparks, Spray, SURF } from './weather';
 
 /** Scenery buffers refill each time the player has moved this far. */
 const WINDOW_STEP = 24;
@@ -70,14 +70,14 @@ export class Stage {
   private readonly lights: LightField;
   private readonly road: RoadMesh;
   private readonly backdrop: Backdrop;
+  private readonly surf: Mesh;
   private readonly rain: Rain;
   private readonly skyways: SkywayTraffic;
   private readonly ramp: Mesh;
   private readonly spray = new Spray();
   private readonly decals = new Decals();
   private readonly dash: Dash;
-  private readonly lightning = new Lightning();
-  private readonly random = rng(41);
+  readonly storm = new Storm();
   private readonly velocity = new Vector3();
   private windowS = Number.NaN;
   private width = 0;
@@ -112,7 +112,7 @@ export class Stage {
     const field = new LampField(track, layout);
     this.shelter = (s) => field.open(s);
     this.road = new RoadMesh(track, field);
-    this.scenery = new Scenery(track, layout, new Map([...cityKit(), ...kits.highway, ...kits.architecture]), field, uniforms);
+    this.scenery = new Scenery(track, layout, new Map([...cityKit(), ...shoreKit(), ...kits.highway, ...kits.architecture]), field, uniforms);
     this.lights = new LightField(this.scenery.lights, MAX_RANGE + BACK);
     this.vehicles = new Vehicles(new Map([...fleetKit(), ...kits.traffic]), track, field, uniforms);
     this.hero = new Hero(kits.player, track, field, uniforms);
@@ -120,14 +120,15 @@ export class Stage {
     this.backdrop = new Backdrop(track, kits.architecture, uniforms);
     this.rig = new CameraRig(track, this.camera);
     this.rain = new Rain(track);
+    this.surf = breakers(track);
     this.skyways = new SkywayTraffic(track);
     this.ramp = plainMesh(this.road.ramp, shader({ vert: 'road', defines: routeDefines, doubleSided: true, onTop: true }), 21);
 
     this.world.matrixWorldAutoUpdate = this.cabin.matrixWorldAutoUpdate = false;
     this.world.add(
       plainMesh(this.road.geometry, shader({ vert: 'road', defines: routeDefines, doubleSided: true }), 20), this.ramp, this.backdrop.skyline, this.backdrop.sky,
-      ...this.scenery.meshes, ...this.vehicles.meshes, ...this.movers.meshes, ...this.hero.exterior,
-      this.decals.shadows, this.decals.pools, this.lights.pillars, this.lights.halos, this.spray.mesh, this.sparks.mesh, this.rain.mesh,
+      ...this.scenery.meshes, ...this.vehicles.meshes, ...this.movers.meshes, ...this.hero.exterior, ...this.hero.ghost,
+      this.decals.shadows, this.decals.pools, this.lights.pillars, this.lights.halos, this.spray.mesh, this.sparks.mesh, this.rain.mesh, this.surf,
     );
     this.cabin.add(...this.hero.interior, this.pipeline.windshield);
     this.world.add(this.cabin);
@@ -160,7 +161,6 @@ export class Stage {
   resize(cssWidth: number, cssHeight: number, density: number): void {
     const wanted = cssWidth * cssHeight * density * density, k = Math.min(1, Math.sqrt((this.level.pixels * 1e6) / wanted)) * density;
     const width = Math.max(2, Math.round(cssWidth * k)), height = Math.max(2, Math.round(cssHeight * k));
-    this.rain.setDensity(this.level.rain);
     this.pipeline.resize(width, height, this.level.samples);
     if (width === this.width && height === this.height) return;
     this.width = width;
@@ -181,6 +181,7 @@ export class Stage {
     hero.place(sim, dt);
     rig.update(sim, hero, dt, sweeping);
     hero.pose(sim, camera.position);
+    hero.trace(sim, camera.position);
 
     const moved = Math.abs(track.delta(this.windowS, pose.s));
     if (!(moved < WINDOW_STEP)) {
@@ -189,6 +190,10 @@ export class Stage {
       // The roof hides every lamp beyond the tunnel, and streaks on the road would show through it.
       this.lights.setWindow(pose.s - BACK, indoors(pose.s) ? Math.min(pose.s + MAX_RANGE, TUNNEL.to + 220) : pose.s + MAX_RANGE);
       this.ramp.visible = pose.s > FORK.from - 1900 && pose.s < FORK.to + 140;
+      const first = Math.max(0, Math.floor((pose.s - BACK - SURF.start) / SURF.step));
+      const last = Math.min((SURF.end - SURF.start) / SURF.step, Math.ceil((pose.s + 800 - SURF.start) / SURF.step));
+      this.surf.visible = last > first;
+      this.surf.geometry.setDrawRange(first * 6, Math.max(0, last - first) * 6);
       this.road.show(pose.s - 140, pose.s + 1900);
     }
 
@@ -196,8 +201,10 @@ export class Stage {
     let slot = this.lights.start;
     this.decals.begin();
     this.spray.begin();
-    slot = this.vehicles.update(sim, data, slot, this.decals, this.spray, this.level.reach, camera.position, sim.wrecked ? hero.body.position : camera.position);
-    slot = this.movers.update(pose.s, pose.v, camera.position, dt, data, slot);
+    const forward = rig.rigid && !sim.wrecked;
+    slot = this.vehicles.update(sim, data, slot, this.decals, this.spray, this.level.reach, camera.position,
+      sim.wrecked || rig.photo.active ? hero.body.position : camera.position, forward);
+    slot = this.movers.update(pose.s, pose.v, camera.position, dt, data, slot, forward);
     slot = this.skyways.write(pose.s, sim.time, camera.position, data, slot);
     if (!rig.rigid) slot = hero.writeLights(data, slot, sim);
     const { position: p, fwd, right } = hero.body;
@@ -211,10 +218,12 @@ export class Stage {
     this.sparks.step(dt, p.y + 0.02);
 
     const { soaked } = this.pipeline, inside = indoors(pose.s);
-    soaked.value += (1 - inside - soaked.value) * Math.min(1, dt * (inside ? 0.45 : 2.5));
+    if (this.storm.step(dt, 1 - inside)) this.onLightning();
+    const storm = this.storm.intensity;
+    this.rain.setDensity(this.level.rain * storm);
+    soaked.value += (storm * (1 - inside) - soaked.value) * Math.min(1, dt * (inside ? 0.45 : 2.5));
     this.rain.shelter(pose.s, camera.position);
-    setAtmosphere(track, pose.s);
-    if (this.lightning.step(dt, this.random, 1 - inside)) this.onLightning();
+    setAtmosphere(track, pose.s, storm);
     this.backdrop.update(camera, shared.uGlowDir.value, pose.s);
     this.velocity.copy(fwd).multiplyScalar(pose.v);
     shared.uTime.value = sim.time % 3600;

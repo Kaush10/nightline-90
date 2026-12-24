@@ -1,5 +1,6 @@
 import { type PerspectiveCamera, Vector3 } from 'three';
 import type { Sim } from '../sim/sim';
+import { indoors } from '../world/corridor';
 import { pavement } from '../world/fork';
 import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
 import type { Hero } from './hero';
@@ -35,6 +36,7 @@ export class CameraRig {
   mode: CameraMode = 'close';
   /** 0 on the title orbit, 1 in the player's hands. The Play button sweeps it across. */
   handover = 0;
+  readonly photo = { active: false, orbit: .55, radius: 7, height: 1.8 };
   readonly position = new Vector3();
   private readonly boom: Boom = { ...BOOMS.close };
   private readonly target = new Vector3();
@@ -54,7 +56,7 @@ export class CameraRig {
   constructor(private readonly track: Track, private readonly camera: PerspectiveCamera) {}
 
   get rigid(): boolean {
-    return this.handover === 1 && (this.mode === 'cockpit' || this.mode === 'hood');
+    return !this.photo.active && this.handover === 1 && (this.mode === 'cockpit' || this.mode === 'hood');
   }
 
   /** In the driver's seat, looking out through the glass. */
@@ -86,10 +88,22 @@ export class CameraRig {
     this.trauma = Math.max(0, this.trauma - dt * 1.5);
 
     let fov: number;
-    if (this.rigid && !sim.wrecked) fov = this.ride(sim, hero);
+    if (this.photo.active) {
+      const { orbit, radius, height } = this.photo, body = hero.body;
+      const { left, right } = pavement(pose.s, pose.d, sectionAt(pose.s, this.section), this.edges);
+      const lift = Math.min(height, indoors(pose.s) ? 4.6 : 12);
+      const across = Math.sin(orbit) * radius;
+      const lateral = Math.max(left + .4 - pose.d, Math.min(right - .4 - pose.d, across));
+      // On the shoulder, lift the lens above the barrier instead of pushing it into the car.
+      this.position.copy(body.position).addScaledVector(body.fwd, -Math.cos(orbit) * radius)
+        .addScaledVector(body.right, lateral).addScaledVector(body.up, Math.max(lift, Math.min(4, Math.abs(across - lateral))));
+      this.target.copy(body.position).addScaledVector(body.up, .8);
+      this.up.copy(body.up);
+      fov = this.aspectFov(43);
+    } else if (this.rigid && !sim.wrecked) fov = this.ride(sim, hero);
     else fov = this.follow(sim, dt);
 
-    const buzz = 0.0028 * Math.max(0, pace - 0.45) + this.trauma * this.trauma * 0.045 + (player.contact.side ? 0.006 : 0);
+    const buzz = this.photo.active ? 0 : 0.0028 * Math.max(0, pace - 0.45) + this.trauma * this.trauma * 0.045 + (player.contact.side ? 0.006 : 0);
     const t = sim.time;
     const jx = buzz * (Math.sin(t * 71.3) + Math.sin(t * 43.7 + 1.3)) * 0.5, jy = buzz * (Math.sin(t * 83.1 + 0.7) + Math.sin(t * 37.9)) * 0.5;
     const reach = this.position.distanceTo(this.target);

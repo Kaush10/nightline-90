@@ -4,6 +4,7 @@ import { LaneSchedule, laneCentre, laneAt, MAX_LANES } from '../world/lanes';
 import { makeSection, sectionAt, type Track } from '../world/track';
 import { FLEET, PLAYER_LENGTH, PLAYER_WIDTH } from './fleet';
 import { type Controls, Player } from './player';
+import { Recorder } from './replay';
 import { type ScoreEvent, Scoring } from './scoring';
 import { Oncoming, Traffic } from './traffic';
 
@@ -39,6 +40,7 @@ export class Sim {
   readonly player: Player;
   readonly traffic: Traffic;
   readonly oncoming: Oncoming;
+  readonly recording = new Recorder();
   readonly scoring = new Scoring();
   readonly events: SimEvent[] = [];
   readonly pose: Pose = { s: 0, d: 0, psi: 0, pitch: 0, roll: 0, heave: 0, v: 0, steer: 0 };
@@ -64,6 +66,7 @@ export class Sim {
   reset(s: number, lane: number, v: number): void {
     this.player.reset(s, laneCentre(lane), v);
     this.scoring.reset();
+    this.recording.start(this.player);
     this.events.length = 0;
     this.hitBarrels.clear();
     this.wrecked = false;
@@ -79,6 +82,7 @@ export class Sim {
   /** Start scoring from zero without touching the car or the traffic, for the title-to-drive handover. */
   beginRun(): void {
     this.scoring.reset();
+    this.recording.start(this.player);
     this.player.damage = 0;
     this.player.boost = 1;
   }
@@ -128,6 +132,7 @@ export class Sim {
     const tucked = this.meetTraffic();
     this.meetHazards();
     scoring.step(STEP, player.v, tucked);
+    this.recording.step(player);
     for (const e of scoring.events) {
       player.boost = Math.min(1, player.boost + CHARGE[e.kind]);
       this.events.push(e);
@@ -307,7 +312,9 @@ export function autopilot(sim: Sim, speed: number, out: Controls): Controls {
     bestPace = Math.min(bestPace, traffic.v[i]! + Math.max(-8, rel - (traffic.length[i]! + PLAYER_LENGTH) / 2 - 8) * 0.5);
   }
   const drift = Math.max(-4, Math.min(4, (laneCentre(best) - player.d) * 1.3));
-  out.steer = Math.max(-1, Math.min(1, (drift - player.lateral) * 0.35));
+  // A slower tyre response needs less steering gain to settle after changing lanes.
+  const gain = player.tune.bite < 7 ? .26 : .35;
+  out.steer = Math.max(-1, Math.min(1, (drift - player.lateral) * gain));
   const goal = Math.max(0, Math.min(speed, bestPace));
   out.throttle = player.v < goal ? Math.min(1, (goal - player.v) * 0.5) : 0;
   out.brake = player.v > goal + 1 ? Math.min(1, (player.v - goal) * 0.16) : 0;

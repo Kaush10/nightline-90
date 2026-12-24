@@ -13,6 +13,7 @@ export type Rgb = readonly [number, number, number];
 /** How each kind of lamp shows up as a glow and in the wet road. */
 export interface LightLook { readonly color: Rgb; readonly halo: number; readonly cone?: boolean; readonly width: number }
 export const LIGHT_LOOKS: Readonly<Record<string, LightLook>> = {
+  flare: { color: [26, 4.8, .55], halo: 23, width: 0 },
   sodium: { color: [13, 6.6, 2.0], halo: 6.4, cone: true, width: 0.75 },
   led: { color: [9, 7.6, 5.6], halo: 5.4, cone: true, width: 0.6 },
   halogen: { color: [14, 12.6, 10], halo: 6.2, cone: true, width: 1 },
@@ -55,10 +56,10 @@ export class LightField {
   constructor(private readonly ribbon: Ribbon, window: number) {
     this.buffer = new InstanceStream(new Float32Array((ribbon.capacity(window) + MOVING) * LIGHT_STRIDE), LIGHT_STRIDE);
     const quad = [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0];
-    const strip: number[] = [], stripIndex: number[] = [], segments = 10;
-    for (let i = 0; i <= segments; i++) strip.push(-1, (i / segments) ** 1.6, 0, 1, (i / segments) ** 1.6, 0);
-    for (let i = 0; i < segments; i++) stripIndex.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
-    this.geometries = [this.build(quad, [0, 1, 2, 0, 2, 3]), this.build(strip, stripIndex)];
+    // The footprint is a trapezoid. Perspective interpolation supplies the distance along it.
+    const strip = [-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0];
+    const indices = [0, 1, 2, 0, 2, 3];
+    this.geometries = [this.build(quad, indices), this.build(strip, indices)];
     this.halos = plainMesh(this.geometries[0]!, shader({ vert: 'lights', blend: 'add', depthWrite: false }), 60);
     this.pillars = plainMesh(this.geometries[1]!, shader({ vert: 'lights', blend: 'wet', depthTest: false, defines: { PILLAR: 1 }, doubleSided: true }), 40);
   }

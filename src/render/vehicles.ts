@@ -83,7 +83,7 @@ export class Vehicles {
    * Write every visible vehicle for this frame. Returns the next free light slot.
    * Vehicles standing between `eye` and `subject` are left out, so nothing ever swallows the camera.
    */
-  update(sim: Sim, lights: Float32Array, slot: number, decals: Decals, spray: Spray, reach: number, eye: Vector3, subject: Vector3): number {
+  update(sim: Sim, lights: Float32Array, slot: number, decals: Decals, spray: Spray, reach: number, eye: Vector3, subject: Vector3, forward: boolean): number {
     this.eye = eye;
     this.subject = subject;
     const { track } = this, { traffic, oncoming, pose, alpha } = sim;
@@ -91,7 +91,7 @@ export class Vehicles {
     for (let i = 0; i < traffic.count; i++) {
       const s = track.wrap(traffic.prevS[i]! + track.delta(traffic.prevS[i]!, traffic.s[i]!) * alpha);
       const rel = track.delta(pose.s, s);
-      if (rel > reach || rel < -110) continue;
+      if (rel > reach || rel < (forward ? -18 : -110)) continue;
       const d = traffic.prevD[i]! + (traffic.d[i]! - traffic.prevD[i]!) * alpha;
       const drift = (traffic.d[i]! - traffic.prevD[i]!) * 120 / Math.max(traffic.v[i]!, 6);
       const brake = traffic.accel[i]! < -1.1 ? 1 : 0;
@@ -101,7 +101,7 @@ export class Vehicles {
     for (let i = 0; i < MAX_ONCOMING; i++) {
       const s = track.wrap(oncoming.prevS[i]! + track.delta(oncoming.prevS[i]!, oncoming.s[i]!) * alpha);
       const rel = track.delta(pose.s, s);
-      if (rel > reach || rel < -60) continue;
+      if (rel > reach || rel < (forward ? -18 : -60)) continue;
       slot = this.write(lights, slot, decals, spray, s, oncoming.d[i]!, rel, 0, -1, oncoming.kind[i]!, oncoming.seed[i]!, 0, 0, oncoming.v[i]!, sim.time);
     }
     for (const list of this.batches) {

@@ -14,10 +14,11 @@ void main() {
   float t = clamp(vAlong, .001, .999);
   float eyeRun = t * D, lampRun = (1. - t) * D;
   /* How far the water has to tilt to send this light to the eye, against a rippled film. */
-  // Half-angle sine agrees with tilt over the narrow specular lobe.
+  // Approximate the half-angle sine over the narrow specular lobe.
   float rise = h * eyeRun - camH * lampRun, run = eyeRun * lampRun + camH * h;
   float tilt = .5 * rise * inversesqrt(run * run + .66 * rise * rise);
-  vec2 n = texture(uNoise, vec2(vWorld.x + vWorld.z, vWorld.x - vWorld.z) * .055 + uTime * vec2(.021, -.017)).rg;
+  vec2 uv = vec2(vWorld.x + vWorld.z, vWorld.x - vWorld.z) * .055 + uTime * vec2(.021, -.017);
+  vec2 n = textureLod(uNoise, uv, min(5., eyeRun * .026)).rg;
   float rough = .052 + .030 * n.g;
   float lobe = 1. / (1. + sq(tilt / rough));
   lobe *= lobe;

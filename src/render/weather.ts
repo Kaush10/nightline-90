@@ -1,9 +1,9 @@
 import {
-  BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry, InterleavedBufferAttribute, type Mesh, Vector3, Vector4,
+  BufferAttribute, BufferGeometry, InstancedBufferAttribute, InstancedBufferGeometry, InterleavedBufferAttribute, type Mesh, Vector3, Vector4,
 } from 'three';
 import { rng } from '../sim/rng';
-import { TUNNEL } from '../world/corridor';
-import { makeFrame, type Track } from '../world/track';
+import { LANE, TUNNEL } from '../world/corridor';
+import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
 import { plainMesh, shader } from './shaders';
 import { InstanceStream } from './stream';
 
@@ -192,4 +192,26 @@ export class Sparks {
     this.live = hot;
     upload(this.quads.geometry, this.quads.buffer, hot ? MAX_SPARKS : 0);
   }
+}
+
+export const SURF = { start: 23000, end: 30400, step: 2 } as const;
+
+/** Spray breaks over the seawall. The lower edge follows the bank and the upper edge blows inland. */
+export function breakers(track: Track): Mesh {
+  const f = makeFrame(), section = makeSection(), geometry = new BufferGeometry();
+  const points = [], uv = [], indices = [];
+  for (let s: number = SURF.start; s <= SURF.end; s += SURF.step) {
+    track.sample(s, f);
+    const c = sectionAt(s, section), edge = c.lanes * LANE + c.shoulderR, i = points.length / 3;
+    for (const t of [0, 1]) {
+      const d = edge + 2.4 - t * 1.5;
+      points.push(f.px + f.rx * d, f.py + f.ry * d - .3, f.pz + f.rz * d);
+      uv.push(s - SURF.start, t);
+    }
+    if (i) indices.push(i - 2, i - 1, i, i, i - 1, i + 1);
+  }
+  geometry.setAttribute('position', new BufferAttribute(new Float32Array(points), 3));
+  geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
+  geometry.setIndex(indices);
+  return plainMesh(geometry, shader({ vert: 'breakers', blend: 'over', doubleSided: true }), 65);
 }

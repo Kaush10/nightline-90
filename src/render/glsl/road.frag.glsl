@@ -1,5 +1,6 @@
 #include common
 
+uniform vec3 uLampColor;
 uniform vec3 uHeadPos;
 uniform vec3 uHeadDir;
 uniform vec3 uHeadRight;
@@ -75,6 +76,18 @@ void main() {
   vec3 toCam = uCam - vWorld;
   float dist = length(toCam);
   vec3 V = toCam / dist;
+  if (vShape.x + vShape.y > 1.5) {
+    vec2 waves = vec2(s, x) * vec2(.024, .081);
+    float swell = texture(uNoise, waves + vec2(.024, .15) * uTime).r;
+    float chop = texture(uNoise, waves * 2.6 - vec2(.056, .21) * uTime).g;
+    float foam = smoothstep(.65, .83, swell * .63 + chop * .37 + .13 * vWorld.y + .2);
+    vec3 water = uFogLow * (.07 + .26 * swell + .09 * chop);
+    water += vec3(.36, .53, .62) * foam * (.3 + .7 * uStorm);
+    water += uLampColor * pow(chop, 7.) * (.25 + .75 * sq(sin(s * .034)));
+    float mist = max(fogAmount(dist), smoothstep(120., 324., x));
+    outColor = vec4(mix(water * (1. + uFlash * 4.), skyColor(-V), mist), 0.);
+    return;
+  }
   vec3 N = normalize(vNormal);
   vec2 q = vec2(s, x + vShape.z * 91.);
 
@@ -179,7 +192,7 @@ void main() {
   /* Sky mirrored in the film, stronger towards grazing angles. */
   float facing = clamp(dot(N, V), .02, 1.);
   float ring = 0.;
-  if (paved && dist < 26.) ring = ripples(q, uTime * 1.3) * (1. - dist / 26.) * (.10 + .90 * water) * step(roof, .5);
+  if (paved && dist < 26.) ring = uStorm * ripples(q, uTime * 1.3) * (1. - dist / 26.) * (.10 + .90 * water) * step(roof, .5);
   float fresnel = .025 + .975 * pow(1. - facing, 5.);
   vec3 R = reflect(-V, normalize(N + vec3(ring * .10, 0., ring * .08) + (vec3(fine.g, .5, fine.b) - .5) * .05 * detail));
   R.y = abs(R.y);
@@ -198,7 +211,7 @@ void main() {
     vec2 g = q * vec2(3.1, 5.);
     float drop = step(.985, hash(floor(g) + floor(uTime * 14.) * 1.7));
     vec2 f = fract(g) - .5;
-    color += drop * exp(-dot(f, f) * 26.) * (head * .9 + dot(vLight, vec3(.12))) * (1. - dist / 60.) * vec3(.75, .8, .9);
+    color += uStorm * drop * exp(-dot(f, f) * 26.) * (head * .9 + dot(vLight, vec3(.12))) * (1. - dist / 60.) * vec3(.75, .8, .9);
   }
 
   float fog = fogAmount(dist);

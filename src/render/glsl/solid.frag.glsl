@@ -314,6 +314,7 @@ void main() {
     case FX_BRAKE: glow = vEmit.rgb * (vState.x + .035); break;
     case FX_TURN_L: glow = vEmit.rgb * vState.y * step(.5, fract(uTime * 1.55 + vTint.w)); break;
     case FX_TURN_R: glow = vEmit.rgb * vState.z * step(.5, fract(uTime * 1.55 + vTint.w)); break;
+    case FX_FLARE: glow = vEmit.rgb * (.8 + .28 * sin(uTime * 19. + seed * 50. + vLocal.y)); break;
     case FX_ON: glow = vEmit.rgb; break;
     case FX_BEACON: glow = vEmit.rgb * (.25 + 1.2 * pow(.5 + .5 * sin(uTime * 2.1 + seed * 6.28), 4.)); break;
     case FX_STROBE: glow = vEmit.rgb * step(.92, fract(uTime * 1.9 - vTint.x * .125)); break;

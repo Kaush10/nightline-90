@@ -13,6 +13,7 @@ export type Screen = (typeof SCREENS)[number];
 
 export interface MenuActions {
   play(): void;
+  raceBest(): void;
   resume(): void;
   restart(): void;
   title(startS: number): void;
@@ -25,6 +26,8 @@ export interface Outcome {
   readonly best: BestRun | null;
   readonly record: boolean;
   readonly looped: boolean;
+  readonly seconds: number;
+  readonly misses: number;
 }
 
 const element = <T extends HTMLElement>(selector: string): T => document.querySelector<T>(selector)!;
@@ -41,6 +44,7 @@ export class Menu {
   private startS = 0;
 
   constructor(private readonly saved: Saved, private readonly actions: MenuActions) {
+    element('#race').addEventListener('click', () => actions.raceBest());
     element('#play').addEventListener('click', () => actions.play());
     element('#resume').addEventListener('click', () => actions.resume());
     for (const node of document.querySelectorAll('[data-restart]')) node.addEventListener('click', () => actions.restart());
@@ -106,13 +110,16 @@ export class Menu {
     this.toastTimer = setTimeout(() => this.toastNode.classList.remove('on'), 1100);
   }
 
-  results({ run, best, record, looped }: Outcome): void {
+  results({ run, best, record, looped, seconds, misses }: Outcome): void {
     element('#result-head').textContent = looped ? 'You made it a full loop' : 'End of the line';
     element('#result-score output').textContent = run.score.toLocaleString('en-US');
     element('#result-score span').textContent = record ? 'New best' : best ? `Best ${best.score.toLocaleString('en-US')}` : '';
     element('#result-chain').textContent = `${run.combo} ${run.combo === 1 ? 'pass' : 'passes'}`;
     element('#result-speed').textContent = this.speed(run.topMph);
     element('#result-distance').textContent = this.saved.metric ? `${(run.miles * KM_PER_MILE).toFixed(1)} km` : `${run.miles.toFixed(1)} mi`;
+    element('#result-time').textContent = `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+    element('#result-mean').textContent = this.speed(seconds ? Math.round(run.miles * 3600 / seconds) : 0);
+    element('#result-misses').textContent = String(misses);
     this.show('results');
   }
 
@@ -128,6 +135,7 @@ export class Menu {
 
   private showBest(): void {
     const { best } = this.saved;
+    element('#race').hidden = !best?.replay;
     element('#title-best').textContent = best ? `Best run ${best.score.toLocaleString('en-US')}, ${best.combo} in a chain, ${this.speed(best.topMph)}` : '';
   }
 

@@ -4,9 +4,10 @@ import { CAMERA_MODES, CAMERA_NAMES, type CameraMode } from './render/cameraRig'
 import type { Stage } from './render/stage';
 import { type Controls, makeControls, MPH } from './sim/player';
 import { autopilot, type Sim } from './sim/sim';
-import { indoors } from './world/corridor';
+import { indoors, LANE } from './world/corridor';
 import type { Hud } from './ui/hud';
 import type { Action, Input } from './ui/input';
+import { bindPhoto, savePhoto } from './ui/photo';
 import type { Menu, Outcome } from './ui/menu';
 import { type BestRun, type Saved, store } from './ui/settings';
 
@@ -45,6 +46,7 @@ export class Game {
   ) {
     stage.rig.mode = saved.camera;
     stage.onLightning = () => mixer.thunder();
+    bindPhoto(stage, () => this.act('photo'), () => this.act('confirm'));
     this.title(0);
   }
 
@@ -52,6 +54,7 @@ export class Game {
   title(startS: number): void {
     this.keep();
     this.startS = startS;
+    this.stage.hero.replay = undefined;
     this.phase = 'title';
     this.paused = false;
     this.place(startS, CRUISE);
@@ -72,14 +75,27 @@ export class Game {
     this.menu.show(null);
   }
 
+  raceBest(): void {
+    const replay = this.saved.best?.replay;
+    if (!replay || this.phase !== 'title') return;
+    this.stage.hero.replay = replay;
+    this.launch();
+  }
+
   restart(): void {
     if (this.phase === 'title') return;
     this.keep();
+    this.launch();
+  }
+
+  private launch(): void {
     this.paused = false;
     this.phase = 'drive';
     this.handing = 0;
     this.stage.rig.handover = 1;
-    this.place(this.startS, START_SPEED);
+    const { replay } = this.stage.hero;
+    if (replay) this.place(this.sim.track.wrap(replay.path[0]! / 100), replay.speed, replay.path[1]! / (100 * LANE) - .5);
+    else this.place(this.startS, START_SPEED);
     this.input.release();
     this.hud.reset();
     this.hud.show(true);
@@ -94,6 +110,11 @@ export class Game {
 
   setPaused(paused: boolean): void {
     if (this.phase === 'title' || (this.phase === 'wrecked' && paused)) return;
+    if (this.stage.rig.photo.active) {
+      if (paused) return;
+      this.stage.rig.photo.active = false;
+      document.body.classList.remove('photograph', 'clean');
+    }
     this.paused = paused;
     this.input.release();
     this.menu.show(paused ? 'pause' : null);
@@ -107,11 +128,26 @@ export class Game {
   }
 
   act(action: Action): void {
+    if (this.stage.rig.photo.active) {
+      if (action === 'photo' || action === 'pause') this.setPaused(false);
+      if (action === 'confirm') savePhoto(this.stage);
+      if (action === 'flash') document.body.classList.toggle('clean');
+      return;
+    }
     if (this.menu.inSettings) {
       if (action === 'pause') this.menu.closeSettings();
       return;
     }
     switch (action) {
+      case 'photo':
+        if (this.phase !== 'drive' || this.paused) return;
+        this.paused = true;
+        this.input.release();
+        void this.mixer.suspend();
+        this.stage.rig.photo.active = true;
+        this.stage.pipeline.rush.value = 0;
+        document.body.classList.add('photograph');
+        return;
       case 'camera': {
         if (this.phase !== 'drive') return;
         const next = CAMERA_MODES[(CAMERA_MODES.indexOf(this.stage.rig.mode) + 1) % CAMERA_MODES.length]!;
@@ -139,6 +175,7 @@ export class Game {
     const begun = performance.now(), { sim, stage } = this;
     this.input.poll();
     if (this.paused) {
+      if (stage.rig.photo.active) stage.update(0, false);
       stage.render();
       this.cpu = performance.now() - begun;
       return;
@@ -164,9 +201,9 @@ export class Game {
     this.cpu = performance.now() - begun;
   }
 
-  private place(s: number, v: number): void {
+  private place(s: number, v: number, lane = START_LANE): void {
     const { sim, stage } = this;
-    sim.reset(s, START_LANE, v);
+    sim.reset(s, lane, v);
     stage.knock(null);
     stage.rig.cut(sim);
     stage.pipeline.fade.value = 0.25;
@@ -253,10 +290,10 @@ export class Game {
     const run: BestRun = { score: Math.round(scoring.score), combo: scoring.bestCombo, topMph: Math.round(scoring.topSpeed * MPH), miles: scoring.distance / MILE };
     const best = saved.best, record = run.score > (best?.score ?? 0);
     if (record) {
-      saved.best = run;
+      saved.best = { ...run, replay: this.sim.recording.save(saved.car) };
       store(saved);
     }
-    return { run, best, record, looped: scoring.distance >= this.sim.track.length };
+    return { run, best, record, seconds: this.sim.recording.ticks / 120, misses: scoring.nearMisses, looped: scoring.distance >= this.sim.track.length };
   }
 
   /** Point the microphones: where trains and jets are relative to the camera, and what is overhead. */
@@ -269,7 +306,7 @@ export class Game {
     mix.boosting = player.boosting;
     mix.scraping = player.contact.side !== 0 && pose.v > 4;
     mix.cabin = rig.seated ? 1 : 0;
-    mix.open = stage.shelter(pose.s);
+    mix.open = stage.shelter(pose.s) * stage.storm.intensity;
     mix.tunnel = indoors(pose.s);
     mix.presence = this.phase === 'drive' ? 1 : 0.35;
     this.train.distance = movers.train.distance;

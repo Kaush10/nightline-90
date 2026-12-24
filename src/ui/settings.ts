@@ -1,3 +1,4 @@
+import { CAPACITY, type Replay } from '../sim/replay';
 import type { CameraMode } from '../render/cameraRig';
 import { CAMERA_MODES } from '../render/cameraRig';
 import { type CarId, CARS } from '../sim/cars';
@@ -5,7 +6,7 @@ import { ACCENTS, PAINTS, type Accent, type Paint } from '../render/stage';
 
 const KEY = 'nightline90';
 
-export interface BestRun { readonly score: number; readonly combo: number; readonly topMph: number; readonly miles: number }
+export interface BestRun { readonly score: number; readonly combo: number; readonly topMph: number; readonly miles: number; readonly replay?: Replay }
 
 /** Everything the browser remembers between visits. */
 export interface Saved {
@@ -27,10 +28,23 @@ const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === 'obj
 const isKey = <T extends object>(table: T, x: unknown): x is keyof T => typeof x === 'string' && Object.hasOwn(table, x);
 const isShare = (x: unknown): x is number => typeof x === 'number' && x >= 0 && x <= 1;
 
+function parseReplay(x: unknown): Replay | undefined {
+  if (!isRecord(x)) return;
+  const car = CARS.find((c) => c.id === x.car), { path, speed } = x;
+  if (!car || typeof speed !== 'number' || speed < 0 || speed > 120 || !Array.isArray(path)
+    || path.length < 6 || path.length > CAPACITY || path.length % 3) return;
+  for (let i = 0; i < path.length; i += 3) {
+    if (!Number.isInteger(path[i]) || path[i] < 0 || path[i] > 4100000 ||
+        !Number.isInteger(path[i + 1]) || path[i + 1] < -300 || path[i + 1] > 2600 ||
+        !Number.isInteger(path[i + 2]) || Math.abs(path[i + 2]) > 3200) return;
+  }
+  return { car: car.id, speed, path };
+}
+
 function parseBest(x: unknown): BestRun | null {
   if (!isRecord(x)) return null;
   const { score, combo, topMph, miles } = x;
-  return typeof score === 'number' && typeof combo === 'number' && typeof topMph === 'number' && typeof miles === 'number' ? { score, combo, topMph, miles } : null;
+  return typeof score === 'number' && typeof combo === 'number' && typeof topMph === 'number' && typeof miles === 'number' ? { score, combo, topMph, miles, replay: parseReplay(x.replay) } : null;
 }
 
 /** Read stored settings. Storage can be blocked, stale or edited by hand, so each field falls back on its own. */

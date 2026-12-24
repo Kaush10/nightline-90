@@ -1,12 +1,13 @@
 # Nightline 90
 
-A night drive on I-90 into Chicago, in the rain, at speeds you should not try. Runs in the browser at
-120 frames per second on a gaming desktop.
+A night drive on I-90 into Chicago. Weave through traffic on a continuous 40 km loop.
+Pass close, chain the passes, and do not hit anything.
 
-Weave through traffic on a 25.5 km loop. The Jane Addams Tollway runs past Schaumburg, the road curves by O'Hare
-under landing jets, and the Kennedy drops into its trench with trains in the median. Then the Jane Byrne stacks
-its flyovers overhead and splits the road, the Loop closes in on both sides, and Lower Wacker takes you under it
-all. Pass close, chain the passes, and do not hit anything.
+Start on the Jane Addams Tollway, pass under landing jets at O’Hare and race the trains in the
+Kennedy median. Pick a route through the Jane Byrne Interchange, thread the towers of the Loop
+and dive into Lower Wacker. Follow Lake Shore Drive through the Oak Street S-curve, climb the
+Calumet Skyway above the shipping channel and return to Schaumburg. The storm cycles through
+mist, downpour and a brief lightning squall.
 
 **Play:** https://kaushrajesh.com/nightline-90/
 
@@ -31,7 +32,15 @@ Pick one on the title screen while it drives. The swap is live, and Drive carrie
 | Flash slower cars aside | H | X | Flash |
 | Camera | C | Y | Camera |
 | Restart | R | View | In the pause menu |
-| Pause | Esc or P | Menu | Pause |
+| Pause | Esc | Menu | Pause |
+| Photo Mode | P | | |
+
+In Photo Mode, drag to orbit and scroll to zoom. H hides the controls. Enter saves a PNG at the
+current rendering resolution. P or Esc returns to the drive.
+
+The results show elapsed time, average and top speed, distance, near misses and longest chain.
+Choose **Race best** to drive against the ghost of your highest score from its starting point.
+The browser saves up to the first hour of that drive. The score and distance keep counting after that.
 
 Scoring rewards clearance and speed. A near miss is under 1.5 m, a close call under 0.95 m and a razor under
 0.5 m. Passing between two vehicles is a needle. Tucking in behind one is a slipstream. Every three links in a
@@ -72,10 +81,10 @@ executable) and `npm run audio` with a sound generation key.
 | `src/ui` | Driving display, menus, keyboard, gamepad and touch input, saved settings |
 | `assets` | Blender scripts for every model, and the shared material table |
 
-To add a district, put its legs before `RETURN` in `src/world/corridor.ts` and reshape `RETURN` so the loop
-closes. Add its elevation, cross-section and closures there, its scenery and signs in `src/world/layout.ts` or
-`src/world/downtown.ts`, and its weather in `src/render/atmosphere.ts`. Traffic, collision and streaming follow
-from the tables.
+The legs, elevations and lane widths in `src/world/corridor.ts` define the closed route.
+Scenery and signs follow the road in `src/world/layout.ts`, `src/world/downtown.ts` and
+`src/world/shore.ts`. The lakeside bridges, trusses, pylons and port structures are built in
+`src/render/shoreKit.ts`. Lighting and weather live in `src/render/atmosphere.ts`.
 
 Downtown and the three newest traffic vehicles are built in code, in `src/render/cityKit.ts` and
 `src/render/fleetKit.ts`. A model of the same name in one of the `.glb` kits replaces the built one. The second and

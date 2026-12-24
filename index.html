@@ -48,6 +48,12 @@
 </div>
 <p id="toast" role="status"></p>
 
+<div id="photo" aria-label="Photo mode">
+  <span>Drag to orbit · Scroll to zoom · H to hide</span>
+  <button id="photo-save" type="button">Save PNG</button>
+  <button id="photo-exit" type="button">Resume</button>
+</div>
+
 <main id="menu">
   <section id="loading" class="screen on">
     <p class="load"><span>Loading the road</span><i></i></p>
@@ -67,6 +73,7 @@
     <p class="line" id="car-line"></p>
     <div class="row">
       <button id="play" class="go" type="button">Drive</button>
+      <button id="race" class="quiet" type="button" hidden>Race best</button>
       <button class="quiet" type="button" data-open="settings">Settings</button>
     </div>
     <fieldset class="picks" id="route"><legend>Start at</legend></fieldset>
@@ -78,6 +85,7 @@
       <div><dt>Steady</dt><dd><kbd>Space</kbd></dd></div>
       <div><dt>Flash lights</dt><dd><kbd>H</kbd></dd></div>
       <div><dt>Camera</dt><dd><kbd>C</kbd></dd></div>
+      <div><dt>Photo mode</dt><dd><kbd>P</kbd></dd></div>
       <div><dt>Restart</dt><dd><kbd>R</kbd></dd></div>
     </dl>
   </section>
@@ -96,6 +104,9 @@
     <dl class="stats">
       <div><dt>Best chain</dt><dd id="result-chain"></dd></div>
       <div><dt>Top speed</dt><dd id="result-speed"></dd></div>
+      <div><dt>Near misses</dt><dd id="result-misses"></dd></div>
+      <div><dt>Driving time</dt><dd id="result-time"></dd></div>
+      <div><dt>Average speed</dt><dd id="result-mean"></dd></div>
       <div><dt>Distance</dt><dd id="result-distance"></dd></div>
     </dl>
     <div class="row">

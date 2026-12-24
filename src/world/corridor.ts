@@ -25,9 +25,10 @@ const LOOP = [leg(480), leg(720, 64), leg(600), leg(460, 44), leg(460)];
 const WACKER = [
   leg(260), leg(560, 74), leg(50), leg(400, -44), leg(60), leg(520, 82), leg(50), leg(400, -40), leg(60), leg(430, 56),
 ];
-/** The way home. New districts go before it, and it changes so that the loop still turns 360 degrees and closes. */
-const RETURN = [leg(1222), leg(640, -80), leg(1513)];
-export const LEGS: readonly Leg[] = [...ADDAMS, ...OHARE, ...KENNEDY, ...BYRNE, ...LOOP, ...WACKER, ...RETURN];
+// Oak Street reverses through two 52 degree bends. The long tangent carries the main bridge span.
+const LAKE = [leg(300), leg(785, -98), leg(580, -72), leg(920), leg(490, 52), leg(130), leg(490, -52), leg(2068), leg(1140, 90), leg(1558)];
+const SKYWAY = [leg(1080, 90), leg(3409), leg(1300, 90), leg(1720), leg(1710, -180), leg(270)];
+export const LEGS: readonly Leg[] = [...ADDAMS, ...OHARE, ...KENNEDY, ...BYRNE, ...LOOP, ...WACKER, ...LAKE, ...SKYWAY];
 
 const total = (legs: readonly Leg[]) => legs.reduce((sum, l) => sum + l.len, 0);
 const OHARE_START = total(ADDAMS);
@@ -35,10 +36,10 @@ const KENNEDY_START = OHARE_START + total(OHARE);
 const BYRNE_START = KENNEDY_START + total(KENNEDY);
 const LOOP_START = BYRNE_START + total(BYRNE);
 const WACKER_START = LOOP_START + total(LOOP);
-/** Where the road comes back up into the storm and heads for the start of the loop. */
-export const HOME_START = WACKER_START + total(WACKER) + 220;
+/** The last 220 metres of the approach are still under the city. */
+export const LAKE_START = WACKER_START + total(WACKER) + 220;
 
-export type DistrictId = 'addams' | 'ohare' | 'kennedy' | 'byrne' | 'loop' | 'wacker';
+export type DistrictId = 'addams' | 'ohare' | 'kennedy' | 'byrne' | 'loop' | 'wacker' | 'lake' | 'skyway';
 export interface District {
   readonly id: DistrictId;
   readonly name: string;
@@ -52,11 +53,12 @@ export const DISTRICTS: readonly District[] = [
   { id: 'byrne', name: 'Jane Byrne Interchange', detail: 'I-90/94 and I-290', start: BYRNE_START },
   { id: 'loop', name: 'The Loop', detail: 'Downtown Chicago', start: LOOP_START },
   { id: 'wacker', name: 'Lower Wacker Drive', detail: 'Clearance 13 ft 6 in', start: WACKER_START },
+  { id: 'lake', name: 'Lake Shore Drive', detail: 'DuSable • Stormfront Causeway', start: LAKE_START },
+  { id: 'skyway', name: 'Calumet Skyway', detail: 'I-90 • Industrial Horizon', start: LAKE_START - 220 + total(LAKE) },
 ];
 
 export function districtAt(s: number): District {
   let found = DISTRICTS[0]!;
-  if (s >= HOME_START) return found;
   for (const district of DISTRICTS) if (s >= district.start) found = district;
   return found;
 }
@@ -66,7 +68,9 @@ export const ELEVATION: readonly (readonly [number, number])[] = [
   [0, 0], [900, 0.5], [1550, 6.5], [2300, -1.5], [3150, 5], [3900, 0], [4500, 1],
   [5300, 9], [6150, 2], [7000, 3], [7600, 12], [8500, 3], [9500, 0],
   [10100, -3], [11000, -6], [12400, -5], [13400, -3], [14300, 8], [15100, 19], [15900, 24], [16700, 13],
-  [17500, 8], [18400, 10], [19150, 8], [20150, -12], [21200, -9], [22000, -12], [22900, 2], [23600, 10], [24400, 3], [25000, 5],
+  [17500, 8], [18400, 10], [19150, 8], [20150, -12], [21200, -9], [22000, -12], [22900, 2], [23600, 4],
+  [24400, 2], [25600, 3], [26700, 1], [27900, 4], [29200, 2], [30100, 3], [30900, 8],
+  [31900, 28], [33100, 58], [34100, 61], [35000, 49], [36300, 15], [37300, 4], [38200, 9], [39500, 0],
 ];
 
 /** Cross-section of the corridor. Each key ramps from the previous values over `over` metres. */
@@ -111,7 +115,10 @@ export const SECTIONS: readonly SectionKey[] = [
   { at: 19260, over: 260, lanes: 4, shoulderL: 1.5, shoulderR: 1.8, median: 3.6, oncoming: 3, trench: 1, raised: 0 },
   { at: 22480, over: 260, lanes: 4, shoulderL: 2.6, shoulderR: 3.2, median: 3, oncoming: 3, trench: 0, raised: 0 },
   { at: 22860, over: 260, lanes: 4, shoulderL: 2.6, shoulderR: 3.2, median: 3, oncoming: 3, trench: 0, raised: 1 },
-  { at: 25000, over: 260, ...D1, lanes: 4, median: 3, oncoming: 4 },
+  { at: 24500, over: 260, ...D1, lanes: 4, median: 3, oncoming: 4, raised: 1 },
+  { at: 30400, over: 280, ...D1, lanes: 4, oncoming: 4, raised: 1 },
+  { at: 36600, over: 400, ...D1, lanes: 4, oncoming: 4 },
+  { at: 38500, over: 320, ...D1 },
 ];
 
 /** Lower Wacker: the stretch under the city, and where its lights turn from sodium to emerald. */

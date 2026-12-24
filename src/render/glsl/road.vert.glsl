@@ -17,10 +17,14 @@ out vec4 vSide;
 
 void main() {
   vWorld = position;
+  if (aShape.x + aShape.y > 1.5) {
+    float crest = sin(aRoad.x * .36 + aRoad.y * .63 + uTime * 2.1);
+    vWorld.y += uStorm * (.75 * crest + .48 * sin(aRoad.x * .54 - aRoad.y * .25 + uTime * 2.6));
+  }
   vNormal = normal;
   vLight = aLight;
   vRoad = aRoad;
   vShape = aShape;
   vSide = aSide;
-  gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * (position - uCam), 1.);
+  gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * (vWorld - uCam), 1.);
 }

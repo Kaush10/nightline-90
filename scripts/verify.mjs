@@ -3,7 +3,7 @@
  * Usage: node scripts/verify.mjs [captures folder]
  * Fails when a budget is missed, a step does not happen, or the page reports any problem.
  */
-import { mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { readFileSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { join } from 'node:path';
 import { build, preview } from 'vite';
@@ -15,6 +15,7 @@ const BUDGET = { frameMs: 8.33, fps: 120, cpuMs: 3.5, calls: 120, distMb: 80 };
 const DISTRICTS = [
   ['Jane Addams', 1900, 'close'], ["O'Hare", 7000, 'cockpit'], ['Kennedy', 11000, 'far'],
   ['Jane Byrne', 14700, 'hood'], ['The Loop', 17300, 'cockpit'], ['Lower Wacker', 20400, 'close'],
+  ['Lake Shore Drive', 24600, 'far'], ['Calumet Skyway', 32700, 'close'],
 ];
 const MODES = ['close', 'cockpit', 'far', 'hood'];
 
@@ -44,6 +45,15 @@ function cpuLoad() {
   };
 }
 
+/** Install after the initial warm-up. Count shader compilation even when a program never links. */
+function watchShaders() {
+  const gl = qa.stage.renderer.getContext();
+  const compile = gl.compileShader.bind(gl), link = gl.linkProgram.bind(gl);
+  window.compiles = window.links = 0;
+  gl.compileShader = (shader) => (window.compiles++, compile(shader));
+  gl.linkProgram = (program) => (window.links++, link(program));
+}
+
 /**
  * Uncapped timings at each resolution, driving fast through every part of the loop with the camera changing.
  * Frame time is the gap between frames with no refresh limit, so it is whichever of JavaScript, driver or GPU is slowest.
@@ -63,9 +73,7 @@ async function measure(url, sizes) {
     game.saved.quality = stage.manual = 0;
     dispatchEvent(new Event('resize'));
     game.driver = (c) => autopilot(sim, 72, c);
-    const gl = stage.renderer.getContext(), link = gl.linkProgram.bind(gl);
-    window.links = 0;
-    gl.linkProgram = (p) => (window.links++, link(p));
+    const gl = stage.renderer.getContext();
     // GPU time of one frame in eight, read back once the driver has it.
     const timer = gl.getExtension('EXT_disjoint_timer_query_webgl2'), render = stage.render.bind(stage), waiting = [];
     window.gpu = [];
@@ -85,6 +93,7 @@ async function measure(url, sizes) {
       waiting.push(q);
     };
   });
+  await page.evaluate(watchShaders);
   await browser.startTracing(page, { categories: ['devtools.timeline', 'blink.user_timing', 'v8'] });
   const legs = [];
   for (const [label, width, height] of sizes) {
@@ -127,7 +136,7 @@ async function measure(url, sizes) {
       });
     }
   }
-  const links = await page.evaluate(() => window.links);
+  const { links, compiles } = await page.evaluate(() => ({ links: window.links, compiles: window.compiles }));
   const { traceEvents } = JSON.parse((await browser.stopTracing()).toString());
   await browser.close();
 
@@ -155,11 +164,11 @@ async function measure(url, sizes) {
   }
   check(`JavaScript p95 within ${BUDGET.cpuMs} ms`, worst('js95') <= BUDGET.cpuMs, `${worst('js95')} ms`);
   check(`draw calls within ${BUDGET.calls}`, worst('calls') <= BUDGET.calls, worst('calls'));
-  check('no shader compiled after the start', links === 0, `${links} links`);
+  check('no shader compiled after the start', compiles === 0 && links === 0, `${compiles} compiles, ${links} links`);
   const gcs = legs.reduce((sum, l) => sum + l.gcs, 0), frames = legs.reduce((sum, l) => sum + l.frames, 0);
   check('frames that collect garbage stay within the script budget', worst('gcFrame') <= BUDGET.cpuMs, `one every ${Math.round(frames / Math.max(gcs, 1))} frames, longest pause ${worst('gcWorst')} ms, slowest such frame ${worst('gcFrame')} ms`);
   check('timing run: no page problems', problems.length === 0, problems.slice(0, 5).join(' | '));
-  Object.assign(receipts, { legs, links });
+  Object.assign(receipts, { legs, links, compiles });
 }
 
 // WebKit caps animation callbacks. Keep presentation cadence separate from completed-frame cost.
@@ -173,11 +182,9 @@ async function measureWebKit(url) {
     game.saved.quality = stage.manual = 0;
     dispatchEvent(new Event('resize'));
     game.driver = (c) => autopilot(sim, 72, c);
-    const gl = stage.renderer.getContext(), link = gl.linkProgram.bind(gl);
-    window.links = 0;
-    gl.linkProgram = (p) => (window.links++, link(p));
     qa.clear();
   });
+  await page.evaluate(watchShaders);
   await page.waitForTimeout(1200);
   const cadence = await page.evaluate(() => {
     qa.hold(true);
@@ -209,9 +216,9 @@ async function measureWebKit(url) {
     check(`WebKit 1080p ${name}: completed frames`, driving && metres > 0 && drawn.join('x') === '1920x1080' && !error &&
       fps >= BUDGET.fps && frame95 <= BUDGET.frameMs && calls > 0 && calls <= BUDGET.calls, `${fps}/s, p95 ${frame95} ms, ${calls} calls, GL ${error}`);
   }
-  const links = await page.evaluate(() => window.links);
-  check('WebKit: no new shader links or page problems', links === 0 && !problems.length, problems.slice(0, 5).join(' | '));
-  receipts.webkit = { raf, legs, links };
+  const { links, compiles } = await page.evaluate(() => ({ links: window.links, compiles: window.compiles }));
+  check('WebKit: no shader compilation, links or page problems', compiles === 0 && links === 0 && !problems.length, problems.slice(0, 5).join(' | '));
+  receipts.webkit = { raf, legs, links, compiles };
   await browser.close();
 }
 
@@ -269,7 +276,7 @@ async function play(url, engine) {
   }, { s, lane, mph, mode, seconds });
 
   await page.waitForSelector('#title.on');
-  await page.evaluate(() => (qa.stage.manual = 0, dispatchEvent(new Event('resize'))));
+  await page.evaluate(() => (qa.game.saved.quality = qa.stage.manual = 0, dispatchEvent(new Event('resize'))));
   await page.waitForTimeout(2200);
   const title = await page.evaluate(() => ({ phase: qa.game.phase, v: qa.sim.pose.v, s: qa.sim.pose.s }));
   check('title is live and moving', title.phase === 'title' && title.v > 30 && title.s > 40, `${title.s.toFixed(0)} m driven`);
@@ -306,7 +313,8 @@ async function play(url, engine) {
   await page.keyboard.up('ShiftLeft');
   const lateral = await page.evaluate(() => qa.sim.player.d);
   await page.keyboard.down('KeyD');
-  await page.waitForTimeout(350);
+  const steering = await page.evaluate(() => qa.sim.time);
+  await page.waitForFunction(start => qa.sim.time - start >= .45, steering, { timeout: 3000 });
   await page.keyboard.up('KeyD');
   const moved = await page.evaluate(() => qa.sim.player.d);
   check('keyboard steers, accelerates and boosts', boosted.boost && moved > lateral + 0.1, `${(boosted.v * 2.237).toFixed(0)} mph, ${(moved - lateral).toFixed(2)} m right`);
@@ -361,6 +369,62 @@ async function play(url, engine) {
   const below = await heard();
   check('the tunnel shuts out the rain and rings', above.echo === 0 && above.rain > 0.3 && below.echo > 0.5 && below.rain === 0, `echo ${above.echo} to ${below.echo.toFixed(2)}, rain ${above.rain.toFixed(2)} to ${below.rain}`);
   await shot('6-wacker-tunnel');
+
+  await scene(24660, 3, 100, 'far', 1);
+  await shot('9-oak-street');
+  await scene(24920, 3, 100, 'far', 1);
+  await shot('9-lake');
+  // Advance the storm alone to compare lighting at the same spot on the causeway.
+  for (const [phase, name] of [[4, 'mist'], [38, 'rain'], [47.18, 'squall']]) {
+    await page.evaluate(phase => {
+      const { stage } = qa;
+      stage.storm.step((phase - stage.storm.phase + 64) % 64, 1);
+      stage.update(0, false);
+      stage.render();
+    }, phase);
+    await shot('9-' + name);
+  }
+  await scene(31850, 2, 95, 'far', 1);
+  await shot('10-truss');
+  await scene(32750, 2, 100, 'close', 1);
+  await shot('10-cables');
+  await scene(35220, 2, 95, 'far', 1);
+  await shot('10-harbor');
+  const length = await page.evaluate(() => qa.sim.track.length);
+  await scene(length - 28, 2, 90, 'close', .6);
+  await shot('11-before');
+  const seam = await page.evaluate(() => {
+    const { sim, stage } = qa;
+    const s = sim.pose.s, eye = stage.camera.position.clone();
+    qa.step(.25);
+    return { from: s, to: sim.pose.s, travel: eye.distanceTo(stage.camera.position), name: document.querySelector('#district-name').textContent };
+  });
+  check('Skyway to Addams without a reset', seam.from > length - 12 && seam.to < 12 && seam.travel < 14 && seam.name.includes('Addams'), JSON.stringify(seam));
+  await shot('11-after');
+
+  await scene(32800, 2, 110, 'cockpit', 1);
+  const time = await page.evaluate(() => qa.sim.time);
+  await page.keyboard.press('KeyP');
+  await page.evaluate(() => qa.step(.1));
+  const eye = await page.evaluate(() => qa.stage.camera.position.toArray());
+  await page.mouse.move(980, 600);
+  await page.mouse.down();
+  await page.mouse.move(770, 690, { steps: 5 });
+  await page.mouse.up();
+  await page.evaluate(() => qa.step(.1));
+  await shot('12-photo');
+  await page.keyboard.press('KeyH');
+  const frozen = await page.evaluate((eye) => qa.game.paused && qa.stage.camera.position.toArray().some((v, i) => Math.abs(v - eye[i]) > 1)
+    && !document.querySelector('#hud').getClientRects().length && !document.querySelector('#photo').getClientRects().length && qa.sim.time, eye);
+  check('photo orbit freezes driving and hides both overlays', frozen === time);
+  const download = page.waitForEvent('download', { timeout: 15000 });
+  await page.keyboard.press('Enter');
+  const file = join(folder, '12-export.png');
+  await (await download).saveAs(file);
+  const png = readFileSync(file);
+  check('native photo export at display resolution', png.toString('ascii', 1, 4) === 'PNG' && png.readUInt32BE(16) === 3840 && png.readUInt32BE(20) === 2160 && png.length > 100000, png.length);
+  await page.keyboard.press('KeyP');
+  check('photo mode restores the cockpit', await page.evaluate(() => (qa.step(.1), !qa.game.paused && qa.stage.rig.seated && qa.sim.time)) > time);
 
   await scene(1000, 1, 88, 'close', 0);
   await page.evaluate(() => {
@@ -428,6 +492,8 @@ async function play(url, engine) {
   }, null, { timeout: 30_000 })).jsonValue();
   check('a crash saves the best run at once, before the results show', run.early && run.best > 500 && run.best === run.score, `best ${run.best}`);
   await page.waitForSelector('#results.on');
+  check('run telemetry shows time, average speed and near misses', await page.evaluate(() =>
+    ['#result-time', '#result-mean', '#result-misses'].every(id => document.querySelector(id).textContent.length)));
   await shot('8-results');
   const restarted = await page.evaluate(() => {
     qa.game.driver = null;
@@ -438,10 +504,39 @@ async function play(url, engine) {
   });
   check('R restarts at once', restarted.phase === 'drive' && restarted.v > 30 && restarted.score < 5 && !restarted.menu && restarted.ms < 100, `${restarted.ms.toFixed(0)} ms`);
 
+  await page.evaluate(() => {
+    qa.hold(true);
+    qa.game.saved.best = null;
+    qa.stage.rig.mode = 'close';
+    qa.game.restart();
+    qa.game.driver = (c) => Object.assign(c, { throttle: 1, steer: 0, brake: 0, boost: true, stabilise: false });
+    qa.step(2.4, 1 / 30);
+    qa.game.title(0);
+    qa.game.driver = null;
+  });
+  await page.reload();
+  await page.waitForFunction(() => window.qa && document.querySelector('#title.on'));
+  await page.evaluate(() => qa.hold(true));
+  await page.evaluate(watchShaders);
+  await page.click('#race');
+  await page.keyboard.down('KeyS');
+  const racing = await page.evaluate(() => {
+    qa.stage.rig.mode = 'far';
+    qa.step(1.6, 1 / 30);
+    const { game, stage } = qa, saved = JSON.parse(localStorage.getItem('nightline90'));
+    return game.phase === 'drive' && stage.hero.ghost[0].visible && saved.best.replay.path.length > 30;
+  });
+  await page.keyboard.up('KeyS');
+  check('a recorded best run returns as a visible ghost after reload', racing);
+  await shot('13-ghost');
+
   // A full lap at speed, fast-forwarded, changing camera on the way.
   await page.evaluate(() => {
     const { stage, sim, game, autopilot } = qa;
     qa.hold(true);
+    game.title(0);
+    game.play();
+    game.restart();
     stage.manual = 4;
     stage.resize(innerWidth, innerHeight, 1);
     sim.reset(0, 2, 60);
@@ -470,10 +565,11 @@ async function play(url, engine) {
       }
       return { ...s, districts: [...s.districts].filter(Boolean), every: qa.districts, length: sim.track.length, now: stage.renderer.info.programs.length, textures: stage.renderer.info.memory.textures, geometries: stage.renderer.info.memory.geometries };
     }, MODES);
-  } while (soak.metres < soak.length * 1.02 && soak.seconds < 900);
+  } while (soak.metres < soak.length * 1.02 && soak.seconds < 1200);
   check('soak: a whole loop through every district', soak.metres > soak.length && soak.districts.length === soak.every, `${(soak.metres / 1000).toFixed(1)} km in ${soak.seconds.toFixed(0)} s of game time, ${soak.wrecks} wrecks`);
   check('soak: draw calls within budget everywhere', soak.calls <= BUDGET.calls, `peak ${soak.calls}`);
-  check('soak: shader programs unchanged', soak.now === soak.programs, `${soak.now}`);
+  const compiled = await page.evaluate(() => window.compiles + window.links);
+  check('ghost and soak: shader programs unchanged', !compiled && soak.now === soak.programs, `${soak.now} programs, ${compiled} compiles or links`);
   const gl = await page.evaluate(() => qa.stage.renderer.getContext().getError());
   check('desktop run: no page or graphics problems', gl === 0 && problems.length === 0, problems.slice(0, 5).join(' | '));
   receipts[engine + 'Soak'] = soak;

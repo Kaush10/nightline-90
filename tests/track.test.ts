@@ -7,8 +7,8 @@ import { makeFrame, makeSection, sectionAt, Track } from '../src/world/track';
 const track = new Track();
 
 describe('track', () => {
-  it('is a closed loop of at least 15 km with no jump at the seam', () => {
-    expect(track.length).toBeGreaterThan(15000);
+  it('is a closed loop of 40 km with no jump at the seam', () => {
+    expect(track.length / 1000).toBeCloseTo(40, 0);
     const a = track.sample(track.length - 0.01, makeFrame()), b = track.sample(0.01, makeFrame());
     expect(Math.hypot(a.px - b.px, a.py - b.py, a.pz - b.pz)).toBeLessThan(0.05);
     expect(a.fx * b.fx + a.fy * b.fy + a.fz * b.fz).toBeGreaterThan(0.99999);
@@ -90,10 +90,10 @@ describe('cross-section and lanes', () => {
 describe('downtown', () => {
   const height = (s: number) => track.sample(s, makeFrame()).py;
 
-  it('drives on from the Kennedy through the interchange and the Loop to Lower Wacker, then home', () => {
+  it('drives on from the Kennedy through the interchange and the Loop to Lower Wacker, the lake and the Skyway', () => {
     const passed: string[] = [];
     for (let s = 0; s < track.length; s += 20) if (districtAt(s).id !== passed.at(-1)) passed.push(districtAt(s).id);
-    expect(passed).toEqual(['addams', 'ohare', 'kennedy', 'byrne', 'loop', 'wacker', 'addams']);
+    expect(passed).toEqual(['addams', 'ohare', 'kennedy', 'byrne', 'loop', 'wacker', 'lake', 'skyway']);
   });
 
   it('climbs over the interchange, then dives under the streets and stays down for the length of the tunnel', () => {
@@ -101,6 +101,13 @@ describe('downtown', () => {
     expect(byrne).toBeGreaterThan(street + 10);
     for (let s = TUNNEL.from + 300; s < TUNNEL.to - 300; s += 50) expect(height(s)).toBeLessThan(street - 10);
     expect(height(TUNNEL.to + 600)).toBeGreaterThan(height(TUNNEL.to - 300) + 10);
+  });
+
+  it('reverses through Oak Street and crests the shipping channel before descending to the tollway', () => {
+    expect(track.sample(25000, makeFrame()).kappa).toBeGreaterThan(1 / 700);
+    expect(track.sample(25600, makeFrame()).kappa).toBeLessThan(-1 / 700);
+    expect(height(33800)).toBeGreaterThan(55);
+    expect(height(39500)).toBeLessThan(1);
   });
 
   it('is closed in from portal to portal and open to the sky everywhere else', () => {

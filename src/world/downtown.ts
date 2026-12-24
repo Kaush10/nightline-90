@@ -1,5 +1,5 @@
 import { rng } from '../sim/rng';
-import { DISTRICTS, FORK, HOME_START, TUNNEL, TUNNEL_SHAPE } from './corridor';
+import { DISTRICTS, FORK, LAKE_START, TUNNEL, TUNNEL_SHAPE } from './corridor';
 import { GORE_D, nearFork, RAMP_MID } from './fork';
 import type { AssetName, Yard } from './layout';
 import { laneCentre } from './lanes';
@@ -149,7 +149,7 @@ function loop({ at, edgeR, farL, put, lamp, building, guide, arc, signals, cover
 }
 
 function wacker({ at, edgeR, farL, put, lamp, building, signals, cover }: Yard): void {
-  for (const [from, to] of [[WACKER, TUNNEL.from], [TUNNEL.to, HOME_START + 480]] as const) {
+  for (const [from, to] of [[WACKER, TUNNEL.from], [TUNNEL.to, LAKE_START + 480]] as const) {
     // Retaining walls that grow with the cutting.
     for (let s: number = from; s + 12 <= to; s += 12) {
       const a = at(s), b = at(s + 12), tall = Math.max(a.trench, b.trench);

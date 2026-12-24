@@ -74,12 +74,12 @@ export class Movers {
     this.movers = [this.trains, this.farTrains, this.jets];
   }
 
-  update(playerS: number, playerV: number, camera: Vector3, dt: number, lights: Float32Array, slot: number): number {
+  update(playerS: number, playerV: number, camera: Vector3, dt: number, lights: Float32Array, slot: number, forward: boolean): number {
     this.time += dt;
     this.trains.count = this.farTrains.count = this.jets.count = 0;
     this.train.clear();
     this.jet.clear();
-    slot = this.runTrains(playerS, playerV, camera, lights, slot);
+    slot = this.runTrains(playerS, playerV, camera, lights, slot, forward);
     slot = this.flyJets(playerS, playerV, camera, dt, lights, slot);
     for (const { mesh, geometry, buffer, count } of this.movers) {
       geometry.instanceCount = count;
@@ -90,7 +90,7 @@ export class Movers {
     return slot;
   }
 
-  private runTrains(playerS: number, playerV: number, camera: Vector3, lights: Float32Array, slot: number): number {
+  private runTrains(playerS: number, playerV: number, camera: Vector3, lights: Float32Array, slot: number, forward: boolean): number {
     for (let i = 0; i < RAIL_LINES.length; i++) {
       const line = RAIL_LINES[i]!;
       const near = playerS > line.from - 1300 && playerS < line.to + 200;
@@ -118,8 +118,9 @@ export class Movers {
             const x = f.px + f.rx * d, y = f.py + f.ry * d + line.rail, z = f.pz + f.rz * d;
             const heading = Math.atan2(g.px - f.px, f.pz - g.pz) + (way > 0 ? 0 : Math.PI);
             const pitch = Math.atan((g.py - f.py) / 4) * way;
-            writeRigid(train.buffer.array as Float32Array, train.count++, x, y, z, heading, pitch, 1, 1, 0.13 * c + 0.05, 0.5);
             this.train.offer(x, y, z, camera);
+            if (forward && rel < -18) continue;
+            writeRigid(train.buffer.array as Float32Array, train.count++, x, y, z, heading, pitch, 1, 1, 0.13 * c + 0.05, 0.5);
             const sin = Math.sin(heading), cos = Math.cos(heading);
             // Window light spilling along the car, and end lamps on the first and last.
             const warm = LIGHT_LOOKS.warm!;

@@ -22,6 +22,7 @@ const menu = new Menu(saved, {
     void mixer.unlock();
     game?.play();
   },
+  raceBest: () => game?.raceBest(),
   resume: () => game?.setPaused(false),
   restart: () => game?.restart(),
   title: (s) => game?.title(s),

@@ -9,6 +9,7 @@ uniform vec3 uGlowColor;
 uniform vec3 uGlowDir;
 uniform float uFogDensity;
 uniform float uFlash;
+uniform float uStorm;
 uniform sampler2D uNoise;
 
 /* Light from the tunnel's tubes before and after they turn from sodium to emerald. */

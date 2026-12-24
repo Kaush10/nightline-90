@@ -20,6 +20,7 @@ export const shared = {
   uGlowColor: { value: new Vector3() },
   uGlowDir: { value: new Vector3(0, 0, -1) },
   uFogDensity: { value: 0.001 },
+  uStorm: { value: 1 },
   uFlash: { value: 0 },
   uNoise: { value: noiseTexture() },
   uLampColor: { value: new Vector3() },
