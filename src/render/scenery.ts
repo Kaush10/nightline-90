@@ -69,8 +69,13 @@ export class Scenery {
   constructor(
     private readonly track: Track, layout: Layout, kits: ReadonlyMap<string, Model>, private readonly field: LampField, uniforms: Record<string, IUniform>,
   ) {
+    const materials = new Map<number, ReturnType<typeof shader>>();
     const groups = new Map<AssetName, Placement[]>();
-    for (const p of layout.placements) groups.set(p.asset, [...(groups.get(p.asset) ?? []), p]);
+    for (const p of layout.placements) {
+      const group = groups.get(p.asset);
+      if (group) group.push(p);
+      else groups.set(p.asset, [p]);
+    }
     const lights: { s: number; values: Float32Array }[] = [];
 
     for (const [asset, placements] of groups) {
@@ -80,10 +85,11 @@ export class Scenery {
       const ribbon = new Ribbon(track, INSTANCE_STRIDE, records);
       const add = (lod: BufferGeometry, from: number, to: number) => {
         const { geometry, buffer } = instanced(lod, ribbon.capacity(to - from) + 1);
-        const material = shader({
+        const material = materials.get(model.length) ?? shader({
           vert: 'solid', uniforms: { ...materialUniforms, ...uniforms, uLength: { value: model.length }, uFade: { value: 0 } },
           defines: { ...materialDefines, STATIC: 1 }, doubleSided: true,
         });
+        materials.set(model.length, material);
         const mesh = plainMesh(geometry, material, 10);
         this.meshes.push(mesh);
         const layer = { ribbon, buffer, mesh, geometry, from, to };

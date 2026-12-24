@@ -195,8 +195,6 @@ function blur(signal: Float64Array, sigma: number): Float64Array {
   });
 }
 
-const FIELDS = ['lanes', 'shoulderL', 'shoulderR', 'median', 'oncoming', 'trench', 'raised'] as const;
-
 export const makeSection = (): Section => ({
   lanes: 0, shoulderL: 0, shoulderR: 0, median: 0, oncoming: 0, trench: 0, raised: 0,
 });
@@ -207,7 +205,13 @@ export function sectionAt(s: number, out: Section): Section {
   while (i > 0 && SECTIONS[i]!.at > s) i--;
   const key = SECTIONS[i]!, prev = SECTIONS[(i + SECTIONS.length - 1) % SECTIONS.length]!;
   const t = s >= key.at + key.over ? 1 : smooth((s - key.at) / key.over);
-  for (const f of FIELDS) out[f] = prev[f] + (key[f] - prev[f]) * t;
+  out.lanes = prev.lanes + (key.lanes - prev.lanes) * t;
+  out.shoulderL = prev.shoulderL + (key.shoulderL - prev.shoulderL) * t;
+  out.shoulderR = prev.shoulderR + (key.shoulderR - prev.shoulderR) * t;
+  out.median = prev.median + (key.median - prev.median) * t;
+  out.oncoming = prev.oncoming + (key.oncoming - prev.oncoming) * t;
+  out.trench = prev.trench + (key.trench - prev.trench) * t;
+  out.raised = prev.raised + (key.raised - prev.raised) * t;
   return out;
 }
 

@@ -13,6 +13,7 @@ export interface Overhead { right: number; up: number; ahead: number; power: num
 export class LampField {
   private readonly nearestIndex: Int16Array;
   private readonly lamps: readonly Lamp[];
+  private readonly coverStart: Uint16Array;
   private readonly first: Int32Array;
 
   constructor(private readonly track: Track, private readonly layout: Layout) {
@@ -20,7 +21,10 @@ export class LampField {
     const cells = Math.ceil(track.length / CELL);
     this.nearestIndex = new Int16Array(cells);
     this.first = new Int32Array(cells);
-    for (let c = 0; c < cells; c++) {
+    this.coverStart = new Uint16Array(cells);
+    for (let c = 0, cover = 0; c < cells; c++) {
+      while (cover < layout.covers.length && layout.covers[cover]!.to + 7 <= c * CELL) cover++;
+      this.coverStart[c] = cover;
       const s = (c + 0.5) * CELL;
       let best = 0, distance = Infinity;
       this.lamps.forEach((lamp, i) => {
@@ -50,7 +54,10 @@ export class LampField {
   /** Sky-side occlusion: 1 in the open, falling to 0 under a bridge deck. */
   open(s: number): number {
     let light = 1;
-    for (const { from, to } of this.layout.covers) {
+    const covers = this.layout.covers;
+    for (let i = this.coverStart[Math.floor(s / CELL)]!; i < covers.length; i++) {
+      const { from, to } = covers[i]!;
+      if (from >= s + 7) break;
       const inside = Math.min(s - from, to - s);
       if (inside > -7) light = Math.min(light, 1 - Math.min(1, (inside + 7) / 9));
     }

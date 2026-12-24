@@ -34,7 +34,7 @@ export class Pipeline {
   private readonly aspect = { value: 1 };
   private readonly downPass: RawShaderMaterial;
   private readonly upPass: RawShaderMaterial;
-  private readonly glassPass: RawShaderMaterial;
+  readonly windshield: Mesh;
   private readonly filmPass: RawShaderMaterial;
   private readonly glass = {
     uUnproject: { value: new Matrix4() }, uGlassOrigin: { value: new Vector3() }, uGlassX: { value: new Vector3() }, uGlassY: { value: new Vector3() },
@@ -48,7 +48,10 @@ export class Pipeline {
       shader({ vert: 'post', frag, uniforms, blend: add ? 'add' : 'opaque', depthTest, depthWrite: false });
     this.downPass = pass('down', { uSource: this.source, uTexel: this.texel, uFirst: this.first });
     this.upPass = pass('up', { uSource: this.source, uTexel: this.texel, uGain: this.gain }, true);
-    this.glassPass = pass('glass', { uScene: this.source, uBlur: this.soft, ...this.glass }, false, true);
+    this.windshield = new Mesh(triangle, pass('glass', { uScene: this.source, uBlur: this.soft, ...this.glass }, false, true));
+    this.windshield.frustumCulled = false;
+    this.windshield.renderOrder = 100;
+    this.windshield.visible = false;
     this.filmPass = pass('composite', {
       uScene: this.source, uBloom: this.soft, uBloomGain: { value: 0.13 }, uExposure: { value: 1.3 }, uRush: this.rush, uShock: this.shock, uFadeOut: this.fade, uAspect: this.aspect,
     });
@@ -78,14 +81,18 @@ export class Pipeline {
     if (interior) {
       for (const { material } of hero.interior) material.colorWrite = true;
       this.lookThroughGlass(hero, unproject, speed);
-      this.shrink(this.world, 3, false);
+      // A wide filter straight into the eighth-size target for defocused glass.
+      this.source.value = this.world.texture;
+      this.texel.value.set(2 / this.world.width, 2 / this.world.height);
+      this.first.value = 0;
+      this.pass(this.downPass, this.down[2]!);
       renderer.setRenderTarget(this.cabin);
-      renderer.render(interior, camera);
       this.source.value = this.world.texture;
       this.soft.value = this.down[2]!.texture;
-      renderer.autoClear = false;
-      this.pass(this.glassPass, this.cabin);
-      renderer.autoClear = true;
+      // Fill the glass behind the dashboard before resolving the multisample buffer.
+      this.windshield.visible = true;
+      renderer.render(interior, camera);
+      this.windshield.visible = false;
       picture = this.cabin;
     }
     this.bloom(picture);
@@ -94,21 +101,17 @@ export class Pipeline {
     this.pass(this.filmPass, null);
   }
 
-  /** Halve a picture `levels` times, optionally keeping only its highlights. */
-  private shrink(from: WebGLRenderTarget, levels: number, highlights: boolean): void {
+  private bloom(from: WebGLRenderTarget): void {
     let source = from;
-    for (let i = 0; i < levels; i++) {
+    for (let i = 0; i < BLOOM_LEVELS; i++) {
       const to = this.down[i]!;
       this.source.value = source.texture;
       this.texel.value.set(1 / source.width, 1 / source.height);
-      this.first.value = highlights && i === 0 ? 1 : 0;
+      this.first.value = i === 0 ? 1 : 0;
       this.pass(this.downPass, to);
       source = to;
     }
-  }
 
-  private bloom(from: WebGLRenderTarget): void {
-    this.shrink(from, BLOOM_LEVELS, true);
     this.renderer.autoClear = false;
     for (let i = BLOOM_LEVELS - 1; i > 0; i--) {
       const small = this.down[i]!;

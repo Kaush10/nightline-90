@@ -1,5 +1,5 @@
 /**
- * Plays the production build in headless Chromium on the real GPU, end to end, and measures it.
+ * Plays the production build in Chromium and WebKit on the real GPU, end to end, and measures it.
  * Usage: node scripts/verify.mjs [captures folder]
  * Fails when a budget is missed, a step does not happen, or the page reports any problem.
  */
@@ -7,7 +7,7 @@ import { mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { join } from 'node:path';
 import { build, preview } from 'vite';
-import { openGame } from './browser.mjs';
+import { closeGames, openGame } from './browser.mjs';
 import { withSlot } from './gate.mjs';
 
 const BUDGET = { frameMs: 8.33, fps: 120, cpuMs: 3.5, calls: 120, distMb: 80 };
@@ -162,6 +162,59 @@ async function measure(url, sizes) {
   Object.assign(receipts, { legs, links });
 }
 
+// WebKit caps animation callbacks. Keep presentation cadence separate from completed-frame cost.
+// Reading one pixel forces all work for that frame through the GPU before stopping the clock.
+async function measureWebKit(url) {
+  const { browser, page, problems } = await openGame(url, { engine: 'webkit' });
+  await page.click('#play');
+  await page.waitForFunction(() => qa.stage.rig.handover === 1);
+  await page.evaluate(() => {
+    const { stage, sim, game, autopilot } = qa;
+    game.saved.quality = stage.manual = 0;
+    dispatchEvent(new Event('resize'));
+    game.driver = (c) => autopilot(sim, 72, c);
+    const gl = stage.renderer.getContext(), link = gl.linkProgram.bind(gl);
+    window.links = 0;
+    gl.linkProgram = (p) => (window.links++, link(p));
+    qa.clear();
+  });
+  await page.waitForTimeout(1200);
+  const cadence = await page.evaluate(() => {
+    qa.hold(true);
+    return qa.samples().gaps.slice(1);
+  });
+  const raf = ms(1000 * cadence.length / cadence.reduce((a, b) => a + b, 0));
+  console.log('WebKit animation callbacks per second', raf);
+  const legs = [];
+  for (const [name, start, mode] of DISTRICTS) {
+    const { gaps, calls, drawn, error, metres, driving } = await page.evaluate(({ start, mode }) => {
+      const { stage, sim, game } = qa, gl = stage.renderer.getContext(), pixel = new Uint8Array(4);
+      stage.rig.mode = mode;
+      sim.reset(start, 2, 62);
+      stage.rig.cut(sim);
+      const gaps = [];
+      let calls = 0;
+      for (let i = -60; i < 360; i++) {
+        const t = performance.now();
+        game.frame(1 / 120);
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+        if (i >= 0) gaps.push(performance.now() - t);
+        calls = Math.max(calls, stage.renderer.info.render.calls);
+      }
+      return { gaps, calls, drawn: [gl.drawingBufferWidth, gl.drawingBufferHeight], error: gl.getError(),
+        metres: sim.track.delta(start, sim.pose.s), driving: game.phase === 'drive' && !game.paused && sim.traffic.count > 0 };
+    }, { start, mode });
+    const fps = ms(1000 * gaps.length / gaps.reduce((a, b) => a + b, 0)), frame95 = quantile(gaps, .95);
+    legs.push({ name, mode, fps, frame95, calls, drawn, error, metres });
+    check(`WebKit 1080p ${name}: completed frames`, driving && metres > 0 && drawn.join('x') === '1920x1080' && !error &&
+      fps >= BUDGET.fps && frame95 <= BUDGET.frameMs && calls > 0 && calls <= BUDGET.calls, `${fps}/s, p95 ${frame95} ms, ${calls} calls, GL ${error}`);
+  }
+  const links = await page.evaluate(() => window.links);
+  check('WebKit: no new shader links or page problems', links === 0 && !problems.length, problems.slice(0, 5).join(' | '));
+  receipts.webkit = { raf, legs, links };
+  await browser.close();
+}
+
 /** Runs in the page: pass the nearest suitable vehicle with a set clearance, for real, and let the simulation score it. */
 const PASS = async ({ clearance, heavy, stopShort }) => {
   const { sim, stage, game } = qa, { traffic, player, track } = sim;
@@ -192,11 +245,15 @@ const PASS = async ({ clearance, heavy, stopShort }) => {
 };
 
 /** The whole game as a player meets it, with keyboard input, then a fast-forwarded lap in every camera. */
-async function play(url) {
-  const { browser, page, problems } = await openGame(url, { width: 1920, height: 1080, scale: 2 });
+async function play(url, engine) {
+  console.log(engine, 'desktop');
+  const folder = join(out, engine);
+  mkdirSync(folder, { recursive: true });
+  const { browser, page, problems } = await openGame(url, { engine, width: 1920, height: 1080, scale: 2 });
   const shot = async (name) => {
-    await page.waitForTimeout(250);
-    await page.screenshot({ path: join(out, `${name}.png`) });
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await page.waitForTimeout(450);
+    await page.screenshot({ path: join(folder, `${name}.png`) });
   };
   /** Freeze the loop, put the car somewhere and let the scene settle. */
   const scene = (s, lane, mph, mode, seconds) => page.evaluate(({ s, lane, mph, mode, seconds }) => {
@@ -208,7 +265,7 @@ async function play(url) {
     stage.knock(null);
     stage.rig.cut(sim);
     game.driver = (c) => autopilot(sim, mph / 2.237, c);
-    qa.step(seconds);
+    qa.step(seconds, 1 / 30);
   }, { s, lane, mph, mode, seconds });
 
   await page.waitForSelector('#title.on');
@@ -305,6 +362,40 @@ async function play(url) {
   check('the tunnel shuts out the rain and rings', above.echo === 0 && above.rain > 0.3 && below.echo > 0.5 && below.rain === 0, `echo ${above.echo} to ${below.echo.toFixed(2)}, rain ${above.rain.toFixed(2)} to ${below.rain}`);
   await shot('6-wacker-tunnel');
 
+  await scene(1000, 1, 88, 'close', 0);
+  await page.evaluate(() => {
+    const { game, sim: { traffic } } = qa;
+    traffic.count = 1;
+    traffic.kind[0] = 0;
+    traffic.length[0] = 4.9;
+    traffic.width[0] = 1.86;
+    traffic.s[0] = 1038;
+    traffic.seed[0] = .5;
+    traffic.ahead[0] = 1;
+    traffic.d[0] = 1.5 * 3.7;
+    traffic.lane[0] = traffic.target[0] = 1;
+    traffic.move[0] = 0;
+    traffic.v[0] = traffic.cruise[0] = 26;
+    game.driver = (c) => Object.assign(c, { steer: 0, throttle: .2, brake: 0, boost: false, stabilise: false });
+  });
+  await page.keyboard.press('KeyH');
+  const yielding = await page.evaluate(() => {
+    qa.step(.1);
+    const { traffic } = qa.sim;
+    return qa.stage.hero.beams > .5 && traffic.move[0] !== 0 && traffic.target[0] === 2;
+  });
+  await shot('6-high-beams');
+  const passed = await page.evaluate(() => {
+    qa.step(3.1, 1 / 30);
+    return qa.sim.traffic.lane[0] === 2 && !qa.sim.wrecked;
+  });
+  await shot('6-yield');
+  const ahead = await page.evaluate(() => {
+    qa.step(2, 1 / 30);
+    return qa.sim.track.delta(qa.sim.traffic.s[0], qa.sim.player.s) > 0 && !qa.sim.wrecked;
+  });
+  check('the flashed driver signals, clears one lane and lets the player pass', yielding && passed && ahead, [yielding, passed, ahead].join(', '));
+
   // Chain four passes and pull up beside a truck. Traffic is random, so start further on until one has room beside it.
   let chain, scored, truck = false;
   for (let s = 2300; !truck && s < 4500; s += 400) {
@@ -383,8 +474,9 @@ async function play(url) {
   check('soak: a whole loop through every district', soak.metres > soak.length && soak.districts.length === soak.every, `${(soak.metres / 1000).toFixed(1)} km in ${soak.seconds.toFixed(0)} s of game time, ${soak.wrecks} wrecks`);
   check('soak: draw calls within budget everywhere', soak.calls <= BUDGET.calls, `peak ${soak.calls}`);
   check('soak: shader programs unchanged', soak.now === soak.programs, `${soak.now}`);
-  check('desktop run: no page problems', problems.length === 0, problems.slice(0, 5).join(' | '));
-  receipts.soak = soak;
+  const gl = await page.evaluate(() => qa.stage.renderer.getContext().getError());
+  check('desktop run: no page or graphics problems', gl === 0 && problems.length === 0, problems.slice(0, 5).join(' | '));
+  receipts[engine + 'Soak'] = soak;
 
   await page.evaluate(() => (qa.hold(false), qa.stage.renderer.getContext().getExtension('WEBGL_lose_context').loseContext()));
   await page.waitForSelector('#failure.on');
@@ -438,12 +530,16 @@ receipts.distMb = ms(distMb);
 const server = await preview({ preview: { port: 4390 }, logLevel: 'warn' });
 const url = server.resolvedUrls.local[0];
 try {
-  // Timing runs alone on the GPU. The rest overlaps.
-  await withSlot(() => measure(url, [['1080p', 1920, 1080], ['4K', 3840, 2160]]));
-  await Promise.all([withSlot(() => play(url)), withSlot(() => phone(url))]);
+  const sizes = [['1080p', 1920, 1080]];
+  if (!process.env.VERIFY_1080_ONLY) sizes.push(['4K', 3840, 2160]);
+  await withSlot(() => measure(url, sizes));
+  await withSlot(() => measureWebKit(url));
+  for (const engine of ['chromium', 'webkit']) await withSlot(() => play(url, engine));
+  await withSlot(() => phone(url));
 } catch (error) {
   check('the run completed', false, error.message);
 } finally {
+  await closeGames();
   await server.close();
 }
 writeFileSync(join(out, 'receipts.json'), JSON.stringify(receipts, null, 2));

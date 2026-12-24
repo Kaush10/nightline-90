@@ -50,11 +50,13 @@ npm run dev          # http://localhost:5173/nightline-90/
 npm run typecheck
 npm test
 npm run build        # static site in dist/
-npm run verify       # plays and measures the build in headless Chromium on the GPU
+npm run verify       # plays and measures the build in Chromium and WebKit
 ```
 
-`npm run verify` needs `npx playwright install chromium` once. It writes captures and `receipts.json` to
+`npm run verify` needs `npx playwright install chromium webkit` once. It writes captures and `receipts.json` to
 `.audit/qa`, and fails if a frame, script or draw call budget is missed or the page reports any problem.
+Set `VERIFY_1080_ONLY=1` to skip the additional Chromium 4K timing pass. WebKit reports animation callback
+frequency separately from throughput, measured with a synchronous pixel read after each 1080p frame.
 
 Models and sounds are committed. To rebuild them, use `npm run models` with Blender 5.3 (`BLENDER` names the
 executable) and `npm run audio` with a sound generation key.

@@ -14,7 +14,9 @@ void main() {
   float t = clamp(vAlong, .001, .999);
   float eyeRun = t * D, lampRun = (1. - t) * D;
   /* How far the water has to tilt to send this light to the eye, against a rippled film. */
-  float tilt = .5 * atan((h * eyeRun - camH * lampRun) / (eyeRun * lampRun + camH * h));
+  // Half-angle sine agrees with tilt over the narrow specular lobe.
+  float rise = h * eyeRun - camH * lampRun, run = eyeRun * lampRun + camH * h;
+  float tilt = .5 * rise * inversesqrt(run * run + .66 * rise * rise);
   vec2 n = texture(uNoise, vec2(vWorld.x + vWorld.z, vWorld.x - vWorld.z) * .055 + uTime * vec2(.021, -.017)).rg;
   float rough = .052 + .030 * n.g;
   float lobe = 1. / (1. + sq(tilt / rough));
@@ -41,11 +43,16 @@ void main() {
   glow *= .16 + .84 * smoothstep(4., 60., dist);
   float hot = smoothstep(core * .9 + .010, core * .2, r) * 1.4 * smoothstep(45., 140., dist);
   /* Rain below a lamp catches the light as a soft falling cone. */
+  float edge = 1. - smoothstep(.5, 1., r);
+  if (vAlong == 0.) {
+    outColor = vec4(vColor * (glow * edge + hot), 0.);
+    return;
+  }
   float below = max(-vUv.y, 0.);
   float width = .10 + below * .52;
   float cone = vAlong * exp(-sq(vUv.x / width) * 1.3) * exp(-below * 1.35) * smoothstep(-.03, .10, -vUv.y) * .030 * smoothstep(12., 75., dist);
   cone *= .80 + .40 * texture(uNoise, vec2(vUv.x * 1.3 + vGeom.z * 9., vUv.y * .05 + uTime * .55)).a;
-  float edge = smoothstep(1., .55, r) + vAlong * smoothstep(1.65, 1.1, r) * (1. - smoothstep(1., .55, r));
-  outColor = vec4(vColor * (glow * smoothstep(1., .5, r) + hot + cone * edge), 0.);
+  float coneEdge = 1. - smoothstep(1.1, 1.65, r);
+  outColor = vec4(vColor * (glow * edge + hot + cone * coneEdge), 0.);
 }
 #endif

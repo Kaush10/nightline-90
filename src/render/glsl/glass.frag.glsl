@@ -34,12 +34,15 @@ float dryTime(vec2 g, vec4 w) {
 vec3 beads(vec2 g, float cell, vec2 stretch, float cover, float t) {
   vec2 q = g / (cell * stretch);
   vec2 id = floor(q);
-  float r = hash(id + 11.7);
+  vec4 seed = fract(id.xyxy * vec4(.1031, .1030, .0973, .1099));
+  seed += dot(seed, seed.wzxy + 33.33);
+  vec4 jitter = fract((seed.xxyz + seed.yzzw) * seed.zywx);
+  float r = jitter.x;
   if (r > cover) return vec3(0.);
   float grow = fract(r * 9. + t * (.10 + .16 * r));
-  vec2 centre = .5 + (vec2(hash(id + 1.3), hash(id + 4.1)) - .5) * .56;
+  vec2 centre = .5 + (jitter.yz - .5) * .56;
   vec2 d = fract(q) - centre;
-  float radius = (.13 + .30 * hash(id + 2.9)) * smoothstep(0., .16, grow) * (1. - smoothstep(.9, 1., grow));
+  float radius = (.13 + .30 * jitter.w) * smoothstep(0., .16, grow) * (1. - smoothstep(.9, 1., grow));
   float k = length(d * vec2(1., .82 + .25 * r)) / max(radius, .001);
   float on = 1. - smoothstep(.82, 1., k);
   return vec3(d / max(radius, .001) * on * k, on);
@@ -55,6 +58,10 @@ void main() {
   float age = min(dryTime(g, uWiperA), dryTime(g, uWiperB));
   float wet = (age > 50. ? 1. : smoothstep(.05, 2.4, age) * .55) * (.18 + .82 * uSoaked);
   /* Airflow drags beads up the glass as speed builds. */
+  if (wet < .001) {
+    outColor = vec4(texture(uScene, vUv).rgb, 0.);
+    return;
+  }
   vec2 flow = g - vec2(0., uTime * uSpeed * .010);
   vec2 stretch = vec2(1., 1. + uSpeed * .020);
   float t = uTime;

@@ -203,5 +203,7 @@ describe('traffic', () => {
     for (let t = 0; t < 6 && traffic.move[0] !== Move.Change; t += STEP) step();
     expect(traffic.move[0]).toBe(Move.Change);
     expect(Math.abs(traffic.s[0]! - traffic.s[1]!)).toBeGreaterThan(4.6 + 2);
+    for (let t = 0; t < 2; t += STEP) step();
+    expect([traffic.lane[0], traffic.move[0]]).toEqual([2, Move.Cruise]);
   });
 });

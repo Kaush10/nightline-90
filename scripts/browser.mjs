@@ -1,16 +1,24 @@
-/** Headless Chromium on the real GPU, and a page that reports every problem it hits. */
-import { chromium } from 'playwright';
+/** Headless browsers on the real GPU, and a page that reports every problem it hits. */
+import { chromium, webkit } from 'playwright';
+
+const browsers = new Set();
+
+export async function closeGames() {
+  for (const browser of browsers) await browser.close();
+}
 
 const FLAGS = ['--ignore-gpu-blocklist', '--enable-gpu', '--mute-audio', '--autoplay-policy=no-user-gesture-required'];
 
 if (process.platform === 'win32') FLAGS.push('--use-angle=d3d11');
 if (process.platform === 'darwin') FLAGS.push('--use-angle=metal');
 
-export async function openGame(url, { width = 1920, height = 1080, scale = 1, touch = false, uncapped = false, prepare = async () => {} } = {}) {
-  const browser = await chromium.launch({
+export async function openGame(url, { engine = 'chromium', width = 1920, height = 1080, scale = 1, touch = false, uncapped = false, prepare = async () => {} } = {}) {
+  const browser = engine === 'webkit' ? await webkit.launch() : await chromium.launch({
     channel: 'chromium', executablePath: process.env.CHROMIUM_EXECUTABLE_PATH, headless: true,
     args: uncapped ? [...FLAGS, '--disable-gpu-vsync', '--disable-frame-rate-limit'] : FLAGS,
   });
+  browsers.add(browser);
+  browser.on('disconnected', () => browsers.delete(browser));
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, hasTouch: touch, isMobile: touch });
   const page = await context.newPage(), problems = [];
   page.on('console', (m) => {

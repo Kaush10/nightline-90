@@ -57,7 +57,8 @@ export class Ribbon {
 
   private span(from: number, to: number, out: Float32Array, offset: number): number {
     const a = this.lowerBound(from), b = this.lowerBound(to);
-    out.set(this.data.subarray(a * this.stride, b * this.stride), offset * this.stride);
+    const end = b * this.stride;
+    for (let i = a * this.stride, j = offset * this.stride; i < end; i++) out[j++] = this.data[i]!;
     return b - a;
   }
 

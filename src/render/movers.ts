@@ -46,6 +46,7 @@ export class Movers {
   readonly jet = new Nearest();
   private readonly movers: Mover[];
   private readonly trains: Mover;
+  private readonly farTrains: Mover;
   private readonly jets: Mover;
   private readonly frame = makeFrame();
   private readonly ahead = makeFrame();
@@ -66,14 +67,16 @@ export class Movers {
       this.meshes.push(mesh);
       return { mesh, geometry, buffer, model, count: 0 };
     };
-    this.trains = make(need(highway, 'train_car'), TRAIN_CAPACITY);
+    const train = need(highway, 'train_car');
+    this.trains = make(train, TRAIN_CAPACITY);
+    this.farTrains = make({ ...train, lod0: train.lod1! }, TRAIN_CAPACITY);
     this.jets = make(need(architecture, 'jetliner'), 3);
-    this.movers = [this.trains, this.jets];
+    this.movers = [this.trains, this.farTrains, this.jets];
   }
 
   update(playerS: number, playerV: number, camera: Vector3, dt: number, lights: Float32Array, slot: number): number {
     this.time += dt;
-    this.trains.count = this.jets.count = 0;
+    this.trains.count = this.farTrains.count = this.jets.count = 0;
     this.train.clear();
     this.jet.clear();
     slot = this.runTrains(playerS, playerV, camera, lights, slot);
@@ -99,7 +102,7 @@ export class Movers {
       this.near[i] = near;
       if (!near) continue;
       const length = line.to - line.from, n = Math.max(1, Math.floor(length / SPACING)), gap = length / n;
-      for (const way of [1, -1] as const) {
+      for (let way = 1; way >= -1; way -= 2) {
         const speed = way > 0 ? RACING : AGAINST;
         for (let k = 0; k < n; k++) {
           const nose = MathUtils.euclideanModulo(this.time * speed + this.departure[i]! + k * gap, length);
@@ -108,24 +111,25 @@ export class Movers {
             if (along < 0) continue;
             const s = way > 0 ? line.from + along : line.to - along;
             const rel = this.track.delta(playerS, s);
-            if (rel > 1250 || rel < -120 || this.trains.count >= TRAIN_CAPACITY) continue;
+            const train = Math.abs(rel) > 160 ? this.farTrains : this.trains;
+            if (rel > 1250 || rel < -120 || train.count >= TRAIN_CAPACITY) continue;
             const f = this.track.sample(s, this.frame), g = this.track.sample(this.track.wrap(s + 4), this.ahead);
             const road = sectionAt(s, this.section), d = -road.shoulderL - road.median / 2 + line.gauge * way;
             const x = f.px + f.rx * d, y = f.py + f.ry * d + line.rail, z = f.pz + f.rz * d;
             const heading = Math.atan2(g.px - f.px, f.pz - g.pz) + (way > 0 ? 0 : Math.PI);
             const pitch = Math.atan((g.py - f.py) / 4) * way;
-            writeRigid(this.trains.buffer.array as Float32Array, this.trains.count++, x, y, z, heading, pitch, 1, 1, 0.13 * c + 0.05, 0.5);
+            writeRigid(train.buffer.array as Float32Array, train.count++, x, y, z, heading, pitch, 1, 1, 0.13 * c + 0.05, 0.5);
             this.train.offer(x, y, z, camera);
             const sin = Math.sin(heading), cos = Math.cos(heading);
             // Window light spilling along the car, and end lamps on the first and last.
             const warm = LIGHT_LOOKS.warm!;
-            for (const o of [-4.5, 0, 4.5]) {
+            for (let o = -4.5; o <= 4.5; o += 4.5) {
               writeLight(lights, slot++, x + sin * o + cos * 1.45 * way, y + 2.1, z - cos * o + sin * 1.45 * way, x + sin * o + cos * 1.45, f.py + f.ry * d, z - cos * o + sin * 1.45,
                 0.9, warm.color[0], warm.color[1], warm.color[2], 0.9, null);
             }
             if (c !== 0 && c !== CARS - 1) continue;
             const front = c === 0, look = front ? LIGHT_LOOKS.head! : LIGHT_LOOKS.red!, tip = front ? 7.6 : -7.6;
-            for (const side of [-0.95, 0.95]) {
+            for (let side = -0.95; side <= 0.95; side += 1.9) {
               const lx = x + sin * tip + cos * side, lz = z - cos * tip + sin * side;
               writeLight(lights, slot++, lx, y + 1.0, lz, lx, f.py + f.ry * d, lz, 0.2, look.color[0] * 1.3, look.color[1] * 1.3, look.color[2] * 1.3, front ? 3 : 1.4, heading + (front ? 0 : Math.PI));
             }

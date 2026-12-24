@@ -6,6 +6,7 @@ import { type Sim } from '../sim/sim';
 import { Move, MAX_ONCOMING, MAX_TRAFFIC } from '../sim/traffic';
 import { makeFrame, type Track } from '../world/track';
 import { need, type Model } from './assets';
+import { Forge } from './forge';
 import type { LampField, Overhead } from './lamps';
 import { LIGHT_LOOKS, writeLight } from './lightField';
 import { materialDefines, materialUniforms, plainMesh, shader } from './shaders';
@@ -52,7 +53,8 @@ export class Vehicles {
   readonly meshes: Mesh[] = [];
   private readonly near: Batch[] = [];
   private readonly far: Batch[] = [];
-  private readonly batches = [this.near, this.far];
+  private readonly distant: Batch[] = [];
+  private readonly batches = [this.near, this.far, this.distant];
   private readonly lamps: Lamps[] = [];
   private readonly frame = makeFrame();
   private readonly lamp: Overhead = { right: 0, up: 0, ahead: 0, power: 0 };
@@ -60,14 +62,20 @@ export class Vehicles {
   private subject!: Vector3;
 
   constructor(kit: ReadonlyMap<string, Model>, private readonly track: Track, private readonly field: LampField, uniforms: Record<string, IUniform>) {
-    for (const { id } of FLEET) {
+    const material = shader({ vert: 'solid', uniforms: { ...materialUniforms, ...uniforms, uFade: { value: 0 } }, defines: { ...materialDefines, VEHICLE: 1 }, doubleSided: true });
+    for (const { id, length, width, height, heavy } of FLEET) {
       const model = need(kit, id);
       this.lamps.push(flatten(model));
-      const material = shader({ vert: 'solid', uniforms: { ...materialUniforms, ...uniforms, uFade: { value: 0 } }, defines: { ...materialDefines, VEHICLE: 1 }, doubleSided: true });
       const near = batch(model.lod0, material), far = model.lod1 ? batch(model.lod1, material) : near;
+      // Beyond 300 m only the silhouette and the separately drawn lights resolve.
+      const w = width / 2, l = length / 2;
+      const shell = new Forge().use('paint').box(-w, 0.15, -l, w, heavy ? height : height * 0.65, l, 'b');
+      if (!heavy) shell.use('glass').box(-w * 0.9, height * 0.65, -l * 0.5, w * 0.9, height, l * 0.7, 'b');
+      const distant = batch(shell.model(id).lod0, material);
+      this.distant.push(distant);
       this.near.push(near);
       this.far.push(far);
-      this.meshes.push(...new Set([near.mesh, far.mesh]));
+      this.meshes.push(...new Set([near.mesh, far.mesh, distant.mesh]));
     }
   }
 
@@ -79,8 +87,7 @@ export class Vehicles {
     this.eye = eye;
     this.subject = subject;
     const { track } = this, { traffic, oncoming, pose, alpha } = sim;
-    for (const b of this.near) b.count = 0;
-    for (const b of this.far) b.count = 0;
+    for (const list of this.batches) for (const b of list) b.count = 0;
     for (let i = 0; i < traffic.count; i++) {
       const s = track.wrap(traffic.prevS[i]! + track.delta(traffic.prevS[i]!, traffic.s[i]!) * alpha);
       const rel = track.delta(pose.s, s);
@@ -141,7 +148,7 @@ export class Vehicles {
     const rx = fy * f.uz - fz * f.uy, ry = fz * f.ux - fx * f.uz, rz = fx * f.uy - fy * f.ux;
     if (Math.abs(rel) < 40 && this.inTheWay(x, y, z, fx, fz, kind)) return slot;
 
-    const b = (Math.abs(rel) < LOD_FAR ? this.near : this.far)[kind]!;
+    const b = (rel > 300 ? this.distant : Math.abs(rel) < LOD_FAR ? this.near : this.far)[kind]!;
     const out = b.buffer.array as Float32Array, o = b.count++ * STRIDE;
     const lamp = this.field.overhead(s, d, this.lamp);
     const paint = heavy ? TRAILERS[Math.floor(seed * TRAILERS.length)]! : PAINTS[Math.floor(seed * PAINTS.length)]!;

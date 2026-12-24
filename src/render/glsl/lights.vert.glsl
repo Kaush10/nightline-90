@@ -40,7 +40,7 @@ void main() {
     return;
   }
   float mirror = camH / (camH + h);
-  float t0 = max(mirror * .16, .8 / D), t1 = mix(mirror, 1., .92);
+  float t0 = max(mirror * .16, min(.95, max(.8, camH * 1.35) / D)), t1 = mix(mirror, 1., .92);
   float t = mix(t0, t1, position.y);
   vec3 side = normalize(cross(run / D, vec3(0., 1., 0.)));
   float halfWidth = (iPos.w * mix(t, 1., .25) + .13 + .075 * camH) * (1. + .0016 * D) * 1.7;
@@ -66,7 +66,7 @@ void main() {
   vec3 at = iPos.xyz + toCam / dist * min(iPos.w * 2. + .25, dist * .5);
   vec4 clip = projectionMatrix * viewMatrix * vec4(at, 1.);
   float cone = iColor.w < 0. ? 1. : 0.;
-  vec2 corner = position.xy * vec2(1., 1. + cone * .9) - vec2(0., cone * .75);
+  vec2 corner = position.xy * vec2(1., 1. + cone * .325) - vec2(0., cone * .325);
   clip.xy += corner * radius * vec2(projectionMatrix[0][0], projectionMatrix[1][1]);
   vUv = corner;
   vAlong = cone;

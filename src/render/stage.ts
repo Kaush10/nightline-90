@@ -129,7 +129,7 @@ export class Stage {
       ...this.scenery.meshes, ...this.vehicles.meshes, ...this.movers.meshes, ...this.hero.exterior,
       this.decals.shadows, this.decals.pools, this.lights.pillars, this.lights.halos, this.spray.mesh, this.sparks.mesh, this.rain.mesh,
     );
-    this.cabin.add(...this.hero.interior);
+    this.cabin.add(...this.hero.interior, this.pipeline.windshield);
     this.world.add(this.cabin);
   }
   private readonly strip = { value: new Vector3() };
@@ -243,7 +243,7 @@ export class Stage {
     const hidden: Mesh[] = [];
     this.world.traverse((o) => {
       const mesh = o as Mesh;
-      if (!mesh.isMesh) return;
+      if (!mesh.isMesh || mesh === this.pipeline.windshield) return;
       if (!mesh.visible) hidden.push(mesh);
       mesh.visible = true;
       const geometry = mesh.geometry as { instanceCount?: number };

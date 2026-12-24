@@ -152,6 +152,7 @@ export class Traffic {
         if (t >= 1) {
           this.lane[i] = this.target[i]!;
           this.move[i] = Move.Cruise;
+          this.yielding[i] = 0;
           this.cruise[i] = this.settle(i, this.lane[i]!);
           this.patience[i] = 4 + this.random() * 9;
         }

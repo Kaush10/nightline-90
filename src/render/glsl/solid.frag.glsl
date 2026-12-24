@@ -138,7 +138,7 @@ vec3 suites(vec2 uv, vec2 bay, vec4 pane, vec3 eye, float seed, float lit, float
   float average = mix(lit * .8, on, 1. - smear);
   vec3 tone = id > .80 ? vec3(.66, .90, 1.10) : id > .30 ? vec3(1.10, .78, .44) : vec3(1.12, .60, .27);
   vec3 room = vec3(.40);
-  if (dist < 300. && on > 0.) {
+  if (dist < 230. && on > 0. && open > 0.) {
     vec3 size = vec3(wide * bay.x, bay.y, 4.5 + 5. * hash(vec2(id, 3.)));
     vec3 p = vec3((grid.x + shift - suite * wide) * bay.x, f.y * bay.y, 0.);
     vec3 ray = vec3(eye.xy, max(eye.z, .05));
@@ -446,7 +446,7 @@ void main() {
 
   vec3 beam = vWorld - uHeadPos;
   float reach = dot(beam, uHeadDir);
-  if (uHeadPower > 0. && reach > .5) {
+  if (uHeadPower > 0. && reach > .5 && reach < 260.) {
     float radial = length(beam - uHeadDir * reach);
     float cone = exp(-sq(radial / (1.1 + reach * .17)));
     float head = uHeadPower * cone * exp(-reach * .020) * (16. / (9. + reach * .7));
