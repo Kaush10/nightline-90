@@ -153,7 +153,7 @@ export class CameraRig {
       fov = mix(title.fov, fov);
       // The menu takes the left of a wide title screen and the bottom of a tall one. The car stands clear of it.
       const { aspect } = this.camera;
-      aside = (1 - t) * 0.17 * radius * Math.max(0, Math.min(1, aspect - 0.9));
+      aside = (1 - t) * 0.145 * radius * Math.max(0, Math.min(1, aspect - 0.9));
       aim -= (1 - t) * 0.36 * radius * Math.max(0, Math.min(1, (1 - aspect) * 2));
     }
 

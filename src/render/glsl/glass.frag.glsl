@@ -63,10 +63,8 @@ void main() {
   vec3 small = beads(g + 7.1, .0062, vec2(1.), wet * .95, t * .7);
   vec3 lens = big + mid * (1. - big.z) + small * (1. - big.z) * (1. - mid.z);
 
-  /* The film a blade leaves behind smears lights along its arc for a moment. */
-  float smear = exp(-age * 5.) * step(age, 50.);
   vec2 offset = -lens.xy * vec2(.050, .075) * lens.z;
-  vec3 clear = texture(uScene, vUv + offset + smear * vec2(.0009, -.0006) * sin(g.y * 900.)).rgb;
+  vec3 clear = texture(uScene, vUv + offset).rgb;
   vec3 soft = texture(uBlur, vUv + offset * .5).rgb;
   float haze = wet * (age > 50. ? .46 : .10);
   vec3 c = mix(clear, clear * .78 + soft * .80 + uFogLow * .14, haze);

@@ -245,7 +245,7 @@ vec3 cluster(vec2 p) {
   float count = 1. + step(10., speed) + step(100., speed);
   vec2 q = p - vec2(512., 211.);
   float column = q.x / 108. + count * .5;
-  if (column >= 0. && column < count && q.y > -155. && q.y < 18.) {
+  if (column >= 0. && column < count && q.y > -146. && q.y < 18.) {
     float place = count - 1. - floor(column);
     float scale = place > 1.5 ? 100. : place > .5 ? 10. : 1.;
     return digit(mod(floor(speed / scale), 10.), vec2((fract(column) - .5) * 108., q.y));

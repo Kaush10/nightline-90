@@ -87,7 +87,7 @@ export class Dash {
     for (let i = 0; i < 10; i++) label(String(i), (i % 5 + 0.5) * 200, H + 160 + Math.floor(i / 5) * 192, 186, 'center', INK);
     label(metric ? 'KM/H' : 'MPH', W / 2, HALF * 0.80, 30, 'center');
     label('GEAR', 62, HALF * 0.66, 24);
-    label(badge, W / 2, 58, 24, 'center', INK, 700);
+    label(badge, W / 2, 50, 24, 'center', INK, 700);
     label('10:47', 62, 58, 24);
     label('BOOST', W - 62, HALF * 0.66, 24, 'right');
     label('38°F  RAIN', W - 62, 58, 24, 'right');
