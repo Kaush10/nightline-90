@@ -5,10 +5,12 @@ uniform float uGain;
 in vec2 vUv;
 layout(location = 0) out vec4 outColor;
 void main() {
-  vec3 c = texture(uSource, vUv).rgb * 4.;
-  c += (texture(uSource, vUv + vec2(uTexel.x, 0.)).rgb + texture(uSource, vUv - vec2(uTexel.x, 0.)).rgb
-      + texture(uSource, vUv + vec2(0., uTexel.y)).rgb + texture(uSource, vUv - vec2(0., uTexel.y)).rgb) * 2.;
-  c += texture(uSource, vUv + uTexel).rgb + texture(uSource, vUv - uTexel).rgb
-     + texture(uSource, vUv + vec2(uTexel.x, -uTexel.y)).rgb + texture(uSource, vUv + vec2(-uTexel.x, uTexel.y)).rgb;
-  outColor = vec4(c / 16. * uGain, 1.);
+  /* Pair the four source texels per axis touched by the bilinear 1:2:1 tent.
+     At phase f their weights are (1-f, 2-f, 1+f, f) / 4. */
+  vec2 p = vUv / uTexel - .5;
+  vec2 lo = (p - .5 * fract(p)) * uTexel;
+  vec2 hi = lo + 1.5 * uTexel;
+  vec3 c = texture(uSource, lo).rgb + texture(uSource, hi).rgb
+         + texture(uSource, vec2(lo.x, hi.y)).rgb + texture(uSource, vec2(hi.x, lo.y)).rgb;
+  outColor = vec4(c * (.25 * uGain), 1.);
 }

@@ -1,4 +1,4 @@
-import { CanvasTexture, LinearFilter, LinearMipmapLinearFilter, SRGBColorSpace, Vector4 } from 'three';
+import { CanvasTexture, LinearFilter, LinearMipmapLinearFilter, SRGBColorSpace } from 'three';
 import { SIGN_ART, type SignArt } from '../world/signs';
 
 const FONT = 'Overpass, "Highway Gothic", Arial, sans-serif';
@@ -243,7 +243,7 @@ function square(c: CanvasRenderingContext2D, art: Extract<SignArt, { kind: 'squa
 }
 
 /** Paint every sign once at boot into a single texture. Waits for the font so no sign falls back. */
-export async function signAtlas(unit: number, anisotropy: number): Promise<{ texture: CanvasTexture; rects: Vector4[] }> {
+export async function signAtlas(unit: number, anisotropy: number): Promise<{ texture: CanvasTexture; rects: Float32Array }> {
   await Promise.all([600, 700, 800, 900].map((weight) => document.fonts.load(`${weight} 40px Overpass`)));
   const { cells, width, height } = arrange();
   const canvas = document.createElement('canvas');
@@ -270,6 +270,6 @@ export async function signAtlas(unit: number, anisotropy: number): Promise<{ tex
   texture.magFilter = LinearFilter;
   texture.anisotropy = anisotropy;
   const tall = canvas.height / unit;
-  const rects = cells.map(({ x, y, w, h }) => new Vector4(x / width, 1 - (y + h) / tall, w / width, h / tall));
+  const rects = new Float32Array(cells.flatMap(({ x, y, w, h }) => [x / width, 1 - (y + h) / tall, w / width, h / tall]));
   return { texture, rects };
 }

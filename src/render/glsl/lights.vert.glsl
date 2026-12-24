@@ -32,6 +32,11 @@ void main() {
   float camH = max(uCam.y - uCamFoot.y, .3), h = max(iPos.y - foot.y, .05);
   vec3 run = foot - uCamFoot;
   float D = length(run);
+  float facing = facingGain(toCam);
+  if (dist > 900. || D < 2. || facing == 0.) {
+    gl_Position = vec4(2., 2., 2., 1.);
+    return;
+  }
   float mirror = camH / (camH + h);
   float t0 = max(mirror * .16, .8 / D), t1 = mix(mirror, 1., .92);
   float t = mix(t0, t1, position.y);
@@ -43,12 +48,11 @@ void main() {
   vAlong = t;
   vGeom = vec3(camH, h, D);
   vWorld = at;
-  float gain = facingGain(toCam) * exp(-pow(dist * uFogDensity * .8, 1.35));
+  float gain = facing * exp(-pow(dist * uFogDensity * .8, 1.35));
   /* Hundreds of far streaks land on the same few pixels, so each one gives way. */
   gain *= smoothstep(1., 10., D) / (1. + D * .0035);
   vColor = iColor.rgb * gain * iPos.w / (iPos.w + .22);
   gl_Position = projectionMatrix * viewMatrix * vec4(at, 1.);
-  if (dist > 900. || D < 2.) gl_Position = vec4(2., 2., 2., 1.);
 }
 #else
 /* A camera-facing glow. Never smaller than a couple of pixels, so distant lamps stay lit. */

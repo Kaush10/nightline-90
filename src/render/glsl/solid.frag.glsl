@@ -9,7 +9,12 @@ uniform float uHeadPower;
 uniform sampler2D uSigns;
 uniform vec4 uSignRects[SIGNS];
 uniform vec3 uStrip;
+#ifdef CABIN
 uniform sampler2D uCluster;
+uniform vec4 uGauges; /* speed, gear, lit bars, signed boost */
+uniform vec4 uRadio;  /* map position, clock, combo */
+uniform vec3 uAccent;
+#endif
 uniform float uFade;
 
 in vec3 vWorld;
@@ -121,6 +126,47 @@ vec3 beads(vec2 p) {
 }
 #endif
 
+#ifdef CABIN
+/* The screen layout and digits live on a 1024-unit sheet. Only uniforms change as we drive. */
+vec3 digit(float n, vec2 p) {
+  vec2 origin = vec2((mod(n, 5.) + .5) * 200., 800. + floor(n / 5.) * 192.);
+  return texture(uCluster, (origin + p) / 1024.).rgb;
+}
+
+vec3 cluster(vec2 p) {
+  float speed = uGauges.x;
+  float count = 1. + step(10., speed) + step(100., speed);
+  vec2 q = p - vec2(512., 211.);
+  float column = q.x / 108. + count * .5;
+  if (column >= 0. && column < count && q.y > -155. && q.y < 18.) {
+    float place = count - 1. - floor(column);
+    float scale = place > 1.5 ? 100. : place > .5 ? 10. : 1.;
+    return digit(mod(floor(speed / scale), 10.), vec2((fract(column) - .5) * 108., q.y));
+  }
+  vec2 gear = (p - vec2(86., 166.)) * (186. / 84.);
+  if (abs(gear.x) < 62. && gear.y > -155. && gear.y < 18.) return digit(uGauges.y, gear);
+  vec3 c = texture(uCluster, p / 1024.).rgb;
+  if (p.y > 257. && p.x > 50. + (uGauges.z + .5) * (924. / 43.)) {
+    c = mix(vec3(.001, .0015, .002), vec3(.0075, .011, .015), smoothstep(.01, .8, max(c.r, max(c.g, c.b))));
+  }
+  if (p.x >= 774. && p.x < 774. + 188. * abs(uGauges.w) && p.y >= 128. && p.y < 154.)
+    c = uGauges.w < 0. ? vec3(1.) : uAccent;
+  return c;
+}
+
+vec3 radio(vec2 p) {
+  vec3 c = texture(uCluster, p / 1024.).rgb;
+  float d = length(p - uRadio.xy);
+  c = mix(c, vec3(1.), 1. - smoothstep(10., 12., d));
+  if (p.x >= 480. && p.x < 960. && p.y > 570. && p.y < 612.) {
+    float i = floor((p.x - 480.) / 15.);
+    float h = 6. + 34. * abs(sin(uRadio.z * (2.1 + mod(i, 5.) * .4) + i * 1.3) * sin(i * .7 + uRadio.z));
+    if (mod(p.x, 15.) < 9. && p.y >= 612. - h) c = i * 12. < uRadio.w * 32. ? vec3(1.) : uAccent;
+  }
+  return c;
+}
+#endif
+
 void main() {
   vec3 toCam = uCam - vWorld;
   float dist = length(toCam);
@@ -227,8 +273,10 @@ void main() {
       gloss = .6;
       break;
     }
-    case FX_SCREEN_CLUSTER: glow = texture(uCluster, vec2(vUv.x, .5 - vUv.y * .5)).rgb * 1.15; gloss = .25; break;
-    case FX_SCREEN_CENTER: glow = texture(uCluster, vec2(vUv.x, 1. - vUv.y * .5)).rgb * .95; gloss = .25; break;
+#ifdef CABIN
+    case FX_SCREEN_CLUSTER: glow = cluster(vec2(vUv.x * 1024., 320. - vUv.y * 320.)) * 1.15; gloss = .25; break;
+    case FX_SCREEN_CENTER: glow = radio(vec2(vUv.x * 1024., 640. - vUv.y * 320.)) * .95; gloss = .25; break;
+#endif
   }
 
   /* Diffuse light: street lamps from above, storm sky, the player's beams. */

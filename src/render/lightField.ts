@@ -1,6 +1,6 @@
-import { DynamicDrawUsage, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute, BufferAttribute, type Mesh } from 'three';
+import { InstancedBufferGeometry, InterleavedBufferAttribute, BufferAttribute, type Mesh } from 'three';
 import { plainMesh, shader } from './shaders';
-import type { Ribbon } from './stream';
+import { InstanceStream, type Ribbon } from './stream';
 
 /** Floats per light: position + half width, colour + halo (negative adds a rain cone), road foot + facing. */
 export const LIGHT_STRIDE = 12;
@@ -45,14 +45,13 @@ export function writeLight(
 export class LightField {
   readonly halos: Mesh;
   readonly pillars: Mesh;
-  private readonly buffer: InstancedInterleavedBuffer;
+  private readonly buffer: InstanceStream;
   private readonly geometries: InstancedBufferGeometry[];
   private fixed = 0;
   private stale = true;
 
   constructor(private readonly ribbon: Ribbon, window: number) {
-    this.buffer = new InstancedInterleavedBuffer(new Float32Array((ribbon.capacity(window) + MOVING) * LIGHT_STRIDE), LIGHT_STRIDE, 1);
-    this.buffer.setUsage(DynamicDrawUsage);
+    this.buffer = new InstanceStream(new Float32Array((ribbon.capacity(window) + MOVING) * LIGHT_STRIDE), LIGHT_STRIDE);
     const quad = [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0];
     const strip: number[] = [], stripIndex: number[] = [], segments = 10;
     for (let i = 0; i <= segments; i++) strip.push(-1, (i / segments) ** 1.6, 0, 1, (i / segments) ** 1.6, 0);
@@ -81,9 +80,7 @@ export class LightField {
     for (const g of this.geometries) g.instanceCount = count;
     const from = this.stale ? 0 : this.fixed;
     this.stale = false;
-    this.buffer.clearUpdateRanges();
-    this.buffer.addUpdateRange(from * LIGHT_STRIDE, (count - from) * LIGHT_STRIDE);
-    this.buffer.needsUpdate = true;
+    this.buffer.upload(count, from);
   }
 
   private build(vertices: number[], index: number[]): InstancedBufferGeometry {

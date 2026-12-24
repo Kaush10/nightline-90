@@ -1,5 +1,5 @@
 import {
-  type BufferGeometry, DynamicDrawUsage, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute, type IUniform, type Mesh, type RawShaderMaterial, type Vector3,
+  type BufferGeometry, InstancedBufferGeometry, InterleavedBufferAttribute, type IUniform, type Mesh, type RawShaderMaterial, type Vector3,
 } from 'three';
 import { FLEET } from '../sim/fleet';
 import { type Sim } from '../sim/sim';
@@ -9,6 +9,7 @@ import { need, type Model } from './assets';
 import type { LampField } from './lamps';
 import { LIGHT_LOOKS, writeLight } from './lightField';
 import { materialDefines, materialUniforms, plainMesh, shader } from './shaders';
+import { InstanceStream } from './stream';
 import type { Decals, Spray } from './weather';
 
 const STRIDE = 20;
@@ -22,7 +23,7 @@ const PAINTS: readonly (readonly [number, number, number])[] = [
 ];
 const TRAILERS: readonly (readonly [number, number, number])[] = [[0.75, 0.76, 0.78], [0.42, 0.44, 0.46], [0.62, 0.60, 0.55], [0.12, 0.20, 0.30], [0.72, 0.73, 0.75]];
 
-interface Batch { readonly mesh: Mesh; readonly geometry: InstancedBufferGeometry; readonly buffer: InstancedInterleavedBuffer; count: number }
+interface Batch { readonly mesh: Mesh; readonly geometry: InstancedBufferGeometry; readonly buffer: InstanceStream; count: number }
 
 /** Emitters flattened per archetype, so the light loop touches no objects. */
 interface Lamps { readonly data: Float32Array; readonly n: number }
@@ -33,8 +34,7 @@ function batch(base: BufferGeometry, material: RawShaderMaterial): Batch {
   const geometry = new InstancedBufferGeometry();
   geometry.setIndex(base.index);
   for (const [name, attribute] of Object.entries(base.attributes)) geometry.setAttribute(name, attribute);
-  const buffer = new InstancedInterleavedBuffer(new Float32Array(MAX_VISIBLE * STRIDE), STRIDE, 1);
-  buffer.setUsage(DynamicDrawUsage);
+  const buffer = new InstanceStream(new Float32Array(MAX_VISIBLE * STRIDE), STRIDE);
   ['iPos', 'iFwd', 'iUp', 'iLamp', 'iTint'].forEach((name, k) => geometry.setAttribute(name, new InterleavedBufferAttribute(buffer, 4, k * 4)));
   geometry.instanceCount = 0;
   return { mesh: plainMesh(geometry, material, 5), geometry, buffer, count: 0 };
@@ -52,6 +52,7 @@ export class Vehicles {
   readonly meshes: Mesh[] = [];
   private readonly near: Batch[] = [];
   private readonly far: Batch[] = [];
+  private readonly batches = [this.near, this.far];
   private readonly lamps: Lamps[] = [];
   private readonly frame = makeFrame();
   private eye!: Vector3;
@@ -96,14 +97,12 @@ export class Vehicles {
       if (rel > reach || rel < -60) continue;
       slot = this.write(lights, slot, decals, spray, s, oncoming.d[i]!, rel, 0, -1, oncoming.kind[i]!, oncoming.seed[i]!, 0, 0, oncoming.v[i]!, sim.time);
     }
-    for (const list of [this.near, this.far]) {
+    for (const list of this.batches) {
       for (const b of list) {
         b.geometry.instanceCount = b.count;
         b.mesh.visible = b.count > 0;
         if (!b.count) continue;
-        b.buffer.clearUpdateRanges();
-        b.buffer.addUpdateRange(0, b.count * STRIDE);
-        b.buffer.needsUpdate = true;
+        b.buffer.upload(b.count);
       }
     }
     return slot;
@@ -116,7 +115,8 @@ export class Vehicles {
     const ex = eye.x - x, ez = eye.z - z, dx = subject.x - eye.x, dz = subject.z - eye.z;
     const along = ex * fx + ez * fz, across = ez * fx - ex * fz, dAlong = dx * fx + dz * fz, dAcross = dz * fx - dx * fz;
     let from = 0, to = 0.75;
-    for (const [at, step, half] of [[along, dAlong, length / 2 + 0.5], [across, dAcross, width / 2 + 0.45]] as const) {
+    for (let axis = 0; axis < 2; axis++) {
+      const at = axis ? across : along, step = axis ? dAcross : dAlong, half = axis ? width / 2 + 0.45 : length / 2 + 0.5;
       if (Math.abs(step) < 1e-6) {
         if (Math.abs(at) > half) return false;
         continue;
@@ -136,7 +136,7 @@ export class Vehicles {
     const { length, width, heavy } = FLEET[kind]!;
     const x = f.px + f.rx * d, y = f.py + f.ry * d, z = f.pz + f.rz * d;
     let fx = (f.fx + f.rx * drift) * way, fy = (f.fy + f.ry * drift) * way, fz = (f.fz + f.rz * drift) * way;
-    const n = 1 / Math.hypot(fx, fy, fz);
+    const n = 1 / Math.sqrt(fx * fx + fy * fy + fz * fz);
     fx *= n; fy *= n; fz *= n;
     const rx = fy * f.uz - fz * f.uy, ry = fz * f.ux - fx * f.uz, rz = fx * f.uy - fy * f.ux;
     if (Math.abs(rel) < 40 && this.inTheWay(x, y, z, fx, fz, kind)) return slot;
@@ -157,7 +157,7 @@ export class Vehicles {
     }
     if (rel < 130 && rel > -30 && v > 14) {
       const back = length * 0.42, red = way > 0 ? 1 : 0;
-      if (heavy) for (const side of [-1, 1]) spray.emit(x - fx * back + rx * side, y, z - fz * back + rz * side, fx, fy, fz, v, 3, 1.7, red);
+      if (heavy) for (let side = -1; side <= 1; side += 2) spray.emit(x - fx * back + rx * side, y, z - fz * back + rz * side, fx, fy, fz, v, 3, 1.7, red);
       else spray.emit(x - fx * back, y, z - fz * back, fx, fy, fz, v, 0.5, 0.95, red);
     }
 

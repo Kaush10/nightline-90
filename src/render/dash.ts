@@ -1,4 +1,4 @@
-import { CanvasTexture, LinearFilter, SRGBColorSpace } from 'three';
+import { CanvasTexture, Color, LinearFilter, SRGBColorSpace, Vector4 } from 'three';
 import { MPH } from '../sim/player';
 import type { Sim } from '../sim/sim';
 import { type District, districtAt } from '../world/corridor';
@@ -9,15 +9,15 @@ const W = 1024, H = 640, HALF = H / 2, DENSITY = 0.75;
 const FONT = 'Overpass, Arial, sans-serif';
 const EVERY = 1 / 15;
 const INK = '#eef4f8', DIM = '#7d8b96', UNLIT = '#151b21';
-const BARS = 44, METER = 32;
+const BARS = 44;
 /** Top left corner of the route map. */
 const MAP_X = 44, MAP_Y = HALF + 44;
 
-/** A 2D canvas kept in main memory: uploading a GPU-backed one stalls the frame for several milliseconds. */
+/** Two screens, with two rows of digits underneath for the speed and gear readouts. */
 function sheet(): CanvasRenderingContext2D {
   const canvas = document.createElement('canvas');
   canvas.width = W * DENSITY;
-  canvas.height = H * DENSITY;
+  canvas.height = W * DENSITY;
   const c = canvas.getContext('2d', { alpha: false, willReadFrequently: true })!;
   c.scale(DENSITY, DENSITY);
   return c;
@@ -27,9 +27,12 @@ function sheet(): CanvasRenderingContext2D {
 export class Dash {
   readonly texture: CanvasTexture;
   private readonly c = sheet();
-  /** Everything that only changes with the district or the settings, drawn once and copied. */
-  private readonly still = sheet();
-  private drawn = '';
+  readonly uniforms = {
+    uGauges: { value: new Vector4() }, uRadio: { value: new Vector4() }, uAccent: { value: new Color() },
+  };
+  private district?: District;
+  private accent = '';
+  private metric = false;
   private wait = 0;
   private readonly route = new Path2D();
   private readonly bounds: { x: number; z: number; k: number };
@@ -53,47 +56,23 @@ export class Dash {
     this.wait -= dt;
     if (this.wait > 0) return;
     this.wait = EVERY;
-    const { c } = this, { player, pose, scoring } = sim, district = districtAt(pose.s);
-    const key = district.id + accent + metric;
-    if (key !== this.drawn) {
-      this.drawn = key;
+    const { player, pose, scoring } = sim, district = districtAt(pose.s);
+    if (district !== this.district || accent !== this.accent || metric !== this.metric) {
+      this.district = district;
+      this.accent = accent;
+      this.metric = metric;
       this.drawStill(district, accent, metric);
+      this.uniforms.uAccent.value.set(accent);
+      this.texture.needsUpdate = true;
     }
-    c.drawImage(this.still.canvas, 0, 0, W, H);
-
-    c.textBaseline = 'alphabetic';
-    c.fillStyle = INK;
-    c.textAlign = 'center';
-    c.font = `600 186px ${FONT}`;
-    c.fillText(String(Math.round(pose.v * (metric ? 3.6 : MPH))), W / 2, HALF * 0.66);
-    c.textAlign = 'left';
-    c.font = `700 84px ${FONT}`;
-    c.fillText(String(player.gear), 62, HALF * 0.52);
-    /* Tachometer: a row of bars that fills towards the red line. */
-    const lit = Math.floor(Math.min(1, player.rpm) * (BARS - 1));
-    for (let i = 0; i <= lit; i++) {
-      const x = i / (BARS - 1), h = 26 + 22 * x;
-      c.fillStyle = x > 0.88 ? '#ff4038' : x > 0.74 ? '#ffb347' : accent;
-      c.fillRect(44 + x * (W - 100), HALF - 14 - h, 12, h);
-    }
-    c.fillStyle = player.boosting ? '#ffffff' : accent;
-    c.fillRect(W - 250, HALF * 0.40, 188 * player.boost, 26);
-
     const at = this.track.sample(pose.s, this.here), { x, z, k } = this.bounds;
-    c.fillStyle = '#ffffff';
-    c.beginPath();
-    c.arc(MAP_X + (at.px - x) * k, MAP_Y + (at.pz - z) * k, 11, 0, 7);
-    c.fill();
-    for (let i = 0; i < METER; i++) {
-      const h = 6 + 34 * Math.abs(Math.sin(sim.time * (2.1 + (i % 5) * 0.4) + i * 1.3)) * Math.abs(Math.sin(i * 0.7 + sim.time));
-      c.fillStyle = i / METER < Math.min(1, scoring.combo / 12) ? '#ffffff' : accent;
-      c.fillRect(480 + i * 15, HALF + 292 - h, 9, h);
-    }
-    this.texture.needsUpdate = true;
+    this.uniforms.uGauges.value.set(Math.round(pose.v * (metric ? 3.6 : MPH)), player.gear,
+      Math.floor(Math.min(1, player.rpm) * (BARS - 1)), player.boosting ? -player.boost : player.boost);
+    this.uniforms.uRadio.value.set(MAP_X + (at.px - x) * k, MAP_Y + (at.pz - z) * k, sim.time, scoring.combo);
   }
 
   private drawStill(district: District, accent: string, metric: boolean): void {
-    const c = this.still;
+    const { c } = this;
     const label = (text: string, x: number, y: number, size: number, align: CanvasTextAlign = 'left', color = DIM, weight = 600) => {
       c.textAlign = align;
       c.fillStyle = color;
@@ -101,7 +80,8 @@ export class Dash {
       c.fillText(text, x, y, 500);
     };
     c.fillStyle = '#030507';
-    c.fillRect(0, 0, W, HALF);
+    c.fillRect(0, 0, W, W);
+    for (let i = 0; i < 10; i++) label(String(i), (i % 5 + 0.5) * 200, H + 160 + Math.floor(i / 5) * 192, 186, 'center', INK);
     label(metric ? 'KM/H' : 'MPH', W / 2, HALF * 0.80, 30, 'center');
     label('GEAR', 62, HALF * 0.66, 24);
     label('10:47', 62, 58, 24);
@@ -111,6 +91,7 @@ export class Dash {
     c.fillRect(W - 250, HALF * 0.40, 188, 26);
     for (let i = 0; i < BARS; i++) {
       const x = i / (BARS - 1), h = 26 + 22 * x;
+      c.fillStyle = x > 0.88 ? '#ff4038' : x > 0.74 ? '#ffb347' : accent;
       c.fillRect(44 + x * (W - 100), HALF - 14 - h, 12, h);
     }
 

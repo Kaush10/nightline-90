@@ -10,6 +10,7 @@ const PRESSED: Readonly<Record<string, Action>> = { KeyC: 'camera', KeyH: 'flash
 /** Standard-mapping gamepad buttons. */
 const PAD: readonly (readonly [number, Action])[] = [[2, 'flash'], [3, 'camera'], [8, 'restart'], [9, 'pause'], [0, 'confirm']];
 const DEAD_ZONE = 0.12;
+const standardPad = (p: Gamepad | null) => p?.connected && p.mapping === 'standard';
 
 /** Keyboard, gamepad and touch merged into one set of controls. */
 export class Input {
@@ -48,13 +49,11 @@ export class Input {
     this.touch.brake = this.touch.boost = this.active = false;
   }
 
-  private pad(): Gamepad | null | undefined {
-    return navigator.getGamepads?.().find((p) => p?.connected && p.mapping === 'standard');
-  }
+  private gamepad: Gamepad | undefined;
 
   /** Turn gamepad button presses into actions. Runs every frame, so menus answer the gamepad too. */
   poll(): void {
-    const pad = this.pad();
+    const pad = this.gamepad = navigator.getGamepads?.().find(standardPad) ?? undefined;
     if (!pad) return;
     for (const [button, action] of PAD) {
       const on = (pad.buttons[button]?.value ?? 0) > 0.5;
@@ -66,12 +65,12 @@ export class Input {
   }
 
   read(out: Controls): Controls {
-    const { down, touch } = this, has = (k: string) => (down.has(k) ? 1 : 0);
-    let steer = has('right') - has('left'), brake = Math.max(has('brake'), touch.brake ? 1 : 0);
-    let throttle = Math.max(has('gas'), touch.used && !touch.brake ? 1 : 0);
+    const { down, touch } = this;
+    let steer = Number(down.has('right')) - Number(down.has('left')), brake = Number(down.has('brake') || touch.brake);
+    let throttle = Number(down.has('gas') || (touch.used && !touch.brake));
     let boost = down.has('boost') || touch.boost, stabilise = down.has('stabilise');
     if (touch.steer) steer = touch.steer;
-    const pad = this.pad();
+    const pad = this.gamepad;
     if (pad) {
       const x = pad.axes[0] ?? 0, value = (i: number) => pad.buttons[i]?.value ?? 0;
       if (Math.abs(x) > DEAD_ZONE) steer = Math.sign(x) * Math.pow((Math.abs(x) - DEAD_ZONE) / (1 - DEAD_ZONE), 1.4);

@@ -64,7 +64,7 @@ void main() {
   float patchy = step(.86, patchId);
   float joint = line(mod(s + .5 * slabLen, slabLen), .5 * slabLen, .035, .02 + dist * .0009) * exp(-dist * .012);
   float seam = line(abs(lx), LANE * .5, .03, .02 + dist * .0006) * inLane * exp(-dist * .01);
-  float crack = smoothstep(.008, .0, abs(mid.g - .5 + (fine.r - .5) * .09)) * smoothstep(.6, .75, broad.b) * detail;
+  float crack = (1. - smoothstep(0., .008, abs(mid.g - .5 + (fine.r - .5) * .09))) * smoothstep(.6, .75, broad.b) * detail;
 
   float water = smoothstep(.42, .72, broad.r * .62 + mid.b * .42 + rut * .20 + shoulder * .16);
   float film = .52 + .30 * rut + .10 * strip - .09 * patchy * (1. - water) + (mid.r - .5) * .34;
@@ -139,5 +139,6 @@ void main() {
     color += drop * exp(-dot(f, f) * 26.) * (head * .9 + dot(vLight, vec3(.12))) * (1. - dist / 60.) * vec3(.75, .8, .9);
   }
 
-  outColor = vec4(applyFog(color, vWorld), clamp(mirror * (.52 + .60 * water + .24 * rut) + ring * .35, 0., 1.) * (1. - fogAmount(dist) * .55));
+  float fog = fogAmount(dist);
+  outColor = vec4(mix(color, skyColor(-V), fog), clamp(mirror * (.52 + .60 * water + .24 * rut) + ring * .35, 0., 1.) * (1. - fog * .55));
 }

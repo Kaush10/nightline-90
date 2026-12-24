@@ -20,9 +20,10 @@ layout(location = 0) out vec4 outColor;
 /* Seconds since a blade last crossed this spot, or a long time where it never does. */
 float dryTime(vec2 g, vec4 w) {
   vec2 d = g - w.xy;
-  float r = length(d);
+  float r2 = dot(d, d);
+  if (d.y < 0. || r2 > sq(w.z) || r2 < sq(w.z * .16)) return 99.;
   float phi = atan(d.y, d.x);
-  if (r > w.z || r < w.z * .16 || phi < 0. || phi > w.w) return 99.;
+  if (phi > w.w) return 99.;
   float u = acos(1. - 2. * phi / w.w) / 6.2831853;
   return min(fract(uStroke - u), fract(uStroke - 1. + u)) * uStrokeTime;
 }
@@ -32,18 +33,19 @@ vec3 beads(vec2 g, float cell, vec2 stretch, float cover, float t) {
   vec2 q = g / (cell * stretch);
   vec2 id = floor(q);
   float r = hash(id + 11.7);
+  if (r > cover) return vec3(0.);
   float grow = fract(r * 9. + t * (.10 + .16 * r));
   vec2 centre = .5 + (vec2(hash(id + 1.3), hash(id + 4.1)) - .5) * .56;
   vec2 d = fract(q) - centre;
-  float radius = (.13 + .30 * hash(id + 2.9)) * smoothstep(0., .16, grow) * smoothstep(1., .9, grow);
+  float radius = (.13 + .30 * hash(id + 2.9)) * smoothstep(0., .16, grow) * (1. - smoothstep(.9, 1., grow));
   float k = length(d * vec2(1., .82 + .25 * r)) / max(radius, .001);
-  float on = step(r, cover) * smoothstep(1., .82, k);
+  float on = 1. - smoothstep(.82, 1., k);
   return vec3(d / max(radius, .001) * on * k, on);
 }
 
 void main() {
   vec4 far = uUnproject * vec4(vUv * 2. - 1., 1., 1.);
-  vec3 dir = normalize(far.xyz / far.w - uCam);
+  vec3 dir = far.xyz - far.w * uCam;
   vec3 n = cross(uGlassX, uGlassY);
   vec3 hit = uCam + dir * dot(uGlassOrigin - uCam, n) / dot(dir, n) - uGlassOrigin;
   vec2 g = vec2(dot(hit, uGlassX), dot(hit, uGlassY));

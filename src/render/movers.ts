@@ -1,10 +1,11 @@
-import { type InstancedBufferGeometry, type InstancedInterleavedBuffer, type IUniform, MathUtils, type Mesh, Vector3 } from 'three';
+import { type InstancedBufferGeometry, type IUniform, MathUtils, type Mesh, Vector3 } from 'three';
 import { AIRFIELD, RAIL_LINES } from '../world/layout';
 import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
 import { need, type Model } from './assets';
 import { LIGHT_LOOKS, writeLight } from './lightField';
-import { instanced, INSTANCE_STRIDE, writeRigid } from './scenery';
+import { instanced, writeRigid } from './scenery';
 import { materialDefines, materialUniforms, plainMesh, shader } from './shaders';
+import type { InstanceStream } from './stream';
 
 const CAR = 15.2, CARS = 6, SPACING = 640;
 const RACING = 47, AGAINST = 33;
@@ -14,7 +15,7 @@ const TRAIN_CAPACITY = 40;
 
 const JET_SPEED = 74;
 
-interface Mover { readonly mesh: Mesh; readonly geometry: InstancedBufferGeometry; readonly buffer: InstancedInterleavedBuffer; readonly model: Model; count: number }
+interface Mover { readonly mesh: Mesh; readonly geometry: InstancedBufferGeometry; readonly buffer: InstanceStream; readonly model: Model; count: number }
 
 /** The nearest of a kind this frame, for sound. */
 class Nearest {
@@ -43,6 +44,7 @@ export class Movers {
   readonly meshes: Mesh[] = [];
   readonly train = new Nearest();
   readonly jet = new Nearest();
+  private readonly movers: Mover[];
   private readonly trains: Mover;
   private readonly jets: Mover;
   private readonly frame = makeFrame();
@@ -66,6 +68,7 @@ export class Movers {
     };
     this.trains = make(need(highway, 'train_car'), TRAIN_CAPACITY);
     this.jets = make(need(architecture, 'jetliner'), 3);
+    this.movers = [this.trains, this.jets];
   }
 
   update(playerS: number, playerV: number, camera: Vector3, dt: number, lights: Float32Array, slot: number): number {
@@ -75,19 +78,18 @@ export class Movers {
     this.jet.clear();
     slot = this.runTrains(playerS, playerV, camera, lights, slot);
     slot = this.flyJets(playerS, playerV, camera, dt, lights, slot);
-    for (const { mesh, geometry, buffer, count } of [this.trains, this.jets]) {
+    for (const { mesh, geometry, buffer, count } of this.movers) {
       geometry.instanceCount = count;
       mesh.visible = count > 0;
       if (!count) continue;
-      buffer.clearUpdateRanges();
-      buffer.addUpdateRange(0, count * INSTANCE_STRIDE);
-      buffer.needsUpdate = true;
+      buffer.upload(count);
     }
     return slot;
   }
 
   private runTrains(playerS: number, playerV: number, camera: Vector3, lights: Float32Array, slot: number): number {
-    for (const [i, line] of RAIL_LINES.entries()) {
+    for (let i = 0; i < RAIL_LINES.length; i++) {
+      const line = RAIL_LINES[i]!;
       const near = playerS > line.from - 1300 && playerS < line.to + 200;
       if (near && !this.near[i]) {
         // Time the departures so a train is running beside the road as the player arrives.

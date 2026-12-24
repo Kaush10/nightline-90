@@ -10,6 +10,7 @@ const BLOOM_LEVELS = 5;
 /** Only the world needs alpha, for wetness. Everything after it fits in half the memory. */
 const target = (w: number, h: number, samples = 0, depth = false, alpha = false) => new WebGLRenderTarget(w, h, {
   type: alpha ? HalfFloatType : UnsignedInt101111Type, format: alpha ? RGBAFormat : RGBFormat, minFilter: LinearFilter, magFilter: LinearFilter, samples, depthBuffer: depth, generateMipmaps: false,
+  resolveDepthBuffer: false, storeMultisampledDepthBuffer: false,
 });
 
 /** World into a multisampled float buffer, rain on the windshield if inside, bloom, then film. */
@@ -68,17 +69,12 @@ export class Pipeline {
   render(world: Scene, camera: PerspectiveCamera, interior: Scene | null, hero: Hero, unproject: Matrix4, speed: number): void {
     const { renderer } = this;
     renderer.setRenderTarget(this.world);
-    if (interior) {
-      // The cabin hides half the road. Its depth goes in first, to save shading any of that.
-      for (const { material } of hero.interior) material.colorWrite = false;
-      renderer.render(interior, camera);
-      for (const { material } of hero.interior) material.colorWrite = true;
-      renderer.autoClear = false;
-    }
+    // Draw cabin depth first in the same scene, so the world resolves only once.
+    if (interior) for (const { material } of hero.interior) material.colorWrite = false;
     renderer.render(world, camera);
-    renderer.autoClear = true;
     let picture = this.world;
     if (interior) {
+      for (const { material } of hero.interior) material.colorWrite = true;
       this.lookThroughGlass(hero, unproject, speed);
       this.shrink(this.world, 3, false);
       renderer.setRenderTarget(this.cabin);

@@ -23,6 +23,7 @@ import { Decals, Rain, Sparks, Spray } from './weather';
 
 /** Scenery buffers refill each time the player has moved this far. */
 const WINDOW_STEP = 24;
+const REAR_TYRES = [-0.95, 0.95];
 
 export const ACCENTS = {
   magenta: { css: '#ff3d9a', glow: [5.4, 0.34, 2.5] },
@@ -96,7 +97,7 @@ export class Stage {
     this.pipeline = new Pipeline(renderer);
     this.dash = new Dash(track);
     const uniforms: Record<string, IUniform> = {
-      uSigns: { value: signs.texture }, uSignRects: { value: signs.rects }, uCluster: { value: this.dash.texture }, uStrip: this.strip,
+      uSigns: { value: signs.texture }, uSignRects: { value: signs.rects }, uCluster: { value: this.dash.texture }, ...this.dash.uniforms, uStrip: this.strip,
     };
     const layout = buildLayout(track, sim.lanes);
     const field = new LampField(track, layout);
@@ -117,6 +118,7 @@ export class Stage {
       this.decals.shadows, this.decals.pools, this.lights.pillars, this.lights.halos, this.spray.mesh, this.sparks.mesh, this.rain.mesh,
     );
     this.cabin.add(...this.hero.interior);
+    this.world.add(this.cabin);
   }
   private readonly strip = { value: new Vector3() };
 
@@ -179,7 +181,7 @@ export class Stage {
     const { position: p, fwd, right } = hero.body;
     this.decals.shadow(p.x, p.y, p.z, fwd.x, fwd.y, fwd.z, right.x, right.y, right.z, 2.6, 1.18, 0.9);
     if (pose.v > 14 && !rig.rigid) {
-      for (const side of [-0.95, 0.95]) this.spray.emit(p.x - fwd.x * 1.7 + right.x * side, p.y, p.z - fwd.z * 1.7 + right.z * side, fwd.x, fwd.y, fwd.z, pose.v, 0.24, 0.42, 0.2);
+      for (const side of REAR_TYRES) this.spray.emit(p.x - fwd.x * 1.7 + right.x * side, p.y, p.z - fwd.z * 1.7 + right.z * side, fwd.x, fwd.y, fwd.z, pose.v, 0.24, 0.42, 0.2);
     }
     this.decals.end();
     this.spray.end();
@@ -205,6 +207,7 @@ export class Stage {
     const { rig, hero, sim } = this;
     this.renderer.info.reset();
     const inside = rig.seated && !sim.wrecked;
+    this.cabin.visible = inside;
     for (const mesh of hero.exterior) mesh.visible = !inside;
     this.pipeline.render(this.world, this.camera, inside ? this.cabin : null, hero, this.backdrop.unproject.value, sim.pose.v);
   }

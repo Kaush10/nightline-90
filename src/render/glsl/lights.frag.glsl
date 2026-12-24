@@ -12,9 +12,9 @@ layout(location = 0) out vec4 outColor;
 void main() {
   float camH = vGeom.x, h = vGeom.y, D = vGeom.z;
   float t = clamp(vAlong, .001, .999);
-  float seen = atan(camH, t * D), lit = atan(h, (1. - t) * D);
+  float eyeRun = t * D, lampRun = (1. - t) * D;
   /* How far the water has to tilt to send this light to the eye, against a rippled film. */
-  float tilt = (lit - seen) * .5;
+  float tilt = .5 * atan((h * eyeRun - camH * lampRun) / (eyeRun * lampRun + camH * h));
   vec2 n = texture(uNoise, vec2(vWorld.x + vWorld.z, vWorld.x - vWorld.z) * .055 + uTime * vec2(.021, -.017)).rg;
   float rough = .052 + .030 * n.g;
   float lobe = 1. / (1. + sq(tilt / rough));
@@ -23,8 +23,9 @@ void main() {
   float wobble = (n.r - .5) * .55;
   float u = vUv.x + wobble;
   float body = exp(-u * u * 2.6);
-  float glancing = .05 + .95 * pow(1. - sin(seen), 5.);
-  float ends = smoothstep(0., .08, vUv.y) * smoothstep(1., .9, vUv.y);
+  float grazing = 1. - camH * inversesqrt(camH * camH + eyeRun * eyeRun);
+  float glancing = .05 + .95 * sq(sq(grazing)) * grazing;
+  float ends = smoothstep(0., .08, vUv.y) * (1. - smoothstep(.9, 1., vUv.y));
   float broken = .55 + .9 * smoothstep(.3, .75, n.g + n.r * .35);
   float a = (lobe * broken + sheen) * body * glancing * ends;
   outColor = vec4(vColor * a * .30, 0.);

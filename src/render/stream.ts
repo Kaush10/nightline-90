@@ -1,4 +1,23 @@
+import { DynamicDrawUsage, InstancedInterleavedBuffer } from 'three';
 import type { Track } from '../world/track';
+
+/** Each stream uploads one contiguous range. Three clears the list after each upload. */
+export class InstanceStream extends InstancedInterleavedBuffer {
+  private readonly range = { start: 0, count: 0 };
+
+  constructor(data: Float32Array, stride: number) {
+    super(data, stride, 1);
+    this.setUsage(DynamicDrawUsage);
+  }
+
+  upload(end: number, start = 0): void {
+    if (start === end) return;
+    this.range.start = start * this.stride;
+    this.range.count = (end - start) * this.stride;
+    this.updateRanges[0] = this.range;
+    this.needsUpdate = true;
+  }
+}
 
 /**
  * Fixed-size records sorted by distance along the loop. The visible window is always one run (two at the

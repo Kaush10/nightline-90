@@ -1,29 +1,27 @@
 import {
-  BufferAttribute, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute, type Mesh,
+  BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry, InterleavedBufferAttribute, type Mesh,
 } from 'three';
 import { rng } from '../sim/rng';
 import { plainMesh, shader } from './shaders';
+import { InstanceStream } from './stream';
 
 const QUAD = new BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3);
 const QUAD_INDEX = [0, 1, 2, 0, 2, 3];
 
-function quads(stride: number, capacity: number, names: readonly string[]): { geometry: InstancedBufferGeometry; buffer: InstancedInterleavedBuffer; data: Float32Array } {
+function quads(stride: number, capacity: number, names: readonly string[]): { geometry: InstancedBufferGeometry; buffer: InstanceStream; data: Float32Array } {
   const geometry = new InstancedBufferGeometry();
   geometry.setAttribute('position', QUAD);
   geometry.setIndex(QUAD_INDEX);
   const data = new Float32Array(stride * capacity);
-  const buffer = new InstancedInterleavedBuffer(data, stride, 1);
-  buffer.setUsage(DynamicDrawUsage);
+  const buffer = new InstanceStream(data, stride);
   names.forEach((name, k) => geometry.setAttribute(name, new InterleavedBufferAttribute(buffer, 4, k * 4)));
   geometry.instanceCount = 0;
   return { geometry, buffer, data };
 }
 
-function upload(geometry: InstancedBufferGeometry, buffer: InstancedInterleavedBuffer, count: number): void {
+function upload(geometry: InstancedBufferGeometry, buffer: InstanceStream, count: number): void {
   geometry.instanceCount = count;
-  buffer.clearUpdateRanges();
-  buffer.addUpdateRange(0, count * buffer.stride);
-  buffer.needsUpdate = true;
+  buffer.upload(count);
 }
 
 const RAIN_DROPS = 9000;

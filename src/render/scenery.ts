@@ -1,5 +1,5 @@
 import {
-  BufferGeometry, DynamicDrawUsage, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute, type IUniform, type Mesh,
+  BufferGeometry, InstancedBufferGeometry, InterleavedBufferAttribute, type IUniform, type Mesh,
 } from 'three';
 import type { AssetName, Layout, Placement } from '../world/layout';
 import { makeFrame, type Frame, type Track } from '../world/track';
@@ -7,7 +7,7 @@ import { need, type Emitter, type Model } from './assets';
 import type { LampField } from './lamps';
 import { LIGHT_LOOKS, LIGHT_STRIDE, writeLight } from './lightField';
 import { materialDefines, materialUniforms, plainMesh, shader } from './shaders';
-import { Ribbon } from './stream';
+import { InstanceStream, Ribbon } from './stream';
 
 /** Floats per scenery instance: two road frames with height scale, variant and baked light packed in. */
 export const INSTANCE_STRIDE = 16;
@@ -20,12 +20,11 @@ const DEFAULT_RANGE = 1350;
 export const MAX_RANGE = 1600;
 
 /** Geometry with an instance buffer in the scenery format, shared by fixed scenery and movers. */
-export function instanced(base: BufferGeometry, capacity: number): { geometry: InstancedBufferGeometry; buffer: InstancedInterleavedBuffer } {
+export function instanced(base: BufferGeometry, capacity: number): { geometry: InstancedBufferGeometry; buffer: InstanceStream } {
   const geometry = new InstancedBufferGeometry();
   geometry.setIndex(base.index);
   for (const [name, attribute] of Object.entries(base.attributes)) geometry.setAttribute(name, attribute);
-  const buffer = new InstancedInterleavedBuffer(new Float32Array(capacity * INSTANCE_STRIDE), INSTANCE_STRIDE, 1);
-  buffer.setUsage(DynamicDrawUsage);
+  const buffer = new InstanceStream(new Float32Array(capacity * INSTANCE_STRIDE), INSTANCE_STRIDE);
   ['iFrom', 'iTo', 'iRightFrom', 'iRightTo'].forEach((name, k) => geometry.setAttribute(name, new InterleavedBufferAttribute(buffer, 4, k * 4)));
   geometry.instanceCount = 0;
   return { geometry, buffer };
@@ -48,7 +47,7 @@ const headingOf = (f: Frame) => Math.atan2(f.fx, -f.fz);
 
 interface Layer {
   readonly ribbon: Ribbon;
-  readonly buffer: InstancedInterleavedBuffer;
+  readonly buffer: InstanceStream;
   readonly mesh: Mesh;
   readonly geometry: InstancedBufferGeometry;
   readonly from: number;
@@ -122,9 +121,7 @@ export class Scenery {
     const n = ribbon.copy(s + from, s + to, buffer.array as Float32Array);
     geometry.instanceCount = n;
     mesh.visible = n > 0;
-    buffer.clearUpdateRanges();
-    buffer.addUpdateRange(0, n * INSTANCE_STRIDE);
-    buffer.needsUpdate = true;
+    buffer.upload(n);
   }
 
   /** Remove a barrel the player hit, or put them all back with null. Takes effect immediately. */

@@ -10,13 +10,20 @@ const GRADE = { near: 'Near miss', close: 'Close call', razor: 'Razor' } as cons
 
 /** Writes text only when it changes, so a still HUD costs nothing. */
 class Readout {
-  private last = '';
-  constructor(private readonly node: Element) {}
-  set(value: string): void {
+  private last: string | number = '';
+  constructor(private readonly node: Element, private readonly format: (value: number) => string = String) {}
+  set(value: string | number): void {
     if (value === this.last) return;
     this.last = value;
-    this.node.textContent = value;
+    this.node.textContent = typeof value === 'number' ? this.format(value) : value;
   }
+}
+
+const scales = Array.from({ length: 1001 }, (_, i) => `scaleX(${i / 1000})`);
+
+function fill(bar: HTMLElement, amount: number): void {
+  const transform = scales[Math.round(amount * 1000)]!;
+  if (bar.style.transform !== transform) bar.style.transform = transform;
 }
 
 /** The in-race display: speed, boost, score, chain and short call-outs. */
@@ -26,9 +33,9 @@ export class Hud {
   private readonly speed = new Readout(element('#speed'));
   private readonly unit = new Readout(element('#unit'));
   private readonly gear = new Readout(element('#gear'));
-  private readonly score = new Readout(element('#score'));
-  private readonly multiplier = new Readout(element('#multiplier'));
-  private readonly chain = new Readout(element('#chain'));
+  private readonly score = new Readout(element('#score'), new Intl.NumberFormat('en-US').format);
+  private readonly multiplier = new Readout(element('#multiplier'), (factor) => `×${factor}`);
+  private readonly chain = new Readout(element('#chain'), (n) => n === 1 ? '1 pass' : `${n} passes`);
   private readonly boost = element<HTMLElement>('#boost-fill');
   private readonly comboBox = element<HTMLElement>('#combo');
   private readonly comboBar = element<HTMLElement>('#combo-fill');
@@ -69,23 +76,23 @@ export class Hud {
   update(sim: Sim, dt: number, seated: boolean): void {
     const { player, scoring, pose } = sim;
     this.root.classList.toggle('seated', seated);
-    this.speed.set(String(Math.round(pose.v * (this.metric ? 3.6 : MPH))));
+    this.speed.set(Math.round(pose.v * (this.metric ? 3.6 : MPH)));
     this.unit.set(this.metric ? 'km/h' : 'mph');
-    this.gear.set(String(player.gear));
+    this.gear.set(player.gear);
     this.shown += (scoring.score - this.shown) * Math.min(1, dt * 9);
-    this.score.set(Math.round(this.shown).toLocaleString('en-US'));
-    this.boost.style.transform = `scaleX(${player.boost.toFixed(3)})`;
+    this.score.set(Math.round(this.shown));
+    fill(this.boost, player.boost);
     this.boost.parentElement!.classList.toggle('hot', player.boosting);
     this.boost.parentElement!.classList.toggle('low', !player.boosting && player.boost < BOOST_READY);
-    this.damage.style.transform = `scaleX(${Math.min(1, player.damage).toFixed(3)})`;
+    fill(this.damage, Math.min(1, player.damage));
     this.damage.parentElement!.classList.toggle('on', player.damage > 0.02);
     this.draft.classList.toggle('on', scoring.draft > 0.5);
     const { combo } = scoring, factor = TIERS[scoring.tier]!.factor * scoring.multiplier;
     this.comboBox.classList.toggle('on', combo > 0);
     if (combo > 0) {
-      this.multiplier.set(`×${factor % 1 ? factor.toFixed(1) : factor}`);
-      this.chain.set(combo === 1 ? '1 pass' : `${combo} passes`);
-      this.comboBar.style.transform = `scaleX(${Math.max(0, scoring.comboT / COMBO_TIME).toFixed(3)})`;
+      this.multiplier.set(factor);
+      this.chain.set(combo);
+      fill(this.comboBar, scoring.comboT / COMBO_TIME);
       if (combo > this.combo) replay(this.comboBox, 'bump');
     }
     this.combo = combo;

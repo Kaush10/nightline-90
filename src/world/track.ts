@@ -27,6 +27,7 @@ const CONTROL_SPACING = 120;
 const MAX_BANK = (7.5 * Math.PI) / 180;
 const G = 9.81;
 
+const mix = (data: Float32Array, a: number, b: number, t: number, k: number) => data[a + k]! + (data[b + k]! - data[a + k]!) * t;
 const smooth = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
 
 function elevationAt(s: number, length: number): number {
@@ -161,12 +162,11 @@ export class Track {
     const i = Math.floor(u), t = u - i;
     const a = (i % this.count) * STRIDE, b = ((i + 1) % this.count) * STRIDE;
     const D = this.data;
-    const mix = (k: number) => D[a + k]! + (D[b + k]! - D[a + k]!) * t;
-    out.px = mix(0); out.py = mix(1); out.pz = mix(2);
-    out.fx = mix(3); out.fy = mix(4); out.fz = mix(5);
-    out.rx = mix(6); out.ry = mix(7); out.rz = mix(8);
-    out.ux = mix(9); out.uy = mix(10); out.uz = mix(11);
-    out.kappa = mix(12); out.grade = mix(13); out.bank = mix(14);
+    out.px = mix(D, a, b, t, 0); out.py = mix(D, a, b, t, 1); out.pz = mix(D, a, b, t, 2);
+    out.fx = mix(D, a, b, t, 3); out.fy = mix(D, a, b, t, 4); out.fz = mix(D, a, b, t, 5);
+    out.rx = mix(D, a, b, t, 6); out.ry = mix(D, a, b, t, 7); out.rz = mix(D, a, b, t, 8);
+    out.ux = mix(D, a, b, t, 9); out.uy = mix(D, a, b, t, 10); out.uz = mix(D, a, b, t, 11);
+    out.kappa = mix(D, a, b, t, 12); out.grade = mix(D, a, b, t, 13); out.bank = mix(D, a, b, t, 14);
     return out;
   }
 }

@@ -36,9 +36,9 @@ export const materialIndex: ReadonlyMap<string, number> = new Map(registry.map((
 
 /** Constant tables the solid shader looks materials up in, straight from the shared registry. */
 export const materialUniforms = {
-  uMatColor: { value: registry.flatMap((m) => [...m.color, m.rough]) },
-  uMatEmit: { value: registry.flatMap((m) => [...(m.emit ?? [0, 0, 0]), m.metal]) },
-  uMatFx: { value: registry.map((m) => effects.indexOf(m.fx ?? 'plain')) },
+  uMatColor: { value: new Float32Array(registry.flatMap((m) => [...m.color, m.rough])) },
+  uMatEmit: { value: new Float32Array(registry.flatMap((m) => [...(m.emit ?? [0, 0, 0]), m.metal])) },
+  uMatFx: { value: new Int32Array(registry.map((m) => effects.indexOf(m.fx ?? 'plain'))) },
 };
 export const materialDefines: Record<string, string | number> = {
   MATERIALS: registry.length,
