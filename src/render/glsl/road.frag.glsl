@@ -40,18 +40,25 @@ float ripples(vec2 p, float t) {
 vec3 tubes(vec3 R, float x, float across, float lanes, float s) {
   float k = TUBE_H / max(R.y, .012), at = x + across * k, blur = .15 + k * .034;
   float sum = exp(-sq((at - LANE) / blur)) + exp(-sq((at - (lanes - 1.) * LANE) / blur));
-  return mix(SODIUM, EMERALD, smoothstep(EMERALD_FROM - 8., EMERALD_FROM + 8., s)) * sum * 1.9 / blur;
+  return mix(SODIUM, EMERALD, smoothstep(EMERALD_FROM - 8., EMERALD_FROM + 8., s)) * sum * 2.6 / blur;
 }
 
-/* Shopfronts, neon and windows of the street walls, mirrored in the wet street. */
+/* Shopfronts with a lit fascia, a neon sign now and then, and the windows above, mirrored in the wet street. */
 vec3 street(vec3 R, vec3 sky, float x, float across, float along, float lanes, float s) {
+  float way = across > 0. ? 3. : 7.;
   float k = (across > 0. ? lanes * LANE + 10. - x : x + (vShape.z > .5 ? 10. : 34.)) / max(abs(across), .02);
-  float height = R.y * k, at = (s + along * k) / 8.5, id = hash(vec2(floor(at), across > 0. ? 3. : 7.)), f = abs(fract(at) - .5);
-  vec3 tint = id > .72 ? vec3(1.5, .20, .72) : id > .50 ? vec3(.20, 1.05, 1.35) : vec3(1.45, .82, .34);
-  float shops = smoothstep(11., 2., height) * (.35 + 1.2 * hash(vec2(id, 5.))) * smoothstep(.5, .32, f);
-  float rooms = .16 * step(.52, hash(vec2(floor(at * 3.), floor(height / 3.9)))) * smoothstep(90., 20., height);
-  float seen = smoothstep(.02, .10, abs(across)) * exp(-k * .006);
-  return sky * mix(.30, 1., smoothstep(45., 130., height)) + (tint * shops + vec3(1.1, .78, .45) * rooms) * seen;
+  float h = R.y * k, blur = .3 + k * .05, u = s + along * k;
+  float shop = u / 12., f = shop - floor(shop), id = hash(vec2(floor(shop), way)), soft = min(.5, (.5 + blur) / 12.);
+  float whole = smoothstep(0., soft, f) * smoothstep(1., 1. - soft, f);
+  vec3 neon = id > .66 ? vec3(1.5, .20, .66) : id > .33 ? vec3(.16, 1.0, 1.3) : vec3(1.5, .80, .26);
+  vec3 inside = id > .5 ? vec3(1.05, .70, .38) : vec3(.62, .74, .80);
+  float fascia = (.25 + blur * .6);
+  vec3 c = inside * .50 * whole * (1. - smoothstep(4.5 - blur, 4.5 + blur, h)) * (.5 + id);
+  c += neon * .9 * whole * exp(-sq((h - 4.9) / fascia)) * min(1., .5 / fascia);
+  float sign = u / 90., bar = .7 + blur;
+  c += neon.zxy * 1.6 * exp(-sq((fract(sign) - .5) * 90. / bar)) * (.7 / bar) * smoothstep(6., 9., h) * smoothstep(23., 19., h);
+  c += vec3(1.1, .78, .45) * .15 * step(.52, hash(vec2(floor(u / 2.8), floor(h / 3.9)))) * smoothstep(5., 9., h) * smoothstep(90., 20., h);
+  return sky * mix(.30, 1., smoothstep(45., 130., h)) + c * smoothstep(.02, .10, abs(across)) * exp(-k * .006);
 }
 
 /* A painted arrow in a lane, 7 m long. `u` runs along it, `x` across from its middle. Turned ones lean to the right. */
@@ -95,7 +102,7 @@ void main() {
   float crack = (1. - smoothstep(0., .008, abs(mid.g - .5 + (fine.r - .5) * .09))) * smoothstep(.6, .75, broad.b) * detail;
 
   float water = smoothstep(.42, .72, broad.r * .62 + mid.b * .42 + rut * .20 + shoulder * .16);
-  float film = .52 + .30 * rut + .10 * strip - .09 * patchy * (1. - water) + (mid.r - .5) * .34;
+  float film = .52 + .30 * vSide.z + .30 * rut + .10 * strip - .09 * patchy * (1. - water) + (mid.r - .5) * .34;
   float wet = clamp(mix(film, 1., water), .12, 1.);
 
   vec3 tone = mix(vec3(.030, .030, .032), vec3(.088, .083, .076), vShape.w);
@@ -172,7 +179,7 @@ void main() {
   float fresnel = .025 + .975 * pow(1. - facing, 5.);
   vec3 R = reflect(-V, normalize(N + vec3(ring * .10, 0., ring * .08) + (vec3(fine.g, .5, fine.b) - .5) * .05 * detail));
   R.y = abs(R.y);
-  float mirror = wet * (1. - .55 * clamp(paint, 0., 1.)) * (1. - grit * .7);
+  float mirror = wet * (1. - .55 * clamp(paint, 0., 1.)) * (1. - grit * .7) * (plaza ? .55 : 1.);
   vec3 seen = skyColor(R);
   if (roof + vSide.w > .01) {
     float way = vShape.z > .5 ? -1. : 1., across = dot(R.xz, vSide.xy) * way, along = dot(R.xz, vec2(vSide.y, -vSide.x)) * way;

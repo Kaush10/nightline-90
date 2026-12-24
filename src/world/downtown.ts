@@ -68,7 +68,7 @@ function byrne({ track, at, edgeR, farL, put, run, lamp, building, arc, signals,
     for (let shift = 0; shift < 60; shift += 12) {
       if (all.some((p) => near(p, s + shift, d, 13))) continue;
       put('halogen_mast', s + shift, d, { h: -16, yaw: random() * 0.5 - 0.25 });
-      lamp(s + shift, d, 31, 5);
+      lamp(s + shift, d, 31, 2.7);
       return;
     }
   };
@@ -148,10 +148,15 @@ function loop({ at, edgeR, farL, put, lamp, building, guide, arc, signals, cover
   }
 }
 
-function wacker({ at, edgeR, farL, put, run, lamp, building, signals, cover }: Yard): void {
+function wacker({ at, edgeR, farL, put, lamp, building, signals, cover }: Yard): void {
   for (const [from, to] of [[WACKER, TUNNEL.from], [TUNNEL.to, HOME_START + 480]] as const) {
-    run('wall_trench', from, to, (c) => edgeR(c) + 0.75, {}, (c) => c.trench > 0.55);
-    run('wall_trench', from, to, (c) => farL(c) - 0.75, { flip: true }, (c) => c.trench > 0.55);
+    // Retaining walls that grow with the cutting.
+    for (let s: number = from; s + 12 <= to; s += 12) {
+      const a = at(s), b = at(s + 12), tall = Math.max(a.trench, b.trench);
+      if (tall < 0.03) continue;
+      put('wall_trench', s, edgeR(a) + 0.75, { dEnd: edgeR(b) + 0.75, tall });
+      put('wall_trench', s, farL(a) - 0.75, { dEnd: farL(b) - 0.75, flip: true, tall });
+    }
   }
   for (let s = TUNNEL.from - 200; s < TUNNEL.from - 10; s += 36) {
     const c = at(s);

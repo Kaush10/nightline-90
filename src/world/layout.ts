@@ -219,12 +219,12 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
   };
   for (const s of [180, 700, 1240, 1740, 1980, 2560, 3130, 3480, 3830, 4250, 5890, 8740, 8930, 10600, 10890, 11990]) signals(s);
 
-  const guide = (s: number, ids: readonly (readonly [SignId, number])[], frame: AssetName = 'gantry_truss') => {
+  const guide = (s: number, ids: readonly (readonly [SignId, number])[], frame: AssetName = 'gantry_truss', size = 1) => {
     const c = at(s);
     put(frame, s, middle(c), { stretch: span(c) });
-    for (const [id, lane] of ids) put('sign_large', s - 1.35, laneCentre(lane), { h: 5.3, variant: signVariant(id) });
+    for (const [id, lane] of ids) put('sign_large', s - 1.35, laneCentre(lane), { h: 5.3, stretch: size, tall: size, variant: signVariant(id) });
   };
-  const arc: Yard['arc'] = (s, ids) => guide(s, ids, 'gantry_arc');
+  const arc: Yard['arc'] = (s, ids) => guide(s, ids, 'gantry_arc', 1.4);
   guide(440, [['chicago', 1.2], ['roselle-half', 3.6]]);
   guide(1090, [['chicago', 1.5], ['roselle', 4.4]]);
   guide(2380, [['chicago', 1.2], ['woodfield', 4]]);

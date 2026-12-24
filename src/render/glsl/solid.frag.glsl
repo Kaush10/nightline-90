@@ -96,9 +96,9 @@ vec3 rooms(vec2 uv, vec2 bay, vec3 eye, float seed, float lit, float dist, out f
 /*
  * Whole suites behind a wall of windows, in one pass and on no extra geometry. A ray from the eye goes through the
  * glass into a room one to three bays wide, picks up its furniture on the way, and ends on whichever surface it meets.
- * `pane` is the glass within a bay: left, bottom, width, height, as shares of the bay.
+ * `pane` is the glass within a bay: left, bottom, width, height, as shares of the bay. A shop has goods on its walls.
  */
-vec3 suites(vec2 uv, vec2 bay, vec4 pane, vec3 eye, float seed, float lit, float dist, out float glassy) {
+vec3 suites(vec2 uv, vec2 bay, vec4 pane, vec3 eye, float seed, float lit, float dist, bool shop, out float glassy) {
   vec2 grid = uv / bay, cell = floor(grid), f = grid - cell;
   vec2 blur = clamp(fwidth(grid), .001, .5);
   float smear = smoothstep(.22, .5, max(blur.x, blur.y));
@@ -130,6 +130,14 @@ vec3 suites(vec2 uv, vec2 bay, vec4 pane, vec3 eye, float seed, float lit, float
       float h = hash(panel + id * 91.);
       vec2 m = fract(w / vec2(1.6, bay.y));
       room *= 1. - .55 * step(.45, h) * step(.16, m.x) * step(m.x, .84) * step(.30 * step(.7, h), m.y) * step(m.y, .62);
+      if (shop && fract(id * 7.3) > .45) {
+        /* Shelves of goods up to head height, each with a lit edge, and a dim wall above. */
+        vec2 shelf = w / vec2(.34, .62), item = floor(shelf);
+        float good = hash(item + id * 47.), rack = step(w.y, 2.9), stood = step(fract(shelf.y), .25 + .6 * good) * step(.12, fract(shelf.x));
+        vec3 wrap = vec3(hash(item + 2.1), hash(item + 5.7), hash(item + 9.2));
+        room = rack * mix(vec3(.09), .12 + .62 * mix(vec3(good * good), wrap, .22 + .4 * fract(id * 31.)), stood);
+        room += rack * .55 * step(.92, fract(shelf.y)) + (1. - rack) * vec3(.14);
+      }
     }
     room *= 1.15 - .55 * deep;
     /* Desks, plants and people at two depths, dark against the room. */
@@ -144,7 +152,7 @@ vec3 suites(vec2 uv, vec2 bay, vec4 pane, vec3 eye, float seed, float lit, float
     }
     /* Blinds let down to different heights. */
     float blind = hash(cell * 1.3 + seed * 19.);
-    if (blind > .55 && f.y > 1.75 - blind) room = vec3(.50 + .12 * step(.5, fract(uv.y * 9.)));
+    if (!shop && blind > .55 && f.y > 1.75 - blind) room = vec3(.50 + .12 * step(.5, fract(uv.y * 9.)));
   }
   return tone * room * average * open;
 }
@@ -168,14 +176,14 @@ vec3 facade(int kind, vec3 N, vec3 V, float dist, inout vec3 base, inout float r
     glow = rooms(vUv, vec2(4., 4.6), eye, seed, .95, dist, glassy) * 1.15;
   } else if (kind == FX_FACADE_DEEP) {
     /* Punched windows in stone, with a sill of shadow under each. */
-    glow = suites(vUv, vec2(2.4, 3.9), vec4(.20, .24, .60, .56), eye, seed, .40, dist, glassy) * .95;
+    glow = suites(vUv, vec2(2.4, 3.9), vec4(.20, .24, .60, .56), eye, seed, .40, dist, false, glassy) * .95;
     float course = texture(uNoise, vUv * vec2(.05, .9)).g, stain = texture(uNoise, vec2(vUv.x * .21 + seed, vUv.y * .016)).r;
     base = mix(base * (.55 + .55 * course) * (.55 + .8 * stain), vec3(.008), glassy);
   } else if (kind == FX_FACADE_CURTAIN) {
     /* Glass from slab to slab between fine mullions. */
-    glow = suites(vUv, vec2(1.6, 3.9), vec4(.05, .17, .90, .80), eye, seed, .36, dist, glassy) * .85;
+    glow = suites(vUv, vec2(1.6, 3.9), vec4(.05, .17, .90, .80), eye, seed, .36, dist, false, glassy) * .85;
   } else if (kind == FX_SHOPFRONT) {
-    glow = suites(vUv, vec2(4., 5.4), vec4(.03, .07, .94, .76), eye, seed, .97, dist, glassy) * 1.5;
+    glow = suites(vUv, vec2(4., 5.4), vec4(.02, .09, .96, .72), eye, seed, .80, dist, true, glassy) * 1.35;
     /* Lit fascia over the glass, a different colour for each shop. */
     float shop = hash(vec2(floor(vUv.x / 12.), seed * 23.)), band = step(4.65, vUv.y) * step(vUv.y, 5.2);
     glow += band * (shop > .66 ? vec3(1.9, .24, .75) : shop > .33 ? vec3(.24, 1.3, 1.65) : vec3(1.9, 1.05, .40)) * step(.25, texture(uNoise, vec2(vUv.x * .23, shop)).g);

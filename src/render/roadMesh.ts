@@ -117,13 +117,14 @@ export class RoadMesh {
       const town = Math.max(0, Math.min(1, (s - CANYON.from + 90) / 60, (TUNNEL.to + 60 - s) / 60));
       const kind: Rgb = town > 0.5 ? [0.6, 0, 0] : VERGE;
       const verge = (edge: number, side: 1 | -1, k: number) => {
-        const out = OUT[k]!;
+        // The tunnel's walls stand between the road and the bank.
+        const out = OUT[k]! + (k && s >= TUNNEL.from && s <= TUNNEL.to ? 1 : 0);
         // Deck fascia or trench wall sits at half a metre out; beyond it is open ground.
         const roll = Math.sin(s * 0.013 + out * 0.09 + side) * Math.min(1, out / 60) * 2.2 + Math.min(out, 60) * 0.012;
         const ditch = -0.55 * Math.exp(-(((out - 8) / 5) ** 2)) * wild;
         const h = k === 0 ? 0 : k === 1 ? -0.02 - 1.7 * c.raised : ground + (k === 2 ? 0 : (roll + ditch) * (1 - town));
         const lit = lamps.at(s, edge + side * out, Math.max(0, h)) * (k > 1 ? 0.8 : 1);
-        sheet.vertex(edge, h, side * out, town > 0.5 ? out : 0, 0, 0, kind, lit);
+        sheet.vertex(edge, h, side * out, town > 0.5 ? out : 0, 0, 0, k > 1 ? kind : VERGE, lit);
       };
       for (let k = OUT.length - 1; k >= 0; k--) verge(farEdge, -1, k);
       for (let k = 0; k < FAR; k++) {
