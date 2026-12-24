@@ -46,8 +46,8 @@ export class Traffic {
   readonly seed = new Float32Array(MAX_TRAFFIC);
   readonly length = new Float32Array(MAX_TRAFFIC);
   readonly width = new Float32Array(MAX_TRAFFIC);
-  /** Bumps when the slot is reused, so per-vehicle state elsewhere can tell. */
-  readonly life = new Uint32Array(MAX_TRAFFIC);
+  /** 1 while the vehicle is ahead of the player. It flips when one passes the other. */
+  readonly ahead = new Uint8Array(MAX_TRAFFIC);
   /** Seconds left of a push from the gap solver, signed: positive sprints, negative eases off. */
   readonly nudge = new Float32Array(MAX_TRAFFIC);
   /** Seconds a flashed driver keeps trying to clear the lane. */
@@ -71,7 +71,6 @@ export class Traffic {
     seed: number,
   ) {
     this.random = rng(seed);
-
   }
 
   /** Clear the road and fill it around the player, leaving a calm pocket right ahead. */
@@ -373,7 +372,7 @@ export class Traffic {
     const last = --this.count;
     if (i === last) return;
     for (const a of [this.s, this.d, this.prevS, this.prevD, this.v, this.accel, this.cruise, this.lane, this.target,
-      this.move, this.moveT, this.kind, this.seed, this.length, this.width, this.life, this.nudge, this.yielding, this.patience]) {
+      this.move, this.moveT, this.kind, this.seed, this.length, this.width, this.ahead, this.nudge, this.yielding, this.patience]) {
       a[i] = a[last]!;
     }
   }
@@ -431,13 +430,11 @@ export class Traffic {
     this.moveT[i] = 0;
     this.length[i] = length;
     this.width[i] = width;
-    this.life[i]!++;
+    this.ahead[i] = at > 0 ? 1 : 0;
     this.nudge[i] = this.yielding[i] = 0;
     this.patience[i] = this.random() * 6;
   }
 }
-
-
 
 export const MAX_ONCOMING = 56;
 

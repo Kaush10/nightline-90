@@ -22,13 +22,15 @@ export function scanGaps(free: Uint8Array, laneCount: number): number {
   for (let row = 0; row < ROWS; row++) {
     const open = free[row]!;
     reach &= open;
+    let gained = 0;
     for (let l = 0; l < laneCount - 1; l++) {
       const pair = 3 << l;
       const clear = (open & pair) === pair;
       const one = (reach & pair) !== 0 && (reach & pair) !== pair;
       progress[l] = clear && one ? progress[l]! + 1 : 0;
-      if (progress[l]! >= CHANGE_ROWS) reach |= pair;
+      if (progress[l]! >= CHANGE_ROWS) gained |= pair;
     }
+    reach |= gained;
     if (reach === 0) return row;
   }
   return ROWS;

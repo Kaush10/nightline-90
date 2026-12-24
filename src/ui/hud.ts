@@ -1,4 +1,4 @@
-import { MPH } from '../sim/player';
+import { BOOST_READY, MPH } from '../sim/player';
 import { COMBO_TIME, type ScoreEvent, TIERS } from '../sim/scoring';
 import type { Sim } from '../sim/sim';
 import { districtAt, type DistrictId } from '../world/corridor';
@@ -76,6 +76,7 @@ export class Hud {
     this.score.set(Math.round(this.shown).toLocaleString('en-US'));
     this.boost.style.transform = `scaleX(${player.boost.toFixed(3)})`;
     this.boost.parentElement!.classList.toggle('hot', player.boosting);
+    this.boost.parentElement!.classList.toggle('low', !player.boosting && player.boost < BOOST_READY);
     this.damage.style.transform = `scaleX(${Math.min(1, player.damage).toFixed(3)})`;
     this.damage.parentElement!.classList.toggle('on', player.damage > 0.02);
     this.draft.classList.toggle('on', scoring.draft > 0.5);

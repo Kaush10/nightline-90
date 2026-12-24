@@ -20,6 +20,8 @@ const POWER = 520;
 const TRACTION = 9.5;
 const DRAG = 6.7e-4;
 const BOOST_ACCEL = 3.4;
+/** Charge overdrive needs before it fires. Once burning, it runs to empty. */
+export const BOOST_READY = 0.08;
 const BRAKING = 12.5;
 const HALF_WIDTH = PLAYER_WIDTH / 2;
 /** Wall contact faster than this sideways ends the run. */
@@ -127,7 +129,7 @@ export class Player {
 
     this.throttle = input.throttle;
     this.braking = Math.max(input.brake, input.stabilise ? 0.35 : 0);
-    this.boosting = input.boost && this.boost > 0 && input.throttle > 0.1;
+    this.boosting = input.boost && input.throttle > 0.1 && this.boost > (this.boosting ? 0 : BOOST_READY);
     this.boost = this.boosting ? Math.max(0, this.boost - dt / 5.5) : Math.min(1, this.boost + dt / 26);
     this.shiftT = Math.max(0, this.shiftT - dt);
 

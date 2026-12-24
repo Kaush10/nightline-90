@@ -31,6 +31,18 @@ describe('gap solver', () => {
     expect(slalom(CHANGE_ROWS - 1)).toBeLessThan(ROWS);
     expect(slalom(CHANGE_ROWS + 1)).toBe(ROWS);
   });
+
+  it('needs as long to cross two lanes to the right as to the left', () => {
+    const cross = (from: number, to: number, space: number) => {
+      const rows = new Uint8Array(ROWS).fill(to);
+      rows[0] = from;
+      rows.fill(0b1111, 1, 1 + space);
+      return scan(rows);
+    };
+    for (const space of [CHANGE_ROWS * 2 - 1, CHANGE_ROWS * 2]) expect(cross(0b0001, 0b1100, space)).toBe(cross(0b1000, 0b0011, space));
+    expect(cross(0b0001, 0b1100, CHANGE_ROWS * 2 - 1)).toBeLessThan(ROWS);
+    expect(cross(0b0001, 0b1100, CHANGE_ROWS * 2)).toBe(ROWS);
+  });
 });
 
 /** Runs the real simulation with a driver at `speed` and samples it at the traffic's own decision rate. */
@@ -82,6 +94,32 @@ describe('traffic', () => {
     expect(overlaps).toBeLessThanOrEqual(2);
   });
 
+  it('scores each pass once, even as distant vehicles leave and others take their slots', () => {
+    const sim = new Sim(track, 51), { traffic, player } = sim, c = makeControls();
+    /** Two vehicles: one about to drop out of range, and one in the next lane at `rel` metres. */
+    const pair = (rel: number, v: number) => {
+      sim.reset(3000, 2, 40);
+      traffic.count = 2;
+      traffic.s[0] = track.wrap(player.s - 900);
+      traffic.s[1] = track.wrap(player.s + rel);
+      traffic.ahead[1] = rel > 0 ? 1 : 0;
+      traffic.d[1] = laneCentre(3);
+      traffic.lane[1] = traffic.target[1] = 3;
+      traffic.move[1] = Move.Cruise;
+      traffic.v[1] = traffic.cruise[1] = v;
+      traffic.accel[1] = 0;
+      let passes = 0;
+      for (let t = 0; t < 0.5; t += STEP) {
+        sim.advance(STEP * 1.0001, c);
+        passes += sim.events.filter((e) => e.kind === 'pass').length;
+        sim.events.length = 0;
+      }
+      return passes;
+    };
+    expect(pair(-10, 40)).toBe(0);
+    for (const rel of [0.02, 0.1, 0.4, 1.5]) expect(pair(rel, 24)).toBe(1);
+  });
+
   it('clears a closed lane before the barrels', () => {
     const { lane, from, to } = CLOSURES[0]!;
     let inside = 0, seen = 0;
@@ -110,11 +148,11 @@ describe('traffic', () => {
       return -1;
     })();
     expect(target).toBeGreaterThanOrEqual(0);
-    const life = sim.traffic.life[target], from = sim.traffic.lane[target]!;
+    const driver = sim.traffic.seed[target], from = sim.traffic.lane[target]!;
     let signalled = false, moved = false;
     for (let i = 0; i < 120 * 14 && !moved; i++) {
       sim.advance(STEP * 1.0001, autopilot(sim, 30, makeControls()));
-      if (sim.traffic.life[target] !== life) break;
+      if (sim.traffic.seed[target] !== driver) break;
       if (sim.traffic.move[target] === Move.Signal) signalled = true;
       moved = sim.traffic.lane[target] !== from;
     }

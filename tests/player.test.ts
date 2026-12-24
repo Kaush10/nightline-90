@@ -48,6 +48,21 @@ describe('player car', () => {
     expect(p.boost).toBeLessThan(0.05);
   });
 
+  it('fires overdrive in bursts worth having when the key is held on an empty tank', () => {
+    const bursts: number[] = [];
+    let burning = false;
+    drive(20, 60, (c, _, car) => {
+      c.throttle = 1;
+      c.boost = true;
+      hold(c, car);
+      if (car.boosting && !burning) bursts.push(0);
+      if (car.boosting) bursts[bursts.length - 1]! += STEP;
+      burning = car.boosting;
+    });
+    expect(bursts.length).toBeLessThan(9);
+    expect(Math.min(...bursts.slice(0, -1))).toBeGreaterThan(0.3);
+  });
+
   it('changes lanes in about a second at 180 MPH and settles straight', () => {
     let crossed = 0;
     const p = drive(3, 80, (c, t, car) => {
@@ -131,6 +146,19 @@ describe('fixed-step simulation', () => {
     expect(sim.wrecked).toBe(false);
     expect(sim.scoring.score).toBe(0);
     expect(sim.player.v).toBe(30);
+  });
+
+  it('is never pushed backwards by a car that brushes past while it stands still', () => {
+    const sim = new Sim(track), { player, traffic } = sim, c = makeControls();
+    sim.reset(3000, 2, 0);
+    c.brake = 1;
+    traffic.count = 1;
+    traffic.s[0] = player.s;
+    traffic.d[0] = player.d + (traffic.width[0]! + 1.9) / 2 - 0.15;
+    traffic.v[0] = 35;
+    sim.advance(STEP * 1.0001, c);
+    expect(sim.events.some((e) => e.kind === 'bump')).toBe(true);
+    expect(player.v).toBeGreaterThanOrEqual(0);
   });
 
   it('keeps a wrecked car between the walls, however many lanes the road has', () => {

@@ -5,7 +5,7 @@ import { makeSection, sectionAt, type Track } from '../world/track';
 import { FLEET, PLAYER_LENGTH, PLAYER_WIDTH } from './fleet';
 import { type Controls, Player } from './player';
 import { type ScoreEvent, Scoring } from './scoring';
-import { MAX_TRAFFIC, Oncoming, Traffic } from './traffic';
+import { Oncoming, Traffic } from './traffic';
 
 export const STEP = 1 / 120;
 const MAX_CATCH_UP = 0.1;
@@ -43,8 +43,6 @@ export class Sim {
   private spin = 0;
   private readonly before: Pose = { ...this.pose };
   private accumulator = 0;
-  private readonly wasAhead = new Uint8Array(MAX_TRAFFIC);
-  private readonly lives = new Uint32Array(MAX_TRAFFIC);
   private readonly hitBarrels = new Set<number>();
   private nextHazard = 0;
   private readonly section = makeSection();
@@ -66,8 +64,6 @@ export class Sim {
     this.accumulator = 0;
     this.traffic.reset(this.player);
     this.oncoming.reset(s);
-    this.lives.set(this.traffic.life);
-    this.markAhead();
     this.nextHazard = Math.max(0, HAZARDS.findIndex((h) => h.s > s - 20));
     this.remember();
     this.blend();
@@ -178,11 +174,6 @@ export class Sim {
     }
   }
 
-  private markAhead(): void {
-    const { traffic, player } = this;
-    for (let i = 0; i < traffic.count; i++) this.wasAhead[i] = this.track.delta(player.s, traffic.s[i]!) > 0 ? 1 : 0;
-  }
-
   /** Collisions, passes and drafting against every vehicle. Returns true while tucked into a slipstream. */
   private meetTraffic(): boolean {
     const { traffic, player, scoring } = this;
@@ -190,23 +181,16 @@ export class Sim {
     for (let i = 0; i < traffic.count; i++) {
       const rel = this.track.delta(player.s, traffic.s[i]!);
       const ahead = rel > 0 ? 1 : 0;
-      if (this.lives[i] !== traffic.life[i]) {
-        this.lives[i] = traffic.life[i]!;
-        this.wasAhead[i] = ahead;
-        continue;
-      }
-      if (rel > 60 || rel < -30) {
-        this.wasAhead[i] = ahead;
-        continue;
-      }
+      const crossed = ahead !== traffic.ahead[i];
+      traffic.ahead[i] = ahead;
+      if (rel > 60 || rel < -30) continue;
       const across = traffic.d[i]! - player.d;
       const side = across < 0 ? -1 : 1;
       const bodiesD = (traffic.width[i]! + PLAYER_WIDTH) / 2, bodiesS = (traffic.length[i]! + PLAYER_LENGTH) / 2;
       const clearance = Math.abs(across) - bodiesD;
       const closing = player.v - traffic.v[i]!;
       const heavy = FLEET[traffic.kind[i]!]!.heavy;
-      if (ahead !== this.wasAhead[i]) {
-        this.wasAhead[i] = ahead;
+      if (crossed) {
         if (clearance < 5) this.events.push({ kind: 'pass', side, clearance, closing, heavy });
         if (!ahead) scoring.pass(clearance, closing, side, heavy);
       }
@@ -226,7 +210,7 @@ export class Sim {
       player.d -= side * overlapD;
       player.slip = -side * into * 0.5;
       player.psi *= 0.4;
-      player.v -= Math.min(4, Math.abs(closing) * 0.08);
+      player.v = Math.max(0, player.v - Math.min(4, Math.abs(closing) * 0.08));
       player.damage += 0.1 + into * 0.03;
       traffic.d[i]! += side * 0.12;
       this.events.push({ kind: 'bump', force: Math.min(1, into / 6 + 0.25), side });

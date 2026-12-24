@@ -29,6 +29,7 @@ output, dd, b { font-variant-numeric: tabular-nums; }
 .drive { transition: opacity .25s; }
 .seated .drive { opacity: 0; }
 .boost i { background: var(--accent); }
+.boost.low i { background: #fff5; }
 .boost.hot { box-shadow: 0 0 18px var(--accent); }
 .boost.hot i { background: #fff; }
 #draft { display: block; margin-top: 8px; font-size: 16px; font-weight: 600; opacity: 0; transition: opacity .2s; }
