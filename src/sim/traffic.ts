@@ -1,0 +1,498 @@
+import { FORK, LANE } from '../world/corridor';
+import { branchMask, inFork, laneRank, nearFork } from '../world/fork';
+import { laneCentre, MAX_LANES, type LaneSchedule } from '../world/lanes';
+import { makeSection, sectionAt, type Track } from '../world/track';
+import { FLEET, PLAYER_LENGTH } from './fleet';
+import { ROWS, scanGaps, SLICE } from './gaps';
+import { rng } from './rng';
+
+export const MAX_TRAFFIC = 96;
+/** Vehicles per kilometre of open lane. */
+const DENSITY = 8;
+const BEHIND = -190;
+const AHEAD = 1500;
+/** Decisions run at 30 Hz, motion at the full step rate. */
+const THINK_EVERY = 4;
+const SIGNAL_LEAD = 1.1;
+/** Gaps are judged for a player doing at least this much, m/s. */
+const PACE = 45;
+/** The solver moves vehicles by these distances, at most PLAN_MOVES of them per decision. */
+const SHIFTS = [26, -26, 13, -13] as const;
+const PLAN_MOVES = 4;
+/** Rows either side of a dead end searched for a vehicle to move. */
+const PLAN_REACH = 12;
+
+/** Share of drivers headed for the flyover's lanes who actually take them. */
+const QUIET = 0.2;
+
+/** What a driver is doing about lanes. */
+export const enum Move { Cruise, Signal, Change }
+
+function headwayRatio(v: number, headway: number, strong: number, gap: number, leadV: number): number {
+  const want = 4 + v * headway + (v * (v - leadV)) / (2 * Math.sqrt(strong * 3.2));
+  return Math.max(0, want) / Math.max(0.6, gap);
+}
+
+const isHeavy = (kind: number) => FLEET[kind]!.heavy;
+
+export interface PlayerView { s: number; d: number; v: number }
+
+/** Same-direction traffic in flat arrays. When a vehicle leaves, the last one takes over its index. */
+export class Traffic {
+  count = 0;
+  readonly s = new Float64Array(MAX_TRAFFIC);
+  readonly d = new Float32Array(MAX_TRAFFIC);
+  readonly prevS = new Float64Array(MAX_TRAFFIC);
+  readonly prevD = new Float32Array(MAX_TRAFFIC);
+  readonly v = new Float32Array(MAX_TRAFFIC);
+  readonly accel = new Float32Array(MAX_TRAFFIC);
+  readonly cruise = new Float32Array(MAX_TRAFFIC);
+  readonly lane = new Int8Array(MAX_TRAFFIC);
+  readonly target = new Int8Array(MAX_TRAFFIC);
+  readonly move = new Uint8Array(MAX_TRAFFIC);
+  readonly moveT = new Float32Array(MAX_TRAFFIC);
+  readonly kind = new Uint8Array(MAX_TRAFFIC);
+  readonly seed = new Float32Array(MAX_TRAFFIC);
+  readonly length = new Float32Array(MAX_TRAFFIC);
+  readonly width = new Float32Array(MAX_TRAFFIC);
+  /** 1 while the vehicle is ahead of the player. It flips when one passes the other. */
+  readonly ahead = new Uint8Array(MAX_TRAFFIC);
+  /** Seconds left of a push from the gap solver, signed: positive sprints, negative eases off. */
+  readonly nudge = new Float32Array(MAX_TRAFFIC);
+  /** Seconds a flashed driver keeps trying to clear the lane. */
+  readonly yielding = new Float32Array(MAX_TRAFFIC);
+  private readonly patience = new Float32Array(MAX_TRAFFIC);
+
+  /** Rows of clear line ahead of the player at the latest think, before the solver acts. */
+  clearRows = ROWS;
+
+  private readonly free = new Uint8Array(ROWS);
+  private readonly order = new Int16Array(MAX_TRAFFIC);
+  private readonly rel = new Float32Array(MAX_TRAFFIC);
+  private readonly section = makeSection();
+  private readonly random: () => number;
+  private tick = 0;
+  private spawnT = 0;
+
+  constructor(
+    private readonly track: Track,
+    private readonly lanes: LaneSchedule,
+    seed: number,
+  ) {
+    this.random = rng(seed);
+  }
+
+  /** Clear the road and fill it around the player, leaving a calm pocket right ahead. */
+  reset(player: PlayerView): void {
+    this.count = 0;
+    this.tick = this.spawnT = 0;
+    const goal = this.goal(player.s);
+    for (let tries = 0; this.count < goal && tries < 4000; tries++) {
+      const at = BEHIND + this.random() * (AHEAD - BEHIND);
+      if (at > -30 && at < 90) continue;
+      this.trySpawn(player, at);
+    }
+    this.think(player);
+  }
+
+  step(dt: number, player: PlayerView): void {
+    if (this.tick++ % THINK_EVERY === 0) this.think(player);
+    for (let i = 0; i < this.count; i++) {
+      this.prevS[i] = this.s[i]!;
+      this.prevD[i] = this.d[i]!;
+      const v = Math.max(0, this.v[i]! + this.accel[i]! * dt);
+      this.v[i] = v;
+      this.s[i] = this.track.wrap(this.s[i]! + v * dt);
+      this.nudge[i] = Math.sign(this.nudge[i]!) * Math.max(0, Math.abs(this.nudge[i]!) - dt);
+      this.yielding[i] = Math.max(0, this.yielding[i]! - dt);
+      this.patience[i] = Math.max(0, this.patience[i]! - dt);
+      this.steer(i, dt);
+    }
+    this.spawnT -= dt;
+    if (this.spawnT <= 0) {
+      this.spawnT = 0.12;
+      this.recycle(player);
+    }
+  }
+
+  /** The player flashed the high beams: the nearest car ahead in the same lane makes room. Returns it, or -1. */
+  flash(player: PlayerView): number {
+    let best = -1, nearest = 170;
+    for (let i = 0; i < this.count; i++) {
+      const gap = this.track.delta(player.s, this.s[i]!);
+      if (gap > 0 && gap < nearest && Math.abs(this.d[i]! - player.d) < LANE * 0.6) {
+        best = i;
+        nearest = gap;
+      }
+    }
+    if (best >= 0) {
+      this.yielding[best] = 6;
+      this.patience[best] = 0;
+    }
+    return best;
+  }
+
+  private steer(i: number, dt: number): void {
+    switch (this.move[i] as Move) {
+      case Move.Cruise: {
+        const drift = Math.sin(this.s[i]! * 0.011 + this.seed[i]! * 40) * 0.16;
+        this.d[i]! += (laneCentre(this.lane[i]!) + drift - this.d[i]!) * Math.min(1, dt * 1.5);
+        return;
+      }
+      case Move.Signal:
+        this.moveT[i]! += dt;
+        return;
+      case Move.Change: {
+        const time = isHeavy(this.kind[i]!) ? 3.4 : this.yielding[i]! > 0 ? 1.7 : 2.3;
+        const t = Math.min(1, this.moveT[i]! / time + dt / time);
+        this.moveT[i] = t * time;
+        const from = laneCentre(this.lane[i]!), to = laneCentre(this.target[i]!);
+        const goal = from + (to - from) * (t * t * (3 - 2 * t));
+        this.d[i]! += (goal - this.d[i]!) * Math.min(1, dt * 14);
+        if (t >= 1) {
+          this.lane[i] = this.target[i]!;
+          this.move[i] = Move.Cruise;
+          this.yielding[i] = 0;
+          this.cruise[i] = this.settle(i, this.lane[i]!);
+          this.patience[i] = 4 + this.random() * 9;
+        }
+      }
+    }
+  }
+
+  private think(player: PlayerView): void {
+    const { track, order, rel } = this;
+    for (let i = 0; i < this.count; i++) {
+      rel[i] = track.delta(player.s, this.s[i]!);
+      order[i] = i;
+    }
+    // Insertion sort by position: vehicles barely reorder between thinks and nothing is allocated.
+    for (let a = 1; a < this.count; a++) {
+      const i = order[a]!, r = rel[i]!;
+      let b = a - 1;
+      for (; b >= 0 && rel[order[b]!]! > r; b--) order[b + 1] = order[b]!;
+      order[b + 1] = i;
+    }
+    for (let rank = 0; rank < this.count; rank++) {
+      const i = order[rank]!;
+      this.accel[i] = this.follow(i, rank, player);
+      if (this.move[i] === Move.Cruise) this.considerLane(i, player);
+      else if (this.move[i] === Move.Signal && this.moveT[i]! >= SIGNAL_LEAD) this.finishSignal(i, player);
+    }
+    this.solveGaps(player);
+  }
+
+  private occupies(i: number, lane: number): boolean {
+    return this.lane[i] === lane || (this.move[i] !== Move.Cruise && this.target[i] === lane);
+  }
+
+  /** Intelligent-driver model against the nearest vehicle, the player and the end of an open lane. */
+  private follow(i: number, rank: number, player: PlayerView): number {
+    const v = this.v[i]!, lane = this.lane[i]!;
+    const heavy = isHeavy(this.kind[i]!);
+    const nudge = this.nudge[i]!;
+    // Easing off is judged from the speed it is doing: held up behind others, it may already be well below its cruise.
+    const wish = nudge > 0 ? this.cruise[i]! * 1.42 : nudge < 0 ? Math.min(this.cruise[i]!, Math.max(v, 12)) * 0.84 : this.cruise[i]!;
+    const strong = nudge > 0 ? 5.5 : heavy ? 1.1 : 2.2;
+    const headway = nudge > 0 ? 0.6 : 1.5;
+    let worst = 0;
+    let seen = 0;
+    for (let k = rank + 1; k < this.count && seen < 2; k++) {
+      const j = this.order[k]!;
+      const gap = this.rel[j]! - this.rel[i]! - (this.length[j]! + this.length[i]!) / 2;
+      if (gap > 160) break;
+      const same = this.occupies(j, lane) || (this.move[i] === Move.Change && this.occupies(j, this.target[i]!));
+      if (!same) continue;
+      worst = Math.max(worst, headwayRatio(v, headway, strong, gap, this.v[j]!));
+      seen++;
+    }
+    const toPlayer = -this.rel[i]! - (this.length[i]! + PLAYER_LENGTH) / 2;
+    if (toPlayer > -2 && toPlayer < 120 && Math.abs(player.d - this.d[i]!) < 1.9) worst = Math.max(worst, headwayRatio(v, headway, strong, toPlayer, player.v));
+    const open = this.lanes.openAhead(lane, this.s[i]!);
+    if (open < 170 && this.move[i] !== Move.Change) worst = Math.max(worst, headwayRatio(v, headway, strong, Math.max(1, open - 25), 0));
+    const a = strong * (1 - (v / wish) ** 4 - worst * worst);
+    return Math.max(-8.5, a);
+  }
+
+  /** Room for vehicle i in `lane`, looking `scale` times the usual safety distance. */
+  private fits(i: number, lane: number, scale: number, player: PlayerView): boolean {
+    const s = this.s[i]!, v = this.v[i]!;
+    // A lane that will close too is still the way out of one that ends first.
+    if (this.lanes.openAhead(lane, s) < Math.min(720, this.lanes.openAhead(this.lane[i]!, s) + 200)) return false;
+    for (let j = 0; j < this.count; j++) {
+      if (j === i || !this.occupies(j, lane)) continue;
+      const gap = this.rel[j]! - this.rel[i]!;
+      const bodies = (this.length[i]! + this.length[j]!) / 2;
+      const closing = gap > 0 ? v - this.v[j]! : this.v[j]! - v;
+      if (Math.abs(gap) < bodies + scale * (7 + Math.max(0, closing) * 2.4)) return false;
+    }
+    const toPlayer = -this.rel[i]!;
+    const lateral = Math.abs(player.d - laneCentre(lane));
+    if (lateral < LANE * 0.95) {
+      const reach = toPlayer < 0 ? 14 + Math.max(0, player.v - v) * 3.2 : Math.min(16, 5 + player.v) + Math.max(0, v - player.v) * 2;
+      if (Math.abs(toPlayer) < reach + this.length[i]! / 2) return false;
+    }
+    return true;
+  }
+
+  private begin(i: number, lane: number): void {
+    this.target[i] = lane;
+    this.move[i] = Move.Signal;
+    this.moveT[i] = 0;
+  }
+
+  /** The signal has been on long enough: go if the gap is still there, give up if it never comes. */
+  private finishSignal(i: number, player: PlayerView): void {
+    if (this.fits(i, this.target[i]!, 0.3, player)) {
+      this.move[i] = Move.Change;
+      this.moveT[i] = 0;
+    } else if (this.moveT[i]! > 6) {
+      this.move[i] = Move.Cruise;
+      this.target[i] = this.lane[i]!;
+    }
+  }
+
+  private considerLane(i: number, player: PlayerView): void {
+    const lane = this.lane[i]!, s = this.s[i]!;
+    const open = this.lanes.openAhead(lane, s);
+    if (open < 700) {
+      const scale = open < 220 ? 0.25 : 0.7;
+      const first = this.seed[i]! < 0.5 ? -1 : 1;
+      for (const next of [lane + first, lane - first]) if (this.fits(i, next, scale, player)) return this.begin(i, next);
+      return;
+    }
+    if (this.yielding[i]! > 0) {
+      // Signal at once so the driver behind sees the answer, then move over when the gap comes.
+      const next = this.lanes.openAhead(lane + 1, s) > 720 ? lane + 1 : lane - 1;
+      this.nudge[i] = Math.max(this.nudge[i]!, 1);
+      if (this.lanes.openAhead(next, s) > 720) this.begin(i, next);
+      return;
+    }
+    if (this.patience[i]! > 0) return;
+    this.patience[i] = 0.6 + this.random() * 1.2;
+    const slowed = this.cruise[i]! - this.v[i]! > 2;
+    if (isHeavy(this.kind[i]!)) {
+      const last = nearFork(s) ? FORK.gore - 1 : sectionAt(s, this.section).lanes - 2.5;
+      const next = lane < last ? lane + 1 : nearFork(s) && lane > last ? lane - 1 : lane;
+      if (next !== lane && this.fits(i, next, 0.7, player)) this.begin(i, next);
+      return;
+    }
+    if (!(slowed || this.random() < 0.05)) return;
+    const first = slowed || this.random() < 0.5 ? -1 : 1;
+    for (const next of [lane + first, lane - first]) {
+      if (this.fits(i, next, slowed ? 0.7 : 1, player) && this.keepsLineOpen(i, next)) return this.begin(i, next);
+    }
+  }
+
+  /** Metres each vehicle is expected to move ahead (or back) once its current nudge plays out. */
+  private readonly shift = new Float32Array(MAX_TRAFFIC);
+  /** Open lanes per row before any vehicle is placed. */
+  private readonly base = new Uint8Array(ROWS);
+  private pace = PACE;
+
+  /** Seconds until the player draws level with vehicle i after it moves by `extra` metres. */
+  private meets(i: number, extra: number): number {
+    return (this.rel[i]! + extra) / Math.max(3, this.pace - this.v[i]!);
+  }
+
+  /** Sweep the road ahead, optionally with vehicle `moved` displaced or also filling `extraLane`. */
+  private sweep(moved = -1, extra = 0, extraLane = -1): number {
+    this.free.set(this.base);
+    for (let i = 0; i < this.count; i++) {
+      // Even a fast pass must occupy at least one row after rounding.
+      const half = Math.max(SLICE / 2, (this.length[i]! + 6.5) / 2 / Math.max(3, this.pace - this.v[i]!));
+      const at = this.meets(i, this.shift[i]! + (i === moved ? extra : 0));
+      if (at + half < 0 || at - half > ROWS * SLICE) continue;
+      let mask = 1 << this.lane[i]!;
+      if (this.move[i] !== Move.Cruise) mask |= 1 << this.target[i]!;
+      if (i === moved && extraLane >= 0) mask |= 1 << extraLane;
+      const from = Math.max(0, Math.round((at - half) / SLICE)), to = Math.min(ROWS, Math.round((at + half) / SLICE));
+      for (let row = from; row < to; row++) this.free[row]! &= ~mask;
+    }
+    return scanGaps(this.free, MAX_LANES);
+  }
+
+  private keepsLineOpen(i: number, lane: number): boolean {
+    const at = this.meets(i, 0);
+    return at < 0 || at > ROWS * SLICE || this.sweep(i, 0, lane) === ROWS;
+  }
+
+  /**
+   * Keep a drivable line open. When the sweep dead-ends, find the vehicle near the dead end whose move
+   * forward or back opens the longest line, commit to it, and repeat until the line runs clear.
+   */
+  private solveGaps(player: PlayerView): void {
+    this.pace = Math.max(PACE, player.v);
+    for (let row = 0; row < ROWS; row++) {
+      let mask = 0;
+      const s = this.track.wrap(player.s + row * SLICE * this.pace);
+      for (let l = 0; l < MAX_LANES; l++) if (this.lanes.openAhead(l, s) > 0) mask |= 1 << l;
+      // Past the nose only the player's own road counts: a clear flyover is no help on the expressway.
+      this.base[row] = inFork(s) ? mask & branchMask(player.d) : mask;
+    }
+    this.shift.fill(0);
+    this.clearRows = this.sweep();
+    if (this.clearRows === ROWS) return;
+    for (let i = 0; i < this.count; i++) this.shift[i] = this.nudge[i]! * 9;
+    let reached = this.sweep();
+    for (let k = 0; k < PLAN_MOVES && reached < ROWS; k++) {
+      let best = -1, bestShift = 0, furthest = reached;
+      for (let i = 0; i < this.count; i++) {
+        if (Math.abs(this.meets(i, this.shift[i]!) - reached * SLICE) > PLAN_REACH * SLICE) continue;
+        // A quick car with open road ahead clears the way by itself. Holding it back would keep the wall standing,
+        // so it is the first choice for a push.
+        const leaving = this.cruise[i]! > this.v[i]! + 3 && this.roomFor(i, SHIFTS[0]) >= 0;
+        for (const move of SHIFTS) {
+          if (this.nudge[i]! * move < 0 || (leaving && move < 0) || this.roomFor(i, move) < 0) continue;
+          const score = this.sweep(i, move) - (isHeavy(this.kind[i]!) ? 1 : 0) + (leaving ? 0.5 : 0);
+          if (score > furthest) {
+            furthest = score;
+            best = i;
+            bestShift = move;
+          }
+        }
+      }
+      if (best < 0) return;
+      this.shift[best]! += bestShift;
+      this.nudge[best] = Math.sign(bestShift) * 1.4;
+      reached = this.sweep();
+    }
+  }
+
+  /** Space left to the lane neighbour after moving vehicle i by `shift`. Negative when it does not fit. */
+  private roomFor(i: number, shift: number): number {
+    let room = 400;
+    for (let j = 0; j < this.count; j++) {
+      if (j === i || !this.occupies(j, this.lane[i]!)) continue;
+      const gap = (this.rel[j]! - this.rel[i]!) * Math.sign(shift);
+      if (gap > 0) room = Math.min(room, gap - Math.abs(shift) - (this.length[i]! + this.length[j]!) / 2 - 6);
+    }
+    return room;
+  }
+
+  private recycle(player: PlayerView): void {
+    for (let i = this.count - 1; i >= 0; i--) {
+      const rel = this.track.delta(player.s, this.s[i]!);
+      if (rel < BEHIND - 10 || rel > AHEAD + 60) this.remove(i);
+    }
+    const goal = this.goal(player.s);
+    for (let k = 0; k < 3 && this.count < goal; k++) {
+      const behind = player.v < 36 && this.random() < 0.4;
+      this.trySpawn(player, behind ? BEHIND + this.random() * 40 : AHEAD - 260 * this.random());
+    }
+  }
+
+  private remove(i: number): void {
+    const last = --this.count;
+    if (i === last) return;
+    for (const a of [this.s, this.d, this.prevS, this.prevD, this.v, this.accel, this.cruise, this.lane, this.target,
+      this.move, this.moveT, this.kind, this.seed, this.length, this.width, this.ahead, this.nudge, this.yielding, this.patience]) {
+      a[i] = a[last]!;
+    }
+  }
+
+  /** Speed driver i settles at in `lane`: 55-65 MPH on the right, up to about 100 on the left. */
+  private settle(i: number, lane: number): number {
+    const own = this.seed[i]! - 0.5;
+    if (isHeavy(this.kind[i]!)) return 27 + own * 3;
+    return 28.5 + (1 - laneRank(this.s[i]!, lane, sectionAt(this.s[i]!, this.section).lanes)) * 13 + own * 4;
+  }
+
+  /** How many vehicles the road around s should carry, from the lanes open there. */
+  private goal(s: number): number {
+    let open = 0;
+    const samples = 12;
+    for (let k = 0; k < samples; k++) {
+      const at = s + BEHIND + ((AHEAD - BEHIND) * k) / samples;
+      for (let l = 0; l < MAX_LANES; l++) if (this.lanes.openAhead(l, at) > 0) open++;
+    }
+    return Math.min(MAX_TRAFFIC, Math.round(((open / samples) * DENSITY * (AHEAD - BEHIND)) / 1000));
+  }
+
+  private pickKind(): number {
+    let roll = this.random() * FLEET.reduce((sum, f) => sum + f.share, 0);
+    return Math.max(0, FLEET.findIndex((f) => (roll -= f.share) < 0));
+  }
+
+  private trySpawn(player: PlayerView, at: number): void {
+    const s = this.track.wrap(player.s + at);
+    const laneCount = Math.floor(sectionAt(s, this.section).lanes + 0.03);
+    const kind = this.pickKind();
+    const heavy = isHeavy(kind);
+    // Trucks keep out of the flyover, which is signed for cars only and stays quiet: the fast way round, for fewer passes.
+    const fork = nearFork(s), roll = this.random();
+    const lane = !heavy ? Math.floor(roll * laneCount) : fork ? Math.min(FORK.gore, laneCount) - 1 : laneCount - 1 - Math.floor(roll * 2);
+    if (this.lanes.openAhead(lane, s) < 500 || (fork && lane > FORK.gore && this.random() > QUIET)) return;
+    const { length, width } = FLEET[kind]!;
+    // Two or three lanes a side leave less room to weave, so the fork gets longer gaps.
+    const spread = !fork ? 1 : lane > FORK.gore ? 3 : 1.8;
+    for (let j = 0; j < this.count; j++) {
+      if (!this.occupies(j, lane)) continue;
+      const gap = Math.abs(this.track.delta(this.s[j]!, s)) - (length + this.length[j]!) / 2;
+      if (gap < (20 + this.random() * 24) * spread) return;
+    }
+    const i = this.count;
+    this.kind[i] = kind;
+    this.seed[i] = this.random();
+    this.s[i] = s;
+    const speed = this.settle(i, lane);
+    if (at < 0 && speed < player.v + 1) return;
+    this.count++;
+    this.prevS[i] = s;
+    this.d[i] = this.prevD[i] = laneCentre(lane);
+    this.v[i] = this.cruise[i] = speed;
+    this.accel[i] = 0;
+    this.lane[i] = this.target[i] = lane;
+    this.move[i] = Move.Cruise;
+    this.moveT[i] = 0;
+    this.length[i] = length;
+    this.width[i] = width;
+    this.ahead[i] = at > 0 ? 1 : 0;
+    this.nudge[i] = this.yielding[i] = 0;
+    this.patience[i] = this.random() * 6;
+  }
+}
+
+export const MAX_ONCOMING = 56;
+
+/** Opposite carriageway. Scenery only, so it just streams past at constant speed. */
+export class Oncoming {
+  readonly s = new Float64Array(MAX_ONCOMING);
+  readonly prevS = new Float64Array(MAX_ONCOMING);
+  readonly d = new Float32Array(MAX_ONCOMING);
+  readonly v = new Float32Array(MAX_ONCOMING);
+  readonly kind = new Uint8Array(MAX_ONCOMING);
+  readonly seed = new Float32Array(MAX_ONCOMING);
+  private readonly lane = new Uint8Array(MAX_ONCOMING);
+  private readonly section = makeSection();
+
+  constructor(private readonly track: Track, seed: number) {
+    const random = rng(seed);
+    for (let i = 0; i < MAX_ONCOMING; i++) {
+      this.seed[i] = random();
+      this.lane[i] = i % 3;
+      this.kind[i] = i % 9 === 2 ? 6 : i % 13 === 5 ? 5 : i % 11 === 7 ? 7 + (i % 3) : Math.floor(random() * 5);
+      this.v[i] = 34 - this.lane[i]! * 3 + random() * 1.5;
+    }
+  }
+
+  reset(playerS: number): void {
+    for (let i = 0; i < MAX_ONCOMING; i++) {
+      this.s[i] = this.prevS[i] = this.track.wrap(playerS - 150 + ((i + this.seed[i]! * 0.7) / MAX_ONCOMING) * 1650);
+    }
+  }
+
+  step(dt: number, playerS: number): void {
+    for (let i = 0; i < MAX_ONCOMING; i++) {
+      this.prevS[i] = this.s[i]!;
+      let s = this.track.wrap(this.s[i]! - this.v[i]! * dt);
+      if (this.track.delta(playerS, s) < -150) {
+        s = this.track.wrap(s + 1650);
+        this.prevS[i] = s;
+      }
+      this.s[i] = s;
+      const c = sectionAt(s, this.section);
+      this.d[i] = -(2 * c.shoulderL + c.median + (this.lane[i]! + 0.5) * LANE);
+    }
+  }
+}

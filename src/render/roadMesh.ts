@@ -1,0 +1,181 @@
+import { BufferAttribute, BufferGeometry } from 'three';
+import { districtAt, type DistrictId, FORK, LANE, TUNNEL } from '../world/corridor';
+import { CANYON } from '../world/downtown';
+import { GORE_D, inFork } from '../world/fork';
+import { groundBeside } from '../world/layout';
+import { type Frame, makeFrame, makeSection, sectionAt, type Track } from '../world/track';
+import type { LampField } from './lamps';
+
+const STEP = 4;
+/** Extra rows past the seam, so any window along the loop is one unbroken index range. */
+const OVERLAP = 2000;
+const OUT = [0, 0.5, 0.75, 3, 8, 18, 42, 100, 200, 330] as const;
+const MAIN = 9, FAR = 8, MEDIAN = 4, RAMP = 6;
+/** Where the pavement stops on either side of the fork's divider, under the foot of a barrier. */
+const NOSE = 0.35;
+
+type Rgb = readonly [number, number, number];
+const LAMP_TINT: Record<DistrictId, Rgb> = {
+  addams: [1.0, 0.70, 0.40], ohare: [1.0, 0.84, 0.64], kennedy: [1.0, 0.62, 0.30], byrne: [1.0, 0.90, 0.72], loop: [1.0, 0.74, 0.46], wacker: [1.0, 0.66, 0.34],
+  lake: [0.64, 0.90, 1.0], skyway: [1.0, 0.70, 0.40],
+};
+const SODIUM: Rgb = [1.2, 0.62, 0.20], EMERALD: Rgb = [0.14, 1.08, 0.46];
+const lampTint = (s: number): Rgb => (s < TUNNEL.from || s > TUNNEL.to ? LAMP_TINT[districtAt(s).id] : s < TUNNEL.emerald ? SODIUM : EMERALD);
+
+const WATER = [1, 1, 0] as const, VERGE = [1, 0, 0] as const, BALLAST = [0, 1, 0] as const, ONCOMING = [0, 0, 1] as const, PAVED = [0, 0, 0] as const;
+
+/** Rows of vertices across the road, joined into one surface. */
+class Sheet {
+  readonly geometry = new BufferGeometry();
+  private readonly position: Float32Array;
+  private readonly normal: Int8Array;
+  private readonly road: Float32Array;
+  private readonly shape: Uint8Array;
+  private readonly light: Float32Array;
+  private readonly side: Int16Array;
+  private i = 0;
+  /** What every vertex of the current row shares. */
+  private f = makeFrame();
+  private along = 0;
+  private slab = 0;
+  private roof = 0;
+  private canyon = 0;
+  private tint: Rgb = SODIUM;
+
+  constructor(private readonly rows: number, private readonly columns: number) {
+    const n = rows * columns;
+    this.position = new Float32Array(n * 3);
+    this.normal = new Int8Array(n * 4);
+    this.road = new Float32Array(n * 4);
+    this.shape = new Uint8Array(n * 4);
+    this.light = new Float32Array(n * 3);
+    this.side = new Int16Array(n * 4);
+  }
+
+  row(f: Frame, along: number, s: number, slab: number): void {
+    this.f = f;
+    this.along = along;
+    this.slab = slab;
+    this.tint = lampTint(s);
+    this.roof = s >= TUNNEL.from && s <= TUNNEL.to ? 1 : 0;
+    this.canyon = Math.max(0, Math.min(1, (s - CANYON.from) / 60, (CANYON.to - s) / 60));
+  }
+
+  /** Vertex at road offset d, lifted by h, then `out` metres level to the side for the verges. */
+  vertex(d: number, h: number, out: number, x: number, lanes: number, shoulder: number, kind: Rgb, lit: number): void {
+    const { i, f, tint } = this, flat = Math.hypot(f.fx, f.fz), hx = -f.fz / flat, hz = f.fx / flat;
+    this.i++;
+    this.position.set([f.px + f.rx * d + hx * out, f.py + f.ry * d + h, f.pz + f.rz * d + hz * out], i * 3);
+    this.normal.set(out === 0 ? [f.ux * 127, f.uy * 127, f.uz * 127] : [0, 127, 0], i * 4);
+    this.road.set([this.along, x, lanes, shoulder], i * 4);
+    this.shape.set([kind[0] * 255, kind[1] * 255, kind[2] * 255, this.slab * 255], i * 4);
+    this.light.set([lit * tint[0], lit * tint[1], lit * tint[2]], i * 3);
+    this.side.set([hx * 32767, hz * 32767, this.roof * 32767, this.canyon * 32767], i * 4);
+  }
+
+  finish(): BufferGeometry {
+    const { rows, columns, geometry } = this, index = new Uint32Array((rows - 1) * (columns - 1) * 6);
+    let cursor = 0;
+    for (let row = 0; row < rows - 1; row++) {
+      for (let col = 0; col < columns - 1; col++) {
+        const a = row * columns + col, b = a + columns;
+        index.set([a, a + 1, b, a + 1, b + 1, b], cursor);
+        cursor += 6;
+      }
+    }
+    geometry.setAttribute('position', new BufferAttribute(this.position, 3));
+    geometry.setAttribute('normal', new BufferAttribute(this.normal, 4, true));
+    geometry.setAttribute('aRoad', new BufferAttribute(this.road, 4));
+    geometry.setAttribute('aShape', new BufferAttribute(this.shape, 4, true));
+    geometry.setAttribute('aLight', new BufferAttribute(this.light, 3));
+    geometry.setAttribute('aSide', new BufferAttribute(this.side, 4, true));
+    geometry.setIndex(new BufferAttribute(index, 1));
+    return geometry;
+  }
+}
+
+/** The whole corridor surface, both carriageways, median and verges, as one mesh ordered along the road. */
+export class RoadMesh {
+  readonly geometry: BufferGeometry;
+  /** The fork's flyover. */
+  readonly ramp: BufferGeometry;
+  private readonly columns = OUT.length * 2 + MAIN + FAR + MEDIAN;
+
+  constructor(private readonly track: Track, lamps: LampField) {
+    // Duplicate the first rows exactly, including their paint and noise coordinates.
+    // Two coincident rows at the join keep the UV reset off the visible triangles.
+    const lap = Math.round(track.length / STEP) + 1;
+    const rows = lap + Math.ceil(OVERLAP / STEP) + 1, sheet = new Sheet(rows, this.columns);
+    const f = makeFrame(), c = makeSection();
+
+    for (let row = 0; row < rows; row++) {
+      const along = row === lap - 1 ? track.length : (row % lap) * STEP, s = track.wrap(along);
+      track.sample(s, f);
+      sectionAt(s, c);
+      sheet.row(f, along, s, Math.min(1, Math.max(c.trench, c.raised)));
+      const forked = inFork(s) || s === FORK.from || s === FORK.to, lanes = forked ? FORK.gore : c.lanes;
+      const right = forked ? GORE_D - NOSE : lanes * LANE + c.shoulderR, inner = -c.shoulderL;
+      const farInner = inner - c.median, farRight = c.shoulderL + c.oncoming * LANE + c.shoulderR, farEdge = farInner - farRight;
+      const ground = groundBeside(c), wild = (1 - c.trench) * (1 - Math.min(1, c.raised));
+      // Pavement instead of grass, and level, where buildings stand along the street.
+      const town = Math.max(0, Math.min(1, (s - CANYON.from + 90) / 60, (TUNNEL.to + 60 - s) / 60));
+      const kind: Rgb = town > 0.5 ? [0.6, 0, 0] : VERGE;
+      const verge = (edge: number, side: 1 | -1, k: number) => {
+        // The tunnel's walls stand between the road and the bank.
+        const out = OUT[k]! + (k && s >= TUNNEL.from && s <= TUNNEL.to ? 1 : 0);
+        // Deck fascia or trench wall sits at half a metre out; beyond it is open ground.
+        const roll = Math.sin(s * 0.013 + out * 0.09 + side) * Math.min(1, out / 60) * 2.2 + Math.min(out, 60) * 0.012;
+        const ditch = -0.55 * Math.exp(-(((out - 8) / 5) ** 2)) * wild;
+        // The channel and lake share a level datum below the banked deck.
+        if (k > 1 && s > (side > 0 ? 23000 : 30600) && s < 36600) {
+          sheet.vertex(edge, -f.py - f.ry * edge - 1.5, side * out, out, 0, 0, WATER, 0);
+          return;
+        }
+        const h = k === 0 ? 0 : k === 1 ? -0.02 - 1.7 * c.raised : ground + (k === 2 ? 0 : (roll + ditch) * (1 - town));
+        const lit = lamps.at(s, edge + side * out, Math.max(0, h)) * (k > 1 ? 0.8 : 1);
+        sheet.vertex(edge, h, side * out, town > 0.5 ? out : 0, 0, 0, k > 1 ? kind : VERGE, lit);
+      };
+      for (let k = OUT.length - 1; k >= 0; k--) verge(farEdge, -1, k);
+      for (let k = 0; k < FAR; k++) {
+        const x = farRight - c.shoulderL - (farRight * k) / (FAR - 1), d = farInner - c.shoulderL - x;
+        sheet.vertex(d, 0, 0, x, c.oncoming, c.shoulderR, ONCOMING, lamps.at(s, d));
+      }
+      for (let k = 0; k < MEDIAN; k++) {
+        const t = [0, 0.02, 0.98, 1][k]!, d = farInner + c.median * t;
+        sheet.vertex(d, k === 0 || k === 3 ? 0 : -0.12, 0, 0, 0, 0, BALLAST, lamps.at(s, d));
+      }
+      for (let k = 0; k < MAIN; k++) {
+        const d = inner + ((right - inner) * k) / (MAIN - 1);
+        sheet.vertex(d, 0, 0, d, lanes, right - lanes * LANE, PAVED, lamps.at(s, Math.min(d, forked ? GORE_D : d)));
+      }
+      for (let k = 0; k < OUT.length; k++) verge(right, 1, k);
+    }
+    this.geometry = sheet.finish();
+    this.ramp = this.buildRamp(lamps);
+  }
+
+  /** Its own lanes, counted from its own left edge. It overlaps one row of the main road at either end. */
+  private buildRamp(lamps: LampField): BufferGeometry {
+    const rows = (FORK.to - FORK.from) / STEP + 3, sheet = new Sheet(rows, RAMP), f = makeFrame(), c = makeSection();
+    const first = (FORK.gore + 1) * LANE, left = GORE_D + NOSE;
+    for (let row = 0; row < rows; row++) {
+      const s = FORK.from + (row - 1) * STEP;
+      this.track.sampleAt(s, first, f);
+      sectionAt(s, c);
+      sheet.row(f, s, s, 1);
+      const right = c.lanes * LANE + c.shoulderR;
+      for (let k = 0; k < RAMP; k++) {
+        const d = left + ((right - left) * k) / (RAMP - 1);
+        sheet.vertex(d, 0, 0, d - first, c.lanes - FORK.gore - 1, c.shoulderR, PAVED, lamps.at(s, d));
+      }
+    }
+    return sheet.finish();
+  }
+
+  /** Draw only the rows between `from` and `to` metres. */
+  show(from: number, to: number): void {
+    const a = Math.floor(this.track.wrap(from) / STEP), n = Math.ceil((to - from) / STEP) + 2;
+    const perRow = (this.columns - 1) * 6;
+    this.geometry.setDrawRange(a * perRow, n * perRow);
+  }
+}

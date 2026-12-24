@@ -1,0 +1,94 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { makeLevels, type MixInput, mixLevels, passSound } from '../src/audio/levels';
+import { loadStem } from '../src/audio/mixer';
+
+const input = (over: Partial<MixInput> = {}): MixInput => ({ speed: 50, rpm: 0.5, throttle: 1, slide: 0, boosting: false, scraping: false, cabin: 0, open: 1, tunnel: 0, presence: 1, ...over });
+const mix = (over: Partial<MixInput> = {}) => mixLevels(input(over), makeLevels());
+const GAINS = ['engine_low', 'engine_mid', 'engine_high', 'rain_outside', 'rain_cabin', 'tyre_hiss', 'scrape'] as const;
+
+describe('mix levels', () => {
+  it('keeps every gain between silence and full, and engine pitch within an octave, at the extremes of play', () => {
+    for (const speed of [0, 45, 95, 130]) for (const rpm of [0, 0.26, 0.6, 1, 1.2]) for (const throttle of [0, 1]) for (const cabin of [0, 0.5, 1]) for (const open of [0, 1]) {
+      const m = mix({ speed, rpm, throttle, cabin, open, slide: 1, boosting: true, scraping: true });
+      for (const k of GAINS) {
+        expect(m[k], k).toBeGreaterThanOrEqual(0);
+        expect(m[k], k).toBeLessThanOrEqual(1);
+      }
+      for (const rate of [m.rateLow, m.rateMid, m.rateHigh]) {
+        expect(rate).toBeGreaterThanOrEqual(0.5);
+        expect(rate).toBeLessThanOrEqual(2);
+      }
+    }
+  });
+
+  it('holds engine loudness steady while the layers cross-fade through the revs', () => {
+    const power = (rpm: number) => {
+      const m = mix({ rpm });
+      return m.engine_low ** 2 + m.engine_mid ** 2 + m.engine_high ** 2;
+    };
+    for (let rpm = 0; rpm <= 1.1; rpm += 0.05) expect(power(rpm)).toBeCloseTo(power(0), 6);
+    expect(mix({ rpm: 0.2 }).engine_high).toBe(0);
+    expect(mix({ rpm: 1 }).engine_low).toBeCloseTo(0, 6);
+  });
+
+  it('moves the rain from the open road to the roof when the camera goes inside', () => {
+    const outside = mix(), inside = mix({ cabin: 1 });
+    expect(outside.rain_cabin).toBe(0);
+    expect(inside.rain_outside).toBe(0);
+    expect(inside.rain_cabin).toBeGreaterThan(0.5);
+    expect(inside.outsideCutoff).toBeLessThan(outside.outsideCutoff / 8);
+  });
+
+  it('drops the rain under a bridge', () => {
+    expect(mix({ open: 0 }).rain_outside).toBeLessThan(mix().rain_outside * 0.5);
+  });
+
+  it('trades the rain for an echo on the way into the tunnel, a little at a time', () => {
+    expect(mix().echo).toBe(0);
+    let before = mix();
+    for (let tunnel = 0.1; tunnel < 1.05; tunnel += 0.1) {
+      const now = mix({ tunnel });
+      expect(now.echo).toBeGreaterThan(before.echo);
+      expect(now.echo - before.echo).toBeLessThan(0.15);
+      expect(now.rain_outside).toBeLessThan(before.rain_outside);
+      before = now;
+    }
+    expect(mix({ tunnel: 1 }).rain_outside).toBe(0);
+    expect(mix({ tunnel: 1, cabin: 1 }).rain_cabin).toBe(0);
+  });
+});
+
+describe('pass-by sound', () => {
+  it('stays quiet for slow or distant vehicles', () => {
+    expect(passSound(1, 3, 1, false, 0)).toBeNull();
+    expect(passSound(6, 40, 1, false, 0)).toBeNull();
+  });
+
+  it('gets louder and pans harder to its side as the gap closes', () => {
+    const wide = passSound(3, 30, -1, false, 0)!, tight = passSound(0.4, 30, -1, false, 0)!;
+    expect(tight.gain).toBeGreaterThan(wide.gain);
+    expect(tight.gain).toBeLessThanOrEqual(1);
+    expect(tight.pan).toBeLessThan(wide.pan);
+    expect(tight.pan).toBeGreaterThanOrEqual(-1);
+    expect(passSound(0.4, 30, 1, true, 0)!.stem).toBe('pass_semi');
+  });
+});
+
+describe('loading a recording', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const answer = (body: BodyInit | null, status = 200) => vi.stubGlobal('fetch', () => Promise.resolve(new Response(body, { status })));
+
+  it('gives the bytes, or null when it is missing or the connection drops part way', async () => {
+    answer('sound');
+    expect((await loadStem('a.mp3'))?.byteLength).toBe(5);
+    answer(null, 404);
+    expect(await loadStem('a.mp3')).toBeNull();
+    answer(new ReadableStream({
+      pull(body) {
+        body.enqueue(new Uint8Array(2));
+        body.error(new TypeError('network error'));
+      },
+    }));
+    expect(await loadStem('a.mp3')).toBeNull();
+  });
+});

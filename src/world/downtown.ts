@@ -1,0 +1,184 @@
+import { rng } from '../sim/rng';
+import { DISTRICTS, FORK, LAKE_START, TUNNEL, TUNNEL_SHAPE } from './corridor';
+import { GORE_D, nearFork, RAMP_MID } from './fork';
+import type { AssetName, Yard } from './layout';
+import { laneCentre } from './lanes';
+import { signVariant, type SignId } from './signs';
+import { type Post, SKYWAYS, traceSkyway } from './skyways';
+
+const HALF_TURN = Math.PI;
+const LOOP = DISTRICTS.find((x) => x.id === 'loop')!.start, WACKER = DISTRICTS.find((x) => x.id === 'wacker')!.start;
+/** Pavement between the kerb and the buildings of the Loop. */
+const SIDEWALK = 7.5;
+/** Where the street walls begin and end. */
+export const CANYON = { from: LOOP - 40, to: TUNNEL.from - 8 } as const;
+
+/** Everything beside and over the road in Districts 4 to 6. */
+export function layDowntown(yard: Yard): void {
+  const random = rng(606);
+  byrne(yard, random);
+  loop(yard, random);
+  wacker(yard);
+}
+
+function byrne({ track, at, edgeR, farL, put, run, lamp, building, arc, signals, glint, cover, board }: Yard, random: () => number): void {
+  arc(13500, [['byrne', 1.5]]);
+  arc(14080, [['stay-1', 0.8], ['flyover-1', 3.6]]);
+  signals(14280);
+  arc(14620, [['stay', 1], ['flyover-1', 4.5]]);
+  signals(14930);
+  arc(15130, [['stay', 1], ['flyover', 4.5]]);
+  signals(16610);
+  for (const s of [14440, 14760, 15000]) put('sign_post', s, edgeR(at(s)) + 2.2, { variant: signVariant('cars-only') });
+
+  /* The fork: a barrier each side of the gap, and the hull and piers that hold the flyover up. */
+  run('barrier_jersey', FORK.from + 4, FORK.to - 4, () => GORE_D - 0.32);
+  run('barrier_jersey', FORK.from + 4, FORK.to - 4, () => GORE_D + 0.32);
+  run('ramp_girder', FORK.from + 16, FORK.to - 16, () => RAMP_MID);
+  for (let s = FORK.from + 130; s < FORK.to - 130; s += 40) put('skyway_pier', s, RAMP_MID, { h: -0.3 });
+
+  /* Skyways, with a lamp on the parapet every few posts and a pier wherever one can stand. */
+  const ways = SKYWAYS.map((way) => traceSkyway(track, way)), all = ways.flat();
+  const near = (p: Post, s: number, d: number, r: number) => Math.abs(p.s - s) < r && Math.abs(p.d - d) < r;
+  const onRoad = (s: number, d: number, room: number) => {
+    const c = at(s), forked = s > FORK.from && s < FORK.to;
+    return d > farL(c) - room && d < edgeR(c) + room + (forked ? FORK.spread + 4 : 0);
+  };
+  for (const posts of ways) {
+    let pier = 20, light = 0;
+    for (let i = 0; i + 1 < posts.length; i++) {
+      const a = posts[i]!, b = posts[i + 1]!, length = b.run - a.run;
+      put('skyway_deck', a.s, a.d, { span: [a, b], stretch: length / 12 });
+      if (a.h > 5 && a.h < 18 && a.d > farL(at(a.s)) && a.d < edgeR(at(a.s))) cover(a.s - 7, a.s + 7);
+      light -= length;
+      if (light < 0) {
+        light = 38;
+        for (const side of [-4.8, 4.8]) glint({ s: a.s, d: a.d + side * a.rx, h: a.h + 6.5, size: 0.35, halo: 3.1, color: [8, 4.3, 1.4] });
+      }
+      pier -= length;
+      if (pier < 0 && a.h > -9 && !onRoad(a.s, a.d, 5) && !all.some((p) => p.h < a.h - 4 && near(p, a.s, a.d, 9))) {
+        pier = 40;
+        put('skyway_pier', a.s, a.d, { h: a.h - 0.1 });
+      }
+    }
+  }
+
+  /* Floodlights over the pit, taller than any of it. */
+  const mast = (s: number, d: number) => {
+    for (let shift = 0; shift < 60; shift += 12) {
+      if (all.some((p) => near(p, s + shift, d, 13))) continue;
+      put('halogen_mast', s + shift, d, { h: -16, yaw: random() * 0.5 - 0.25 });
+      lamp(s + shift, d, 31, 2.7);
+      return;
+    }
+  };
+  for (let s = 13960; s < 16500; s += 210) {
+    const c = at(s), forked = s > FORK.from - 40 && s < FORK.to + 40;
+    mast(s, forked ? edgeR(c) + FORK.spread + 26 : edgeR(c) + 30);
+    mast(s + 105, farL(c) - 28);
+  }
+  mast(15880, 48);
+
+  /* The west side closing in behind. */
+  const blocks: readonly AssetName[] = ['midrise_deco', 'slab_stone', 'campus_twin', 'slab_curtain', 'loft_corner', 'tower_deco', 'midrise_deco', 'tower_facet'];
+  for (let i = 0; i < 24; i++) {
+    const s = 13480 + i * 132 + random() * 40, side = i % 2 ? 1 : -1, reach = nearFork(s) ? 330 : 90;
+    if (s < 15900 || s > 16420) building(blocks[i % blocks.length]!, s, reach + random() * 50, side, (random() - 0.5) * 0.5, 0.9 + random() * 0.5);
+    building(blocks[(i * 3 + 2) % blocks.length]!, s + 60, reach + 60 + random() * 60, side > 0 ? -1 : 1, (random() - 0.5) * 0.5, 1 + random() * 0.6);
+  }
+  board(13900, 58, 0.25, 'signal', -7);
+  board(16480, -74, -0.22, 'noodle', -12);
+}
+
+/** Lots along one side of the street: building, and the frontage it takes up. */
+type Lot = readonly [AssetName, number];
+const RIGHT: readonly Lot[] = [
+  ['podium_brutal', 52], ['slab_stone', 38], ['tower_deco', 48], ['podium_shop', 42], ['slab_curtain', 44], ['podium_brutal', 52], ['tower_corn', 46], ['slab_stone', 38], ['podium_shop', 42], ['tower_facet', 54],
+];
+const LEFT: readonly Lot[] = [
+  ['slab_curtain', 44], ['podium_shop', 42], ['tower_facet', 54], ['podium_brutal', 52], ['slab_stone', 38], ['tower_deco', 48], ['slab_curtain', 44], ['podium_brutal', 52], ['slab_stone', 38], ['tower_corn', 46],
+];
+const BACK_ROW: readonly AssetName[] = ['slab_curtain', 'tower_facet', 'tower_deco', 'slab_stone', 'slab_curtain', 'tower_deco'];
+const BLADES: readonly SignId[] = ['jazz', 'hotel', 'meridian', 'pizza', 'lounge'];
+
+function loop({ at, edgeR, farL, put, lamp, building, guide, arc, signals, cover, board }: Yard, random: () => number): void {
+  arc(16720, [['stay', 1], ['wacker-1', 4]]);
+  guide(17330, [['wacker-1', 1.2], ['congress', 4]]);
+  signals(17560);
+  signals(17940);
+  arc(18560, [['wacker', 1.2], ['congress', 3.6]]);
+  signals(19060);
+  guide(19300, [['wacker', 1.6]]);
+
+  for (const [lots, side] of [[RIGHT, 1], [LEFT, -1]] as const) {
+    let s: number = CANYON.from + (side > 0 ? 0 : 18);
+    for (let i = 0; s < CANYON.to - 30; i++) {
+      const [asset, front] = lots[i % lots.length]!, middle = s + front / 2;
+      building(asset, middle, SIDEWALK + (asset.startsWith('tower') ? 2 : random() * 1.5), side, 0, 0.92 + random() * 0.2);
+      if (i % 2 === 0) {
+        const c = at(s + 4);
+        put('blade_sign', s + 4, side > 0 ? edgeR(c) + SIDEWALK + 0.6 : farL(c) - SIDEWALK - 0.6, { h: 7 + random() * 3, yaw: side > 0 ? 0 : HALF_TURN, variant: signVariant(BLADES[(i / 2 + (side > 0 ? 0 : 2)) % BLADES.length]!) });
+      }
+      building(BACK_ROW[(i * 5 + (side > 0 ? 0 : 3)) % BACK_ROW.length]!, middle + 12, 62 + random() * 22, side, random() < 0.5 ? 0 : HALF_TURN / 2, 1.25 + random() * 0.75);
+      // A side street every third lot lets the storm light in.
+      s += front + (i % 3 === 2 ? 17 : 1.5);
+    }
+  }
+  /* The two landmarks stand on the outside of the bends, where the straights before them point. */
+  building('tower_monolith', 17570, 74, -1, 0, 1);
+  building('tower_braced', 18800, 66, -1, 0, 1);
+  building('tower_braced', 16900, 190, 1, 0.3, 0.8);
+
+  for (const s of [17090, 17960, 18400, 19040]) {
+    const c = at(s), wide = edgeR(c) - farL(c) + 2 * SIDEWALK + 4;
+    put('skybridge', s, (edgeR(c) + farL(c)) / 2, { h: 16.5, stretch: wide / 60 });
+    cover(s - 3, s + 3);
+  }
+  board(16990, 34, 0.1, 'theatre', 22);
+  board(17760, -46, -0.1, 'noodle', 24);
+  board(18250, 34, 0.1, 'pie', 24);
+  board(18960, 34, 0.1, 'signal', 22);
+
+  for (let s = LOOP; s < TUNNEL.from - 220; s += 44) {
+    const c = at(s);
+    put('lamp_arm', s, edgeR(c) + 1.7);
+    lamp(s, edgeR(c) - 2.2, 13, 1.1);
+    put('lamp_arm', s + 22, farL(c) - 1.7, { yaw: HALF_TURN });
+    lamp(s + 22, farL(c) + 2.2, 13, 1);
+  }
+}
+
+function wacker({ at, edgeR, farL, put, lamp, building, signals, cover }: Yard): void {
+  for (const [from, to] of [[WACKER, TUNNEL.from], [TUNNEL.to, LAKE_START + 480]] as const) {
+    // Retaining walls that grow with the cutting.
+    for (let s: number = from; s + 12 <= to; s += 12) {
+      const a = at(s), b = at(s + 12), tall = Math.max(a.trench, b.trench);
+      if (tall < 0.03) continue;
+      put('wall_trench', s, edgeR(a) + 0.75, { dEnd: edgeR(b) + 0.75, tall });
+      put('wall_trench', s, farL(a) - 0.75, { dEnd: farL(b) - 0.75, flip: true, tall });
+    }
+  }
+  for (let s = TUNNEL.from - 200; s < TUNNEL.from - 10; s += 36) {
+    const c = at(s);
+    put('lamp_trench', s, edgeR(c) + 0.7);
+    lamp(s, edgeR(c) - 1.8, 9, 0.72);
+    put('lamp_trench', s + 18, farL(c) - 0.7, { yaw: HALF_TURN });
+    lamp(s + 18, farL(c) + 1.8, 9, 0.6);
+  }
+  signals(TUNNEL.from - 120);
+  put('tunnel_portal', TUNNEL.from, 0);
+  put('tunnel_portal', TUNNEL.to, -2.9, { yaw: HALF_TURN });
+  put('sign_large', TUNNEL.from - 1.7, laneCentre(1.5), { h: 7.2, variant: signVariant('clearance') });
+  building('podium_brutal', TUNNEL.from + 6, -edgeR(at(TUNNEL.from)) - 1.5, 1, -HALF_TURN / 2, 1);
+  put('slab_stone', TUNNEL.from + 46, -34, { h: 7, tall: 1.2, yaw: -HALF_TURN / 2 });
+  put('tower_deco', TUNNEL.from + 50, 26, { h: 7, tall: 1, yaw: -HALF_TURN / 2 });
+
+  const bay = 12, emerald = (s: number) => s >= TUNNEL.emerald;
+  for (let s: number = TUNNEL.from; s < TUNNEL.to; s += bay) {
+    const shaft = emerald(s) && ((s - TUNNEL.emerald) / bay) % 6 === 3;
+    put(shaft ? 'tunnel_shaft' : 'tunnel_bay', s, 0, { dEnd: 0, variant: emerald(s) ? 1 : 0 });
+  }
+  for (let s = TUNNEL.from + 4; s < TUNNEL.to; s += 8) for (const d of TUNNEL_SHAPE.tubes.slice(0, 2)) lamp(s, d, 5, 0.42, true);
+  for (let s = TUNNEL.from + 8; s < TUNNEL.to; s += 16) lamp(s, -12.2, 5, 1.2, true);
+  cover(TUNNEL.from, TUNNEL.to);
+}

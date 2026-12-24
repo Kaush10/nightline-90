@@ -1,0 +1,276 @@
+import { type Mesh, NoToneMapping, PerspectiveCamera, Scene, Vector3, WebGLRenderer, type IUniform } from 'three';
+import { type CarId, carOf, CARS } from '../sim/cars';
+import type { Sim } from '../sim/sim';
+import { buildLayout } from '../world/layout';
+import { FORK, indoors, TUNNEL } from '../world/corridor';
+import type { Track } from '../world/track';
+import { loadKit } from './assets';
+import { Storm, setAtmosphere } from './atmosphere';
+import { Backdrop } from './backdrop';
+import { CameraRig } from './cameraRig';
+import { cityKit } from './cityKit';
+import { Dash } from './dash';
+import { fleetKit } from './fleetKit';
+import { LOOKS } from './garage';
+import { Hero } from './hero';
+import { LampField } from './lamps';
+import { LightField } from './lightField';
+import { Movers } from './movers';
+import { Pipeline } from './pipeline';
+import { AutoQuality, displayInterval, LEVELS } from './quality';
+import { RoadMesh } from './roadMesh';
+import { BACK, MAX_RANGE, Scenery } from './scenery';
+import { plainMesh, routeDefines, shader, shared } from './shaders';
+import { shoreKit } from './shoreKit';
+import { signAtlas } from './signAtlas';
+import { SkywayTraffic } from './skywayTraffic';
+import { Vehicles } from './vehicles';
+import { breakers, Decals, Rain, Sparks, Spray, SURF } from './weather';
+
+/** Scenery buffers refill each time the player has moved this far. */
+const WINDOW_STEP = 24;
+const REAR_TYRES = [-0.95, 0.95];
+
+export const ACCENTS = {
+  magenta: { css: '#ff3d9a', glow: [5.4, 0.34, 2.5] },
+  cyan: { css: '#3de0ff', glow: [0.28, 3.9, 5.0] },
+  amber: { css: '#ffb03d', glow: [5.2, 2.2, 0.24] },
+  ice: { css: '#dbe9ff', glow: [2.9, 3.3, 4.2] },
+} as const;
+export type Accent = keyof typeof ACCENTS;
+
+export const PAINTS = {
+  graphite: { css: '#3a3f46', color: [0.026, 0.030, 0.038] },
+  lake: { css: '#1d4d7a', color: [0.018, 0.075, 0.17] },
+  ember: { css: '#a3201c', color: [0.36, 0.020, 0.016] },
+  pearl: { css: '#d9dde0', color: [0.66, 0.68, 0.70] },
+} as const;
+export type Paint = keyof typeof PAINTS;
+
+/** Everything drawn. Built once from the corridor and the asset kits, then told the simulation's state each frame. */
+export class Stage {
+  readonly camera = new PerspectiveCamera(60, 1, 0.12, 5200);
+  readonly rig: CameraRig;
+  readonly hero: Hero;
+  readonly movers: Movers;
+  readonly pipeline: Pipeline;
+  readonly sparks = new Sparks();
+  /** Fixed quality level, or null to let the scaler choose. */
+  manual: number | null = null;
+  accent: Accent = 'magenta';
+  private car: CarId = 'gt90';
+  metric = false;
+  onLightning: () => void = () => {};
+  /** 1 under open sky, 0 beneath a bridge. */
+  readonly shelter: (s: number) => number;
+  private readonly world = new Scene();
+  private readonly cabin = new Scene();
+  private readonly scenery: Scenery;
+  private readonly vehicles: Vehicles;
+  private readonly lights: LightField;
+  private readonly road: RoadMesh;
+  private readonly backdrop: Backdrop;
+  private readonly surf: Mesh;
+  private readonly rain: Rain;
+  private readonly skyways: SkywayTraffic;
+  private readonly ramp: Mesh;
+  private readonly spray = new Spray();
+  private readonly decals = new Decals();
+  private readonly dash: Dash;
+  readonly storm = new Storm();
+  private readonly velocity = new Vector3();
+  private windowS = Number.NaN;
+  private width = 0;
+  private height = 0;
+
+  static async create(canvas: HTMLCanvasElement, track: Track, sim: Sim, startLevel: number): Promise<Stage> {
+    const renderer = new WebGLRenderer({ canvas, antialias: false, alpha: false, stencil: false, depth: false, powerPreference: 'high-performance' });
+    const base = `${import.meta.env.BASE_URL}models/`;
+    const small = renderer.capabilities.maxTextureSize < 8192 || matchMedia('(pointer: coarse)').matches;
+    const [player, traffic, highway, architecture, signs, interval] = await Promise.all([
+      loadKit(`${base}player.glb`), loadKit(`${base}traffic.glb`), loadKit(`${base}highway.glb`), loadKit(`${base}architecture.glb`),
+      signAtlas(small ? 256 : 512, Math.min(8, renderer.capabilities.getMaxAnisotropy())),
+      displayInterval(),
+    ]);
+    return new Stage(renderer, track, sim, { player, traffic, highway, architecture }, signs, new AutoQuality(startLevel, interval));
+  }
+
+  private constructor(
+    readonly renderer: WebGLRenderer, private readonly track: Track, private readonly sim: Sim,
+    kits: Record<'player' | 'traffic' | 'highway' | 'architecture', Awaited<ReturnType<typeof loadKit>>>,
+    signs: Awaited<ReturnType<typeof signAtlas>>, readonly quality: AutoQuality,
+  ) {
+    renderer.toneMapping = NoToneMapping;
+    renderer.info.autoReset = false;
+    renderer.setPixelRatio(1);
+    this.pipeline = new Pipeline(renderer);
+    this.dash = new Dash(track);
+    const uniforms: Record<string, IUniform> = {
+      uSigns: { value: signs.texture }, uSignRects: { value: signs.rects }, uCluster: { value: this.dash.texture }, ...this.dash.uniforms, uStrip: this.strip,
+    };
+    const layout = buildLayout(track, sim.lanes);
+    const field = new LampField(track, layout);
+    this.shelter = (s) => field.open(s);
+    this.road = new RoadMesh(track, field);
+    this.scenery = new Scenery(track, layout, new Map([...cityKit(), ...shoreKit(), ...kits.highway, ...kits.architecture]), field, uniforms);
+    this.lights = new LightField(this.scenery.lights, MAX_RANGE + BACK);
+    this.vehicles = new Vehicles(new Map([...fleetKit(), ...kits.traffic]), track, field, uniforms);
+    this.hero = new Hero(kits.player, track, field, uniforms);
+    this.movers = new Movers(track, kits.highway, kits.architecture, uniforms);
+    this.backdrop = new Backdrop(track, kits.architecture, uniforms);
+    this.rig = new CameraRig(track, this.camera);
+    this.rain = new Rain(track);
+    this.surf = breakers(track);
+    this.skyways = new SkywayTraffic(track);
+    this.ramp = plainMesh(this.road.ramp, shader({ vert: 'road', defines: routeDefines, doubleSided: true, onTop: true }), 21);
+
+    this.world.matrixWorldAutoUpdate = this.cabin.matrixWorldAutoUpdate = false;
+    this.world.add(
+      plainMesh(this.road.geometry, shader({ vert: 'road', defines: routeDefines, doubleSided: true }), 20), this.ramp, this.backdrop.skyline, this.backdrop.sky,
+      ...this.scenery.meshes, ...this.vehicles.meshes, ...this.movers.meshes, ...this.hero.exterior, ...this.hero.ghost,
+      this.decals.shadows, this.decals.pools, this.lights.pillars, this.lights.halos, this.spray.mesh, this.sparks.mesh, this.rain.mesh, this.surf,
+    );
+    this.cabin.add(...this.hero.interior, this.pipeline.windshield);
+    this.world.add(this.cabin);
+  }
+  private readonly strip = { value: new Vector3() };
+
+  /** Put the player in another car, at speed and in place. */
+  setCar(id: CarId): void {
+    this.car = id;
+    this.hero.wear(id);
+    this.sim.player.tune = carOf(id).tune;
+  }
+
+  setPaint(paint: Paint): void {
+    const [r, g, b] = PAINTS[paint].color;
+    this.hero.paint.set(r, g, b, 0.3);
+  }
+
+  setAccent(accent: Accent): void {
+    this.accent = accent;
+    const [r, g, b] = ACCENTS[accent].glow;
+    this.strip.value.set(r, g, b);
+  }
+
+  get level() {
+    return LEVELS[this.manual ?? this.quality.level]!;
+  }
+
+  /** Match the drawing buffer to the element, within the current level's pixel budget. */
+  resize(cssWidth: number, cssHeight: number, density: number): void {
+    const wanted = cssWidth * cssHeight * density * density, k = Math.min(1, Math.sqrt((this.level.pixels * 1e6) / wanted)) * density;
+    const width = Math.max(2, Math.round(cssWidth * k)), height = Math.max(2, Math.round(cssHeight * k));
+    this.pipeline.resize(width, height, this.level.samples);
+    if (width === this.width && height === this.height) return;
+    this.width = width;
+    this.height = height;
+    this.renderer.setSize(width, height, false);
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+  }
+
+  /** Put a knocked barrel back, or take one away. */
+  knock(hazard: number | null): void {
+    this.scenery.knock(hazard, this.windowS);
+  }
+
+  /** Bring the picture up to date with the simulation. `dt` is game time and `sweeping` runs the title handover. */
+  update(dt: number, sweeping: boolean): void {
+    const { sim, track, hero, rig, camera } = this, { pose } = sim;
+    hero.place(sim, dt);
+    rig.update(sim, hero, dt, sweeping);
+    hero.pose(sim, camera.position);
+    hero.trace(sim, camera.position);
+
+    const moved = Math.abs(track.delta(this.windowS, pose.s));
+    if (!(moved < WINDOW_STEP)) {
+      this.windowS = pose.s;
+      this.scenery.setWindow(pose.s);
+      // The roof hides every lamp beyond the tunnel, and streaks on the road would show through it.
+      this.lights.setWindow(pose.s - BACK, indoors(pose.s) ? Math.min(pose.s + MAX_RANGE, TUNNEL.to + 220) : pose.s + MAX_RANGE);
+      this.ramp.visible = pose.s > FORK.from - 1900 && pose.s < FORK.to + 140;
+      const first = Math.max(0, Math.floor((pose.s - BACK - SURF.start) / SURF.step));
+      const last = Math.min((SURF.end - SURF.start) / SURF.step, Math.ceil((pose.s + 800 - SURF.start) / SURF.step));
+      this.surf.visible = last > first;
+      this.surf.geometry.setDrawRange(first * 6, Math.max(0, last - first) * 6);
+      this.road.show(pose.s - 140, pose.s + 1900);
+    }
+
+    const { data } = this.lights;
+    let slot = this.lights.start;
+    this.decals.begin();
+    this.spray.begin();
+    const forward = rig.rigid && !sim.wrecked;
+    slot = this.vehicles.update(sim, data, slot, this.decals, this.spray, this.level.reach, camera.position,
+      sim.wrecked || rig.photo.active ? hero.body.position : camera.position, forward);
+    slot = this.movers.update(pose.s, pose.v, camera.position, dt, data, slot, forward);
+    slot = this.skyways.write(pose.s, sim.time, camera.position, data, slot);
+    if (!rig.rigid) slot = hero.writeLights(data, slot, sim);
+    const { position: p, fwd, right } = hero.body;
+    this.decals.shadow(p.x, p.y, p.z, fwd.x, fwd.y, fwd.z, right.x, right.y, right.z, 2.6, 1.18, 0.9);
+    if (pose.v > 14 && !rig.rigid) {
+      for (const side of REAR_TYRES) this.spray.emit(p.x - fwd.x * 1.7 + right.x * side, p.y, p.z - fwd.z * 1.7 + right.z * side, fwd.x, fwd.y, fwd.z, pose.v, 0.24, 0.42, 0.2);
+    }
+    this.decals.end();
+    this.spray.end();
+    this.lights.end(slot);
+    this.sparks.step(dt, p.y + 0.02);
+
+    const { soaked } = this.pipeline, inside = indoors(pose.s);
+    if (this.storm.step(dt, 1 - inside)) this.onLightning();
+    const storm = this.storm.intensity;
+    this.rain.setDensity(this.level.rain * storm);
+    soaked.value += (storm * (1 - inside) - soaked.value) * Math.min(1, dt * (inside ? 0.45 : 2.5));
+    this.rain.shelter(pose.s, camera.position);
+    setAtmosphere(track, pose.s, storm);
+    this.backdrop.update(camera, shared.uGlowDir.value, pose.s);
+    this.velocity.copy(fwd).multiplyScalar(pose.v);
+    shared.uTime.value = sim.time % 3600;
+    shared.uCam.value.copy(camera.position);
+    const lift = this.up.copy(camera.position).sub(p).dot(hero.body.up);
+    shared.uCamFoot.value.copy(camera.position).addScaledVector(hero.body.up, -lift);
+    shared.uVelocity.value.copy(this.velocity);
+    shared.uPixel.value = (2 * Math.tan((camera.fov * Math.PI) / 360)) / this.height;
+    if (rig.seated) this.dash.update(sim, dt, LOOKS[this.car], ACCENTS[this.accent].css, this.metric);
+  }
+  private readonly up = new Vector3();
+
+  render(): void {
+    const { rig, hero, sim } = this;
+    this.renderer.info.reset();
+    const inside = rig.seated && !sim.wrecked;
+    this.cabin.visible = inside;
+    for (const mesh of hero.exterior) mesh.visible = !inside;
+    this.pipeline.render(this.world, this.camera, inside ? this.cabin : null, hero, this.backdrop.unproject.value, sim.pose.v);
+  }
+
+  /** Draw one instance of everything in every pipeline state, so no shader compiles mid-run. */
+  warm(): void {
+    const { rig, sim } = this;
+    this.update(0, false);
+    const hidden: Mesh[] = [];
+    this.world.traverse((o) => {
+      const mesh = o as Mesh;
+      if (!mesh.isMesh || mesh === this.pipeline.windshield) return;
+      if (!mesh.visible) hidden.push(mesh);
+      mesh.visible = true;
+      const geometry = mesh.geometry as { instanceCount?: number };
+      if (geometry.instanceCount === 0) geometry.instanceCount = 1;
+    });
+    const { mode, handover } = rig, { car } = this;
+    for (const { id } of CARS) {
+      this.hero.wear(id);
+      this.render();
+    }
+    this.hero.wear(car);
+    rig.mode = 'cockpit';
+    rig.handover = 1;
+    this.dash.update(sim, 1, LOOKS[car], ACCENTS[this.accent].css, this.metric);
+    this.render();
+    rig.mode = mode;
+    rig.handover = handover;
+    for (const mesh of hidden) mesh.visible = false;
+    this.windowS = Number.NaN;
+  }
+}

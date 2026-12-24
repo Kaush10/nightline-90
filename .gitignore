@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.audit/
+.cache/
+*.blend
+*.blend1
+*.log
+__pycache__

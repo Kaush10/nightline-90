@@ -1,0 +1,45 @@
+import { makeFrame } from './track';
+import { rng } from '../sim/rng';
+import type { AssetName, Yard } from './layout';
+
+/** The lake is on the passenger side. Beyond the toll plaza the shipping channel opens on both sides. */
+export function layShore({ track, at, put, arc, guide, run, lamp, cover, signals, building, edgeR, farL, glint }: Yard): void {
+  const random = rng(312), frame = makeFrame();
+  guide(22900, [['lake', 1.5]]);
+  guide(24400, [['oak', 1.5]]);
+  guide(26600, [['lake', 1.5]]);
+  guide(29240, [['skyway', 1.5]]);
+  arc(30740, [['calumet', 1.5]]);
+  guide(35900, [['rockford', 1.5]]);
+  guide(38340, [['rockford', 1.5]]);
+  guide(39700, [['chicago', 2]]);
+  for (const s of [23500, 26300, 28700, 31160, 36450, 38000]) signals(s);
+  for (const s of [23700, 24800, 25940, 27340, 28600, 29920]) {
+    put('lake_arch', s, -2);
+    cover(s - 2, s + 2);
+  }
+  const towers: readonly AssetName[] = ['tower_facet', 'slab_curtain', 'tower_deco', 'slab_stone', 'tower_corn', 'campus_twin'];
+  for (let i = 0, s = 23000; s < 30500; i++, s += 85 + random() * 45) {
+    building(towers[i % towers.length]!, s, 25 + random() * 50, -1, random() * .4, .65 + random() * .65);
+    building(towers[(i * 5 + 3) % towers.length]!, s + 38, 145 + random() * 75, -1, random(), 1.1 + random());
+  }
+  building('tower_braced', 25180, 94, -1);
+  building('tower_monolith', 27710, 150, -1, .25);
+  for (let s = 23100; s < 30300; s += 24) {
+    glint({ s, d: edgeR(at(s)) + .45, h: 1.15, color: [.18, 2.6, 4.5], halo: .9, size: .18 });
+  }
+  for (const s of [31280, 31318]) put('toll_arch', s, 8, { stretch: .72 });
+  for (const start of [31800, 34168]) {
+    run('sky_truss', start, start + 896, () => -1.2);
+    for (let s = start; s < start + 896; s += 32) lamp(s, 13.8, 14, 1.2);
+  }
+  for (const s of [32950, 33430, 33910]) put('sky_pylon', s, -1.2);
+  for (let s = 30560, i = 0; s < 38400; s += 156, i++) {
+    const side = i % 2 ? 1 : -1, c = at(s);
+    const h = -track.sample(s, frame).py;
+    const edge = side > 0 ? edgeR(c) : farL(c);
+    const yaw = (side > 0 ? 0 : Math.PI) + random() * .75;
+    put(i % 3 ? 'cargo_crane' : 'refinery', s, edge + side * (92 + random() * 64), { h, yaw, tall: .85 + random() * .5 });
+    put(i % 4 ? 'logistics_tanks' : 'refinery', s, edge - side * (230 + random() * 54), { h, yaw, tall: 1.35 });
+  }
+}

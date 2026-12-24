@@ -1,0 +1,20 @@
+{
+  "engine_low": { "loop": true, "seconds": 6, "influence": 0.6, "prompt": "Seamless loop of a powerful V8 sports car engine holding a steady low idle-to-cruise RPM, deep throaty rumble, recorded close at the exhaust, constant pitch, no gear changes, no other sounds" },
+  "engine_mid": { "loop": true, "seconds": 6, "influence": 0.6, "prompt": "Seamless loop of a high performance sports car engine holding a constant mid RPM of 4500 under load, smooth aggressive growl, onboard recording, constant pitch, no gear changes, no other sounds" },
+  "engine_high": { "loop": true, "seconds": 6, "influence": 0.6, "prompt": "Seamless loop of a high performance sports car engine held flat out near redline at constant 8000 RPM, screaming intake and exhaust, constant pitch, no gear changes, no other sounds" },
+  "rain_outside": { "loop": true, "seconds": 14, "influence": 0.45, "prompt": "Seamless loop of heavy steady night rain on wide open highway asphalt, dense and detailed, no thunder, no cars, no voices" },
+  "rain_cabin": { "loop": true, "seconds": 14, "influence": 0.5, "prompt": "Seamless loop of heavy rain drumming on a car roof and windshield heard from inside the quiet closed cabin, muffled, warm, no wipers, no engine, no voices" },
+  "tyre_hiss": { "loop": true, "seconds": 9, "influence": 0.5, "prompt": "Seamless loop of car tires rolling fast on a soaking wet highway, continuous watery hiss and spray, constant speed, no engine, no horns" },
+  "wiper": { "loop": false, "seconds": 1.3, "influence": 0.6, "prompt": "One single windshield wiper stroke across wet glass heard from inside the car, soft rubber swish and a gentle motor thunk at the end" },
+  "pass_car_a": { "loop": false, "seconds": 1.6, "influence": 0.5, "prompt": "Fast close whoosh of a car passing by at high speed on a wet road, strong Doppler air rush with water spray, short" },
+  "pass_car_b": { "loop": false, "seconds": 1.4, "influence": 0.55, "prompt": "Very quick tight air whip as two cars pass inches apart at extreme speed in rain, sharp Doppler, no horn" },
+  "pass_semi": { "loop": false, "seconds": 2.6, "influence": 0.5, "prompt": "Huge eighteen wheeler truck passing extremely close at highway speed in heavy rain, deep low Doppler whoosh, big wall of air and water spray" },
+  "scrape": { "loop": true, "seconds": 4, "influence": 0.55, "prompt": "Seamless loop of car bodywork scraping along a wet concrete barrier at high speed, grinding metal and sparks, continuous" },
+  "bump": { "loop": false, "seconds": 1.5, "influence": 0.55, "prompt": "Loud heavy car body impact, one car slamming into the side of another, punchy metallic thump with crunching plastic, close and dry" },
+  "wreck": { "loop": false, "seconds": 4, "influence": 0.55, "prompt": "Violent high speed car crash into a concrete barrier on a wet highway, massive impact, crumpling metal, shattering glass, debris skittering across water, then quiet" },
+  "surge": { "loop": false, "seconds": 2.6, "influence": 0.5, "prompt": "Electric turbo overdrive surge, a rising turbine whine that kicks in with a deep punchy whoosh, sleek futuristic car boost, clean ending" },
+  "jet": { "loop": false, "seconds": 9, "influence": 0.5, "prompt": "Large cargo jet airliner on final approach flying low directly overhead at night, roaring turbofan whine swelling then fading away, heavy rain" },
+  "train": { "loop": true, "seconds": 8, "influence": 0.5, "prompt": "Seamless loop of an electric commuter metro train running fast on steel rails alongside, rhythmic clatter and motor hum, constant speed" },
+  "thunder": { "loop": false, "seconds": 7, "influence": 0.5, "prompt": "Distant deep rolling thunder over a city at night, long low rumble, soft attack, no rain" },
+  "pulse": { "loop": true, "seconds": 30, "influence": 0.4, "prompt": "Seamless loop of moody nocturnal synthwave driving music at 100 BPM, deep analog bass pulse, warm dark pads, soft muted arpeggio, sparse, hypnotic late night highway, no vocals, no drums fills" }
+}

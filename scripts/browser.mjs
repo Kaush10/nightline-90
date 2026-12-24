@@ -1,0 +1,36 @@
+/** Headless browsers on the real GPU, and a page that reports every problem it hits. */
+import { chromium, webkit } from 'playwright';
+
+const browsers = new Set();
+
+export async function closeGames() {
+  for (const browser of browsers) await browser.close();
+}
+
+const FLAGS = ['--ignore-gpu-blocklist', '--enable-gpu', '--mute-audio', '--autoplay-policy=no-user-gesture-required'];
+
+if (process.platform === 'win32') FLAGS.push('--use-angle=d3d11');
+if (process.platform === 'darwin') FLAGS.push('--use-angle=metal');
+
+export async function openGame(url, { engine = 'chromium', width = 1920, height = 1080, scale = 1, touch = false, uncapped = false, prepare = async () => {} } = {}) {
+  const browser = engine === 'webkit' ? await webkit.launch() : await chromium.launch({
+    channel: 'chromium', executablePath: process.env.CHROMIUM_EXECUTABLE_PATH, headless: true,
+    args: uncapped ? [...FLAGS, '--disable-gpu-vsync', '--disable-frame-rate-limit'] : FLAGS,
+  });
+  browsers.add(browser);
+  browser.on('disconnected', () => browsers.delete(browser));
+  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, hasTouch: touch, isMobile: touch });
+  const page = await context.newPage(), problems = [];
+  page.on('console', (m) => {
+    if (m.type() === 'error' || m.type() === 'warning') problems.push(`console ${m.type()}: ${m.text()}`);
+  });
+  page.on('pageerror', (e) => problems.push(`page: ${e.message}`));
+  page.on('requestfailed', (r) => problems.push(`request: ${r.url()} ${r.failure()?.errorText}`));
+  page.on('response', (r) => {
+    if (r.status() >= 400) problems.push(`HTTP ${r.status()}: ${r.url()}`);
+  });
+  await prepare(page);
+  await page.goto(`${url}?qa`);
+  await page.waitForFunction(() => window.qa || document.querySelector('#failure.on'), null, { timeout: 60_000 });
+  return { browser, page, problems };
+}

@@ -1,0 +1,217 @@
+import { ELEVATION, LEGS, SECTIONS, type Leg, type Section } from './corridor';
+import { onRamp, peelOff } from './fork';
+
+/** Orthonormal road frame at one point of the centreline, plus what the driver feels there. */
+export interface Frame {
+  px: number; py: number; pz: number;
+  /** forward */
+  fx: number; fy: number; fz: number;
+  /** right */
+  rx: number; ry: number; rz: number;
+  /** up */
+  ux: number; uy: number; uz: number;
+  /** curvature in 1/m, positive to the right */
+  kappa: number;
+  /** sine of the climb angle */
+  grade: number;
+  /** superelevation in radians, positive when the right side is lower */
+  bank: number;
+  /** metres of pavement along d = 0 for each metre of s. 1 except on the ramp, which takes a longer way round */
+  run: number;
+}
+
+export const makeFrame = (): Frame => ({
+  px: 0, py: 0, pz: 0, fx: 0, fy: 0, fz: -1, rx: 1, ry: 0, rz: 0, ux: 0, uy: 1, uz: 0, kappa: 0, grade: 0, bank: 0, run: 1,
+});
+
+const STRIDE = 15;
+const SPACING = 2;
+const CONTROL_SPACING = 120;
+const MAX_BANK = (7.5 * Math.PI) / 180;
+const G = 9.81;
+
+const mix = (data: Float32Array, a: number, b: number, t: number, k: number) => data[a + k]! + (data[b + k]! - data[a + k]!) * t;
+const smooth = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
+
+function elevationAt(s: number, length: number): number {
+  const n = ELEVATION.length;
+  for (let i = n - 1; i >= 0; i--) {
+    const [s0, y0] = ELEVATION[i]!;
+    if (s < s0) continue;
+    const [s1, y1] = i + 1 < n ? ELEVATION[i + 1]! : [length, ELEVATION[0]![1]];
+    return y0 + (y1 - y0) * (0.5 - 0.5 * Math.cos((Math.PI * (s - s0)) / (s1 - s0)));
+  }
+  return ELEVATION[0]![1];
+}
+
+/** Control polygon: walk the legs, then spread the small closing error evenly along the loop. */
+function controlPoints(legs: readonly Leg[]): Float64Array {
+  const length = legs.reduce((sum, l) => sum + l.len, 0);
+  const count = Math.round(length / CONTROL_SPACING);
+  const step = length / count;
+  const points = new Float64Array(count * 3);
+  let x = 0, z = 0, heading = 0, travelled = 0, next = 0;
+  const ds = 0.5;
+  for (const { len, turn } of legs) {
+    const rate = (turn * Math.PI) / 180 / len;
+    for (let u = 0; u < len; u += ds) {
+      if (next < count && travelled >= next * step) {
+        points.set([x, elevationAt(travelled, length), z], next * 3);
+        next++;
+      }
+      const du = Math.min(ds, len - u);
+      heading += rate * du;
+      x += Math.sin(heading) * du;
+      z -= Math.cos(heading) * du;
+      travelled += du;
+    }
+  }
+  for (let i = 0; i < count; i++) {
+    points[i * 3]! -= (x * i) / count;
+    points[i * 3 + 2]! -= (z * i) / count;
+  }
+  return points;
+}
+
+/** Closed uniform cubic B-spline (C2 everywhere, seam included) resampled at even arc length. */
+export class Track {
+  readonly length: number;
+  readonly count: number;
+  readonly spacing: number;
+  private readonly data: Float32Array;
+
+  constructor(legs: readonly Leg[] = LEGS) {
+    const control = controlPoints(legs);
+    const n = control.length / 3;
+    const sub = 240;
+    const dense = new Float64Array(n * sub * 3 + 3);
+    const arc = new Float64Array(n * sub + 1);
+    for (let i = 0; i <= n * sub; i++) {
+      const seg = Math.floor(i / sub), t = i / sub - seg, t2 = t * t, t3 = t2 * t;
+      const w0 = (1 - 3 * t + 3 * t2 - t3) / 6, w1 = (4 - 6 * t2 + 3 * t3) / 6;
+      const w2 = (1 + 3 * t + 3 * t2 - 3 * t3) / 6, w3 = t3 / 6;
+      for (let c = 0; c < 3; c++) {
+        const at = (k: number) => control[((seg + k + n) % n) * 3 + c]!;
+        dense[i * 3 + c] = w0 * at(-1) + w1 * at(0) + w2 * at(1) + w3 * at(2);
+      }
+      if (i > 0) {
+        arc[i] = arc[i - 1]! + Math.hypot(
+          dense[i * 3]! - dense[i * 3 - 3]!, dense[i * 3 + 1]! - dense[i * 3 - 2]!, dense[i * 3 + 2]! - dense[i * 3 - 1]!,
+        );
+      }
+    }
+    this.length = arc[n * sub]!;
+    this.count = Math.round(this.length / SPACING);
+    this.spacing = this.length / this.count;
+
+    const N = this.count;
+    const pos = new Float64Array(N * 3);
+    for (let i = 0, j = 0; i < N; i++) {
+      const target = i * this.spacing;
+      while (arc[j + 1]! < target) j++;
+      const t = (target - arc[j]!) / (arc[j + 1]! - arc[j]!);
+      for (let c = 0; c < 3; c++) pos[i * 3 + c] = dense[j * 3 + c]! + (dense[j * 3 + 3 + c]! - dense[j * 3 + c]!) * t;
+    }
+
+    const wrap = (i: number) => ((i % N) + N) % N;
+    const heading = new Float64Array(N);
+    for (let i = 0; i < N; i++) {
+      const a = wrap(i - 1) * 3, b = wrap(i + 1) * 3;
+      heading[i] = Math.atan2(pos[b]! - pos[a]!, pos[a + 2]! - pos[b + 2]!);
+    }
+    const raw = new Float64Array(N);
+    for (let i = 0; i < N; i++) {
+      const dh = heading[wrap(i + 1)]! - heading[wrap(i - 1)]!;
+      raw[i] = Math.atan2(Math.sin(dh), Math.cos(dh)) / (2 * this.spacing);
+    }
+    const kappa = blur(raw, 8);
+    const bank = blur(raw.map((k) => Math.max(-MAX_BANK, Math.min(MAX_BANK, Math.atan((k * 36 * 36) / G) * 0.55))), 30);
+
+    this.data = new Float32Array(N * STRIDE);
+    for (let i = 0; i < N; i++) {
+      const a = wrap(i - 1) * 3, b = wrap(i + 1) * 3;
+      let fx = pos[b]! - pos[a]!, fy = pos[b + 1]! - pos[a + 1]!, fz = pos[b + 2]! - pos[a + 2]!;
+      const fl = Math.hypot(fx, fy, fz);
+      fx /= fl; fy /= fl; fz /= fl;
+      const flat = Math.hypot(fx, fz);
+      const hx = -fz / flat, hz = fx / flat;
+      const vx = -hz * fy, vy = hz * fx - hx * fz, vz = hx * fy;
+      const cb = Math.cos(bank[i]!), sb = Math.sin(bank[i]!);
+      this.data.set([
+        pos[i * 3]!, pos[i * 3 + 1]!, pos[i * 3 + 2]!, fx, fy, fz,
+        hx * cb - vx * sb, -vy * sb, hz * cb - vz * sb,
+        vx * cb + hx * sb, vy * cb, vz * cb + hz * sb,
+        kappa[i]!, fy, bank[i]!,
+      ], i * STRIDE);
+    }
+  }
+
+  wrap(s: number): number {
+    const r = s % this.length;
+    return r < 0 ? r + this.length : r;
+  }
+
+  /** Signed shortest distance from a to b along the loop. */
+  delta(a: number, b: number): number {
+    const half = this.length / 2;
+    let r = (b - a) % this.length;
+    if (r > half) r -= this.length;
+    else if (r < -half) r += this.length;
+    return r;
+  }
+
+  sample(s: number, out: Frame): Frame {
+    const u = this.wrap(s) / this.spacing;
+    const i = Math.floor(u), t = u - i;
+    const a = (i % this.count) * STRIDE, b = ((i + 1) % this.count) * STRIDE;
+    const D = this.data;
+    out.px = mix(D, a, b, t, 0); out.py = mix(D, a, b, t, 1); out.pz = mix(D, a, b, t, 2);
+    out.fx = mix(D, a, b, t, 3); out.fy = mix(D, a, b, t, 4); out.fz = mix(D, a, b, t, 5);
+    out.rx = mix(D, a, b, t, 6); out.ry = mix(D, a, b, t, 7); out.rz = mix(D, a, b, t, 8);
+    out.ux = mix(D, a, b, t, 9); out.uy = mix(D, a, b, t, 10); out.uz = mix(D, a, b, t, 11);
+    out.kappa = mix(D, a, b, t, 12); out.grade = mix(D, a, b, t, 13); out.bank = mix(D, a, b, t, 14);
+    out.run = 1;
+    return out;
+  }
+
+  /** The frame under road coordinates (s, d), which is the ramp's own frame for a car that took the flyover. */
+  sampleAt(s: number, d: number, out: Frame): Frame {
+    this.sample(s, out);
+    const at = this.wrap(s);
+    if (onRamp(at, d)) peelOff(at, out);
+    return out;
+  }
+}
+
+/** Gaussian smoothing of a periodic signal, sigma in samples. */
+function blur(signal: Float64Array, sigma: number): Float64Array {
+  const reach = Math.ceil(sigma * 3), n = signal.length;
+  const weights = Array.from({ length: reach * 2 + 1 }, (_, k) => Math.exp(-((k - reach) ** 2) / (2 * sigma * sigma)));
+  const sum = weights.reduce((a, b) => a + b);
+  return signal.map((_, i) => {
+    let v = 0;
+    for (let k = -reach; k <= reach; k++) v += signal[(i + k + n) % n]! * weights[k + reach]!;
+    return v / sum;
+  });
+}
+
+export const makeSection = (): Section => ({
+  lanes: 0, shoulderL: 0, shoulderR: 0, median: 0, oncoming: 0, trench: 0, raised: 0,
+});
+
+/** Cross-section at s (already wrapped to the loop). */
+export function sectionAt(s: number, out: Section): Section {
+  let i = SECTIONS.length - 1;
+  while (i > 0 && SECTIONS[i]!.at > s) i--;
+  const key = SECTIONS[i]!, prev = SECTIONS[(i + SECTIONS.length - 1) % SECTIONS.length]!;
+  const t = s >= key.at + key.over ? 1 : smooth((s - key.at) / key.over);
+  out.lanes = prev.lanes + (key.lanes - prev.lanes) * t;
+  out.shoulderL = prev.shoulderL + (key.shoulderL - prev.shoulderL) * t;
+  out.shoulderR = prev.shoulderR + (key.shoulderR - prev.shoulderR) * t;
+  out.median = prev.median + (key.median - prev.median) * t;
+  out.oncoming = prev.oncoming + (key.oncoming - prev.oncoming) * t;
+  out.trench = prev.trench + (key.trench - prev.trench) * t;
+  out.raised = prev.raised + (key.raised - prev.raised) * t;
+  return out;
+}
+
