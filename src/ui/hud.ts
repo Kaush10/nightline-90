@@ -10,33 +10,60 @@ const CALLS = 4;
 /** The fork is announced this far ahead of its nose, metres. */
 const FORK_NOTICE = 1150;
 const MILE = 1609.344;
+const metres = Array.from({ length: Math.ceil(FORK_NOTICE / 100) + 1 }, (_, i) => `${i * 100} m`);
+const feet = Array.from({ length: Math.ceil(5280 / 4 / 100) + 1 }, (_, i) => `${i * 100} ft`);
+const miles = Array.from({ length: Math.ceil(FORK_NOTICE / MILE * 10) + 1 }, (_, i) => `${i / 10} mi`);
 const GRADE = { near: 'Near miss', close: 'Close call', razor: 'Razor' } as const;
 
 /** Writes text only when it changes, so a still HUD costs nothing. */
 class Readout {
   private last: string | number = '';
-  constructor(private readonly node: Element, private readonly format: (value: number) => string = String) {}
+  private readonly text: Text;
+  constructor(node: Element, private readonly format: (value: number) => string = String) {
+    this.text = document.createTextNode(node.textContent);
+    node.replaceChildren(this.text);
+  }
   set(value: string | number): void {
     if (value === this.last) return;
     this.last = value;
-    this.node.textContent = typeof value === 'number' ? this.format(value) : value;
+    this.text.data = typeof value === 'number' ? this.format(value) : value;
   }
 }
 
 const scales = Array.from({ length: 1001 }, (_, i) => `scaleX(${i / 1000})`);
 const rotations = Array.from({ length: 361 }, (_, i) => `rotate(${i - 180}deg)`);
 
-function transform(node: HTMLElement, value: string): void {
-  if (node.style.transform !== value) node.style.transform = value;
+// The simulation supplies engine speed as a fraction of the limiter.
+const SWEEP = 250;
+export function dial(redline: number): void {
+  const face = element<SVGSVGElement>('.ticks');
+  if (face.dataset.redline === String(redline)) return;
+  face.dataset.redline = String(redline);
+  const marks = [];
+  for (let i = 0; i <= 50; i++) {
+    const ratio = i / 50, angle = SWEEP * (ratio - .5), rad = angle * Math.PI / 180;
+    const major = i % 5 === 0;
+    const ink = ratio >= redline ? 'var(--ruby)' : ratio >= redline - .14 ? 'var(--amber)' : 'currentColor';
+    marks.push(`<path transform="rotate(${angle})" d="M0 -111v${major ? 14 : 7}" stroke="${ink}" stroke-width="${major ? 3 : 1.4}"/>`);
+    if (i % 10 === 0) marks.push(`<text x="${83 * Math.sin(rad)}" y="${4 - 83 * Math.cos(rad)}">${i * 2}${i === 50 ? '%' : ''}</text>`);
+  }
+  face.innerHTML = marks.join('');
 }
 
-function fill(bar: HTMLElement, amount: number): void {
-  transform(bar, scales[Math.round(amount * 1000)]!);
+function motion(node: HTMLElement) {
+  let last: string;
+  return (value: string) => {
+    if (last !== value) node.style.transform = last = value;
+  };
 }
-
-function rotate(node: HTMLElement, degrees: number): void {
-  transform(node, rotations[degrees + 180]!);
-}
+const bar = (selector: string) => {
+  const set = motion(element(selector));
+  return (value: number) => set(scales[Math.round(value * 1000)]!);
+};
+const pointer = (node: HTMLElement) => {
+  const set = motion(node);
+  return (degrees: number) => set(rotations[degrees + 180]!);
+};
 
 /** The in-race display: speed, boost, score, chain and short call-outs. */
 export class Hud {
@@ -48,14 +75,16 @@ export class Hud {
   private readonly score = new Readout(element('#score'), new Intl.NumberFormat('en-US').format);
   private readonly multiplier = new Readout(element('#multiplier'), (factor) => `×${factor}`);
   private readonly chain = new Readout(element('#chain'), (n) => `Chain ${n}`);
-  private readonly needle = element<HTMLElement>('#needle');
+  private readonly compact = matchMedia('(min-width: 761px) and (pointer: fine)');
+  private readonly needle = pointer(element('#needle'));
   private readonly charge = new Readout(element('#charge'), (n) => `${n}%`);
-  private readonly boost = element<HTMLElement>('#boost-fill');
+  private readonly boost = bar('#boost-fill');
+  private readonly tank = element('.boost');
   private readonly comboBox = element<HTMLElement>('#combo');
-  private readonly arcs = document.querySelectorAll<HTMLElement>('.ring i');
+  private readonly arcs = Array.from(document.querySelectorAll<HTMLElement>('.ring i'), pointer);
   private readonly draft = element<HTMLElement>('#draft');
-  private readonly wake = element<HTMLElement>('#draft i');
-  private readonly damage = element<HTMLElement>('#damage-fill');
+  private readonly wake = bar('#draft i');
+  private readonly damage = bar('#damage-fill');
   private readonly chassis = element<HTMLElement>('.damage');
   private readonly sign = element<HTMLElement>('#district');
   private readonly signName = new Readout(element('#district-name'));
@@ -102,26 +131,28 @@ export class Hud {
     this.speed.set(Math.round(pose.v * (this.metric ? 3.6 : MPH)));
     this.unit.set(this.metric ? 'km/h' : 'mph');
     this.gear.set(player.gear);
-    this.charge.set(Math.round(player.boost * 100));
-    rotate(this.needle, Math.round(Math.min(1, player.rpm) * 248) - 124);
+    if (!seated || !this.compact.matches) {
+      this.charge.set(Math.round(player.boost * 100));
+      this.needle(Math.round((Math.min(1, player.rpm) - .5) * SWEEP));
+      this.boost(player.boost);
+      this.tank.classList.toggle('hot', player.boosting);
+      this.tank.classList.toggle('low', !player.boosting && player.boost < BOOST_READY);
+    }
     this.shown += (scoring.score - this.shown) * Math.min(1, dt * 9);
     this.score.set(Math.round(this.shown));
-    fill(this.boost, player.boost);
-    this.boost.parentElement!.classList.toggle('hot', player.boosting);
-    this.boost.parentElement!.classList.toggle('low', !player.boosting && player.boost < BOOST_READY);
-    fill(this.damage, 1 - Math.min(1, player.damage));
+    if (player.damage > .02) this.damage(1 - Math.min(1, player.damage));
     this.chassis.classList.toggle('on', player.damage > 0.02);
     this.draft.classList.toggle('on', scoring.draft > .18);
-    if (scoring.draft > .18) fill(this.wake, scoring.draft);
-    const { combo } = scoring, factor = TIERS[scoring.tier]!.factor * scoring.multiplier;
+    if (scoring.draft > .18) this.wake(scoring.draft);
+    const { combo } = scoring;
     this.comboBox.classList.toggle('on', combo > 0);
     if (combo > 0) {
-      this.multiplier.set(factor);
+      this.multiplier.set(TIERS[scoring.tier]!.factor * scoring.multiplier);
       this.chain.set(combo);
       // Two masked semicircles drain clockwise without repainting a gradient.
       const angle = Math.round(scoring.comboT / COMBO_TIME * 360);
-      rotate(this.arcs[0]!, Math.min(180, angle) - 180);
-      rotate(this.arcs[1]!, Math.max(180, angle) - 360);
+      this.arcs[0]!(Math.min(180, angle) - 180);
+      this.arcs[1]!(Math.max(180, angle) - 360);
       if (combo > this.combo) replay(this.comboBox, 'bump');
     }
     this.combo = combo;
@@ -133,8 +164,8 @@ export class Hud {
       this.forkSides[0]!.classList.toggle('yours', !flyover);
       this.forkSides[1]!.classList.toggle('yours', flyover);
       // Rounded the way road signs are, so it changes a few times on the way in and not every frame.
-      this.forkDistance.set(this.metric ? `${Math.ceil(toFork / 100) * 100} m`
-        : toFork > MILE / 4 ? `${Math.ceil(toFork / MILE * 10) / 10} mi` : `${Math.ceil(toFork * 3.281 / 100) * 100} ft`);
+      this.forkDistance.set(this.metric ? metres[Math.ceil(toFork / 100)]!
+        : toFork > MILE / 4 ? miles[Math.ceil(toFork / MILE * 10)]! : feet[Math.ceil(toFork * 3.281 / 100)]!);
     }
     const district = districtAt(pose.s);
     if (district.id !== this.district) {

@@ -1,5 +1,5 @@
 import {
-  BufferAttribute, BufferGeometry, HalfFloatType, LinearFilter, Matrix4, Mesh, OrthographicCamera, type PerspectiveCamera, RGBAFormat, RGBFormat, type RawShaderMaterial, Scene, UnsignedInt101111Type, Vector2, Vector3,
+  BufferAttribute, BufferGeometry, DoubleSide, GLSL3, HalfFloatType, LinearFilter, Matrix4, Mesh, OrthographicCamera, type PerspectiveCamera, RGBAFormat, RGBFormat, RawShaderMaterial, Scene, UnsignedInt101111Type, Vector2, Vector3,
   Vector4, WebGLRenderTarget, type WebGLRenderer,
 } from 'three';
 import type { Hero } from './hero';
@@ -22,6 +22,7 @@ export class Pipeline {
   readonly soaked = { value: 1 };
   private world = target(4, 4, 0, true, true);
   private cabin = target(4, 4);
+  private readonly cabinParts: { mesh: Hero['interior'][number]; finish: RawShaderMaterial; copy: RawShaderMaterial }[] = [];
   private readonly down: WebGLRenderTarget[] = Array.from({ length: BLOOM_LEVELS }, () => target(4, 4));
   private readonly scene = new Scene();
   private readonly quad: Mesh<BufferGeometry, RawShaderMaterial>;
@@ -66,7 +67,7 @@ export class Pipeline {
     this.world.dispose();
     this.cabin.dispose();
     this.world = target(width, height, samples, true, true);
-    this.cabin = target(width, height, samples, true);
+    this.cabin = target(width, height, 0, true);
     this.down.forEach((t, i) => t.setSize(Math.max(2, width >> (i + 1)), Math.max(2, height >> (i + 1))));
     this.aspect.value = width / height;
   }
@@ -74,12 +75,11 @@ export class Pipeline {
   render(world: Scene, camera: PerspectiveCamera, interior: Scene | null, hero: Hero, unproject: Matrix4): void {
     const { renderer } = this;
     renderer.setRenderTarget(this.world);
-    // Draw cabin depth first in the same scene, so the world resolves only once.
-    if (interior) for (const { material } of hero.interior) material.colorWrite = false;
+    // The dashboard and the street share depth, shading and one MSAA resolve.
     renderer.render(world, camera);
     let picture = this.world;
     if (interior) {
-      for (const { material } of hero.interior) material.colorWrite = true;
+      if (!this.cabinParts.length) this.prepareCabin(hero);
       this.lookThroughGlass(hero, unproject);
       // A wide filter straight into the eighth-size target for defocused glass.
       this.source.value = this.world.texture;
@@ -89,16 +89,40 @@ export class Pipeline {
       renderer.setRenderTarget(this.cabin);
       this.source.value = this.world.texture;
       this.soft.value = this.down[2]!.texture;
-      // Fill the glass behind the dashboard before resolving the multisample buffer.
+      // Reuse the antialiased interior pixels. Its silhouette depth-rejects
+      // the expensive glass shader, including behind the mirror and A pillars.
+      for (const part of this.cabinParts) part.mesh.material = part.copy;
       this.windshield.visible = true;
       renderer.render(interior, camera);
       this.windshield.visible = false;
+      for (const part of this.cabinParts) part.mesh.material = part.finish;
       picture = this.cabin;
     }
     this.bloom(picture);
     this.source.value = picture.texture;
     this.soft.value = this.down[0]!.texture;
     this.pass(this.filmPass, null);
+  }
+
+  private prepareCabin(hero: Hero): void {
+    for (const mesh of hero.interior) {
+      const finish = mesh.material;
+      const copy = new RawShaderMaterial({
+        glslVersion: GLSL3, side: DoubleSide, forceSinglePass: true,
+        uniforms: { uModel: finish.uniforms.uModel!, uScene: this.source },
+        vertexShader: `in vec3 position;
+          uniform mat4 projectionMatrix, viewMatrix, uModel;
+          void main() {
+            vec3 rel = (uModel * vec4(position, 1.)).xyz;
+            gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * rel, 1.);
+          }`,
+        fragmentShader: `precision highp float;
+          uniform highp sampler2D uScene;
+          out vec4 outColor;
+          void main() { outColor = texelFetch(uScene, ivec2(gl_FragCoord.xy), 0); }`,
+      });
+      this.cabinParts.push({ mesh, finish, copy });
+    }
   }
 
   private bloom(from: WebGLRenderTarget): void {

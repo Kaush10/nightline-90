@@ -147,6 +147,7 @@ export class Track {
   }
 
   wrap(s: number): number {
+    if (s >= 0 && s < this.length) return s;
     const r = s % this.length;
     return r < 0 ? r + this.length : r;
   }
@@ -154,7 +155,8 @@ export class Track {
   /** Signed shortest distance from a to b along the loop. */
   delta(a: number, b: number): number {
     const half = this.length / 2;
-    let r = (b - a) % this.length;
+    let r = b - a;
+    if (r > this.length || r < -this.length) r %= this.length;
     if (r > half) r -= this.length;
     else if (r < -half) r += this.length;
     return r;

@@ -6,6 +6,7 @@ uniform sampler2D uAggregate;
 in vec3 vWorld;
 in vec3 vNormal;
 in vec3 vLight;
+in float vDrainage;
 in vec4 vRoad;
 in vec4 vShape;
 in vec4 vSide;
@@ -53,9 +54,10 @@ void main() {
 
   vec4 broad = texture(uNoise, q * vec2(1. / 210., 1. / 34.));
   vec4 mid = texture(uNoise, q * vec2(1. / 31., 1. / 9.));
-  vec4 fine = texture(uNoise, q / 1.9);
+  // Offset the two fine samples independently with the existing long waves.
+  vec4 fine = texture(uNoise, q / 1.9 + broad.br * .41);
   float detail = exp(-dist * .03);
-  vec4 stone = texture(uAggregate, q / 1.28);
+  vec4 stone = texture(uAggregate, q / 1.28 + broad.gb * .74 + mid.rb * .045);
   float roof = vSide.z, openSky = vSide.w;
 
   float right = lanes * LANE;
@@ -64,7 +66,11 @@ void main() {
   /* Wheel tracks polish the surface and hold water. */
   float lx = mod(x, LANE) - LANE * .5;
   float inLane = step(0., x) * step(x, right);
-  float rut = exp(-sq((abs(lx + (broad.g - .5) * .2) - .86) / .24)) * inLane;
+  float lane = floor(x / LANE);
+  float history = hash(vec2(lane, vShape.z + 13.));
+  float load = .68 + .26 * history + .27 * broad.b;
+  float track = abs(lx + (broad.g - .5) * .41 + (history - .5) * .14);
+  float rut = exp(-sq((track - .81 - history * .09) / (.23 * load))) * inLane * load;
   float shoulder = 1. - inLane;
   float gutter = exp(-sq((min(x, right - x) + .48) / .36));
   float rubber = rut * smoothstep(.28, .65, mid.r + (mid.a - .5) * .3);
@@ -73,10 +79,13 @@ void main() {
 
   // Saw cuts in the slabs, irregular sealed cracks and rectangular mill-and-fill repairs.
   float slabLen = mix(48., 6.1, vShape.w);
-  float strip = hash(vec2(floor(x / LANE), floor(s / 170.)));
-  vec2 repair = vec2(s + floor(x / LANE) * 9., x) / vec2(17., LANE);
+  float strip = hash(vec2(lane, floor(s / 170. + history)));
+  float span = 13. + 11. * history;
+  vec2 repair = vec2(s / span + 4. * history, x / LANE);
   float patchId = hash(floor(repair));
-  vec2 edge = (abs(fract(repair) - .5) - vec2(.15 + .19 * patchId, .31)) * vec2(17., LANE);
+  vec2 shift = fract(patchId * vec2(37., 71.)) - .5;
+  vec2 extent = vec2(.12 + .38 * abs(shift.y), .35 - .38 * abs(shift.x));
+  vec2 edge = (abs(fract(repair) - .5 - shift * vec2(.27, .26)) - extent) * vec2(span, LANE);
   float border = max(edge.x, edge.y) + (fine.g - .5) * .10;
   float patchy = step(.79, patchId) * (1. - smoothstep(-.02, .02, border));
   float joint = line(mod(s + .5 * slabLen, slabLen), .5 * slabLen, .031, .012 + dist * .0009) * detail;
@@ -86,6 +95,7 @@ void main() {
   float tar = max(crack, step(.79, patchId) * (1. - smoothstep(.02, .061, abs(border))) * detail);
   float damp = mix(.35 + .65 * uStorm, .035 + .54 * smoothstep(.52, .74, broad.g) + .16 * rut, roof);
   float basin = .44 * broad.r + .39 * mid.b + .17 * fine.r + .11 * rut + .19 * gutter - .085 * patchy;
+  basin -= vDrainage * (.062 + .035 * gutter) * (1. - roof);
   float water = smoothstep(.55, .66, basin + (damp - 1.) * .4);
   float film = .29 + .14 * strip + .27 * rut + .12 * tar + .2 * oil - .14 * patchy + (mid.r - .5) * .43;
   float wet = clamp(mix(film * damp, .97, water), .01, 1.);
@@ -132,7 +142,7 @@ void main() {
     /* The fork: arrows over each lane, solid lines where it is too late to cross, and chevrons up to the nose. */
     float ahead = FORK_FROM - s;
     if (vShape.z < .5 && ahead > 4. && ahead < 720.) {
-      float lane = floor(x / LANE), away = abs(lane - 3.);
+      float away = abs(lane - 3.);
       if (ahead > 40. && away > .5 && x > 0. && x < right) paint = max(paint, arrow(mod(-ahead, 85.) - 20., lx, step(3., lane), aa) * .9);
       if (ahead < 260.) paint = max(paint, max(line(x, 3. * LANE, .10, aa), line(x, 4. * LANE, .10, aa)));
       float inside = step(3. * LANE, x) * step(x, 4. * LANE);
@@ -159,7 +169,7 @@ void main() {
 
   /* High beams reach much further, and light up the spray hanging over the road. */
   float high = max(uHeadPower - 1.25, 0.);
-  color += vec3(.92, .97, 1.05) * high * exp(-sq(across / (1.6 + reach * .085))) * smoothstep(1., 9., reach) * exp(-reach * .013) * .045;
+  if (high > 0.) color += vec3(.92, .97, 1.05) * high * exp(-sq(across / (1.6 + reach * .085))) * smoothstep(1., 9., reach) * exp(-reach * .013) * .045;
 
   /* Sky mirrored in the film, stronger towards grazing angles. */
   float facing = clamp(dot(N, V), .02, 1.);
@@ -171,9 +181,10 @@ void main() {
   bump = vec2(vSide.y, -vSide.x) * bump.x + vSide.xy * bump.y;
   vec3 R = reflect(-V, normalize(N + vec3(bump.x + ring * .09, 0., bump.y + ring * .07)));
   float mirror = wet * (1. - .78 * clamp(paint, 0., 1.)) * (1. - grit * .7) * (plaza ? .55 : 1.);
-  vec3 seen = skyColor(R) * (.15 + .85 * openSky);
+  vec3 horizon = skyColor(R);
+  vec3 seen = horizon * (.15 + .85 * openSky);
   if (dist < 94. && grit == 0.) {
-    seen = mix(environment(vWorld, R, rough), seen, smoothstep(55., 94., dist));
+    seen = mix(environment(vWorld, R, rough, horizon), seen, smoothstep(55., 94., dist));
   }
   color += seen * fresnel * mirror * .82;
   color += (vLight / (1. + vLight * .42)) * mirror * fresnel * .13 + vLight * ring * .05 * mirror;

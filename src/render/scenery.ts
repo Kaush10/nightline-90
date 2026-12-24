@@ -1,15 +1,15 @@
 import {
-  BufferAttribute, BufferGeometry, InstancedBufferAttribute, InstancedBufferGeometry, InterleavedBufferAttribute, type IUniform, type Mesh,
+  BoxGeometry, BufferGeometry, InstancedBufferAttribute, InstancedBufferGeometry, InterleavedBufferAttribute, type IUniform, type Mesh,
 } from 'three';
 import type { AssetName, Layout, Placement } from '../world/layout';
 import { SIGN_ART } from '../world/signs';
 import { makeFrame, type Frame, type Track } from '../world/track';
 import { need, type Emitter, type Model } from './assets';
-import { farBarrier } from './cityKit';
+import { farBarrier, farTrench } from './cityKit';
 import type { LampField } from './lamps';
 import { LIGHT_LOOKS, LIGHT_STRIDE, writeLight } from './lightField';
 import { ProbeGeometry, type DistrictProbe } from './probe';
-import { materialDefines, materialUniforms, plainMesh, shader } from './shaders';
+import { materialDefines, materialIndex, materialUniforms, plainMesh, shader } from './shaders';
 import { InstanceStream, Ribbon } from './stream';
 
 /** Floats per scenery instance: two road frames with height scale, variant and baked light packed in. */
@@ -60,7 +60,7 @@ interface Layer {
   readonly to: number;
 }
 
-interface BakedLight { s: number; values: Float32Array; flare?: boolean }
+interface BakedLight { s: number; values: Float32Array; flare?: boolean; bulb?: number }
 
 /** All fixed scenery: one draw per model and level of detail, refilled as the window slides forward. */
 export class Scenery {
@@ -106,7 +106,9 @@ export class Scenery {
         this.layers.push(layer);
         return layer;
       };
-      const barrier = asset === 'barrier_jersey', far = barrier ? farBarrier() : model.lod1, near = barrier ? NEAR_BARRIER : NEAR;
+      const barrier = asset === 'barrier_jersey', near = barrier ? NEAR_BARRIER : NEAR;
+      const far = barrier ? farBarrier()
+        : asset === 'wall_trench' || asset === 'rail_track' ? farTrench(asset === 'wall_trench') : model.lod1;
       if (far && range > near) {
         add(model.lod0, -BACK, near);
         add(far, near, range);
@@ -129,15 +131,16 @@ export class Scenery {
       writeLight(values, 0, x, y, z, x, y - 4, z, 0, ...g.color, g.halo, null);
       lights.push({ s: g.s, values });
     }
-    this.probe = reflectors.build(track, uniforms);
+    this.probe = reflectors.build(track, uniforms, lights);
     this.lights = new Ribbon(track, LIGHT_STRIDE, lights);
     const stacks = new InstancedBufferGeometry();
-    const origins = lights.filter(l => l.flare)
-      .flatMap(({ values }) => Array.from({ length: 12 }, (_, i) => [values[0]!, values[1]!, values[2]!, i / 12]).flat());
-    stacks.setAttribute('position', new BufferAttribute(new Float32Array([-1,-1,0, 1,-1,0, 1,1,0, -1,1,0]), 3));
-    stacks.setIndex([0, 1, 2, 0, 2, 3]);
-    stacks.setAttribute('iStack', new InstancedBufferAttribute(new Float32Array(origins), 4));
-    stacks.instanceCount = origins.length / 4;
+    // One bounded volume per flare. Only the entry faces are rasterized.
+    const box = new BoxGeometry();
+    stacks.setAttribute('position', box.getAttribute('position'));
+    stacks.setIndex(box.index);
+    const origins = lights.filter(l => l.flare).flatMap(({ values }) => [values[0]!, values[1]!, values[2]!]);
+    stacks.setAttribute('iStack', new InstancedBufferAttribute(new Float32Array(origins), 3));
+    stacks.instanceCount = origins.length / 3;
     this.meshes.push(plainMesh(stacks, shader({ vert: 'smoke', blend: 'over' }), 64));
   }
 
@@ -218,6 +221,7 @@ export class Scenery {
     const boost = Math.min(2.6, Math.sqrt(e.count));
     const values = new Float32Array(LIGHT_STRIDE);
     writeLight(values, 0, x, y, z, x, footY, z, look.width * (e.count > 3 ? 1.7 : 1), look.color[0] * boost, look.color[1] * boost, look.color[2] * boost, halo, facing);
-    lights.push({ s: p.s, values, flare: e.kind === 'flare' });
+    const bulb = e.kind === 'led' || e.kind === 'sodium' ? materialIndex.get(`lamp_${e.kind}`) : undefined;
+    lights.push({ s: p.s, values, flare: e.kind === 'flare', bulb });
   }
 }

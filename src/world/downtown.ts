@@ -90,10 +90,10 @@ function byrne({ track, at, edgeR, farL, put, run, lamp, building, arc, signals,
 /** Lots along one side of the street: building, and the frontage it takes up. */
 type Lot = readonly [AssetName, number];
 const RIGHT: readonly Lot[] = [
-  ['podium_brutal', 52], ['slab_stone', 38], ['tower_deco', 48], ['podium_shop', 42], ['slab_curtain', 44], ['podium_brutal', 52], ['tower_corn', 46], ['slab_stone', 38], ['podium_shop', 42], ['tower_facet', 54],
+  ['podium_brutal', 52], ['slab_stone', 38], ['tower_deco', 48], ['podium_shop', 42], ['slab_curtain', 44], ['podium_brutal', 52], ['midrise_deco', 48], ['slab_stone', 38], ['podium_shop', 42], ['tower_facet', 54],
 ];
 const LEFT: readonly Lot[] = [
-  ['slab_curtain', 44], ['podium_shop', 42], ['tower_facet', 54], ['podium_brutal', 52], ['slab_stone', 38], ['tower_deco', 48], ['slab_curtain', 44], ['podium_brutal', 52], ['slab_stone', 38], ['tower_corn', 46],
+  ['slab_curtain', 44], ['podium_shop', 42], ['tower_facet', 54], ['podium_brutal', 52], ['slab_stone', 38], ['tower_deco', 48], ['slab_curtain', 44], ['podium_brutal', 52], ['slab_stone', 38], ['loft_corner', 48],
 ];
 const BACK_ROW: readonly AssetName[] = ['slab_curtain', 'tower_facet', 'tower_deco', 'slab_stone', 'slab_curtain', 'tower_deco'];
 const BLADES: readonly SignId[] = ['jazz', 'hotel', 'meridian', 'pizza', 'lounge'];
@@ -110,7 +110,13 @@ function loop({ at, edgeR, farL, put, lamp, building, guide, arc, signals, cover
   for (const [lots, side] of [[RIGHT, 1], [LEFT, -1]] as const) {
     let s: number = CANYON.from + (side > 0 ? 0 : 18);
     for (let i = 0; s < CANYON.to - 30; i++) {
-      const [asset, front] = lots[i % lots.length]!, middle = s + front / 2;
+      // Leave the riverfront open for both Marina City drums.
+      if (side === 1 && s < 18236 && s + 54 > 18108) {
+        building('tower_corn', 18141, 16, side, 0, 1);
+        building('tower_corn', 18200, 16, side, 0, 1);
+        s = 18236;
+      }
+      const [asset, front] = lots[(i + 3 * Math.floor(i / lots.length)) % lots.length]!, middle = s + front / 2;
       building(asset, middle, SIDEWALK + (asset.startsWith('tower') ? 2 : random() * 1.5), side, 0, 0.92 + random() * 0.2);
       if (i % 2 === 0) {
         const c = at(s + 4);
@@ -124,7 +130,6 @@ function loop({ at, edgeR, farL, put, lamp, building, guide, arc, signals, cover
   /* The two landmarks stand on the outside of the bends, where the straights before them point. */
   building('tower_monolith', 17570, 74, -1, 0, 1);
   building('tower_braced', 18800, 66, -1, 0, 1);
-  building('tower_braced', 16900, 190, 1, 0.3, 0.8);
 
   for (const s of [17090, 17960, 18400, 19040]) {
     const c = at(s), wide = edgeR(c) - farL(c) + 2 * SIDEWALK + 4;

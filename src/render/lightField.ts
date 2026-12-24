@@ -61,7 +61,7 @@ export class LightField {
     const indices = [0, 1, 2, 0, 2, 3];
     this.geometries = [this.build(quad, indices), this.build(strip, indices)];
     this.halos = plainMesh(this.geometries[0]!, shader({ vert: 'lights', blend: 'add', depthWrite: false }), 60);
-    this.pillars = plainMesh(this.geometries[1]!, shader({ vert: 'lights', blend: 'wet', depthTest: false, defines: { PILLAR: 1 }, doubleSided: true }), 40);
+    this.pillars = plainMesh(this.geometries[1]!, shader({ vert: 'lights', blend: 'wet', defines: { PILLAR: 1 }, doubleSided: true }), 40);
   }
 
   get data(): Float32Array {

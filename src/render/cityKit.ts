@@ -16,26 +16,35 @@ const CORNERS = [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const;
 
 /** Twin-spired stack of nine tubes that drop away as it climbs. */
 function towerMonolith(): Model {
-  const f = new Forge(), tube = 22, heights = [[186, 402, 262], [326, 402, 326], [262, 326, 186]];
+  const f = new Forge(), tube = 22.86;
+  // Nine 75-foot tubes. Opposite corners terminate at floors 50 and 66,
+  // then three tubes stop at 90, leaving the west and centre roof decks.
+  const heights = [[204, 442, 270], [365, 442, 365], [270, 365, 204]];
   heights.forEach((line, i) => line.forEach((h, j) => {
     const x = i * tube, z = (j - 1.5) * tube;
     f.use('curtain_black').prism(rect(x, z, x + tube, z + tube), 0, h);
-    f.use('concrete_dark');
-    for (const y of [118, 196, 270, 336]) if (y < h - 8) f.box(x - 0.15, y, z - 0.15, x + tube + 0.15, y + 7, z + tube + 0.15, 'tb');
-    f.use('accent_warm').box(x - 0.1, h - 1.2, z - 0.1, x + tube + 0.1, h - 0.75, z + tube + 0.1, 'tb');
+    for (const y of [120, 202, 264, 358, 430]) if (y < h) {
+      f.use('steel_dark').box(x - .18, y, z - .18, x + tube + .18, Math.min(h, y + 7), z + tube + .18, 'tb');
+    }
+    f.use('steel').box(x - .24, h - 1.3, z - .24, x + tube + .24, h, z + tube + .24, 'tb');
+    f.use('accent_warm').box(x - .26, h - .75, z - .26, x + tube + .26, h - .35, z + tube + .26, 'tb');
   }));
-  for (const z of [-tube, 0]) {
-    const x = tube * 1.5 - (z ? 11 : -11);
-    f.use('steel').beam([x, 402, z * 0.5], [x, 446, z * 0.5], 3.4).use('hazard_white').beam([x, 446, z * 0.5], [x, 492, z * 0.5], 1.5);
-    f.use('lamp_red').box(x - 1, 491, z * 0.5 - 1, x + 1, 493, z * 0.5 + 1);
-    f.lamp('red', x, 494, -z * 0.5).lamp('red', x, 448, -z * 0.5).lamp('white', x, 470, -z * 0.5);
+  for (const x of [tube * .5, tube * 1.5]) {
+    const tip = x < tube ? 527 : 521;
+    f.use('steel_dark').prism(rect(x - 5, -5, x + 5, 5), 442, 449);
+    f.use('steel').loft(round(3.4, 8, x), 449, round(1.45, 8, x), 485);
+    f.use('hazard_white').beam([x, 485, 0], [x, tip, 0], 1.6);
+    for (const y of [462, 485, 504, tip]) {
+      f.use('lamp_red').box(x - 1.4, y, -1.4, x + 1.4, y + 1.6, 1.4);
+      f.lamp('red', x, y + 1, 0);
+    }
   }
   return f.model('tower_monolith');
 }
 
 /** Tapered shaft with crossed braces standing proud of every face. */
 function towerBraced(): Model {
-  const f = new Forge(), H = 318, tiers = 5;
+  const f = new Forge(), H = 344, tiers = 5;
   /** Half width and half depth at height y. */
   const at = (y: number) => ({ w: 38 - 15 * (y / H), d: 25 - 10 * (y / H) });
   const ring = (y: number, out = 0): Outline => {
@@ -52,10 +61,14 @@ function towerBraced(): Model {
     f.beam(post(i, 0), post(i, H), 2.2);
     for (let t = 0; t < tiers; t++) {
       const y0 = H * (1 - Math.pow(1 - t / tiers, 0.9)), y1 = H * (1 - Math.pow(1 - (t + 1) / tiers, 0.9));
-      f.beam(post(i, y0), post(i + 1, y1), 1.5).beam(post(i + 1, y0), post(i, y1), 1.5).beam(post(i, y1), post(i + 1, y1), 1.7);
+      f.use('steel_dark').beam(post(i, y0), post(i + 1, y1), 2.35).beam(post(i + 1, y0), post(i, y1), 2.35)
+        .beam(post(i, y1), post(i + 1, y1), 2.1);
+      const a = post(i, y0), b = post(i + 1, y1);
+      const x = (a[0] + b[0]) / 2, z = (a[2] + b[2]) / 2, y = (y0 + y1) / 2;
+      f.box(x - 1.48, y - 2, z - 1.48, x + 1.48, y + 2, z + 1.48);
     }
   }
-  f.use('lamp_white').loft(ring(H - 9, 0.5), H - 9, ring(H - 8, 0.5), H - 8);
+  for (const y of [H - 14, H - 9, H - 2]) f.use('lamp_white').loft(ring(y, .7), y, ring(y + .85, .7), y + .85);
   for (const z of [-11, 11]) {
     f.use('hazard_white').beam([25, H, z], [25, H + 34, z], 2.6).beam([25, H + 34, z], [25, H + 96, z], 1.1);
     f.use('lamp_red').box(24, H + 95, z - 1, 26, H + 97, z + 1);
@@ -99,17 +112,41 @@ function towerDeco(): Model {
 
 /** Round tower with scalloped balconies over an open spiral of parked cars. */
 function towerCorn(): Model {
-  const f = new Forge(), sides = 48, x = 20;
-  const petals = (r: number) => round((a) => r + 1.5 * Math.abs(Math.cos(a * 8)), sides, x);
-  const plain = round(13.4, 24, x), rim = petals(16.4), soffit = petals(16.4);
-  f.use('facade_hall').loft(plain, 0, plain, 54).use('stone').loft(plain, 60, plain, 172);
-  for (let y = 3; y < 172; y += y < 54 ? 3 : 2.9) {
-    if (y > 52 && y < 62) continue;
-    f.use('concrete').loft(rim, y, soffit, y + (y < 54 ? 0.8 : 1.05));
-    if (y < 54) f.use('concrete_dark').lid(rim, y);
+  const f = new Forge(), x = 20;
+  // A recessed glass drum behind sixteen petal-shaped balcony bays.
+  const rim = round(a => 16 + 2.55 * Math.abs(Math.cos(a * 8)), 64, x);
+  const core = round(12.8, 32, x);
+  const doors = round(a => 15.62 + 1.25 * Math.abs(Math.cos(a * 8)), 64, x);
+  f.use('shopfront').loft(core, 0, core, 5).use('concrete_dark').loft(core, 5, core, 54).use('concrete_dark').prism(round(14, 32, x), 54, 60)
+    .use('curtain_black').loft(doors, 60, doors, 173);
+  for (let i = 0; i < 16; i++) {
+    const a = (i + .5) * Math.PI / 8, cx = x + Math.cos(a) * 14, cz = Math.sin(a) * 14;
+    f.use('concrete').beam([cx, 0, cz], [cx, 54, cz], .72);
   }
-  f.use('concrete').lid(rim, 173).prism(round(5, 16, x), 173, 184, 'roof').lamp('red', x, 186, 0);
-  f.use('lamp_white').loft(round(5.1, 16, x), 182, round(5.1, 16, x), 182.5);
+  // One continuous parking helix winds up to the transfer floor.
+  const ramp = (i: number, h: number, radius = 16.8): Vec => {
+    const a = i * Math.PI / 12;
+    return [x + Math.cos(a) * radius, i / 8 + h, Math.sin(a) * radius];
+  };
+  f.use('concrete');
+  for (let i = 0; i < 18 * 24; i++) {
+    f.quad(ramp(i, 0), ramp(i + 1, 0), ramp(i + 1, .68), ramp(i, .68));
+    f.quad(ramp(i, 0, 12.6), ramp(i + 1, 0, 12.6), ramp(i + 1, 0), ramp(i, 0));
+  }
+  const light = rng(1964);
+  for (let y = 60; y < 173; y += 2.9) {
+    f.use('concrete').loft(rim, y, rim, y + .54);
+    // Seen from street level, the slab runs back to the sliding doors.
+    f.loft(doors, y, rim, y);
+    f.use('accent_warm');
+    for (let k = 0; k < 16; k++) {
+      if (light() > .22) continue;
+      const a = k * Math.PI / 8, cx = x + Math.cos(a) * 17.6, cz = Math.sin(a) * 17.6;
+      f.box(cx - .22, y - .07, cz - .22, cx + .22, y, cz + .22, 't');
+    }
+  }
+  f.lid(rim, 173).prism(round(5, 16, x), 173, 179, 'roof').lamp('red', x, 180, 0);
+  f.use('lamp_white').loft(round(5.1, 16, x), 177, round(5.1, 16, x), 177.5);
   return f.model('tower_corn');
 }
 
@@ -386,6 +423,32 @@ export function farBarrier(): BufferGeometry {
   return f.model('barrier_far').lod0;
 }
 
+/** Beyond 300 m the individual 35 mm flutes and tie fasteners fall
+ * below a pixel. Keep the coping, panel joints, rails and fence silhouette. */
+export function farTrench(wall: boolean): BufferGeometry {
+  const f = new Forge();
+  if (wall) {
+    f.use('concrete').sweep([[0, 0], [0, 7.2], [-.14, 7.2], [-.14, 7.5], [.45, 7.5]], 12);
+    for (let z = 0; z > -12; z -= 3) f.use('concrete_dark').quad([-.01, 0, z], [-.01, 0, z - .045], [-.01, 7.2, z - .045], [-.01, 7.2, z]);
+    f.use('steel_dark').beam([-.07, 0, -6], [-.07, 7.2, -6], .11);
+  }
+  for (const side of wall ? [1] : [-1, 1]) {
+    const c = side * 3.7, x = wall ? .22 : side * 5.4;
+    const foot = wall ? 7.5 : .46, top = wall ? 9.7 : 2.18;
+    if (!wall) {
+      f.use('concrete_dark').sweep([[c - 1.75, 0], [c - 1.42, .3], [c + 1.42, .3], [c + 1.75, 0]], 12);
+      f.use('concrete').sweep([[x - .1, 0], [x - .1, foot], [x + .1, foot], [x + .1, 0]], 12);
+      for (const rail of [c - .72, c + .72, c + side * 1.3]) {
+        f.use('steel').sweep([[rail - .05, .3], [rail - .05, .52], [rail + .05, .52], [rail + .05, .3]], 12);
+      }
+    }
+    f.use('steel');
+    for (let z = -1.5; z > -12; z -= 3) f.beam([x, foot, z], [x, top, z], .068);
+    for (const y of [foot + .1, top - .04]) f.beam([x, y, 0], [x, y, -12], .048);
+  }
+  return f.model('trench_far').lod0;
+}
+
 /** Infill beyond the street-level lots. Three bands behind the Loop, all on
  * one city grid. Reserve the approaches, including the Lower Wacker exit. */
 export function skyline(track: Track): BufferGeometry {
@@ -408,12 +471,19 @@ export function skyline(track: Track): BufferGeometry {
       const width = 16 + 14 * random(), length = 15 + 15 * random();
       const height = 62 + 242 * random() ** 1.7, tiers = 1 + Math.floor(3 * random());
       const face = random() > .6 ? 'stone_brown' : random() > .5 ? 'curtain_blue' : 'curtain_black';
-      let foot = -12;
+      // A low street wall ties the blocks together below the haze line.
+      const block = 14 + 22 * random();
+      f.use('stone_brown').box(x - 49, -72, z - 43, x + 49, block, z + 43, 'b');
+      let foot = block;
       for (let j = 0; j < tiers; j++) {
         const w = width * (1 - .22 * j), l = length * (1 - .18 * j);
         const top = height * (1 - .17 * (tiers - j - 1));
         f.use(face).box(x - w, foot, z - l, x + w, top, z + l, 'tb');
         f.use('roof').box(x - w, top - .1, z - l, x + w, top + 1, z + l, 'b');
+        if (j === 0 && height > 145) {
+          const plant = top * .62;
+          f.use('steel_dark').box(x - w - .25, plant, z - l - .25, x + w + .25, plant + 4, z + l + .25, 'tb');
+        }
         foot = top;
       }
       const crown = height + 4 + 13 * random();

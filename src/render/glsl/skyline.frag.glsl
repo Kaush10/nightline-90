@@ -11,15 +11,30 @@ void main() {
   if (vFx == FX_FACADE_CURTAIN || vFx == FX_FACADE_DEEP) {
     vec2 bay = vUv / vec2(vFx == FX_FACADE_DEEP ? 2.9 : 1.82, 3.92);
     vec2 id = floor(bay), uv = fract(bay);
-    float floorId = hash(vec2(id.y, floor(id.x / 26.)));
+    float block = floor(id.x / 26.);
+    float floorId = hash(vec2(id.y, block));
     float suite = hash(vec2(floor(id.x / 3.), id.y));
     vec2 aa = min(fwidth(bay) * .55, .45);
     vec2 pane = 1. - smoothstep(vec2(.38,.31) - aa, vec2(.38,.31) + aa, abs(uv - .5));
     float lit = smoothstep(.59, .68, floorId * .42 + suite * .58) * (.24 + .7 * hash(id));
-    vec3 lamp = mix(vec3(.85,.53,.26), vec3(.53,.72,.88), step(.61, floorId));
+    // Shared tenants and blinds within a floor, occasional dark plant rooms.
+    lit *= 1. - .89 * step(.94, floorId);
+    vec3 lamp = mix(vec3(.95,.56,.28), vec3(.54,.74,.94), step(.58, hash(vec2(block, floor(id.y * .2)))));
     c += lamp * mix(lit * pane.x * pane.y, .048, smoothstep(.42, 1.45, fwidth(bay.x)));
   }
   vec3 sky = skyColor(vRay / d);
   float haze = 1. - exp(-d * .000245 * (.72 + .28 * uStorm));
-  outColor = vec4(mix(c, sky, max(haze, smoothstep(6400., 7900., d))), 0.);
+#ifdef SHORE
+  if (vFx == FX_ON) {
+    float r2 = dot(vUv, vUv);
+    if (r2 > 1.) discard;
+    c *= sq(1. - r2) * smoothstep(145., 190., d);
+  }
+  // Keep distant buildings beyond the local lamp occlusion range.
+  outColor = vec4(mix(c, sky, smoothstep(320., 1300., d)), .70);
+#else
+  float veil = max(haze, smoothstep(6400., 7900., d));
+  veil += (1. - veil) * .62 * (1. - smoothstep(-20., 48., vRay.y));
+  outColor = vec4(mix(c, sky, veil), 0.);
+#endif
 }

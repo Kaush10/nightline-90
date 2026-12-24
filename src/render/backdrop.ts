@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Matrix4, type Mesh, type PerspectiveCamera, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, MathUtils, Matrix4, type Mesh, type PerspectiveCamera, Vector3 } from 'three';
 import { indoors, TUNNEL } from '../world/corridor';
 import { makeFrame, type Track } from '../world/track';
 import { skyline } from './cityKit';
@@ -28,6 +28,14 @@ export class Backdrop {
   }
 
   update(camera: PerspectiveCamera, glow: Vector3, s: number): void {
+    // Stabilise the lens against gravity on the shore, leaving the road
+    // bank and the actual water plane untouched. Reproject the sky with it.
+    if (s > 22600 && s < 36800) {
+      const weight = MathUtils.smoothstep(s, 22600, 23000) * (1 - MathUtils.smoothstep(s, 36400, 36800));
+      const basis = camera.matrixWorld.elements;
+      camera.rotateZ(-Math.atan2(basis[1], basis[5]) * weight);
+      camera.updateMatrixWorld();
+    }
     glow.subVectors(this.centre, camera.position).setY(0).normalize();
     this.skyline.visible = indoors(s) < 1 && camera.position.distanceToSquared(this.centre) < 8500 ** 2;
     this.sky.visible = s < TUNNEL.from + GLIMPSE || s > TUNNEL.emerald - SHAFTS;

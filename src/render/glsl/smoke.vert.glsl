@@ -1,17 +1,13 @@
 #include common
-in vec4 iStack;
-out vec2 vUv;
-flat out vec3 vPuff;
+in vec3 iStack;
+out vec3 vEntry;
+flat out vec3 vEye;
+flat out vec2 vPlume;
+
 void main() {
-  float seed = hash(iStack.xz);
-  float t = fract(iStack.w + seed + uTime * .10);
-  float age = t * 10.;
-  vec3 p = iStack.xyz + vec3(5.3 * age, 4.9 * age, 1.45 * age);
-  p.xz += vec2(sin(5. * iStack.w + seed * 18.), cos(16. * iStack.w)) * (1. + t * 7.);
-  float d = length(p - uCam);
-  vec4 clip = projectionMatrix * vec4(mat3(viewMatrix) * (p - uCam), 1.);
-  clip.xy += position.xy * (6. + 23. * t) * vec2(projectionMatrix[0][0], projectionMatrix[1][1]);
-  vPuff = vec3(t, seed + iStack.w, 1. - smoothstep(600., 1300., d));
-  vUv = position.xy;
-  gl_Position = d < 1300. ? clip : vec4(2., 2., 2., 1.);
+  float d = length(iStack - uCam);
+  vPlume = vec2(hash(iStack.xz), 1. - smoothstep(650., 1300., d));
+  vEye = uCam - iStack;
+  vEntry = vec3(40., 37., 11.) + position * vec3(128., 80., 80.);
+  gl_Position = d < 1300. ? projectionMatrix * vec4(mat3(viewMatrix) * (vEntry - vEye), 1.) : vec4(2., 2., 2., 1.);
 }
