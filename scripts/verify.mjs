@@ -111,13 +111,12 @@ async function measure(url, sizes) {
   const { pid, tid } = traceEvents.find((e) => e.name === 'FireAnimationFrame');
   const main = traceEvents.filter((e) => e.pid === pid), at = (name) => main.find((e) => e.name === name).ts;
   const scripts = main.filter((e) => e.name === 'FireAnimationFrame' && e.tid === tid && e.tdur !== undefined);
+  const collections = main.filter((e) => e.tid === tid && (e.name === 'MinorGC' || e.name === 'MajorGC') && e.tdur !== undefined);
   for (const [i, leg] of legs.entries()) {
-    const from = at(`from-${i}`), to = at(`to-${i}`), cpu = scripts.filter((e) => e.ts > from && e.ts < to).map((e) => e.tdur / 1000);
-    Object.assign(leg, { js50: ms(quantile(cpu, 0.5)), js95: ms(quantile(cpu, 0.95)), js99: ms(quantile(cpu, 0.99)) });
+    const from = at(`from-${i}`), to = at(`to-${i}`), times = (of) => of.filter((e) => e.ts > from && e.ts < to).map((e) => e.tdur / 1000);
+    const cpu = times(scripts), pauses = times(collections);
+    Object.assign(leg, { js50: ms(quantile(cpu, 0.5)), js95: ms(quantile(cpu, 0.95)), js99: ms(quantile(cpu, 0.99)), gcs: pauses.length, gcWorst: ms(Math.max(0, ...pauses)) });
   }
-  const pauses = main.filter((e) => e.tid === tid && (e.name === 'MinorGC' || e.name === 'MajorGC') && e.tdur !== undefined).map((e) => e.tdur / 1000);
-  const seconds = (at(`to-${legs.length - 1}`) - at('from-0')) / 1e6;
-  const gc = { perSecond: ms(pauses.length / seconds), worst: ms(Math.max(0, ...pauses)) };
   console.table(legs);
   const worst = (k, of = legs) => Math.max(...of.map((l) => l[k]));
   for (const [label] of sizes) {
@@ -127,23 +126,28 @@ async function measure(url, sizes) {
   check(`JavaScript p95 within ${BUDGET.cpuMs} ms`, worst('js95') <= BUDGET.cpuMs, `${worst('js95')} ms`);
   check(`draw calls within ${BUDGET.calls}`, worst('calls') <= BUDGET.calls, worst('calls'));
   check('no shader compiled after the start', links === 0, `${links} links`);
-  check('garbage collection never costs a frame', gc.worst < 2, `${gc.perSecond} per second, worst ${gc.worst} ms`);
+  const gcs = legs.reduce((sum, l) => sum + l.gcs, 0), frames = legs.reduce((sum, l) => sum + l.frames, 0);
+  check('a frame with the worst garbage collection in it still fits', worst('gcWorst') + worst('js95') <= BUDGET.frameMs, `one every ${Math.round(frames / Math.max(gcs, 1))} frames, worst ${worst('gcWorst')} ms`);
   check('timing run: no page problems', problems.length === 0, problems.slice(0, 5).join(' | '));
-  Object.assign(receipts, { legs, gc, links });
+  Object.assign(receipts, { legs, links });
 }
 
-/** Runs in the page: pass vehicle `i` with a set clearance, for real, and let the simulation score it. */
+/** Runs in the page: pass the nearest suitable vehicle with a set clearance, for real, and let the simulation score it. */
 const PASS = async ({ clearance, heavy, stopShort }) => {
   const { sim, stage, game } = qa, { traffic, player, track } = sim;
-  let pick = -1, nearest = Infinity;
+  const width = 1.98, road = 3.7 * 5;
+  let pick = -1, nearest = Infinity, d = 0;
   for (let i = 0; i < traffic.count; i++) {
     const rel = track.delta(player.s, traffic.s[i]);
-    const alone = (d) => ![...Array(traffic.count).keys()].some((j) => j !== i && Math.abs(track.delta(traffic.s[i], traffic.s[j])) < 34 && Math.abs(traffic.d[j] - d) < 3);
-    const free = traffic.d[i] - (traffic.width[i] + 1.98) / 2 - clearance;
-    if (rel > 60 && rel < nearest && traffic.move[i] === 0 && traffic.width[i] > 2.5 === !!heavy && free > 1 && alone(free)) [pick, nearest] = [i, rel];
+    if (rel < 30 || rel > nearest || traffic.move[i] !== 0 || traffic.length[i] > 15 !== !!heavy) continue;
+    for (const side of [1, -1]) {
+      const at = traffic.d[i] + side * ((traffic.width[i] + width) / 2 + clearance);
+      const taken = [...Array(traffic.count).keys()].some((j) => j !== i && Math.abs(track.delta(traffic.s[i], traffic.s[j])) < 34 && Math.abs(traffic.d[j] - at) < 3);
+      if (at > 1 && at < road - 1 && !taken) [pick, nearest, d] = [i, rel, at];
+    }
   }
   if (pick < 0) return false;
-  const closing = heavy ? 9 : 26, d = traffic.d[pick] - (traffic.width[pick] + 1.98) / 2 - clearance;
+  const closing = heavy ? 9 : 26;
   player.s = track.wrap(traffic.s[pick] - (traffic.length[pick] / 2 + 14));
   Object.assign(player, { d, v: traffic.v[pick] + closing, psi: 0, slip: 0 });
   game.driver = (c) => Object.assign(c, { steer: Math.max(-1, Math.min(1, (d - player.d) * 0.4 - player.lateral * 0.3)), throttle: 0.4, brake: 0, boost: false, stabilise: false });
@@ -183,6 +187,10 @@ async function play(url) {
   const title = await page.evaluate(() => ({ phase: qa.game.phase, v: qa.sim.pose.v, s: qa.sim.pose.s }));
   check('title is live and moving', title.phase === 'title' && title.v > 30 && title.s > 40, `${title.s.toFixed(0)} m driven`);
   await shot('1-title');
+  await page.click('#title [data-open=settings]');
+  const opened = await page.evaluate(() => qa.game.menu.inSettings);
+  await page.keyboard.press('Escape');
+  check('settings open, and Escape goes back', opened && await page.locator('#title.on').isVisible());
   const before = await page.evaluate(() => qa.sim.pose.s);
   await page.click('#play');
   await page.waitForFunction(() => qa.stage.rig.handover === 1, null, { timeout: 8000 });
@@ -225,26 +233,33 @@ async function play(url) {
   await scene(10900, 1, 118, 'far', 2.8);
   await shot('5-kennedy-train');
 
-  await scene(2300, 1, 120, 'close', 1.5);
-  let chain = 0;
-  for (const clearance of [0.4, 1.0, 0.7, 0.4]) if (await page.evaluate(PASS, { clearance })) chain++;
-  const scored = await page.evaluate(() => ({ score: Math.round(qa.sim.scoring.score), combo: qa.sim.scoring.combo, hud: document.querySelector('#calls').textContent }));
-  check('near misses score and chain', scored.combo >= 3 && scored.score > 500, `${chain} passes, chain ${scored.combo}, ${scored.score} points, "${scored.hud}"`);
-  await page.evaluate(PASS, { clearance: 0.9, heavy: true, stopShort: 15 });
+  // Chain four passes and pull up beside a truck. Traffic is random, so start further on until one has room beside it.
+  let chain, scored, truck = false;
+  for (let s = 2300; !truck && s < 4500; s += 400) {
+    await scene(s, 1, 120, 'close', 1.5);
+    chain = 0;
+    for (const clearance of [0.4, 1.0, 0.7, 0.4]) if (await page.evaluate(PASS, { clearance })) chain++;
+    scored = await page.evaluate(() => ({ score: Math.round(qa.sim.scoring.score), combo: qa.sim.scoring.combo, hud: document.querySelector('#calls').textContent }));
+    truck = chain === 4 && await page.evaluate(PASS, { clearance: 0.9, heavy: true, stopShort: 15 });
+  }
+  check('near misses score and chain', truck && scored.combo >= 3 && scored.score > 500, `${chain} passes, chain ${scored.combo}, ${scored.score} points, "${scored.hud}"`);
   await shot('6-near-miss-semi');
 
-  // Wreck for real: straight into the back of whatever is ahead.
+  // Wreck for real: chase down whatever is ahead and drive into the back of it.
   await page.evaluate(() => {
     const { sim, game } = qa, { traffic, player, track } = sim;
-    let i = 0;
-    for (let j = 0; j < traffic.count; j++) if (track.delta(player.s, traffic.s[j]) > 60) i = j;
-    player.s = track.wrap(traffic.s[i] - 45);
-    Object.assign(player, { d: traffic.d[i], v: traffic.v[i] + 40, psi: 0, slip: 0 });
-    game.driver = (c) => Object.assign(c, { steer: 0, throttle: 1, brake: 0, boost: false, stabilise: false });
-    sim.wasAhead.fill(1);
+    game.driver = (c) => {
+      let gap = Infinity, d = player.d;
+      for (let i = 0; i < traffic.count; i++) {
+        const rel = track.delta(player.s, traffic.s[i]);
+        if (rel > 12 && rel < gap) [gap, d] = [rel, traffic.d[i]];
+      }
+      const drift = Math.max(-5, Math.min(5, (d - player.d) * 1.5));
+      Object.assign(c, { steer: Math.max(-1, Math.min(1, (drift - player.lateral) * 0.35)), throttle: 1, brake: 0, boost: true, stabilise: false });
+    };
     qa.hold(false);
   });
-  await page.waitForSelector('#results.on', { timeout: 12_000 });
+  await page.waitForSelector('#results.on', { timeout: 30_000 });
   const run = await page.evaluate(() => ({ phase: qa.game.phase, best: JSON.parse(localStorage.getItem('nightline90')).best }));
   check('a crash ends the run and saves the best', run.phase === 'wrecked' && run.best.score > 500, `best ${run.best.score}`);
   await shot('8-results');

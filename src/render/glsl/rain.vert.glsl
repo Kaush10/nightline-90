@@ -6,7 +6,7 @@ uniform float uRain;
 uniform vec3 uHeadPos;
 uniform vec3 uHeadDir;
 uniform float uHeadPower;
-out vec2 vUv;
+centroid out vec2 vUv;
 flat out vec3 vColor;
 
 const vec3 BOX = vec3(34., 17., 34.);

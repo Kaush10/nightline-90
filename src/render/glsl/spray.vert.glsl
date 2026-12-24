@@ -17,19 +17,19 @@ void main() {
   float speed = iFwd.w;
   vec3 back = -iFwd.xyz * (life * (1.6 + speed * .105) * iTint.w);
   vec3 right = normalize(cross(iFwd.xyz, vec3(0., 1., 0.)));
-  float rise = (.25 + sqrt(life) * (.55 + speed * .013)) * iTint.w;
+  float rise = (.25 + sqrt(life) * (.30 + speed * .008)) * iTint.w;
   vec3 at = iPos.xyz + back + right * r.x * (.7 + life * 1.9) * iTint.w + vec3(0., rise * (.55 + r.y), 0.);
   vec3 toCam = uCam - at;
   float dist = length(toCam);
   float size = (.34 + life * (.9 + speed * .016)) * iTint.w;
   vec4 clip = projectionMatrix * viewMatrix * vec4(at, 1.);
   /* Sit on the road instead of sinking into it. */
-  clip += projectionMatrix * viewMatrix * vec4(0., size * .72, 0., 0.);
+  clip += projectionMatrix * viewMatrix * vec4(0., size * .55, 0., 0.);
   clip.xy += position.xy * vec2(1.25, 1.) * size * vec2(projectionMatrix[0][0], projectionMatrix[1][1]);
   vUv = position.xy;
   vSeed = fract(iPhase * 13.7 + born * .37);
   float strength = iPos.w * smoothstep(0., .08, life) * pow(1. - life, 1.5) * smoothstep(1.2, 4.5, dist) * exp(-dist * .006);
-  vec3 light = uFogLow * 1.5 + uLampColor * .085 + iTint.rgb * (1. - life) * .55;
+  vec3 light = uFogLow * 2.1 + uLampColor * .12 + iTint.rgb * (1. - life) * .55;
   vColor = vec4(light, strength);
   gl_Position = iPos.w < .01 ? vec4(2., 2., 2., 1.) : clip;
 }

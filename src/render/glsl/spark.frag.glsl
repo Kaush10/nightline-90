@@ -1,5 +1,5 @@
 #include common
-in vec2 vUv;
+centroid in vec2 vUv;
 flat in vec3 vColor;
 layout(location = 0) out vec4 outColor;
 void main() {

@@ -65,15 +65,15 @@ void main() {
   float patchy = step(.86, patchId);
   float joint = line(mod(s + .5 * slabLen, slabLen), .5 * slabLen, .035, .02 + dist * .0009) * exp(-dist * .012);
   float seam = line(abs(lx), LANE * .5, .03, .02 + dist * .0006) * inLane * exp(-dist * .01);
-  float crack = smoothstep(.035, .0, abs(mid.g - .5 + (fine.r - .5) * .12)) * smoothstep(.55, .7, broad.b) * detail;
+  float crack = smoothstep(.008, .0, abs(mid.g - .5 + (fine.r - .5) * .09)) * smoothstep(.6, .75, broad.b) * detail;
 
-  float water = smoothstep(.42, .72, broad.r * .62 + mid.b * .42 + rut * .20 + shoulder * .16 + patchy * .05);
-  float film = .52 + .30 * rut + .10 * strip - .22 * patchy * (1. - water) + (mid.r - .5) * .34;
+  float water = smoothstep(.42, .72, broad.r * .62 + mid.b * .42 + rut * .20 + shoulder * .16);
+  float film = .52 + .30 * rut + .10 * strip - .09 * patchy * (1. - water) + (mid.r - .5) * .34;
   float wet = clamp(mix(film, 1., water), .12, 1.);
 
   vec3 tone = mix(vec3(.030, .030, .032), vec3(.088, .083, .076), vShape.w);
   tone *= .72 + .42 * strip + .34 * (fine.r - .5) * detail * 1.6 + .45 * (mid.r - .5);
-  tone *= 1. - .30 * rut - .28 * patchy - .5 * crack - .55 * joint - .35 * seam;
+  tone *= 1. - .30 * rut - .28 * patchy - .24 * crack - .55 * joint - .35 * seam;
   tone *= mix(1., .55, water);
 
   float grit = 0.;

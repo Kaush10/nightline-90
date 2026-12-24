@@ -67,7 +67,7 @@ export class Spray {
   emit(x: number, y: number, z: number, fx: number, fy: number, fz: number, speed: number, strength: number, size: number, red: number): void {
     if (this.count + PUFFS > SPRAY_SOURCES * PUFFS) return;
     const { data } = this.quads;
-    const power = strength * Math.min(1, (speed - 10) / 40);
+    const power = strength * Math.min(1, (speed - 8) / 22);
     for (let k = 0; k < PUFFS; k++) {
       const o = this.count++ * 12;
       data[o] = x; data[o + 1] = y; data[o + 2] = z; data[o + 3] = power * 0.34;

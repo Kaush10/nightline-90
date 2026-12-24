@@ -179,7 +179,9 @@ export class Stage {
     if (!rig.rigid) slot = hero.writeLights(data, slot, sim);
     const { position: p, fwd, right } = hero.body;
     this.decals.shadow(p.x, p.y, p.z, fwd.x, fwd.y, fwd.z, right.x, right.y, right.z, 2.6, 1.18, 0.9);
-    if (pose.v > 14 && !rig.rigid) this.spray.emit(p.x - fwd.x * 1.9, p.y, p.z - fwd.z * 1.9, fwd.x, fwd.y, fwd.z, pose.v, 0.5, 0.8, 0.35);
+    if (pose.v > 14 && !rig.rigid) {
+      for (const side of [-0.95, 0.95]) this.spray.emit(p.x - fwd.x * 1.7 + right.x * side, p.y, p.z - fwd.z * 1.7 + right.z * side, fwd.x, fwd.y, fwd.z, pose.v, 0.24, 0.42, 0.2);
+    }
     this.decals.end();
     this.spray.end();
     this.lights.end(slot);

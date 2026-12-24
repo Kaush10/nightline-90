@@ -155,7 +155,11 @@ export class Vehicles {
       decals.shadow(x, y, z, fx, fy, fz, rx, ry, rz, length / 2 + 0.35, width / 2 + 0.3, 0.86);
       if (way > 0 ? rel < 200 : rel < 240) decals.pool(x + fx * (length / 2 + 9), y + fy * (length / 2 + 9), z + fz * (length / 2 + 9), fx, fy, fz, rx, ry, rz, 9.5, 2.9, way > 0 ? 0.075 : 0.05);
     }
-    if (rel < 130 && rel > -30 && v > 14) spray.emit(x - fx * length * 0.42, y, z - fz * length * 0.42, fx, fy, fz, v, heavy ? 1 : 0.5, heavy ? 1.75 : 1, way > 0 ? 1 : 0);
+    if (rel < 130 && rel > -30 && v > 14) {
+      const back = length * 0.42, red = way > 0 ? 1 : 0;
+      if (heavy) for (const side of [-1, 1]) spray.emit(x - fx * back + rx * side, y, z - fz * back + rz * side, fx, fy, fz, v, 3, 1.7, red);
+      else spray.emit(x - fx * back, y, z - fz * back, fx, fy, fz, v, 0.5, 0.95, red);
+    }
 
     const { data, n: count } = this.lamps[kind]!;
     const blink = ((time * 1.55 + seed) % 1) >= 0.5;

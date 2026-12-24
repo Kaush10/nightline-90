@@ -2,7 +2,7 @@
 /* position + heat, velocity + size */
 in vec4 iPos;
 in vec4 iVel;
-out vec2 vUv;
+centroid out vec2 vUv;
 flat out vec3 vColor;
 void main() {
   vec3 dir = iVel.xyz * .018 + vec3(0., 1e-3, 0.);

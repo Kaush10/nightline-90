@@ -46,7 +46,7 @@ void main() {
   vWorld = at;
   float gain = facingGain(toCam) * exp(-pow(dist * uFogDensity * .8, 1.35));
   /* Hundreds of far streaks land on the same few pixels, so each one gives way. */
-  gain /= 1. + D * .0035;
+  gain *= smoothstep(1., 10., D) / (1. + D * .0035);
   vColor = iColor.rgb * gain * iPos.w / (iPos.w + .22);
   gl_Position = projectionMatrix * viewMatrix * vec4(at, 1.);
   if (dist > 900. || D < 2.) gl_Position = vec4(2., 2., 2., 1.);

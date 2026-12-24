@@ -153,12 +153,32 @@ export class Sim {
     p.slip *= 1 - 0.8 * STEP;
     if (p.d < -1.2 || p.d > lanes + 1.2) p.slip = -p.slip * 0.5;
     p.d = Math.max(-1.2, Math.min(lanes + 1.2, p.d));
+    this.pushClear();
     p.roll = Math.sin(this.time * 9) * 0.05 * Math.min(1, p.v / 30);
     p.throttle = 0;
     p.braking = 1;
     p.boosting = false;
     p.slide = Math.min(1, p.v / 12);
     p.rpm += (0.14 - p.rpm) * STEP * 3;
+  }
+
+  /** Keep the spinning car out of the vehicles around it, whichever way it is pointing. */
+  private pushClear(): void {
+    const { player: p, traffic, track } = this;
+    const cos = Math.abs(Math.cos(p.psi)), sin = Math.abs(Math.sin(p.psi));
+    const halfS = (cos * PLAYER_LENGTH + sin * PLAYER_WIDTH) / 2, halfD = (sin * PLAYER_LENGTH + cos * PLAYER_WIDTH) / 2;
+    for (let i = 0; i < traffic.count; i++) {
+      const rel = track.delta(p.s, traffic.s[i]!), across = traffic.d[i]! - p.d;
+      const overS = halfS + traffic.length[i]! / 2 - Math.abs(rel), overD = halfD + traffic.width[i]! / 2 - Math.abs(across);
+      if (overS <= 0 || overD <= 0) continue;
+      if (overD < overS) {
+        p.d -= Math.sign(across) * overD;
+        p.slip = -Math.sign(across) * Math.abs(p.slip) * 0.5;
+      } else {
+        p.s = track.wrap(p.s - Math.sign(rel) * overS);
+        p.v = rel > 0 ? Math.min(p.v, traffic.v[i]!) : Math.max(p.v, traffic.v[i]!);
+      }
+    }
   }
 
   private markAhead(): void {

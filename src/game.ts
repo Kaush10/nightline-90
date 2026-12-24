@@ -98,6 +98,10 @@ export class Game {
   }
 
   act(action: Action): void {
+    if (this.menu.inSettings) {
+      if (action === 'pause') this.menu.closeSettings();
+      return;
+    }
     switch (action) {
       case 'camera': {
         if (this.phase !== 'drive') return;

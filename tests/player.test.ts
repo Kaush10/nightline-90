@@ -132,4 +132,29 @@ describe('fixed-step simulation', () => {
     expect(sim.scoring.score).toBe(0);
     expect(sim.player.v).toBe(30);
   });
+
+  it('spins a wrecked car round other vehicles, never through them', () => {
+    const sim = new Sim(track), { player, traffic } = sim, c = { ...makeControls(), throttle: 1 };
+    let deepest = 0, wrecks = 0;
+    for (const start of [250, 1800, 5200, 8000, 11000, 14000]) {
+      sim.reset(start, 2, 70);
+      for (let t = 0; t < 40 && !sim.wrecked; t += STEP) {
+        c.steer = (laneCentre(2) - player.d) * 0.3 - player.lateral * 0.2;
+        sim.advance(STEP, c);
+      }
+      if (sim.wrecked) wrecks++;
+      for (let t = 0; t < 5; t += STEP) {
+        sim.advance(STEP, c);
+        for (const [fwd, right] of [[2.36, 0.99], [2.36, -0.99], [-2.36, 0.99], [-2.36, -0.99], [0, 0]] as const) {
+          const cos = Math.cos(player.psi), sin = Math.sin(player.psi);
+          const s = track.wrap(player.s + fwd * cos - right * sin), d = player.d + fwd * sin + right * cos;
+          for (let i = 0; i < traffic.count; i++) {
+            deepest = Math.max(deepest, Math.min(traffic.length[i]! / 2 - Math.abs(track.delta(s, traffic.s[i]!)), traffic.width[i]! / 2 - Math.abs(d - traffic.d[i]!)));
+          }
+        }
+      }
+    }
+    expect(wrecks).toBeGreaterThan(3);
+    expect(deepest).toBeLessThan(0.35);
+  });
 });

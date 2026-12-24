@@ -1,4 +1,4 @@
-import { type InstancedBufferGeometry, type InstancedInterleavedBuffer, type IUniform, type Mesh, Vector3 } from 'three';
+import { type InstancedBufferGeometry, type InstancedInterleavedBuffer, type IUniform, MathUtils, type Mesh, Vector3 } from 'three';
 import { DISTRICTS } from '../world/corridor';
 import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
 import { need, type Model } from './assets';
@@ -14,6 +14,8 @@ const LINES: readonly Line[] = [
 ];
 const CAR = 15.2, CARS = 6, SPACING = 640;
 const RACING = 47, AGAINST = 33;
+/** How far ahead of the player a train's nose is when they reach a line. */
+const LEAD = 105;
 const TRAIN_CAPACITY = 40;
 
 /** Where jets cross the road on final approach, and where another lands alongside it. */
@@ -59,6 +61,8 @@ export class Movers {
   private crossing = 9e9;
   private alongside = 9e9;
   private time = 0;
+  private readonly near = LINES.map(() => false);
+  private readonly departure = LINES.map(() => 0);
 
   constructor(private readonly track: Track, highway: ReadonlyMap<string, Model>, architecture: ReadonlyMap<string, Model>, uniforms: Record<string, IUniform>) {
     const make = (model: Model, capacity: number): Mover => {
@@ -78,7 +82,7 @@ export class Movers {
     this.trains.count = this.jets.count = 0;
     this.train.clear();
     this.jet.clear();
-    slot = this.runTrains(playerS, camera, lights, slot);
+    slot = this.runTrains(playerS, playerV, camera, lights, slot);
     slot = this.flyJets(playerS, playerV, camera, dt, lights, slot);
     for (const { mesh, geometry, buffer, count } of [this.trains, this.jets]) {
       geometry.instanceCount = count;
@@ -91,14 +95,21 @@ export class Movers {
     return slot;
   }
 
-  private runTrains(playerS: number, camera: Vector3, lights: Float32Array, slot: number): number {
-    for (const line of LINES) {
-      if (playerS < line.from - 1300 || playerS > line.to + 200) continue;
+  private runTrains(playerS: number, playerV: number, camera: Vector3, lights: Float32Array, slot: number): number {
+    for (const [i, line] of LINES.entries()) {
+      const near = playerS > line.from - 1300 && playerS < line.to + 200;
+      if (near && !this.near[i]) {
+        // Time the departures so a train is running beside the road as the player arrives.
+        const wait = Math.max(line.from - playerS, 0) / Math.max(playerV, 42);
+        this.departure[i] = Math.max(playerS - line.from, 0) + LEAD - (this.time + wait) * RACING;
+      }
+      this.near[i] = near;
+      if (!near) continue;
       const length = line.to - line.from, n = Math.max(1, Math.floor(length / SPACING)), gap = length / n;
       for (const way of [1, -1] as const) {
         const speed = way > 0 ? RACING : AGAINST;
         for (let k = 0; k < n; k++) {
-          const nose = (this.time * speed + k * gap) % length;
+          const nose = MathUtils.euclideanModulo(this.time * speed + this.departure[i]! + k * gap, length);
           for (let c = 0; c < CARS; c++) {
             const along = nose - c * CAR;
             if (along < 0) continue;

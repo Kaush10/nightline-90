@@ -38,7 +38,7 @@ export class Menu {
       this.under = this.current!;
       this.show('settings');
     });
-    element('[data-back]').addEventListener('click', () => this.show(this.under));
+    element('[data-back]').addEventListener('click', () => this.closeSettings());
 
     const route = element('#route');
     DISTRICTS.forEach(({ name, start }, i) => {
@@ -61,6 +61,15 @@ export class Menu {
     if (screen === 'title') this.showBest();
     if (screen === null) (document.activeElement as HTMLElement | null)?.blur();
     else this.screens.get(screen)!.querySelector<HTMLElement>('.go')?.focus({ preventScroll: true });
+  }
+
+  get inSettings(): boolean {
+    return this.current === 'settings';
+  }
+
+  /** Back to whichever screen settings was opened from. */
+  closeSettings(): void {
+    this.show(this.under);
   }
 
   /** Enter, or the gamepad's main button, on the title screen. */
