@@ -3,7 +3,7 @@
 
 uniform sampler2D uScene;
 uniform sampler2D uBlur;
-uniform sampler2D uFilm;
+uniform vec4 uFilm[48]; // 192 swept sectors
 uniform sampler2D uDrops;
 uniform mat4 uUnproject;
 uniform vec3 uGlassOrigin;
@@ -23,8 +23,9 @@ void blade(vec2 g, vec4 w, inout float wet, inout float ridge) {
   float r2 = dot(d, d);
   if (d.y <= 0. || d.x <= 0. || r2 > sq(w.z) || r2 < sq(.06 * w.z)) return;
   float angle = atan(d.y, d.x) / w.w;
-  if (angle > 1.) return;
-  wet = min(wet, textureLod(uFilm, vec2(angle, .5), 0.).r);
+  if (angle >= 1.) return;
+  int bin = int(angle * float(uFilm.length() * 4));
+  wet = min(wet, uFilm[bin / 4][bin % 4]);
   float gap = abs(angle - uWater.x) * sqrt(r2);
   ridge = max(ridge, 1. - smoothstep(.005, .014, gap));
 }

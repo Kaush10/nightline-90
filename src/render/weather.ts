@@ -1,9 +1,9 @@
 import {
-  BufferAttribute, BufferGeometry, DataTexture, LinearFilter, RedFormat, RepeatWrapping, InstancedBufferAttribute, InstancedBufferGeometry, InterleavedBufferAttribute, type Mesh, Vector3, Vector4,
+  BufferAttribute, BufferGeometry, DataTexture, InstancedBufferAttribute, InstancedBufferGeometry, InterleavedBufferAttribute, LinearFilter, type Mesh, RepeatWrapping, Vector3, Vector4,
 } from 'three';
 import type { CarId } from '../sim/cars';
 import type { Sim } from '../sim/sim';
-import { SECTORS, type Windshield } from '../sim/storm';
+import type { Windshield } from '../sim/storm';
 import { rng } from '../sim/rng';
 import { LANE, TUNNEL } from '../world/corridor';
 import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
@@ -62,17 +62,15 @@ function drops(): DataTexture {
   return tile;
 }
 
-const sectors = new Uint8Array(SECTORS);
-const film = new DataTexture(sectors, SECTORS, 1, RedFormat);
-film.minFilter = film.magFilter = LinearFilter;
+// Keep the motor and the last pass on the same clock. Four adjacent
+// sectors fit a vec4, so the glass can read the simulation's array directly.
 const water = new Vector4();
-// The solid cabin and the post-process glass share the same blade position.
-Object.assign(shared, { uWater: { value: water }, uFilm: { value: film }, uDrops: { value: drops() } });
+const film = { value: null as Float32Array | null };
+Object.assign(shared, { uWater: { value: water }, uFilm: film, uDrops: { value: drops() } });
 
 export function wetGlass(glass: Windshield): void {
   water.set(glass.sweep, glass.water, glass.spray, glass.rate);
-  for (let i = 0; i < SECTORS; i++) sectors[i] = Math.round(glass.film[i]! * 255);
-  film.needsUpdate = true;
+  film.value = glass.film;
 }
 
 const RAIN_DROPS = 9000;

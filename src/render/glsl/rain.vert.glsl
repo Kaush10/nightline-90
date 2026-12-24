@@ -23,6 +23,10 @@ void main() {
   vec3 dir = streak / len;
   vec3 toCam = uCam - p;
   float dist = length(toCam);
+  if (dist <= .5 || dist >= 17. || dot(uMouth.xyz, p - uCam) + uMouth.w < 0.) {
+    gl_Position = vec4(2., 2., 2., 1.);
+    return;
+  }
   vec3 side = normalize(cross(dir, toCam / dist));
   float width = .0016 + dist * .00052;
   vec3 at = p + dir * len * (position.y - .5) + side * position.x * width;
@@ -33,5 +37,4 @@ void main() {
   float near = smoothstep(.5, 2.2, dist) * (1. - smoothstep(9., 17., dist));
   vColor = (uFogLow * 1.1 + uLampColor * .045 + cone * vec3(.26, .28, .31)) * near * (.45 + .8 * iSeed.w) / (1. + len * .22);
   gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * (at - uCam), 1.);
-  if (dot(uMouth.xyz, p - uCam) + uMouth.w < 0.) gl_Position = vec4(2., 2., 2., 1.);
 }

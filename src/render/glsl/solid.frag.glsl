@@ -220,7 +220,8 @@ vec3 rearView() {
   vec2 look = q * (side == 0. ? vec2(.84, .22) : vec2(.68, .35));
   look += vec2(side * .32 - uRear.z, -.036);
   vec3 ray = normalize(vBasis * vec3(look, -1.));
-  vec3 col = environment(vWorld, ray, .048);
+  vec4 reflected = textureLod(uDistrict, ray, .4);
+  vec3 col = reflected.rgb + uFogLow * (.045 + .76 * smoothstep(.7, 1., reflected.a));
   float h = 1.13 - abs(side) * .21;
   if (look.y < -.005) {
     float back = h / -look.y;
@@ -238,6 +239,7 @@ vec3 rearView() {
     if (car.w == 0.) continue;
     vec2 p = look * car.y + vec2(side - car.x, h);
     float x = abs(p.x), width = abs(car.z);
+    if (x > width + 1.5 || p.y > car.w + 1.) continue;
     float body = 1. - smoothstep(.46, .53, x / width);
     col *= 1. - .83 * body * smoothstep(.04,.19,p.y) * (1. - smoothstep(.76,1.,p.y / car.w));
     vec2 delta = vec2(x - width * .37, p.y - min(1., car.w * .42));
@@ -347,6 +349,15 @@ void main() {
       glow = base * .27;
       break;
     }
+#endif
+    case FX_TURN_L: glow = vEmit.rgb * vState.y * step(.5, fract(uTime * 1.55 + vTint.w)); break;
+    case FX_TURN_R: glow = vEmit.rgb * vState.z * step(.5, fract(uTime * 1.55 + vTint.w)); break;
+#ifdef CABIN
+    case FX_STRIP: glow = uStrip * .63; break;
+    case FX_SCREEN_CLUSTER: glow = cluster(vec2(vUv.x * 1024., 320. - vUv.y * 320.)) * 1.4; gloss = .25; break;
+    case FX_SCREEN_CENTER: glow = radio(vec2(vUv.x * 1024., 640. - vUv.y * 320.)) * .95; gloss = .25; break;
+#else
+#if !defined(STATIC) && !defined(VEHICLE)
     case FX_TYRE: {
       float angle = atan(vLocal.z, vLocal.y);
       float radius = length(vLocal.yz);
@@ -378,8 +389,6 @@ void main() {
     case FX_HEAD: glow = vEmit.rgb * vState.w; break;
     case FX_TAIL: glow = vEmit.rgb * (.62 + 1.15 * vState.x) * vState.w; break;
     case FX_BRAKE: glow = vEmit.rgb * (vState.x + .035); break;
-    case FX_TURN_L: glow = vEmit.rgb * vState.y * step(.5, fract(uTime * 1.55 + vTint.w)); break;
-    case FX_TURN_R: glow = vEmit.rgb * vState.z * step(.5, fract(uTime * 1.55 + vTint.w)); break;
     case FX_WEATHERED:
     case FX_STACK: {
       vec2 p = vLocal.zy + vLocal.x * vec2(.92, .13) + seed * 14.;
@@ -414,13 +423,7 @@ void main() {
     }
     case FX_BEACON: glow = vEmit.rgb * (.25 + 1.2 * pow(.5 + .5 * sin(uTime * 2.1 + seed * 6.28), 4.)); break;
     case FX_STROBE: glow = vEmit.rgb * step(.92, fract(uTime * 1.9 - vTint.x * .125)); break;
-    case FX_STRIP:
-#ifdef CABIN
-      glow = uStrip * .63;
-#else
-      glow = uStrip * .053;
-#endif
-      break;
+    case FX_STRIP: glow = uStrip * .053; break;
     case FX_SIGN: {
       vec4 rect = uSignRects[int(vTint.x + .5)];
       vec3 face = texture(uSigns, rect.xy + vec2(clamp(vUv.x, .003, .997), clamp(vUv.y, .003, .997)) * rect.zw).rgb;
@@ -529,9 +532,6 @@ void main() {
       gloss = .6;
       break;
     }
-#ifdef CABIN
-    case FX_SCREEN_CLUSTER: glow = cluster(vec2(vUv.x * 1024., 320. - vUv.y * 320.)) * 1.4; gloss = .25; break;
-    case FX_SCREEN_CENTER: glow = radio(vec2(vUv.x * 1024., 640. - vUv.y * 320.)) * .95; gloss = .25; break;
 #endif
   }
 
@@ -593,6 +593,7 @@ void main() {
 #endif
   vec3 color = diffuse * lit;
 
+#ifndef CABIN
   vec3 beam = vWorld - uHeadPos;
   float reach = dot(beam, uHeadDir);
   if (uHeadPower > 0. && reach > .5 && reach < 260.) {
@@ -600,7 +601,7 @@ void main() {
     vec3 toLamp = -beam / max(length(beam), .01);
     color += diffuse * head * max(dot(N, toLamp), 0.) * 1.5 + base * retro * head * 1.1;
   }
-
+#endif
   /* Everything is soaked, so even matte surfaces carry a thin reflective film on top. */
   float film = max(gloss, .30 * smoothstep(-.1, .7, N.y) + .10);
   float facing = clamp(dot(N, V), .02, 1.);
@@ -608,24 +609,28 @@ void main() {
   mirror += (1. - mirror) * pow(1. - facing, 5.);
   vec3 R = reflect(-V, N);
   float coat = mix(rough, .06, gloss * .8);
-  vec3 seen = mix(uFogLow * .18, skyColor(R), smoothstep(-.16, .05, R.y));
-  if (dist < 110. && (gloss > .1 || metal > .2)) {
-    seen = mix(environment(vWorld, R, coat), seen, smoothstep(68., 110., dist));
-  }
 #ifdef CABIN
-  seen *= .14;
+  // Interior trim stays close to the probe. Sample the coat
+  // directly and reuse the reflection for the folded windscreen pillar.
+  vec3 reflected = uFogLow * (.18 + .82 * sky);
+  if (vCabin == 2. || gloss > .1 || metal > .2) reflected = textureLod(uDistrict, R, 4. * coat).rgb;
+  vec3 seen = reflected * .14;
   if (vCabin == 2.) {
     // The folded seam runs parallel to the windscreen pillar.
     float along = vLocal.y + 1.8 * vLocal.z;
     float edge = abs(vLocal.x) - .60 + .22 * vLocal.z;
     float seam = 1. - smoothstep(.001,.0025,abs(edge - .014));
     float grain = texture(uNoise, vec2(edge,along) * 5.).a;
-    vec3 sky = textureLod(uDistrict, R, 4.).rgb;
-    color += (.016 + .05 * grain) * (.38 + uLampColor * (.20 + vLight)) + sky * (.068 + .12 * sq(1. - facing));
+    color += (.016 + .05 * grain) * (.38 + uLampColor * (.20 + vLight)) + reflected * (.068 + .12 * sq(1. - facing));
     color += seam * (.04 + .15 * step(.36,fract(along * 121.))) * (.5 + uAccent * .5);
   }
   if (vFx == FX_UPHOLSTERY) color += uFogLow * .07 + uLampColor * .032 * vLight;
   color += uAccent * .036 * exp(-gap * 9.) * (1. - abs(N.y) * .5);
+#else
+  vec3 seen = mix(uFogLow * .18, skyColor(R), smoothstep(-.16, .05, R.y));
+  if (dist < 110. && (gloss > .1 || metal > .2)) {
+    seen = mix(environment(vWorld, R, coat), seen, smoothstep(68., 110., dist));
+  }
 #endif
 #if !defined(STATIC) && !defined(CABIN)
   if (vFx == FX_PAINT) {
@@ -665,6 +670,10 @@ void main() {
   if (vFx == FX_TYRE) color += vec3(.006, .0065, .007) * smoothstep(.04,.39,vLocal.y);
 #endif
   color += glow;
+#ifdef CABIN
+  outColor = vec4(color, 0.);
+#else
   float haze = max(fogAmount(dist) * (1. - uFade), smoothstep(5200., 7400., dist));
   outColor = vec4(mix(color, skyColor(-V), haze), 0.);
+#endif
 }
