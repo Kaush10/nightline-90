@@ -1,11 +1,15 @@
 /** Headless Chromium on the real GPU, and a page that reports every problem it hits. */
 import { chromium } from 'playwright';
 
-const FLAGS = ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--enable-gpu', '--mute-audio', '--autoplay-policy=no-user-gesture-required'];
+const FLAGS = ['--ignore-gpu-blocklist', '--enable-gpu', '--mute-audio', '--autoplay-policy=no-user-gesture-required'];
+
+if (process.platform === 'win32') FLAGS.push('--use-angle=d3d11');
+if (process.platform === 'darwin') FLAGS.push('--use-angle=metal');
 
 export async function openGame(url, { width = 1920, height = 1080, scale = 1, touch = false, uncapped = false, prepare = async () => {} } = {}) {
   const browser = await chromium.launch({
-    channel: 'chromium', headless: true, args: uncapped ? [...FLAGS, '--disable-gpu-vsync', '--disable-frame-rate-limit'] : FLAGS,
+    channel: 'chromium', executablePath: process.env.CHROMIUM_EXECUTABLE_PATH, headless: true,
+    args: uncapped ? [...FLAGS, '--disable-gpu-vsync', '--disable-frame-rate-limit'] : FLAGS,
   });
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, hasTouch: touch, isMobile: touch });
   const page = await context.newPage(), problems = [];

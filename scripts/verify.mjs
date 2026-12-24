@@ -47,14 +47,17 @@ function cpuLoad() {
  */
 async function measure(url, sizes) {
   const { browser, page, problems } = await openGame(url, { width: 1920, height: 1080, uncapped: true });
-  // A player's game is the foreground window, so give it the scheduling a foreground window gets.
-  const { processInfo } = await (await browser.newBrowserCDPSession()).send('SystemInfo.getProcessInfo');
-  for (const { id } of processInfo) os.setPriority(id, os.constants.priority.PRIORITY_ABOVE_NORMAL);
+  // Match foreground scheduling on Windows. Raising priority on Unix requires privileges.
+  if (process.platform === 'win32') {
+    const { processInfo } = await (await browser.newBrowserCDPSession()).send('SystemInfo.getProcessInfo');
+    for (const { id } of processInfo) os.setPriority(id, os.constants.priority.PRIORITY_ABOVE_NORMAL);
+  }
   await page.click('#play');
   await page.waitForTimeout(2500);
   await page.evaluate(() => {
     const { stage, sim, game, autopilot } = qa;
-    stage.manual = 0;
+    game.saved.quality = stage.manual = 0;
+    dispatchEvent(new Event('resize'));
     game.driver = (c) => autopilot(sim, 72, c);
     const gl = stage.renderer.getContext(), link = gl.linkProgram.bind(gl);
     window.links = 0;
@@ -62,6 +65,7 @@ async function measure(url, sizes) {
     // GPU time of one frame in eight, read back once the driver has it.
     const timer = gl.getExtension('EXT_disjoint_timer_query_webgl2'), render = stage.render.bind(stage), waiting = [];
     window.gpu = [];
+    if (!timer) return;
     let n = 0;
     stage.render = () => {
       while (waiting.length && gl.getQueryParameter(waiting[0], gl.QUERY_RESULT_AVAILABLE)) {
@@ -80,7 +84,11 @@ async function measure(url, sizes) {
   await browser.startTracing(page, { categories: ['devtools.timeline', 'blink.user_timing', 'v8'] });
   const legs = [];
   for (const [label, width, height] of sizes) {
+    // Let pending frames present before replacing the drawing buffer.
+    await page.evaluate(() => qa.hold(true));
+    await page.waitForTimeout(140);
     await page.setViewportSize({ width, height });
+    await page.evaluate(() => qa.hold(false));
     for (const [i, [name, s]] of DISTRICTS.entries()) {
       await page.evaluate(({ s, mode }) => {
         const { sim, stage } = qa;
@@ -89,18 +97,29 @@ async function measure(url, sizes) {
         stage.rig.cut(sim);
       }, { s, mode: MODES[i] });
       await page.waitForTimeout(500);
-      await page.evaluate((mark) => (qa.clear(), (window.gpu.length = 0), performance.mark(mark)), `from-${legs.length}`);
+      const from = await page.evaluate((mark) => {
+        qa.clear();
+        window.gpu.length = 0;
+        performance.mark(mark);
+        return qa.sim.pose.s;
+      }, `from-${legs.length}`);
       const load = cpuLoad();
       await page.waitForTimeout(3000);
-      const got = await page.evaluate((mark) => {
+      const got = await page.evaluate(({ from, mark }) => {
         performance.mark(mark);
-        const { width, height } = qa.stage.renderer.domElement;
-        return { ...qa.samples(), gpu: window.gpu, traffic: qa.sim.traffic.count, drawn: `${width}x${height}` };
-      }, `to-${legs.length}`);
+        const { stage, sim, game } = qa, gl = stage.renderer.getContext();
+        return {
+          ...qa.samples(), gpu: window.gpu, traffic: sim.traffic.count, drawn: `${gl.drawingBufferWidth}x${gl.drawingBufferHeight}`,
+          metres: sim.track.delta(from, sim.pose.s), driving: game.phase === 'drive' && !game.paused, error: gl.getError(),
+        };
+      }, { from, mark: `to-${legs.length}` });
+      check(`${label} ${name}: driving and rendering at target size`,
+        got.driving && got.metres > 0 && got.traffic > 0 && Math.min(...got.calls) > 0 && got.drawn === `${width}x${height}` && got.error === 0,
+        `${got.drawn}, ${Math.round(got.metres)} m, ${got.traffic} vehicles, GL ${got.error}`);
       const gaps = got.gaps.slice(5);
       legs.push({
         size: label, name, camera: MODES[i], frames: gaps.length, fps: Math.round((1000 * gaps.length) / gaps.reduce((sum, gap) => sum + gap, 0)), frame50: ms(quantile(gaps, 0.5)), frame95: ms(quantile(gaps, 0.95)), frame99: ms(quantile(gaps, 0.99)), worst: ms(Math.max(...gaps)),
-        gpu50: ms(quantile(got.gpu, 0.5)), gpu95: ms(quantile(got.gpu, 0.95)), calls: Math.max(...got.calls), traffic: got.traffic, drawn: got.drawn, load: load(),
+        gpu50: got.gpu.length ? ms(quantile(got.gpu, 0.5)) : null, gpu95: got.gpu.length ? ms(quantile(got.gpu, 0.95)) : null, calls: Math.max(...got.calls), traffic: got.traffic, drawn: got.drawn, load: load(),
       });
     }
   }
