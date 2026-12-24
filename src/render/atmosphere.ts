@@ -9,21 +9,19 @@ interface Mood {
   readonly glow: Rgb;
   readonly density: number;
   readonly lamp: Rgb;
-  /** Lamp spacing, distance to the opposite row, strength of the opposite row. */
-  readonly row: Rgb;
 }
 type Rgb = readonly [number, number, number];
 
 const MOODS: Record<DistrictId | 'emerald', Mood> = {
-  addams: { fogLow: [0.205, 0.148, 0.102], fogHigh: [0.088, 0.077, 0.075], glow: [0.12, 0.072, 0.036], density: 0.00140, lamp: [1.30, 0.78, 0.36], row: [52, 24, 0.5] },
-  ohare: { fogLow: [0.144, 0.156, 0.163], fogHigh: [0.063, 0.075, 0.091], glow: [0.075, 0.075, 0.068], density: 0.00125, lamp: [1.18, 0.94, 0.66], row: [52, 30, 0.4] },
-  kennedy: { fogLow: [0.220, 0.139, 0.090], fogHigh: [0.105, 0.077, 0.079], glow: [0.24, 0.130, 0.075], density: 0.00145, lamp: [1.34, 0.74, 0.32], row: [36, 34, 0.35] },
-  byrne: { fogLow: [0.178, 0.150, 0.128], fogHigh: [0.080, 0.078, 0.090], glow: [0.25, 0.135, 0.085], density: 0.00112, lamp: [1.24, 1.06, 0.78], row: [105, 60, 0.5] },
-  loop: { fogLow: [0.186, 0.124, 0.112], fogHigh: [0.094, 0.070, 0.088], glow: [0.10, 0.050, 0.048], density: 0.00150, lamp: [1.28, 0.90, 0.52], row: [44, 34, 0.5] },
-  wacker: { fogLow: [0.118, 0.066, 0.026], fogHigh: [0.098, 0.054, 0.021], glow: [0, 0, 0], density: 0.00230, lamp: [1.45, 0.74, 0.24], row: [8, 7.4, 1] },
-  emerald: { fogLow: [0.030, 0.104, 0.056], fogHigh: [0.026, 0.086, 0.048], glow: [0, 0, 0], density: 0.00210, lamp: [0.16, 1.30, 0.56], row: [8, 7.4, 1] },
-  lake: { fogLow: [.076, .155, .213], fogHigh: [.028, .050, .092], glow: [.078, .114, .154], density: .00118, lamp: [.72, 1.02, 1.35], row: [52, 42, .6] },
-  skyway: { fogLow: [.176, .106, .090], fogHigh: [.042, .054, .087], glow: [.28, .096, .048], density: .00136, lamp: [1.44, .75, .32], row: [32, 30, .55] },
+  addams: { fogLow: [0.205, 0.148, 0.102], fogHigh: [0.088, 0.077, 0.075], glow: [0.12, 0.072, 0.036], density: 0.00140, lamp: [1.30, 0.78, 0.36] },
+  ohare: { fogLow: [0.144, 0.156, 0.163], fogHigh: [0.063, 0.075, 0.091], glow: [0.075, 0.075, 0.068], density: 0.00125, lamp: [1.18, 0.94, 0.66] },
+  kennedy: { fogLow: [0.220, 0.139, 0.090], fogHigh: [0.105, 0.077, 0.079], glow: [0.24, 0.130, 0.075], density: 0.00145, lamp: [1.34, 0.74, 0.32] },
+  byrne: { fogLow: [0.178, 0.150, 0.128], fogHigh: [0.080, 0.078, 0.090], glow: [0.25, 0.135, 0.085], density: 0.00112, lamp: [1.24, 1.06, 0.78] },
+  loop: { fogLow: [0.186, 0.124, 0.112], fogHigh: [0.094, 0.070, 0.088], glow: [0.10, 0.050, 0.048], density: 0.00150, lamp: [1.28, 0.90, 0.52] },
+  wacker: { fogLow: [0.118, 0.066, 0.026], fogHigh: [0.098, 0.054, 0.021], glow: [0, 0, 0], density: 0.00230, lamp: [1.45, 0.74, 0.24] },
+  emerald: { fogLow: [0.030, 0.104, 0.056], fogHigh: [0.026, 0.086, 0.048], glow: [0, 0, 0], density: 0.00210, lamp: [0.16, 1.30, 0.56] },
+  lake: { fogLow: [.076, .155, .213], fogHigh: [.028, .050, .092], glow: [.078, .114, .154], density: .00118, lamp: [.72, 1.02, 1.35] },
+  skyway: { fogLow: [.176, .106, .090], fogHigh: [.042, .054, .087], glow: [.28, .096, .048], density: .00136, lamp: [1.44, .75, .32] },
 };
 /** Where each mood starts to take over, and how far that takes. Under the roof it is quick. */
 const KEYS = [
@@ -45,7 +43,10 @@ export function setAtmosphere(track: Track, s: number, storm: number): void {
   mix(from.fogHigh, to.fogHigh, t, shared.uFogHigh.value);
   mix(from.glow, to.glow, t, shared.uGlowColor.value);
   mix(from.lamp, to.lamp, t, shared.uLampColor.value);
-  mix(from.row, to.row, t, shared.uLampRow.value);
+  // Keep the horizon luminous without lifting the unlit side of every object.
+  shared.uFogLow.value.multiplyScalar(.73);
+  shared.uFogHigh.value.multiplyScalar(.65);
+  shared.uGlowColor.value.multiplyScalar(.78);
   shared.uStorm.value = storm;
   shared.uFogDensity.value = (from.density + (to.density - from.density) * t) * (1 + .32 * (1 - storm));
 }

@@ -31,5 +31,5 @@ void main() {
   float strength = iPos.w * smoothstep(0., .08, life) * pow(1. - life, 1.5) * smoothstep(1.2, 4.5, dist) * exp(-dist * .006);
   vec3 light = uFogLow * 2.1 + uLampColor * .12 + iTint.rgb * (1. - life) * .55;
   vColor = vec4(light, strength * (.44 + .74 * uStorm));
-  gl_Position = iPos.w < .01 ? vec4(2., 2., 2., 1.) : clip;
+  gl_Position = strength < .002 ? vec4(2., 2., 2., 1.) : clip;
 }

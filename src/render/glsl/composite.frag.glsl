@@ -45,6 +45,10 @@ void main() {
   } else c = texture(uScene, vUv - spread * .5).rgb;
   c += texture(uBloom, vUv).rgb * uBloomGain;
   c *= uExposure * (1. - .40 * smoothstep(.35, 1.9, edge * mix(1., uAspect * .6, .3)));
+  // Compress bright sources by a common factor to preserve lamp colour through the shoulder.
+  float peak = max(c.r, max(c.g, c.b));
+  float excess = max(peak - 1.15, 0.);
+  c *= (peak - excess + excess / (1. + .105 * excess)) / max(peak, .00001);
   c = aces(c);
   c = mix(c * 12.92, 1.055 * pow(max(c, 1e-5), vec3(1. / 2.4)) - .055, step(.0031308, c));
   c += (hash(gl_FragCoord.xy + fract(uTime * 7.) * 97.) - .5) * (.018 + 1. / 255.);

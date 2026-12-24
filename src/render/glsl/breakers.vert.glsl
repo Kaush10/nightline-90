@@ -1,11 +1,13 @@
 #include common
+#include swell
 out vec2 vWave;
-
+out float vImpact;
 void main() {
-  float surge = sin(uv.x * .123 + uTime * 2.1) + sin(uv.x * .37 - uTime * 1.4);
   vec3 p = position;
-  float crash = smoothstep(-.65, 1.7, surge);
-  p.y += uv.y * (.85 + uStorm * (1.8 + crash * 4.9));
+  float impact = smoothstep(.04, .93, swell(p.xz).x);
+  p.y = -1.5 + uv.y * (1.95 + uStorm * (1.3 + impact * 4.4));
+  p.xz += uv.y * normal.xz * (1.5 + 1.6 * impact);
+  vImpact = impact;
   vWave = uv;
   gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * (p - uCam), 1.);
 }

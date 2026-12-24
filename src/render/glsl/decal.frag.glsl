@@ -6,8 +6,11 @@ void main() {
 #ifdef SHADOW
   /* The dark footprint under a vehicle. It hides the reflection there too. */
   vec2 q = abs(vUv);
-  float a = (1. - smoothstep(.62, 1., q.x)) * (1. - smoothstep(.80, 1., q.y));
-  outColor = vec4(0., 0., 0., a * vStrength);
+  float chassis = (1. - smoothstep(.59, 1., q.x)) * (1. - smoothstep(.69, 1., q.y));
+  vec2 wheel = (q - vec2(.70, .535)) / vec2(.162, .098);
+  float contact = 1. - smoothstep(.55, 1.5, length(wheel));
+  float transmission = (1. - chassis * vStrength) * (1. - .98 * contact);
+  outColor = vec4(0., 0., 0., 1. - transmission);
 #else
   /* A pool of headlight thrown on the road ahead of a vehicle. */
   /* Multisampling can evaluate just outside the quad, where a bare pow() would blow up. */

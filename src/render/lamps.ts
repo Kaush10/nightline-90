@@ -19,7 +19,7 @@ export class LampField {
 
   constructor(private readonly track: Track, private readonly layout: Layout) {
     this.lamps = layout.lamps;
-    const crossings = layout.covers.map(c => c.from);
+    const crossings = layout.covers.filter(c => !c.span || Math.abs(c.span[0].d - 9) < 12).map(c => c.from);
     for (const p of layout.placements) {
       if (p.asset.startsWith('gantry_') || p.asset === 'toll_arch') crossings.push(p.s);
     }
@@ -53,17 +53,26 @@ export class LampField {
     out.right = lamp.d - d - aside * FORK.spread;
     out.up = lamp.h - aside * FORK.lift;
     out.ahead = this.track.delta(s, lamp.s);
-    out.power = lamp.power * (lamp.under ? 1 : this.open(s));
+    out.power = lamp.power * (lamp.under ? 1 : this.open(s, d));
     return out;
   }
 
   /** Sky-side occlusion: 1 in the open, falling to 0 under a bridge deck. */
-  open(s: number): number {
+  open(s: number, d = 9): number {
     let light = 1;
     const covers = this.layout.covers;
     for (let i = this.coverStart[Math.floor(s / CELL)]!; i < covers.length; i++) {
-      const { from, to } = covers[i]!;
+      const { from, to, span } = covers[i]!;
       if (from >= s + 7) break;
+      if (span) {
+        const [a, b] = span, ds = b.s - a.s, dd = b.d - a.d;
+        const roadD = d + peeled(s, d) * FORK.spread;
+        const t = Math.max(0, Math.min(1, ((s - a.s) * ds + (roadD - a.d) * dd) / (ds * ds + dd * dd)));
+        const distance = Math.hypot(s - a.s - ds * t, roadD - a.d - dd * t);
+        const softness = Math.max(1.5, a.h * .16);
+        light = Math.min(light, Math.max(0, (distance - 4.9 + softness) / (2 * softness)));
+        continue;
+      }
       const inside = Math.min(s - from, to - s);
       if (inside > -7) light = Math.min(light, 1 - Math.min(1, (inside + 7) / 9));
     }
@@ -86,6 +95,7 @@ export class LampField {
   /** Irradiance on a flat surface at road coordinates (s, d, h), including shade from bridges. */
   at(s: number, d: number, h = 0): number {
     let sky = 0, roof = 0;
+    const open = this.open(s, d);
     const aside = peeled(s, d);
     d += aside * FORK.spread;
     h += aside * FORK.lift;
@@ -99,9 +109,10 @@ export class LampField {
       const dd = lamp.d - d, up = Math.max(1, lamp.h - h), r2 = ds * ds + dd * dd + up * up;
       // Luminaires throw sideways along the road, so falloff is gentler than a bare bulb.
       const light = (lamp.power * up * lamp.h * 9) / (r2 * Math.sqrt(r2) * 0.55 + 260);
-      if (lamp.under) roof += light;
+      // Recessed luminaires have a narrow distribution along the ceiling.
+      if (lamp.under) roof += light * 1.45 / (1 + ds * ds / 48);
       else sky += light;
     }
-    return roof + sky * (0.10 + 0.90 * this.open(s));
+    return roof + sky * (0.055 + 0.945 * open);
   }
 }

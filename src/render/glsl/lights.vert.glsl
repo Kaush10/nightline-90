@@ -24,6 +24,8 @@ float facingGain(vec3 toCam) {
 }
 
 #ifdef PILLAR
+uniform highp samplerCube uDistrict;
+uniform vec3 uProbe;
 /* A strip on the road from under the camera to the foot of the light. */
 void main() {
   vec3 toCam = uCam - iPos.xyz;
@@ -35,24 +37,32 @@ void main() {
   float facing = facingGain(toCam);
   /* The road only mirrors what stands low over it. A beacon high up on a tower would streak under the car, unseen. */
   bool high = h > max(40., D * .3);
-  if (iPos.w == 0. || high || dist > 900. || D < 2. || facing == 0.) {
+  if (iPos.w == 0. || high || dist > 325. || D < 2. || facing == 0.) {
+    gl_Position = vec4(2., 2., 2., 1.);
+    return;
+  }
+  // The first opaque surface in the probe hides lamps behind a deck or tunnel wall.
+  vec3 ray = iPos.xyz - uProbe;
+  float front = textureLod(uDistrict, ray, 0.).a * 200.;
+  float visible = smoothstep(-4., -1., front - length(ray));
+  float gain = mix(visible, 1., smoothstep(115., 155., dist)) * facing * exp(-pow(dist * uFogDensity * .95, 1.35));
+  // Stop before rasterizing the overlapping, unlit ends of the reflection.
+  gain *= (1. - smoothstep(205., 325., dist)) * smoothstep(1., 8., D) / (1. + D * .008);
+  if (gain < .008) {
     gl_Position = vec4(2., 2., 2., 1.);
     return;
   }
   float mirror = camH / (camH + h);
-  float t0 = max(mirror * .16, min(.95, max(.8, camH * 1.35) / D)), t1 = mix(mirror, 1., .92);
+  float t0 = max(mirror * .46, min(.95, max(.8, camH * 1.65) / D)), t1 = mix(mirror, 1., .68);
   float t = mix(t0, t1, position.y);
   vec3 side = normalize(cross(run / D, vec3(0., 1., 0.)));
-  float halfWidth = (iPos.w * mix(t, 1., .25) + .13 + .075 * camH) * (1. + .0016 * D) * 1.52;
+  float halfWidth = (iPos.w * mix(t, 1., .25) + .13 + .075 * camH) * (1. + .0016 * D) * 1.24;
   vec3 at = uCamFoot + run * t + side * position.x * halfWidth;
   at.y += .02;
-  vUv = vec2(position.x * 1.52, position.y);
+  vUv = vec2(position.x * 1.24, position.y);
   vAlong = t;
   vGeom = vec3(camH, h, D);
   vWorld = at;
-  float gain = facing * exp(-pow(dist * uFogDensity * .8, 1.35));
-  /* Hundreds of far streaks land on the same few pixels, so each one gives way. */
-  gain *= smoothstep(1., 10., D) / (1. + D * .0035);
   vColor = iColor.rgb * gain * iPos.w / (iPos.w + .22);
   gl_Position = projectionMatrix * viewMatrix * vec4(at, 1.);
 }

@@ -49,7 +49,7 @@ function byrne({ track, at, edgeR, farL, put, run, lamp, building, arc, signals,
     for (let i = 0; i + 1 < posts.length; i++) {
       const a = posts[i]!, b = posts[i + 1]!, length = b.run - a.run;
       put(light <= length ? 'skyway_lit' : 'skyway_deck', a.s, a.d, { span: [a, b], stretch: length / 12 });
-      if (a.h > 5 && a.h < 18 && a.d > farL(at(a.s)) && a.d < edgeR(at(a.s))) cover(a.s - 7, a.s + 7);
+      if (a.h > 5 && Math.abs(a.d) < 120) cover(Math.min(a.s, b.s) - 10, Math.max(a.s, b.s) + 10, [a, b]);
       light -= length;
       if (light <= 0) light = 38;
       pier -= length;
@@ -173,14 +173,14 @@ function wacker({ at, edgeR, farL, put, lamp, building, signals, cover }: Yard):
   const bay = 12, emerald = (s: number) => s >= TUNNEL.emerald;
   for (let s: number = TUNNEL.from; s < TUNNEL.to; s += bay) {
     const shaft = emerald(s) && ((s - TUNNEL.emerald) / bay) % 6 === 3;
-    put(shaft ? 'tunnel_shaft' : 'tunnel_bay', s, 0, { dEnd: 0, variant: emerald(s) ? 1 : 0 });
+    const seed = ((s - TUNNEL.from) / bay * .61803399) % 1;
+    put(shaft ? 'tunnel_shaft' : 'tunnel_bay', s, 0, { dEnd: 0, variant: emerald(s) ? 1 : 0, seed });
+    for (const d of TUNNEL_SHAPE.tubes) lamp(s + 6, d, 4.91, seed > .93 ? 0 : seed > .84 ? .14 : .46, true);
   }
   // Emergency exits sit between the ribs, with a second door at each cross passage.
   for (let s = TUNNEL.from + 48, i = 0; s < TUNNEL.to - 16; s += i++ % 3 ? 96 : 132) {
     put('service_door', s, TUNNEL_SHAPE.right - .06);
     if (i % 3 === 0) put('service_door', s + 8, TUNNEL_SHAPE.right - .06);
   }
-  for (let s = TUNNEL.from + 4; s < TUNNEL.to; s += 8) for (const d of TUNNEL_SHAPE.tubes.slice(0, 2)) lamp(s, d, 5, 0.42, true);
-  for (let s = TUNNEL.from + 8; s < TUNNEL.to; s += 16) lamp(s, -12.2, 5, 1.2, true);
   cover(TUNNEL.from, TUNNEL.to);
 }

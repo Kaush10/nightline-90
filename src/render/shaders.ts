@@ -1,19 +1,21 @@
 import {
-  type BufferGeometry, CustomBlending, DoubleSide, FrontSide, GLSL3, type IUniform, Mesh, RawShaderMaterial, type Blending, NoBlending,
+  type BufferGeometry, type CubeTexture, CustomBlending, DoubleSide, FrontSide, GLSL3, type IUniform, Mesh, RawShaderMaterial, type Blending, NoBlending,
   AddEquation, DstAlphaFactor, OneFactor, OneMinusSrcAlphaFactor, ZeroFactor, Vector3, Vector4,
 } from 'three';
 import registry from '../../assets/materials.json';
-import { FORK, TUNNEL, TUNNEL_SHAPE } from '../world/corridor';
+import { FORK, TUNNEL_SHAPE } from '../world/corridor';
 import { BEND } from '../world/layout';
 import { SIGN_ART, signVariant } from '../world/signs';
-import { noiseTexture } from './noise';
+import { aggregateTexture, noiseTexture } from './noise';
 
 const sources = import.meta.glob<string>('./glsl/*.glsl', { eager: true, query: '?raw', import: 'default' });
-const glsl = (name: string): string => sources[`./glsl/${name}.glsl`]!.replace('#include common', () => glsl('common'));
+const glsl = (name: string): string => sources[`./glsl/${name}.glsl`]!.replace(/#include (\w+)/g, (_, file) => glsl(file));
 
 /** Values every shader reads. Each is one shared object, so setting it once updates every material. */
 export const shared = {
   uTime: { value: 0 },
+  uDistrict: { value: null as CubeTexture | null },
+  uProbe: { value: new Vector3() },
   uCam: { value: new Vector3() },
   uCamFoot: { value: new Vector3() },
   uFogLow: { value: new Vector3() },
@@ -23,9 +25,9 @@ export const shared = {
   uFogDensity: { value: 0.001 },
   uStorm: { value: 1 },
   uFlash: { value: 0 },
+  uAggregate: { value: aggregateTexture() },
   uNoise: { value: noiseTexture() },
   uLampColor: { value: new Vector3() },
-  uLampRow: { value: new Vector3(52, 26, 0.5) },
   uHeadPos: { value: new Vector3() },
   uHeadDir: { value: new Vector3(0, 0, -1) },
   uHeadRight: { value: new Vector3(1, 0, 0) },
@@ -40,7 +42,6 @@ export const routeDefines: Record<string, string> = {
   TRUSS_LENGTH: float(BEND.sky_truss!),
   TUBE_LIST: TUNNEL_SHAPE.tubes.map(float).join(', '),
   TUBE_H: float(TUNNEL_SHAPE.ceiling - TUNNEL_SHAPE.beam - 0.19),
-  EMERALD_FROM: float(TUNNEL.emerald),
   FORK_FROM: float(FORK.from),
 };
 
@@ -96,6 +97,8 @@ export function shader({ vert, frag = vert, uniforms = {}, defines = {}, blend =
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -2,
   });
+  // Flat additive and decal quads need no separate back-face pass.
+  material.forceSinglePass = vert !== 'solid';
   if (blend !== 'opaque') {
     material.blendEquation = AddEquation;
     material.blendSrc = blend === 'wet' ? DstAlphaFactor : blend === 'darken' ? ZeroFactor : OneFactor;

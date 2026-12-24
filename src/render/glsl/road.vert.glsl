@@ -3,7 +3,7 @@
 in vec4 aRoad;
 in vec4 aShape;
 in vec3 aLight;
-/* direction to the right along the level (x, z), and how far the spot is under the tunnel roof or between the towers */
+/* direction to the right along the level (x, z), and tunnel coverage and visible sky fraction */
 in vec4 aSide;
 
 out vec3 vWorld;
@@ -17,10 +17,6 @@ out vec4 vSide;
 
 void main() {
   vWorld = position;
-  if (aShape.x + aShape.y > 1.5) {
-    float crest = sin(aRoad.x * .36 + aRoad.y * .63 + uTime * 2.1);
-    vWorld.y += uStorm * (.75 * crest + .48 * sin(aRoad.x * .54 - aRoad.y * .25 + uTime * 2.6));
-  }
   vNormal = normal;
   vLight = aLight;
   vRoad = aRoad;

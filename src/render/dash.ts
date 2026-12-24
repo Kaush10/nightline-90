@@ -6,7 +6,7 @@ import { makeFrame, type Track } from '../world/track';
 import type { Look } from './garage';
 
 /** Layout units, and canvas pixels per unit. */
-const W = 1024, H = 640, HALF = H / 2, DENSITY = 0.75;
+const W = 1024, H = 640, HALF = H / 2, DENSITY = 1;
 const FONT = 'Overpass, Arial, sans-serif';
 const EVERY = 1 / 15;
 const INK = '#eef4f8', DIM = '#bccdd6', UNLIT = '#151b21';
@@ -19,7 +19,8 @@ function sheet(): CanvasRenderingContext2D {
   const canvas = document.createElement('canvas');
   canvas.width = W * DENSITY;
   canvas.height = W * DENSITY;
-  const c = canvas.getContext('2d', { alpha: false, willReadFrequently: true })!;
+  const c = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
+  if (!c) throw new Error('The dashboard needs a 2D canvas');
   c.scale(DENSITY, DENSITY);
   return c;
 }

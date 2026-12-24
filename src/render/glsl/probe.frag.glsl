@@ -1,0 +1,36 @@
+#include common
+uniform sampler2D uSigns;
+uniform vec4 uSignRects[SIGNS];
+in vec3 vRay;
+in vec2 vUv;
+flat in int vFx;
+flat in float vVariant;
+flat in vec3 vColor;
+layout(location = 0) out vec4 outColor;
+
+void main() {
+  float seed = fract(vVariant);
+  vec3 c = vColor;
+  if (vFx == FX_SIGN || vFx == FX_NEON || vFx == FX_LED) {
+    vec4 rect = uSignRects[int(vVariant)];
+    c = texture(uSigns, rect.xy + clamp(vUv, .003, .997) * rect.zw).rgb;
+    c *= vFx == FX_SIGN ? .85 : 2.5;
+  } else if (vFx == FX_SHOPFRONT || vFx == FX_FACADE_CURTAIN || vFx == FX_FACADE_DEEP) {
+    bool shop = vFx == FX_SHOPFRONT;
+    vec2 bay = shop ? vec2(4., 5.4) : vec2(vFx == FX_FACADE_CURTAIN ? 1.6 : 2.4, 3.9);
+    float storey, wide, shift, suite;
+    float id = tenant(floor(vUv / bay), seed, storey, wide, shift, suite);
+    float on = step(shop ? .2 : vFx == FX_FACADE_CURTAIN ? .64 : .60, mix(id, storey, .35));
+    c += (id > .8 ? vec3(.28, .38, .46) : vec3(.45, .31, .17)) * on * step(.2, fract(vUv.y / bay.y));
+    if (shop) c += shopBand(vUv, seed);
+  } else if (vFx == FX_FACADE_OFFICE || vFx == FX_FACADE_GLASS) {
+    vec2 window = vUv / vec2(2.4, 3.9);
+    c += vec3(.48, .34, .21) * step(.68, hash(floor(window) + seed * 37.)) * step(.24, fract(window.y));
+  } else if (vFx == FX_SIGNAL) {
+    c = vVariant < 1. ? vec3(.07, 2., .46) : vVariant < 2. ? vec3(3., .04, .02) : vec3(2., .8, .04);
+  } else if (vFx == FX_TUBE) {
+    c = tubeLight(vVariant);
+  }
+  float d = length(vRay);
+  outColor = vec4(mix(c, skyColor(normalize(vRay)), smoothstep(85., 158., d)), min(d / 200., .95));
+}

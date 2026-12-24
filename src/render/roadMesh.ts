@@ -22,7 +22,7 @@ const LAMP_TINT: Record<DistrictId, Rgb> = {
 const SODIUM: Rgb = [1.2, 0.62, 0.20], EMERALD: Rgb = [0.14, 1.08, 0.46];
 const lampTint = (s: number): Rgb => (s < TUNNEL.from || s > TUNNEL.to ? LAMP_TINT[districtAt(s).id] : s < TUNNEL.emerald ? SODIUM : EMERALD);
 
-const WATER = [1, 1, 0] as const, VERGE = [1, 0, 0] as const, BALLAST = [0, 1, 0] as const, ONCOMING = [0, 0, 1] as const, PAVED = [0, 0, 0] as const;
+const VERGE = [1, 0, 0] as const, BALLAST = [0, 1, 0] as const, ONCOMING = [0, 0, 1] as const, PAVED = [0, 0, 0] as const;
 
 /** Rows of vertices across the road, joined into one surface. */
 class Sheet {
@@ -39,10 +39,10 @@ class Sheet {
   private along = 0;
   private slab = 0;
   private roof = 0;
-  private canyon = 0;
+  private s = 0;
   private tint: Rgb = SODIUM;
 
-  constructor(private readonly rows: number, private readonly columns: number) {
+  constructor(private readonly rows: number, private readonly columns: number, private readonly lamps: LampField) {
     const n = rows * columns;
     this.position = new Float32Array(n * 3);
     this.normal = new Int8Array(n * 4);
@@ -58,7 +58,7 @@ class Sheet {
     this.slab = slab;
     this.tint = lampTint(s);
     this.roof = s >= TUNNEL.from && s <= TUNNEL.to ? 1 : 0;
-    this.canyon = Math.max(0, Math.min(1, (s - CANYON.from) / 60, (CANYON.to - s) / 60));
+    this.s = s;
   }
 
   /** Vertex at road offset d, lifted by h, then `out` metres level to the side for the verges. */
@@ -70,7 +70,7 @@ class Sheet {
     this.road.set([this.along, x, lanes, shoulder], i * 4);
     this.shape.set([kind[0] * 255, kind[1] * 255, kind[2] * 255, this.slab * 255], i * 4);
     this.light.set([lit * tint[0], lit * tint[1], lit * tint[2]], i * 3);
-    this.side.set([hx * 32767, hz * 32767, this.roof * 32767, this.canyon * 32767], i * 4);
+    this.side.set([hx * 32767, hz * 32767, this.roof * 32767, this.lamps.open(this.s, d) * 32767], i * 4);
   }
 
   finish(): BufferGeometry {
@@ -105,7 +105,7 @@ export class RoadMesh {
     // Duplicate the first rows exactly, including their paint and noise coordinates.
     // Two coincident rows at the join keep the UV reset off the visible triangles.
     const lap = Math.round(track.length / STEP) + 1;
-    const rows = lap + Math.ceil(OVERLAP / STEP) + 1, sheet = new Sheet(rows, this.columns);
+    const rows = lap + Math.ceil(OVERLAP / STEP) + 1, sheet = new Sheet(rows, this.columns, lamps);
     const f = makeFrame(), c = makeSection();
 
     for (let row = 0; row < rows; row++) {
@@ -126,9 +126,9 @@ export class RoadMesh {
         // Deck fascia or trench wall sits at half a metre out; beyond it is open ground.
         const roll = Math.sin(s * 0.013 + out * 0.09 + side) * Math.min(1, out / 60) * 2.2 + Math.min(out, 60) * 0.012;
         const ditch = -0.55 * Math.exp(-(((out - 8) / 5) ** 2)) * wild;
-        // The channel and lake share a level datum below the banked deck.
+        // Drop the embankment below the independent water surface.
         if (k > 1 && s > (side > 0 ? 23000 : 30600) && s < 36600) {
-          sheet.vertex(edge, -f.py - f.ry * edge - 1.5, side * out, out, 0, 0, WATER, 0);
+          sheet.vertex(edge, -f.py - f.ry * edge - 4, side * .75, 0, 0, 0, VERGE, 0);
           return;
         }
         const h = k === 0 ? 0 : k === 1 ? -0.02 - 1.7 * c.raised : ground + (k === 2 ? 0 : (roll + ditch) * (1 - town));
@@ -156,7 +156,7 @@ export class RoadMesh {
 
   /** Its own lanes, counted from its own left edge. It overlaps one row of the main road at either end. */
   private buildRamp(lamps: LampField): BufferGeometry {
-    const rows = (FORK.to - FORK.from) / STEP + 3, sheet = new Sheet(rows, RAMP), f = makeFrame(), c = makeSection();
+    const rows = (FORK.to - FORK.from) / STEP + 3, sheet = new Sheet(rows, RAMP, lamps), f = makeFrame(), c = makeSection();
     const first = (FORK.gore + 1) * LANE, left = GORE_D + NOSE;
     for (let row = 0; row < rows; row++) {
       const s = FORK.from + (row - 1) * STEP;
