@@ -78,6 +78,24 @@ describe('traffic', () => {
     20000,
   );
 
+  it('sees a wall even when the player closes a car length in less than a row', () => {
+    const sim = new Sim(track);
+    sim.reset(7000, 2, 105);
+    const { traffic } = sim;
+    traffic.count = 4;
+    for (let lane = 0; lane < 4; lane++) {
+      traffic.lane[lane] = traffic.target[lane] = lane;
+      traffic.d[lane] = laneCentre(lane);
+      traffic.s[lane] = 7121;
+      traffic.v[lane] = 5;
+      traffic.length[lane] = 4.5;
+      traffic.move[lane] = Move.Cruise;
+    }
+    sim.advance(STEP, makeControls());
+    expect(traffic.clearRows).toBeLessThan(ROWS);
+    expect(traffic.nudge.some(Boolean)).toBe(true);
+  });
+
   it('keeps 50 to 96 vehicles alive and never drives two through each other', () => {
     let overlaps = 0, fewest = 999;
     soak(21, 300, 50, 40, ({ traffic }) => {

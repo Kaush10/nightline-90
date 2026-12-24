@@ -42,7 +42,6 @@ export class Sim {
   /** Yaw rate and sideways speed of the spin after a wreck. */
   private spin = 0;
   private readonly before: Pose = { ...this.pose };
-  private accumulator = 0;
   private readonly hitBarrels = new Set<number>();
   private nextHazard = 0;
   private readonly section = makeSection();
@@ -61,7 +60,7 @@ export class Sim {
     this.hitBarrels.clear();
     this.wrecked = false;
     this.spin = 0;
-    this.accumulator = 0;
+    this.alpha = 0;
     this.traffic.reset(this.player);
     this.oncoming.reset(s);
     this.nextHazard = Math.max(0, HAZARDS.findIndex((h) => h.s > s - 20));
@@ -77,13 +76,14 @@ export class Sim {
   }
 
   advance(elapsed: number, controls: Controls): void {
-    this.accumulator += Math.min(elapsed, MAX_CATCH_UP);
-    while (this.accumulator >= STEP) {
-      this.accumulator -= STEP;
+    // Work in ticks. Snap roundoff at a tick boundary so 144 Hz cannot fall a step behind.
+    const ticks = this.alpha + Math.min(elapsed, MAX_CATCH_UP) / STEP;
+    const steps = Math.floor(ticks + 1e-10);
+    this.alpha = Math.max(0, ticks - steps);
+    for (let i = 0; i < steps; i++) {
       this.remember();
       this.step(controls);
     }
-    this.alpha = this.accumulator / STEP;
     this.blend();
   }
 

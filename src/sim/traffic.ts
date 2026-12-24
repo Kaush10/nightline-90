@@ -24,6 +24,11 @@ const PLAN_REACH = 12;
 /** What a driver is doing about lanes. */
 export const enum Move { Cruise, Signal, Change }
 
+function headwayRatio(v: number, headway: number, strong: number, gap: number, leadV: number): number {
+  const want = 4 + v * headway + (v * (v - leadV)) / (2 * Math.sqrt(strong * 3.2));
+  return Math.max(0, want) / Math.max(0.6, gap);
+}
+
 const isHeavy = (kind: number) => FLEET[kind]!.heavy;
 
 export interface PlayerView { s: number; d: number; v: number }
@@ -76,7 +81,7 @@ export class Traffic {
   /** Clear the road and fill it around the player, leaving a calm pocket right ahead. */
   reset(player: PlayerView): void {
     this.count = 0;
-    this.tick = 0;
+    this.tick = this.spawnT = 0;
     const goal = this.goal(player.s);
     for (let tries = 0; this.count < goal && tries < 4000; tries++) {
       const at = BEHIND + this.random() * (AHEAD - BEHIND);
@@ -185,11 +190,6 @@ export class Traffic {
     const strong = nudge > 0 ? 5.5 : heavy ? 1.1 : 2.2;
     const headway = nudge > 0 ? 0.6 : 1.5;
     let worst = 0;
-    const against = (gap: number, leadV: number) => {
-      const want = 4 + v * headway + (v * (v - leadV)) / (2 * Math.sqrt(strong * 3.2));
-      const ratio = Math.max(0, want) / Math.max(0.6, gap);
-      if (ratio > worst) worst = ratio;
-    };
     let seen = 0;
     for (let k = rank + 1; k < this.count && seen < 2; k++) {
       const j = this.order[k]!;
@@ -197,13 +197,13 @@ export class Traffic {
       if (gap > 160) break;
       const same = this.occupies(j, lane) || (this.move[i] === Move.Change && this.occupies(j, this.target[i]!));
       if (!same) continue;
-      against(gap, this.v[j]!);
+      worst = Math.max(worst, headwayRatio(v, headway, strong, gap, this.v[j]!));
       seen++;
     }
     const toPlayer = -this.rel[i]! - (this.length[i]! + PLAYER_LENGTH) / 2;
-    if (toPlayer > -2 && toPlayer < 120 && Math.abs(player.d - this.d[i]!) < 1.9) against(toPlayer, player.v);
+    if (toPlayer > -2 && toPlayer < 120 && Math.abs(player.d - this.d[i]!) < 1.9) worst = Math.max(worst, headwayRatio(v, headway, strong, toPlayer, player.v));
     const open = this.lanes.openAhead(lane, this.s[i]!);
-    if (open < 170 && this.move[i] !== Move.Change) against(Math.max(1, open - 25), 0);
+    if (open < 170 && this.move[i] !== Move.Change) worst = Math.max(worst, headwayRatio(v, headway, strong, Math.max(1, open - 25), 0));
     const a = strong * (1 - (v / wish) ** 4 - worst * worst);
     return Math.max(-8.5, a);
   }
@@ -290,7 +290,8 @@ export class Traffic {
   private sweep(moved = -1, extra = 0, extraLane = -1): number {
     this.free.set(this.base);
     for (let i = 0; i < this.count; i++) {
-      const half = (this.length[i]! + 6.5) / 2 / Math.max(3, this.pace - this.v[i]!);
+      // Even a fast pass must occupy at least one row after rounding.
+      const half = Math.max(SLICE / 2, (this.length[i]! + 6.5) / 2 / Math.max(3, this.pace - this.v[i]!));
       const at = this.meets(i, this.shift[i]! + (i === moved ? extra : 0));
       if (at + half < 0 || at - half > ROWS * SLICE) continue;
       let mask = 1 << this.lane[i]!;

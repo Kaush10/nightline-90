@@ -87,7 +87,9 @@ export class Player {
     this.damage = this.draft = this.throttle = this.braking = 0;
     this.boost = 1;
     this.boosting = false;
-    this.gear = 1 + GEARS.findIndex((top) => v < top * 0.92);
+    this.gear = 1;
+    while (this.gear < GEARS.length && v >= GEARS[this.gear - 1]! * 0.92) this.gear++;
+    this.rpm = Math.max(0.16, Math.min(1.02, v / GEARS[this.gear - 1]!));
     this.contact.wall = 0;
     this.contact.side = 0;
   }

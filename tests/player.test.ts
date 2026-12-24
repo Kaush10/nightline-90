@@ -113,9 +113,19 @@ describe('fixed-step simulation', () => {
     };
     const [a, b, c] = [run(30), run(60), run(144)];
     for (const other of [b, c]) {
-      expect(track.delta(a.player.s, other.player.s)).toBeCloseTo(0, 0);
+      expect(other.player.s).toBe(a.player.s);
+      expect(other.traffic.s).toEqual(a.traffic.s);
       expect(other.traffic.count).toBe(a.traffic.count);
     }
+  });
+
+  it('keeps top gear and catches up only 12 steps after a stall at speed', () => {
+    const sim = new Sim(track);
+    sim.reset(START, 2, 110);
+    sim.advance(0.8, makeControls());
+    expect(sim.player.gear).toBe(7);
+    expect(sim.player.rpm).toBeGreaterThan(0);
+    expect(sim.time).toBeCloseTo(12 * STEP);
   });
 
   it('interpolates the drawn pose between steps', () => {

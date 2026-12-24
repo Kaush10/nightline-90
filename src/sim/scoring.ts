@@ -115,6 +115,7 @@ export class Scoring {
   }
 
   breakCombo(): void {
+    this.lastSide = 0;
     this.combo = 0;
     this.comboT = 0;
   }

@@ -62,6 +62,14 @@ describe('near-miss combo', () => {
     expect(needle(1, 0.9)).toBe(false);
   });
 
+  it('does not award a needle across a collision', () => {
+    const s = run(180);
+    s.pass(0.4, 30, 1, false);
+    s.breakCombo();
+    s.pass(0.4, 30, -1, false);
+    expect(s.combo).toBe(1);
+  });
+
   it('pays for a held slipstream when it ends', () => {
     const s = run(100);
     for (let t = 0; t < 2; t += 0.1) s.step(0.1, 45, true);
