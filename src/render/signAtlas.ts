@@ -84,12 +84,21 @@ function arrow(c: CanvasRenderingContext2D, x: number, y: number, size: number, 
 
 /** A guide sign laid out like the real ones: exit tab, route shields, destination, distance or arrow. */
 function guide(c: CanvasRenderingContext2D, art: Extract<SignArt, { kind: 'guide' }>, w: number, h: number): void {
-  c.fillStyle = GREEN;
+  c.fillStyle = art.split === 'left' ? '#ffc034' : art.split ? '#008657' : GREEN;
   c.fillRect(0, 0, w, h);
   c.strokeStyle = '#eef3ef';
   c.lineWidth = h * 0.018;
   round(c, h * 0.03, h * 0.03, w - h * 0.06, h * 0.94, h * 0.07);
   c.stroke();
+  if (art.split) {
+    const left = art.split === 'left';
+    c.fillStyle = left ? '#17150f' : '#ffffff';
+    arrow(c, w * (left ? .14 : .86), h * .49, h * .43, (left ? 1 : -1) * Math.PI * .75);
+    const x = w * (left ? .606 : .394);
+    text(c, art.lines[0]!, x, h * .405, h * .32, w * .69, 800);
+    text(c, art.note!, x, h * .724, h * .145, w * .66, 800);
+    return;
+  }
   let top = h * 0.09, bottom = h * 0.93;
   c.fillStyle = '#eef3ef';
   if (art.only) {

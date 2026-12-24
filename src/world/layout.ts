@@ -1,6 +1,7 @@
 import { rng } from '../sim/rng';
 import { DISTRICTS, LAKE_START, LANE, type Section, TUNNEL } from './corridor';
 import { layDowntown } from './downtown';
+import { KENNEDY_SPLIT } from './fork';
 import { HAZARDS } from './hazards';
 import { laneCentre, type LaneSchedule, SHUT } from './lanes';
 import { signVariant, type SignId } from './signs';
@@ -34,6 +35,7 @@ export interface Placement {
   readonly d: number;
   /** Offset at the far end of a bend segment, when the road edge moves. */
   readonly dEnd?: number;
+  readonly upper?: boolean;
   readonly h: number;
   /** Turn relative to the road, radians, positive to the right. */
   readonly yaw: number;
@@ -247,7 +249,8 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
   guide(6230, [['kennedy', 1.2], ['ohare', 3.5]]);
   guide(8250, [['kennedy', 0.8], ['mannheim', 2.8]]);
   guide(9560, [['loop', 1], ['cumberland', 3.2]]);
-  guide(10760, [['loop', 1.2], ['addison', 3.4]]);
+  run('barrier_jersey', KENNEDY_SPLIT.from, KENNEDY_SPLIT.to, () => KENNEDY_SPLIT.divider);
+  for (const s of [10790, 11315]) arc(s, [['express', .55], ['local', 3.15]]);
   guide(12240, [['loop', 0.8], ['ohio', 3]]);
   const cantilever = (s: number, id: SignId) => {
     const d = edgeR(at(s)) + 1.2;
@@ -258,7 +261,7 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
   cantilever(7060, 'ohare');
   cantilever(8620, 'cumberland');
   cantilever(10180, 'addison');
-  cantilever(11420, 'fullerton');
+  cantilever(11620, 'fullerton');
   cantilever(12880, 'ohio');
 
   const bridge = (asset: 'overpass_steel' | 'overpass_concrete' | 'bridge_ped' | 'oasis', s: number, depth: number) => {

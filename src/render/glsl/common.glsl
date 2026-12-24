@@ -9,6 +9,7 @@ uniform vec3 uGlowColor;
 uniform vec3 uGlowDir;
 uniform float uFogDensity;
 uniform float uFlash;
+uniform vec3 uCell;
 uniform float uStorm;
 uniform sampler2D uNoise;
 
@@ -28,8 +29,12 @@ vec3 skyColor(vec3 dir) {
   float up = clamp(dir.y, 0., 1.);
   vec3 c = mix(uFogLow, uFogHigh, 1. - exp(-up * 3.4));
   float toward = max(dot(normalize(dir.xz + 1e-5), uGlowDir.xz), 0.);
-  c += uGlowColor * pow(toward, 5.) * exp(-up * 5.);
-  return c * (1. + uFlash * 5.) + uFlash * vec3(.10, .12, .17);
+  c += uGlowColor * (sq(sq(toward)) * toward) * exp(-up * 5.);
+  if (uFlash > 0.) {
+    float front = max(0., dot(dir, uCell));
+    c += uFlash * vec3(.44,.62,1.) * (.58 + 3.4 * sq(sq(sq(front))));
+  }
+  return c;
 }
 
 float fogAmount(float dist) {

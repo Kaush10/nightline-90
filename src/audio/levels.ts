@@ -1,10 +1,4 @@
 import type { CarId } from '../sim/cars';
-import type { Windshield } from '../sim/storm';
-
-/** The currently presented vehicle. A live link keeps the blade motor and
- * its audio on the same fixed clock even across camera cuts. */
-export const vehicleSound: { car: CarId; glass?: Windshield } = { car: 'gt90' };
-
 /** What the mixer needs to know about the game each frame. */
 export interface MixInput {
   /** Player speed, m/s. */

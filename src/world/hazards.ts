@@ -1,5 +1,5 @@
 import { CLOSURES, FORK, LANE } from './corridor';
-import { GORE_D } from './fork';
+import { DECK, GORE_D, KENNEDY_SPLIT } from './fork';
 
 /** Solid objects standing in closed lanes. Scenery draws them, the simulation collides with them. Only barrels give way. */
 export interface Hazard {
@@ -25,6 +25,9 @@ const WORKS = CLOSURES.flatMap(({ lane, from, to }) => {
 
 /** A line of barrels down the gore, then the cushion on the nose of the divider. */
 const NOSE: readonly Hazard[] = [
+  ...[KENNEDY_SPLIT, DECK].map(({ from, divider }) => ({
+    kind: 'cushion' as const, s: from - 2, d: divider, halfLength: 3, halfWidth: .56,
+  })),
   ...Array.from({ length: 8 }, (_, i) => barrel(FORK.from - 98 + i * 12, GORE_D)),
   { kind: 'cushion', s: FORK.from - 2, d: GORE_D, halfLength: 3, halfWidth: 0.7 },
 ];

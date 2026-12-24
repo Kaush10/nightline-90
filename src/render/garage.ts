@@ -146,12 +146,10 @@ function prepareCockpit(cabin: Model): void {
     if (id === screen || (id === bezel && x > -.53 && x < -.19 && z > -.49 && z < -.39 && y > .65)) p.setY(i, y + .033);
   }
   g.setAttribute('aCabin', new BufferAttribute(parts, 1));
-  for (const [name, { geometry, matrix, extras }] of cabin.parts) {
+  for (const [name, { geometry, matrix }] of cabin.parts) {
     if (!geometry) continue;
     if (name === 'steering') matrix.elements[13]! -= .021;
-    const tag = new Float32Array(geometry.getAttribute('position').count);
-    if (name.startsWith('wiper_')) tag.fill(extras.sweep as number);
-    geometry.setAttribute('aCabin', new BufferAttribute(tag, 1));
+    geometry.setAttribute('aCabin', new BufferAttribute(new Float32Array(geometry.getAttribute('position').count), 1));
   }
 }
 

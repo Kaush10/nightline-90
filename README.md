@@ -5,9 +5,10 @@ Pass close, chain the passes, and do not hit anything.
 
 Start on the Jane Addams Tollway, pass under landing jets at O’Hare and race the trains in the
 Kennedy median. Pick a route through the Jane Byrne Interchange, thread the towers of the Loop
-and dive into Lower Wacker. Follow Lake Shore Drive through the Oak Street S-curve, climb the
-Calumet Skyway above the shipping channel and return to Schaumburg. The storm cycles through
-mist, downpour and a brief lightning squall.
+and take the tunnel or the open deck at Wacker. Follow Lake Shore Drive through the Oak Street S-curve, climb the
+Calumet Skyway above the shipping channel and return to Schaumburg. Squalls travel against you. Watch for
+crosswinds in heavy rain and listen for thunder a few seconds after a flash. The tunnel shelters
+the car from the wind and rain, and the wipers finish their stroke and park.
 
 **Play:** https://kaushrajesh.com/nightline-90/
 
@@ -35,19 +36,28 @@ Pick one on the title screen while it drives. The swap is live, and Drive carrie
 | Pause | Esc | Menu | Pause |
 | Photo Mode | P | | |
 
-In Photo Mode, drag to orbit and scroll to zoom. H hides the controls. Enter saves a PNG at the
-current rendering resolution. P or Esc returns to the drive.
+In Photo Mode, drag to orbit and scroll to move the camera. Adjust exposure from −2 to +2 EV
+and focal length from 16 to 90 mm. Turn off **Freeze rain** to let the rain move while the cars
+stay still. H hides the controls. Enter saves a 3840 × 2160 PNG without the HUD or grid, even
+on a smaller screen. P or Esc returns to the drive.
 
 The results show elapsed time, average and top speed, distance, near misses and longest chain.
 Choose **Race best** to drive against the ghost of your highest score from its starting point.
+The ghost keeps the recorded car’s shape, even when you race it in a different model.
 The browser saves up to the first hour of that drive. The score and distance keep counting after that.
 
 Scoring rewards clearance and speed. A near miss is under 1.5 m, a close call under 0.95 m and a razor under
 0.5 m. Passing between two vehicles is a needle. Tucking in behind one is a slipstream. Every three links in a
 chain raise the multiplier, and so does each speed tier from 120 mph.
 
-At the Jane Byrne, the left three lanes stay on the expressway and the right two climb the Skyline Flyover, which
-pays a bonus and half a tank of overdrive at the far end. Drive into the nose between them and the run is over.
+Follow the overhead arrows and choose a side before the divider. The bonus on the left multiplies
+both speed and pass points until the roads rejoin.
+
+| Split | Left | Right |
+| --- | --- | --- |
+| Kennedy | Express · ×1.5 | Local · extra passing lane |
+| Jane Byrne | Loop expressway · ×1.25 | Skyline Flyover · bonus and half a tank of overdrive on exit |
+| Wacker | Lower Wacker tunnel · ×1.5 | Upper Wacker · open deck |
 
 A driver you flash signals and moves over once the next lane is clear. The slipstream bar
 shows how much drag you save behind another car. The faster you go, the more grip standing

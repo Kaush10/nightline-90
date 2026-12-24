@@ -606,7 +606,7 @@ void main() {
   float film = max(gloss, .30 * smoothstep(-.1, .7, N.y) + .10);
   float facing = clamp(dot(N, V), .02, 1.);
   vec3 mirror = mix(vec3(.045), base, metal) + .11 * step(.9, gloss);
-  mirror += (1. - mirror) * pow(1. - facing, 5.);
+  mirror += (1. - mirror) * sq(sq(1. - facing)) * (1. - facing);
   vec3 R = reflect(-V, N);
   float coat = mix(rough, .06, gloss * .8);
 #ifdef CABIN
@@ -627,16 +627,17 @@ void main() {
   if (vFx == FX_UPHOLSTERY) color += uFogLow * .07 + uLampColor * .032 * vLight;
   color += uAccent * .036 * exp(-gap * 9.) * (1. - abs(N.y) * .5);
 #else
-  vec3 seen = mix(uFogLow * .18, skyColor(R), smoothstep(-.16, .05, R.y));
+  vec3 skyImage = skyColor(R);
+  vec3 seen = mix(uFogLow * .18, skyImage, smoothstep(-.16, .05, R.y));
   if (dist < 110. && (gloss > .1 || metal > .2)) {
-    seen = mix(environment(vWorld, R, coat), seen, smoothstep(68., 110., dist));
+    seen = mix(environment(vWorld, R, coat, skyImage), seen, smoothstep(68., 110., dist));
   }
 #endif
 #if !defined(STATIC) && !defined(CABIN)
   if (vFx == FX_PAINT) {
     // A broad tinted metallic layer below a narrow, neutral dielectric coat.
     vec3 flake = dist < 68. ? textureLod(uDistrict, R, 3.65).rgb : seen;
-    float coatF = .18 + .80 * pow(1. - facing, 5.);
+    float coatF = .18 + .80 * sq(sq(1. - facing)) * (1. - facing);
     float sparkle = texture(uNoise, (vLocal.xy + vLocal.z * vec2(.81, .51)) * 3.9).a;
     color += flake * (base * .68 + .055) * (1. + .65 * (sparkle - .5));
     // Resolve the nearest luminaire below the probe's angular resolution.

@@ -10,11 +10,11 @@ import { build, preview } from 'vite';
 import { closeGames, openGame, watchShaders } from './browser.mjs';
 import { withSlot } from './gate.mjs';
 
-const BUDGET = { frameMs: 8.33, fps: 120, cpuMs: 3.5, calls: 120, distMb: 80 };
+const BUDGET = { frameMs: 8.33, fps: 120, cpuMs: 3.5, calls: 100, distMb: 80 };
 /** Where the timing run drives, and through which camera. */
 const DISTRICTS = [
   ['Jane Addams', 1900, 'close'], ["O'Hare", 7000, 'cockpit'], ['Kennedy', 11000, 'far'],
-  ['Jane Byrne', 14700, 'hood'], ['The Loop', 17300, 'cockpit'], ['Lower Wacker', 20400, 'close'],
+  ['Jane Byrne', 14700, 'hood'], ['The Loop', 17300, 'cockpit'], ['Lower Wacker', 20400, 'close', 1],
   ['Lake Shore Drive', 24600, 'far'], ['Calumet Skyway', 32700, 'close'],
 ];
 const MODES = ['close', 'cockpit', 'far', 'hood'];
@@ -93,13 +93,13 @@ async function measure(url, sizes) {
     await page.waitForTimeout(140);
     await page.setViewportSize({ width, height });
     await page.evaluate(() => qa.hold(false));
-    for (const [name, s, mode] of DISTRICTS) {
-      await page.evaluate(({ s, mode }) => {
+    for (const [name, s, mode, lane = 2] of DISTRICTS) {
+      await page.evaluate(({ s, mode, lane }) => {
         const { sim, stage } = qa;
         stage.rig.mode = mode;
-        sim.reset(s, 2, 62);
+        sim.reset(s, lane, 62);
         stage.rig.cut(sim);
-      }, { s, mode });
+      }, { s, mode, lane });
       await page.waitForTimeout(500);
       const from = await page.evaluate((mark) => {
         qa.clear();
@@ -157,7 +157,7 @@ async function measure(url, sizes) {
   check(`draw calls within ${BUDGET.calls}`, worst('calls') <= BUDGET.calls, worst('calls'));
   check('no shader compiled after the start', compiles === 0 && links === 0, `${compiles} compiles, ${links} links`);
   const gcs = legs.reduce((sum, l) => sum + l.gcs, 0), frames = legs.reduce((sum, l) => sum + l.frames, 0);
-  check('frames that collect garbage stay within the script budget', worst('gcFrame') <= BUDGET.cpuMs, `one every ${Math.round(frames / Math.max(gcs, 1))} frames, longest pause ${worst('gcWorst')} ms, slowest such frame ${worst('gcFrame')} ms`);
+  check('frames that collect garbage stay within the script budget', worst('gcFrame') < BUDGET.cpuMs, `${gcs} collections in ${frames} frames, longest pause ${worst('gcWorst')} ms, slowest such frame ${worst('gcFrame')} ms`);
   check('timing run: no page problems', problems.length === 0, problems.slice(0, 5).join(' | '));
   Object.assign(receipts, { legs, links, compiles });
 }
@@ -184,11 +184,11 @@ async function measureWebKit(url) {
   const raf = ms(1000 * cadence.length / cadence.reduce((a, b) => a + b, 0));
   console.log('WebKit animation callbacks per second', raf);
   const legs = [];
-  for (const [name, start, mode] of DISTRICTS) {
-    const { gaps, calls, drawn, error, metres, driving } = await page.evaluate(({ start, mode }) => {
+  for (const [name, start, mode, lane = 2] of DISTRICTS) {
+    const { gaps, calls, drawn, error, metres, driving } = await page.evaluate(({ start, mode, lane }) => {
       const { stage, sim, game } = qa, gl = stage.renderer.getContext(), pixel = new Uint8Array(4);
       stage.rig.mode = mode;
-      sim.reset(start, 2, 62);
+      sim.reset(start, lane, 62);
       stage.rig.cut(sim);
       const gaps = [];
       let calls = 0;
@@ -201,7 +201,7 @@ async function measureWebKit(url) {
       }
       return { gaps, calls, drawn: [gl.drawingBufferWidth, gl.drawingBufferHeight], error: gl.getError(),
         metres: sim.track.delta(start, sim.pose.s), driving: game.phase === 'drive' && !game.paused && sim.traffic.count > 0 };
-    }, { start, mode });
+    }, { start, mode, lane });
     const fps = ms(1000 * gaps.length / gaps.reduce((a, b) => a + b, 0)), frame95 = quantile(gaps, .95);
     legs.push({ name, mode, fps, frame95, calls, drawn, error, metres });
     check(`WebKit 1080p ${name}: completed frames`, driving && metres > 0 && drawn.join('x') === '1920x1080' && !error &&
@@ -389,6 +389,7 @@ async function play(url, engine) {
   await scene(17400, 2, 100, 'cockpit', 2);
   await shot('6-loop-cockpit');
   const heard = () => page.evaluate(() => ({ echo: qa.game.mixer.levels.echo, rain: qa.game.mixer.levels.rain_outside }));
+  await page.evaluate(() => qa.sim.storm.step((36 - qa.sim.storm.phase + 64) % 64, 1));
   await scene(19500, 1, 100, 'close', 1);
   const above = await heard();
   await scene(20500, 1, 100, 'close', 2);
@@ -448,7 +449,7 @@ async function play(url, engine) {
   const file = join(folder, '12-export.png');
   await (await download).saveAs(file);
   const png = readFileSync(file);
-  check('native photo export at display resolution', png.toString('ascii', 1, 4) === 'PNG' && png.readUInt32BE(16) === 3840 && png.readUInt32BE(20) === 2160 && png.length > 100000, png.length);
+  check('clean 4K PNG export', png.toString('ascii', 1, 4) === 'PNG' && png.readUInt32BE(16) === 3840 && png.readUInt32BE(20) === 2160 && png.length > 100000, png.length);
   await page.keyboard.press('KeyP');
   check('photo mode restores the cockpit', await page.evaluate(() => (qa.step(.1), !qa.game.paused && qa.stage.rig.seated && qa.sim.time)) > time);
 
@@ -581,7 +582,7 @@ async function play(url, engine) {
         s.metres += sim.track.delta(from, sim.pose.s);
         s.seconds += STEP;
         s.calls = Math.max(s.calls, stage.renderer.info.render.calls);
-        s.districts.add(document.querySelector('#district-name').textContent);
+        s.districts.add(document.querySelector('#district').dataset.district);
         if (sim.wrecked) {
           s.wrecks++;
           const at = sim.pose.s;
@@ -592,7 +593,7 @@ async function play(url, engine) {
       return { ...s, districts: [...s.districts].filter(Boolean), every: qa.districts, length: sim.track.length, now: stage.renderer.info.programs.length, textures: stage.renderer.info.memory.textures, geometries: stage.renderer.info.memory.geometries };
     }, MODES);
   } while (soak.metres < soak.length * 1.02 && soak.seconds < 1200);
-  check('soak: a whole loop through every district', soak.metres > soak.length && soak.districts.length === soak.every, `${(soak.metres / 1000).toFixed(1)} km in ${soak.seconds.toFixed(0)} s of game time, ${soak.wrecks} wrecks`);
+  check('soak: a whole loop through every district', !soak.wrecks && soak.metres > soak.length && soak.districts.length === soak.every, `${(soak.metres / 1000).toFixed(1)} km in ${soak.seconds.toFixed(0)} s of game time, ${soak.wrecks} wrecks`);
   check('soak: draw calls within budget everywhere', soak.calls <= BUDGET.calls, `peak ${soak.calls}`);
   const compiled = await page.evaluate(() => window.compiles + window.links);
   check('ghost and soak: shader programs unchanged', !compiled && soak.now === soak.programs, `${soak.now} programs, ${compiled} compiles or links`);

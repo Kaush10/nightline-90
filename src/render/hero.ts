@@ -1,7 +1,8 @@
-import { type BufferGeometry, type IUniform, Matrix4, type Mesh, type RawShaderMaterial, Vector3, Vector4 } from 'three';
+import { BackSide, EdgesGeometry, FrontSide, LineSegments, type BufferGeometry, type IUniform, Matrix4, type Mesh, type RawShaderMaterial, Vector3, Vector4 } from 'three';
 import type { CarId } from '../sim/cars';
 import { replayAt, type Replay } from '../sim/replay';
 import type { Sim } from '../sim/sim';
+import { upperDeck } from '../world/fork';
 import { makeFrame, type Track } from '../world/track';
 import { need, type Model } from './assets';
 import { garage, type Look, LOOKS, type Shell } from './garage';
@@ -20,7 +21,6 @@ export interface CarBody {
 interface HeroPart { readonly name: string; readonly model: { value: Matrix4 }; readonly rest: Matrix4 }
 
 const WHEEL_RADIUS = 0.35;
-const WIPE_TIME = 1.25;
 /** Two pulls on the high-beam stalk, seconds on and off, and how much brighter they are than the low beams. */
 const PULL = 0.13, FLASH = 9;
 
@@ -42,7 +42,8 @@ export interface Windshield {
 /** The player's car: exterior with rolling, steering wheels, and the cockpit seen from the driver's seat. */
 export class Hero {
   readonly exterior: Mesh<BufferGeometry, RawShaderMaterial>[] = [];
-  readonly ghost: Mesh<BufferGeometry, RawShaderMaterial>[] = [];
+  readonly ghost: (Mesh<BufferGeometry, RawShaderMaterial> | LineSegments<BufferGeometry, RawShaderMaterial>)[] = [];
+  private readonly outlines: Record<CarId, EdgesGeometry>;
   replay?: Replay;
   private readonly ghostPose = { s: 0, d: 0, psi: 0 };
   private readonly strength = { value: 0 };
@@ -54,10 +55,7 @@ export class Hero {
   private readonly livery = new Vector4();
   private readonly shells: Record<CarId, Shell>;
   private look: Look = LOOKS.gt90;
-  /** Position of the wipers in their stroke, 0 to 1, and seconds per stroke. */
-  stroke = 0;
   flow = 0;
-  readonly strokeTime = WIPE_TIME;
   private readonly state = new Vector4(0, 0, 0, 1);
   private readonly lamp = new Vector4(0, 9, 0, 0);
   private readonly cabinLamp = new Vector4(0, 9, 0, 0);
@@ -96,10 +94,25 @@ export class Hero {
     add(this.exterior, 'glazing', this.shells.gt90.at(-1)!, still);
     for (const { geometry } of this.exterior) {
       const uniforms = { uModel: { value: new Matrix4() }, uStrength: this.strength };
-      const part = plainMesh(geometry, shader({ vert: 'ghost', blend: 'over', uniforms }), 55);
+      const part = plainMesh(geometry, shader({ vert: 'ghost', blend: 'add', uniforms }), 55);
       part.visible = false;
       this.ghost.push(part);
     }
+    // Trace the actual window boundaries, without the tessellation of the glass.
+    const edges = (id: CarId) => new EdgesGeometry(this.shells[id].at(-1)!, 32);
+    this.outlines = { gt90: edges('gt90'), kspec: edges('kspec'), interceptor: edges('interceptor') };
+    const lines = new LineSegments(this.outlines.gt90, shader({
+      vert: 'ghost', defines: { OUTLINE: 1 }, blend: 'add', uniforms: this.ghost[0]!.material.uniforms,
+    }));
+    lines.frustumCulled = lines.visible = false;
+    lines.renderOrder = 56;
+    this.ghost.push(lines);
+    // Two fixed faces keep the glass sorted without invalidating the program twice a frame.
+    const pane = this.exterior.at(-1)!;
+    pane.material.side = FrontSide;
+    const back = shader({ vert: 'solid', defines: { ...materialDefines, GLAZING: 1 }, uniforms: pane.material.uniforms, blend: 'over' });
+    back.side = BackSide;
+    this.exterior.push(plainMesh(pane.geometry, back, 51));
     add(this.interior, 'cabin', cabin.lod0, still);
     for (const [name, part] of cabin.parts) if (part.geometry) add(this.interior, name, part.geometry, part.matrix);
 
@@ -125,6 +138,8 @@ export class Hero {
   wear(id: CarId): void {
     const look = LOOKS[id];
     this.shells[id].forEach((geometry, i) => { this.exterior[i]!.geometry = geometry; });
+    this.ghost.at(-1)!.geometry = this.outlines[id];
+    this.exterior.at(-1)!.geometry = this.shells[id].at(-1)!;
     for (const { name, rest } of this.parts) if (name.startsWith('wheel_')) rest.elements[12]! += (look.track - this.look.track) * Math.sign(rest.elements[12]!);
     this.livery.fromArray(look.livery);
     this.look = look;
@@ -145,10 +160,16 @@ export class Hero {
       f.ry, f.uy, -f.fy, f.py + f.ry * d - camera.y,
       f.rz, f.uz, -f.fz, f.pz + f.rz * d - camera.z, 0, 0, 0, 1);
     this.chassis.multiply(this.turn.makeRotationY(-pose.psi));
-    for (let i = 0; i < this.ghost.length; i++) {
+    this.ghost.at(-1)!.geometry = this.outlines[replay.car];
+    for (let i = 0; i < this.ghost.length - 1; i++) {
       const mesh = this.ghost[i]!;
       mesh.geometry = this.shells[replay.car][i]!;
-      mesh.material.uniforms.uModel!.value.multiplyMatrices(this.chassis, this.parts[i]!.rest);
+      const part = this.parts[i]!, model: Matrix4 = mesh.material.uniforms.uModel!.value;
+      model.multiplyMatrices(this.chassis, part.rest);
+      if (part.name.startsWith('wheel_')) {
+        const offset = (LOOKS[replay.car].track - this.look.track) * Math.sign(part.rest.elements[12]!);
+        for (let j = 0; j < 3; j++) model.elements[12 + j]! += this.chassis.elements[j]! * offset;
+      }
     }
   }
 
@@ -178,14 +199,13 @@ export class Hero {
 
     this.spin = (this.spin + (pose.v / WHEEL_RADIUS) * dt) % (Math.PI * 2);
     this.flow += pose.v * dt * .0024;
-    this.stroke = (this.stroke + dt / WIPE_TIME) % 1;
     this.state.set(player.braking > 0.05 || sim.wrecked ? 1 : 0, sim.wrecked ? 1 : 0, sim.wrecked ? 1 : 0, 1);
     this.flashT += dt;
     const on = this.flashT < PULL || (this.flashT > PULL * 1.8 && this.flashT < PULL * 2.8);
     this.beams = on ? 1 : this.beams * Math.exp(-dt * 22);
     shared.uHeadPower.value = sim.wrecked ? 0 : 1.25 + FLASH * this.beams;
     const over = this.field.overhead(pose.s, pose.d, this.over);
-    this.lamp.set(over.right, over.up, over.ahead, this.field.at(pose.s, pose.d, 1));
+    this.lamp.set(over.right, over.up, over.ahead, this.field.at(pose.s, pose.d, 1, upperDeck(pose.s, pose.d)));
     this.cabinLamp.copy(this.lamp).w *= 0.3;
 
     shared.uHeadPos.value.copy(position).addScaledVector(fwd, 2.15).addScaledVector(up, 0.66);
@@ -200,7 +220,7 @@ export class Hero {
     const lift = pose.heave;
     this.chassis.makeBasis(right, up, this.scratch.copy(fwd).negate()).setPosition(x + up.x * lift, y + up.y * lift, z + up.z * lift);
     this.flat.setPosition(x, y, z);
-    const wipe = 0.5 - 0.5 * Math.cos(this.stroke * Math.PI * 2);
+    const wipe = sim.windshield.sweep;
     for (const { name, model, rest } of this.parts) {
       const out = model.value;
       if (name.startsWith('wheel_')) {

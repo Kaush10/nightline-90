@@ -1,5 +1,27 @@
-import { DynamicDrawUsage, InstancedInterleavedBuffer } from 'three';
+import { DynamicDrawUsage, InstancedInterleavedBuffer, type PerspectiveCamera, Vector3 } from 'three';
 import type { Track } from '../world/track';
+
+// Signed distances to the side planes. A sphere intersecting either plane
+// stays in the batch. Vertical tests would miss tower crowns and lamp masts.
+export class View {
+  readonly eye = new Vector3();
+  readonly forward = new Vector3();
+  readonly right = new Vector3();
+
+  set(camera: PerspectiveCamera): void {
+    this.eye.copy(camera.position);
+    const tan = 1 / camera.projectionMatrix.elements[0]!;
+    const cos = 1 / Math.sqrt(1 + tan * tan);
+    this.forward.setFromMatrixColumn(camera.matrixWorld, 2).multiplyScalar(-tan * cos);
+    this.right.setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(cos);
+  }
+
+  outside(x: number, y: number, z: number, radius: number): boolean {
+    const { eye, forward: f, right: r } = this;
+    x -= eye.x; y -= eye.y; z -= eye.z;
+    return Math.abs(x * r.x + y * r.y + z * r.z) > x * f.x + y * f.y + z * f.z + radius;
+  }
+}
 
 /** Each stream uploads one contiguous range. Three clears the list after each upload. */
 export class InstanceStream extends InstancedInterleavedBuffer {

@@ -1,8 +1,9 @@
 import { CanvasTexture, Color, LinearFilter, SRGBColorSpace, Vector4 } from 'three';
 import { FLEET } from '../sim/fleet';
 import { MPH } from '../sim/player';
+import { routeDistrict, splitAt, tunnelAt } from '../world/fork';
 import type { Sim } from '../sim/sim';
-import { type District, districtAt, indoors, LANE } from '../world/corridor';
+import { type District, LANE } from '../world/corridor';
 import { makeFrame, type Track } from '../world/track';
 import type { Look } from './garage';
 import { wetGlass } from './weather';
@@ -65,7 +66,7 @@ export class Dash {
     this.wait -= dt;
     if (this.wait > 0) return;
     this.wait = EVERY;
-    const { player, pose, scoring } = sim, district = districtAt(pose.s);
+    const { player, pose, scoring } = sim, district = routeDistrict(pose.s, pose.d);
     if (district !== this.district || look !== this.look || accent !== this.accent || metric !== this.metric) {
       this.district = district;
       this.look = look;
@@ -84,15 +85,16 @@ export class Dash {
   /** Three nearest following vehicles and three receding across the median.
    * Work in road coordinates, with signed width distinguishing red tail lamps. */
   private reflect({ pose, traffic, oncoming, track }: Sim): void {
-    const lights = this.uniforms.uBehind.value;
+    const lights = this.uniforms.uBehind.value, split = splitAt(pose.s);
     const road = track.sampleAt(pose.s, pose.d, this.here);
-    this.uniforms.uRear.value.set(pose.s, pose.d / LANE, pose.psi, indoors(pose.s));
+    this.uniforms.uRear.value.set(pose.s, pose.d / LANE, pose.psi, tunnelAt(pose.s, pose.d));
     for (const light of lights) light.set(0, 200, 0, 0);
     for (let side = 0; side < 2; side++) {
       const cars = side ? oncoming : traffic, first = side * 3;
       for (let i = 0; i < (side ? oncoming.s.length : traffic.count); i++) {
         const gap = track.delta(cars.s[i]!, pose.s);
-        if (gap < 2) continue;
+        if (gap < 2 || gap > 220) continue;
+        if (split && (cars.d[i]! > split.divider) !== (pose.d > split.divider)) continue;
         const { length, height, width } = FLEET[cars.kind[i]!]!;
         const face = Math.max(1, gap - length * .5);
         let k = first + 2;

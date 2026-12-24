@@ -1,5 +1,5 @@
 import { ELEVATION, LEGS, SECTIONS, type Leg, type Section } from './corridor';
-import { onRamp, peelOff } from './fork';
+import { onRamp, peelOff, raiseDeck, upperDeck } from './fork';
 
 /** Orthonormal road frame at one point of the centreline, plus what the driver feels there. */
 export interface Frame {
@@ -79,6 +79,7 @@ export class Track {
   readonly count: number;
   readonly spacing: number;
   private readonly data: Float32Array;
+  private readonly median: Float32Array;
 
   constructor(legs: readonly Leg[] = LEGS) {
     const control = controlPoints(legs);
@@ -101,6 +102,12 @@ export class Track {
       }
     }
     this.length = arc[n * sub]!;
+    const section = makeSection();
+    this.median = new Float32Array(Math.ceil(this.length) + 1);
+    for (let s = 0; s < this.median.length; s++) {
+      sectionAt(s, section);
+      this.median[s] = -section.shoulderL - section.median / 2;
+    }
     this.count = Math.round(this.length / SPACING);
     this.spacing = this.length / this.count;
 
@@ -146,6 +153,12 @@ export class Track {
     }
   }
 
+  /** Signed centre of the median at a wrapped distance. Trains and opposing lanes share this profile. */
+  medianAt(s: number): number {
+    const j = Math.floor(s), d = this.median[j]!;
+    return d + (this.median[j + 1]! - d) * (s - j);
+  }
+
   wrap(s: number): number {
     if (s >= 0 && s < this.length) return s;
     const r = s % this.length;
@@ -181,6 +194,7 @@ export class Track {
     this.sample(s, out);
     const at = this.wrap(s);
     if (onRamp(at, d)) peelOff(at, out);
+    else if (upperDeck(at, d)) raiseDeck(at, out);
     return out;
   }
 }

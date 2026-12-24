@@ -1,8 +1,8 @@
 import { BOOST_READY, MPH } from '../sim/player';
 import { COMBO_TIME, type ScoreEvent, TIERS } from '../sim/scoring';
 import type { Sim, SimEvent } from '../sim/sim';
-import { districtAt, type DistrictId, FORK } from '../world/corridor';
-import { branchAt } from '../world/fork';
+import type { District } from '../world/corridor';
+import { routeDistrict, ROUTES, type Split, splitAt } from '../world/fork';
 import type { Input } from './input';
 
 const element = <T extends Element>(selector: string): T => document.querySelector<T>(selector)!;
@@ -91,11 +91,12 @@ export class Hud {
   private readonly signDetail = new Readout(element('#district-detail'));
   private readonly fork = element<HTMLElement>('#fork');
   private readonly forkSides = this.fork.querySelectorAll('div');
+  private upcoming?: Split;
   private readonly forkDistance = new Readout(element('#fork-distance'));
   private readonly calls: { node: HTMLElement; label: Readout; points: Readout }[] = [];
   private nextCall = 0;
   private shown = 0;
-  private district: DistrictId | null = null;
+  private district: District | null = null;
   private combo = 0;
 
   constructor() {
@@ -156,20 +157,30 @@ export class Hud {
       if (combo > this.combo) replay(this.comboBox, 'bump');
     }
     this.combo = combo;
-    const toFork = FORK.from - pose.s, choosing = toFork > 0 && toFork < FORK_NOTICE;
+    const split = splitAt(pose.s, FORK_NOTICE);
+    const toFork = split ? split.from - pose.s : 0, choosing = toFork > 0;
     this.fork.classList.toggle('on', choosing);
     if (this.sign.hidden !== choosing) this.sign.hidden = choosing;
-    if (choosing) {
-      const flyover = branchAt(pose.d) === 'flyover';
-      this.forkSides[0]!.classList.toggle('yours', !flyover);
-      this.forkSides[1]!.classList.toggle('yours', flyover);
+    if (choosing && split) {
+      if (split !== this.upcoming) {
+        this.upcoming = split;
+        for (let i = 0; i < 2; i++) {
+          const node = this.forkSides[i]!, route = ROUTES[i ? split.right : split.left];
+          node.querySelector('b')!.textContent = route.name;
+          node.querySelector('span')!.textContent = route.detail;
+        }
+      }
+      const right = pose.d > split.divider;
+      this.forkSides[0]!.classList.toggle('yours', !right);
+      this.forkSides[1]!.classList.toggle('yours', right);
       // Rounded the way road signs are, so it changes a few times on the way in and not every frame.
       this.forkDistance.set(this.metric ? metres[Math.ceil(toFork / 100)]!
         : toFork > MILE / 4 ? miles[Math.ceil(toFork / MILE * 10)]! : feet[Math.ceil(toFork * 3.281 / 100)]!);
     }
-    const district = districtAt(pose.s);
-    if (district.id !== this.district) {
-      this.district = district.id;
+    const district = routeDistrict(pose.s, pose.d);
+    if (district !== this.district) {
+      this.district = district;
+      this.sign.dataset.district = district.id;
       this.signName.set(district.name);
       this.signDetail.set(district.detail);
       replay(this.sign, 'show');
@@ -182,7 +193,7 @@ export class Hud {
       case 'needle': return this.call('Thread the needle', e.points, 'needle');
       case 'slipstream': return this.call('Slipstream', e.points, '');
       case 'flyover': return this.call('Flyover clear', e.points, 'needle');
-      case 'route': return this.call(e.branch === 'flyover' ? 'Skyline Flyover' : 'Expressway to the Loop', 0, 'tier');
+      case 'route': return this.call(ROUTES[e.branch].name, 0, 'tier');
       case 'tier': return this.call(TIERS[e.tier]!.name, 0, 'tier');
     }
     const _exhaustive: never = e;

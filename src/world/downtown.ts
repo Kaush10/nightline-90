@@ -1,6 +1,6 @@
 import { rng } from '../sim/rng';
 import { DISTRICTS, FORK, LAKE_START, TUNNEL, TUNNEL_SHAPE } from './corridor';
-import { GORE_D, nearFork, RAMP_MID } from './fork';
+import { DECK, GORE_D, nearFork, RAMP_MID } from './fork';
 import type { AssetName, Yard } from './layout';
 import { laneCentre } from './lanes';
 import { signVariant, type SignId } from './signs';
@@ -103,9 +103,9 @@ function loop({ at, edgeR, farL, put, lamp, building, guide, arc, signals, cover
   guide(17330, [['wacker-1', 1.2], ['congress', 4]]);
   signals(17560);
   signals(17940);
-  arc(18560, [['wacker', 1.2], ['congress', 3.6]]);
+  arc(18560, [['lower', .55], ['upper', 3.15]]);
   signals(19060);
-  guide(19300, [['wacker', 1.6]]);
+  arc(19380, [['lower', .35], ['upper', 3]]);
 
   for (const [lots, side] of [[RIGHT, 1], [LEFT, -1]] as const) {
     let s: number = CANYON.from + (side > 0 ? 0 : 18);
@@ -150,7 +150,7 @@ function loop({ at, edgeR, farL, put, lamp, building, guide, arc, signals, cover
   }
 }
 
-function wacker({ at, edgeR, farL, put, lamp, building, signals, cover }: Yard): void {
+function wacker({ at, edgeR, farL, put, lamp, building, run, cover }: Yard): void {
   for (const [from, to] of [[WACKER, TUNNEL.from], [TUNNEL.to, LAKE_START + 480]] as const) {
     // Retaining walls that grow with the cutting.
     for (let s: number = from; s + 12 <= to; s += 12) {
@@ -167,13 +167,26 @@ function wacker({ at, edgeR, farL, put, lamp, building, signals, cover }: Yard):
     put('lamp_trench', s + 18, farL(c) - 0.7, { yaw: HALF_TURN });
     lamp(s + 18, farL(c) + 1.8, 9, 0.6);
   }
-  signals(TUNNEL.from - 120);
+  // Lower lanes keep the original portal. A parallel street climbs over
+  // the lintel, with its own parapets, lights and blocks above the roof.
+  run('barrier_jersey', DECK.from, DECK.to, () => DECK.divider - .18);
+  run('barrier_jersey', DECK.from, DECK.to, () => DECK.divider + .18, { upper: true });
+  run('barrier_jersey', DECK.from, DECK.to, c => edgeR(c) + .25, { upper: true });
+  run('ramp_girder', DECK.from + 12, DECK.to - 12, () => 12, { upper: true, h: -.08 });
+  for (let s = DECK.from + 40; s < DECK.to - 28; s += 43) {
+    put('lamp_arm', s, edgeR(at(s)) + 1.5, { upper: true });
+    lamp(s, edgeR(at(s)) - 2.4, 13, 1);
+  }
+  for (let s = TUNNEL.from + 144, i = 0; s < TUNNEL.to - 60; s += 73, i++) {
+    const side = i % 2 ? -1 : 1;
+    put(BACK_ROW[i % BACK_ROW.length]!, s, side > 0 ? 56 : -43, { h: 6, tall: .8 + (i % 5) * .16 });
+  }
   put('tunnel_portal', TUNNEL.from, 0);
   put('tunnel_portal', TUNNEL.to, -2.9, { yaw: HALF_TURN });
   put('sign_large', TUNNEL.from - 1.7, laneCentre(1.5), { h: 7.2, variant: signVariant('clearance') });
-  building('podium_brutal', TUNNEL.from + 6, -edgeR(at(TUNNEL.from)) - 1.5, 1, -HALF_TURN / 2, 1);
+  building('podium_brutal', TUNNEL.from + 6, 28, 1, -HALF_TURN / 2, 1);
   put('slab_stone', TUNNEL.from + 46, -34, { h: 7, tall: 1.2, yaw: -HALF_TURN / 2 });
-  put('tower_deco', TUNNEL.from + 50, 26, { h: 7, tall: 1, yaw: -HALF_TURN / 2 });
+  put('tower_deco', TUNNEL.from + 50, 46, { h: 7, tall: 1, yaw: -HALF_TURN / 2 });
 
   const bay = 12, emerald = (s: number) => s >= TUNNEL.emerald;
   for (let s: number = TUNNEL.from; s < TUNNEL.to; s += bay) {

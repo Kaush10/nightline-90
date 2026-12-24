@@ -202,10 +202,14 @@
 <p id="toast" role="status"></p>
 
 <div id="photo" role="group" aria-label="Photo mode">
-  <span><svg><use href="#camera"/></svg>Drag to orbit<span> · Scroll to zoom</span></span>
+  <div class="lens-controls">
+    <label>Exposure <output for="photo-ev">0.0 EV</output><input id="photo-ev" type="range" min="-2" max="2" step=".1" value="0"></label>
+    <label>Lens <output for="photo-mm">26 mm</output><input id="photo-mm" type="range" min="16" max="90" value="26"></label>
+    <button id="photo-freeze" aria-pressed="true">Freeze rain</button>
+  </div>
   <button id="photo-grid" aria-label="Rule of thirds" aria-pressed="false"><svg><use href="#grid"/></svg></button>
   <button id="photo-hide">Hide <kbd>H</kbd></button>
-  <button id="photo-save" class="go">Save PNG <kbd>Enter</kbd></button>
+  <button id="photo-save" class="go">Save 4K <kbd>Enter</kbd></button>
   <button id="photo-exit">Resume <kbd>P</kbd></button>
 </div>
 <div id="thirds"></div>

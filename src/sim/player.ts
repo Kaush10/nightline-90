@@ -98,7 +98,7 @@ export class Player {
     return this.v * Math.sin(this.psi) + this.slip * Math.cos(this.psi);
   }
 
-  step(dt: number, input: Controls, rain = 1): void {
+  step(dt: number, input: Controls, rain = 1, crosswind = 0): void {
     const road = this.track.sampleAt(this.s, this.d, this.frame);
     const cross = sectionAt(this.s, this.section);
     const v = this.v, { tune } = this;
@@ -136,7 +136,7 @@ export class Player {
     this.slide = Math.max(this.slide - dt * 3, ramp(Math.abs(stiffness), grip * 0.85, grip * 1.6));
     const gravity = G * Math.sin(road.bank);
     const squirm = lift * 4 * Math.sin(this.s * .63 - this.d);
-    this.slip += (side - v * this.yawRate + gravity + squirm) * dt;
+    this.slip += (side - v * this.yawRate + gravity + squirm + crosswind * v * .0011) * dt;
     this.psi += (this.yawRate - road.kappa * ds) * dt;
     this.ay = side;
 
@@ -173,13 +173,18 @@ export class Player {
   private touchWalls(dt: number, min: number, max: number): void {
     const { contact } = this;
     const side = this.d < min ? -1 : this.d > max ? 1 : 0;
+    const sliding = contact.side === side;
     contact.side = side;
     contact.wall = 0;
     if (side === 0) return;
     const into = this.lateral * side;
     this.d = side < 0 ? min : max;
     contact.wall = Math.max(into, 0.3);
-    if (into > 0) {
+    if (sliding) {
+      // Constrain normal velocity without reapplying impact damping every tick.
+      // The driver needs yaw authority to steer off a curved divider.
+      this.slip -= side * into / Math.cos(this.psi);
+    } else if (into > 0) {
       this.psi *= 0.2;
       this.slip = -side * into * 0.28;
       this.yawRate *= 0.3;

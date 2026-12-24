@@ -1,10 +1,11 @@
+import { tunnelAt, upperDeck } from './world/fork';
 import type { Mixer } from './audio/mixer';
 import type { MixInput } from './audio/levels';
 import { CAMERA_MODES, CAMERA_NAMES, type CameraMode } from './render/cameraRig';
 import type { Stage } from './render/stage';
 import { type Controls, makeControls, MPH } from './sim/player';
 import { autopilot, type Sim } from './sim/sim';
-import { indoors, LANE } from './world/corridor';
+import { districtAt, LANE } from './world/corridor';
 import type { Hud } from './ui/hud';
 import type { Action, Input } from './ui/input';
 import { bindPhoto, savePhoto } from './ui/photo';
@@ -144,6 +145,7 @@ export class Game {
         this.input.release();
         void this.mixer.suspend();
         this.stage.rig.photo.active = true;
+        this.stage.rig.photo.rainTime = this.sim.time % 3600;
         this.stage.pipeline.rush.value = 0;
         document.body.classList.add('photograph');
         return;
@@ -174,7 +176,11 @@ export class Game {
     const begun = performance.now(), { sim, stage } = this;
     this.input.poll();
     if (this.paused) {
-      if (stage.rig.photo.active) stage.update(0, false);
+      const { photo } = stage.rig;
+      if (photo.active) {
+        if (!photo.freeze) photo.rainTime += gap;
+        stage.update(0, false);
+      }
       stage.render();
       this.cpu = performance.now() - begun;
       return;
@@ -200,7 +206,7 @@ export class Game {
     this.cpu = performance.now() - begun;
   }
 
-  private place(s: number, v: number, lane = START_LANE): void {
+  private place(s: number, v: number, lane = districtAt(s).id === 'wacker' ? 1 : START_LANE): void {
     const { sim, stage } = this;
     sim.reset(s, lane, v);
     stage.knock(null);
@@ -309,9 +315,9 @@ export class Game {
     mix.boosting = player.boosting;
     mix.scraping = player.contact.side !== 0 && pose.v > 4;
     mix.cabin = rig.seated ? 1 : 0;
-    mix.open = stage.field.open(pose.s);
+    mix.open = upperDeck(pose.s, pose.d) ? 1 : stage.field.open(pose.s, pose.d);
     mix.crossing = stage.field.crossing(pose.s);
-    mix.tunnel = indoors(pose.s);
+    mix.tunnel = tunnelAt(pose.s, pose.d);
     mix.rain = sim.storm.intensity;
     mix.draft = player.draft;
     mix.presence = this.phase === 'drive' ? 1 : 0.35;
@@ -319,7 +325,7 @@ export class Game {
     this.train.pan = movers.train.pan(hero.body.right);
     this.jet.distance = movers.jet.distance;
     this.jet.pan = movers.jet.pan(hero.body.right);
-    mixer.update(mix, this.train, this.jet, hero.stroke, gap);
+    mixer.update(mix, this.train, this.jet, stage.car, sim.windshield, gap);
   }
 
   /** Clock for requestAnimationFrame. */

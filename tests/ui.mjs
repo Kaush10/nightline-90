@@ -99,6 +99,17 @@ async function checkUI(url, engine) {
     assert.equal(await page.isVisible('#district'), false, 'The fork gets the full sign area');
     await tap('#touch-camera');
     await tap('#touch-photo');
+    await fits('#photo input, #photo button');
+    await tap('#photo-mm');
+    await tap('#photo-ev');
+    const frozen = await page.evaluate(() => qa.stage.rig.photo.rainTime);
+    await tap('#photo-freeze');
+    await page.evaluate(() => qa.step(.2));
+    const moving = await page.evaluate(() => qa.stage.rig.photo.rainTime);
+    assert.ok(moving > frozen);
+    await tap('#photo-freeze');
+    await page.evaluate(() => qa.step(.2));
+    assert.equal(await page.evaluate(() => qa.stage.rig.photo.rainTime), moving);
     await tap('#photo-grid');
     await shown('#thirds');
     await tap('#photo-hide');

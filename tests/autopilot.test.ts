@@ -36,3 +36,18 @@ it('can take the loose rear end of the Interceptor through a fast lap without a 
   expect(sim.wrecked).toBe(false);
   expect(metres).toBeGreaterThanOrEqual(track.length);
 }, 20000);
+
+it('eases off before the wet bend on Upper Wacker and stays off the divider', () => {
+  const sim = new Sim(new Track()), c = makeControls();
+  sim.player.tune = carOf('interceptor').tune;
+  sim.reset(19280, 2, 78);
+  let entrySpeed = sim.player.v;
+  for (let i = 0; i < 320 && sim.player.s < 20200; i++) {
+    sim.traffic.count = 0;
+    sim.advance(.05, autopilot(sim, 78, c));
+    if (sim.player.s < 19800) entrySpeed = sim.player.v;
+  }
+  expect(entrySpeed).toBeLessThan(70);
+  expect(sim.player.s).toBeGreaterThanOrEqual(20200);
+  expect(sim.player.damage).toBe(0);
+});

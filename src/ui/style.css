@@ -233,12 +233,15 @@ nav button { background: #0c131ccc; }
   z-index: 1; display: flex; align-items: center; gap: 4px; position: fixed; bottom: var(--bottom); left: 50%; translate: -50%;
   border-radius: 6px; padding: 6px; background: var(--glass); border: 1px solid var(--rule); white-space: nowrap;
 }
-#photo > span { display: flex; align-items: center; gap: .45em; margin-inline: 14px; color: var(--muted); font-size: 14px; }
+#photo .lens-controls { display: flex; align-items: center; gap: 16px; padding: 0 10px; }
+#photo label { display: grid; grid-template-columns: 1fr auto; font-size: 13px; color: var(--muted); }
+#photo output { color: white; font-weight: 800; font-variant-numeric: tabular-nums; }
+#photo input { grid-column: span 2; margin: 0; width: 134px; height: 25px; accent-color: var(--amber); }
 #photo button { border: none; background-color: transparent; font-size: 15px; min-height: 44px; border-radius: 3px; padding: 0 14px; }
-#photo button:hover, #photo-grid[aria-pressed=true] { background-color: #ffffff21; }
-#photo-grid[aria-pressed=true] { color: var(--amber); }
+#photo button:hover, #photo button[aria-pressed=true] { background-color: #ffffff21; }
+#photo button[aria-pressed=true] { color: var(--amber); }
 #photo kbd { font-size: 12px; }
-.photograph:not(.clean) #photo:has([aria-pressed=true]) + #thirds {
+.photograph:not(.clean) #photo:has(#photo-grid[aria-pressed=true]) + #thirds {
   position: fixed; pointer-events: none; inset: 0;
   background: linear-gradient(to right, #fffc 1px, transparent 1px) 0 0 / calc(100% / 3) 100%,
               linear-gradient(#fffc 1px, transparent 1px) 0 0 / 100% calc(100% / 3);
@@ -361,7 +364,10 @@ small, #unit, .overdrive, #draft, .damage {
 #fork .sign svg { width: 2em; height: 2em; grid-row: span 2; }
 #fork .sign + .sign svg { transform: scaleX(-1); }
 #fork .yours { background: linear-gradient(#128259, #006443); border-color: var(--amber); box-shadow: 0 0 0 3px #063525, 0 0 16px #ffbf4844; }
-#fork .yours svg { color: var(--amber); }
+#fork .sign:first-child { background: #45320def; border-color: #bb9857; }
+#fork .sign:first-child span, #fork .sign:first-child svg { color: #ffcb69; }
+#fork .sign:first-child.yours { background: #795212; border-color: #ffd77f; }
+#fork .sign:last-of-type.yours { border-color: #84ffce; box-shadow: 0 0 12px #54ffc544; }
 #fork-distance { grid-column: 1 / -1; justify-self: center; color: #171713; text-shadow: none; background: var(--amber); padding: .2em 1em .1em; font-weight: 900; border-radius: 3px; }
 
 /* Compact layouts and thumb reach */
@@ -384,7 +390,11 @@ small, #unit, .overdrive, #draft, .damage {
   .east { display: none; }
   nav { font-size: 14px; }
   #title-best { display: none; }
-  #photo > span { display: none; }
+  .photograph:not(.clean) #photo { flex-wrap: wrap; justify-content: center; width: min(440px, 96vw); }
+  #photo .lens-controls { width: 100%; justify-content: space-between; padding: 0 4px; gap: 6px; }
+  #photo input { width: min(28vw, 128px); }
+  #photo label { font-size: 12px; }
+  #photo #photo-freeze { padding-inline: 5px; font-size: 13px; }
   .awards, .tally, #district, #fork { font-size: 14px; }
 }
 @media (max-width: 760px), (max-height: 560px) {
@@ -399,7 +409,7 @@ small, #unit, .overdrive, #draft, .damage {
   .segments label { font-size: 13px; min-height: 42px; }
   .swatches label { height: 44px; }
   .stats div { padding-block: .76em; }
-  #photo button { padding-inline: 10px; font-size: 14px; }
+  #photo button { padding-inline: 8px; font-size: 14px; }
   .tally, .awards, #district, #fork { font-size: 12px; }
   .tally { width: min(12em, 37vw); }
   .overdrive { width: 94%; }

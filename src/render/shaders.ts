@@ -4,6 +4,7 @@ import {
 } from 'three';
 import registry from '../../assets/materials.json';
 import { FORK, TUNNEL_SHAPE } from '../world/corridor';
+import { DECK, KENNEDY_SPLIT } from '../world/fork';
 import { BEND } from '../world/layout';
 import { SIGN_ART, signVariant } from '../world/signs';
 import { aggregateTexture, noiseTexture } from './noise';
@@ -25,6 +26,9 @@ export const shared = {
   uFogDensity: { value: 0.001 },
   uStorm: { value: 1 },
   uFlash: { value: 0 },
+  uCell: { value: new Vector3() },
+  uGust: { value: new Vector4() },
+  uRainTime: { value: 0 },
   uAggregate: { value: aggregateTexture() },
   uNoise: { value: noiseTexture() },
   uLampColor: { value: new Vector3() },
@@ -42,7 +46,7 @@ export const routeDefines: Record<string, string> = {
   TRUSS_LENGTH: float(BEND.sky_truss!),
   TUBE_LIST: TUNNEL_SHAPE.tubes.map(float).join(', '),
   TUBE_H: float(TUNNEL_SHAPE.ceiling - TUNNEL_SHAPE.beam - 0.19),
-  FORK_FROM: float(FORK.from),
+  FORK_FROM: float(FORK.from), KENNEDY_FROM: float(KENNEDY_SPLIT.from), DECK_FROM: float(DECK.from),
 };
 
 const effects = [...new Set(registry.map((m) => m.fx ?? 'plain'))];

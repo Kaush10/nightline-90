@@ -14,5 +14,19 @@ void main() {
   // Cool shelf above the illuminated cloud base, with backlit breaks on the skyline.
   c *= mix(vec3(1.), vec3(.38, .52, .78), height * (.95 - .52 * shape));
   c += uGlowColor * (.25 + .65 * shape) * exp(-sq((dir.y - .045) * 12.));
+  if (uFlash > 0.) {
+    // A stepped channel below the cloud base, with a fainter side leader.
+    float y = dir.y;
+    float x = dot(dir.xz, vec2(uCell.z,-uCell.x));
+    float bend = textureLod(uNoise, vec2(y * .48, uCell.x), 0.).g - .5;
+    float path = x + .13 * bend + .003 * sin(y * 423.) + .042 * y;
+    float wire = abs(path);
+    float fork = abs(path + (y - .22) * .33 + .028 * bend);
+    float w = max(.00085, fwidth(x));
+    float bolt = 1. - smoothstep(.0,w,wire);
+    bolt += .48 * (1. - smoothstep(.0,w,fork)) * smoothstep(.04,.16,y) * step(y,.22);
+    float bank = smoothstep(.86,.94,dot(dir,uCell)) * smoothstep(.015,.085,y) * (1. - smoothstep(.24,.38,y));
+    c += vec3(.56,.75,1.) * uFlash * bank * (bolt * 12. + exp(-wire * 48.) * 1.6);
+  }
   outColor = vec4(c, 0.);
 }

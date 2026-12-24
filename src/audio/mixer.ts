@@ -1,7 +1,9 @@
+import type { CarId } from '../sim/cars';
+import type { Windshield } from '../sim/storm';
 import type { SimEvent } from '../sim/sim';
 import { stalkClick, tunnelEcho } from './effects';
 import { synthesise } from './fallback';
-import { doppler, ENGINES, makeLevels, mixLevels, passSound, vehicleSound, type MixInput, type PassSound } from './levels';
+import { doppler, ENGINES, makeLevels, mixLevels, passSound, type MixInput, type PassSound } from './levels';
 import stems from './stems.json';
 
 export type StemName = keyof typeof stems;
@@ -51,6 +53,8 @@ export class Mixer {
   private intake!: BiquadFilterNode;
   private glassRain!: GainNode;
   private blade!: GainNode;
+  private storm!: GainNode;
+  private thunder!: GainNode;
   private click!: AudioBuffer;
   private readonly far = new Map<'train' | 'jet', { gain: GainNode; pan: StereoPannerNode }>();
   private volume = 0.8;
@@ -111,6 +115,15 @@ export class Mixer {
     this.blade.connect(this.master);
     this.glassRain = new GainNode(context, { gain: 0 });
     this.glassRain.connect(this.master);
+    // Keep the direct clap and both diffuse returns behind the same
+    // gate, including the tail of a strike just before the portal.
+    this.thunder = new GainNode(context);
+    this.storm = new GainNode(context);
+    this.thunder.connect(this.storm).connect(this.master);
+    const roll = new BiquadFilterNode(context, { type: 'lowpass', frequency: 680 });
+    this.thunder.connect(roll);
+    roll.connect(new DelayNode(context, { delayTime: .31 })).connect(new GainNode(context, { gain: .43 })).connect(this.storm);
+    roll.connect(new DelayNode(context, { delayTime: .76 })).connect(new GainNode(context, { gain: .24 })).connect(this.storm);
     this.click = stalkClick(context);
     this.musicBus.connect(this.master);
     this.master.connect(limiter).connect(context.destination);
@@ -142,11 +155,12 @@ export class Mixer {
   }
 
   /** Follow the game. Called once per frame. */
-  update(input: MixInput, train: { distance: number; pan: number }, jet: { distance: number; pan: number }, wiperStroke: number, dt: number): void {
+  update(input: MixInput, train: { distance: number; pan: number }, jet: { distance: number; pan: number }, car: CarId, glass: Windshield, dt: number): void {
     const { context } = this;
     if (!context || !this.loops.size) return;
-    const { car, glass } = vehicleSound;
-    const now = context.currentTime, m = mixLevels(input, this.levels, car, glass?.spray);
+    const now = context.currentTime, m = mixLevels(input, this.levels, car, glass.spray);
+    const sky = (1 - input.tunnel) * (1 - .52 * input.cabin);
+    if (this.storm.gain.value !== sky) this.storm.gain.value = sky;
     this.intake.frequency.setTargetAtTime(ENGINES[car].hz * (.53 + input.rpm), now, .048);
     this.intake.gain.setTargetAtTime(1 + 4 * input.throttle + 2 * input.tunnel, now, .06);
     this.glassRain.gain.setTargetAtTime(m.windshield * .48, now, .048);
@@ -178,12 +192,12 @@ export class Mixer {
     }
     if (input.boosting && !this.boosted) this.play('surge', 0.8, 0, 1);
     this.boosted = input.boosting;
-    const stroke = glass?.phase ?? wiperStroke;
+    const stroke = glass.phase;
     const phase = input.cabin < .5 || stroke === 0 ? 0 : stroke < .5 ? 1 : 2;
     if (phase !== this.wiperPhase) {
       this.blade.gain.setTargetAtTime(phase ? 1 : 0, now, .014);
       if (phase) {
-        const rate = .88 + .5 * (glass?.rate ?? 1);
+        const rate = .88 + .5 * glass.rate;
         this.play('wiper', .36 + .15 * m.windshield, phase === 1 ? -.18 : .12, rate, this.blade);
       } else if (input.cabin && this.wiperPhase === 2) {
         this.sound(this.click, .16, -.2, .66, this.master);
@@ -219,7 +233,7 @@ export class Mixer {
       case 'bump': return this.play('bump', 0.4 + e.force * 0.6, e.side * 0.6, 0.9 + e.force * 0.2);
       case 'barrel': return this.play('bump', 0.7, 0, 1.35);
       case 'wreck': return this.play('wreck', 1, 0, 1);
-      case 'thunder': return this.play('thunder', .6, 0, .95);
+      case 'thunder': return this.play('thunder', .6, 0, .95, this.thunder);
       case 'needle': return this.play('surge', .46, 0, 1.65);
       case 'slipstream': return this.play('pass_car_a', .22, 0, 1.24);
       case 'near-miss': case 'tier': case 'flyover': case 'route': return;

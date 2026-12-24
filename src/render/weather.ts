@@ -99,8 +99,8 @@ export class Rain {
   }
 
   /** Stop the rain at the tunnel's mouth, and altogether once that is out of sight. */
-  shelter(s: number, camera: Vector3): void {
-    const under = Math.min(s - TUNNEL.from, TUNNEL.to - s);
+  shelter(s: number, camera: Vector3, upper: boolean): void {
+    const under = upper ? -100 : Math.min(s - TUNNEL.from, TUNNEL.to - s);
     this.mesh.visible = under < 60;
     if (Math.abs(under) > 60) {
       this.mouth.value.set(0, 0, 0, 1);

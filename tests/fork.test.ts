@@ -3,6 +3,7 @@ import { ROWS, SLICE } from '../src/sim/gaps';
 import { makeControls } from '../src/sim/player';
 import { autopilot, Sim, type SimEvent, STEP } from '../src/sim/sim';
 import { FORK, LANE } from '../src/world/corridor';
+import { DECK, KENNEDY_SPLIT, routeDistrict, tunnelAt } from '../src/world/fork';
 import { laneCentre } from '../src/world/lanes';
 import { makeFrame, Track } from '../src/world/track';
 
@@ -109,4 +110,56 @@ describe('the fork at the Jane Byrne', () => {
     sim.advance(STEP, makeControls());
     expect(traffic.clearRows).toBeLessThan(ROWS);
   });
+});
+
+it('climbs smoothly above the tunnel and rejoins at road level', () => {
+  const d = laneCentre(3), lower = laneCentre(1);
+  for (const s of [DECK.from, DECK.to]) {
+    const before = spot(s - 1, d), at = spot(s, d), after = spot(s + 1, d);
+    expect(Math.abs(after.y + before.y - 2 * at.y)).toBeLessThan(.01);
+  }
+  expect(spot(20400, d).y - spot(20400, lower).y).toBeGreaterThan(16);
+  expect(tunnelAt(20400, d)).toBe(0);
+  expect(tunnelAt(20400, lower)).toBe(1);
+  expect(routeDistrict(20400, d).name).toBe('Upper Wacker Drive');
+  expect(routeDistrict(20400, lower).name).toBe('Lower Wacker Drive');
+  expect(routeDistrict(22450, d).id).toBe('lake');
+});
+
+it.each([KENNEDY_SPLIT, DECK])('applies the $left bonus to speed and passes until the merge', split => {
+  const controls = makeControls();
+  function cross(lane: number) {
+    const sim = new Sim(track);
+    sim.reset(split.from - .1, lane, 60);
+    sim.traffic.count = 0;
+    sim.advance(STEP, controls);
+    expect(sim.events).toContainEqual({ kind: 'route', branch: lane === 1 ? split.left : split.right });
+    const speed = sim.scoring.score;
+    sim.scoring.pass(.25, 20, 1, false);
+    const pass = sim.scoring.score - speed;
+    sim.player.s = split.to - .1;
+    sim.advance(STEP, controls);
+    expect(sim.scoring.multiplier).toBe(1);
+    return { speed, pass };
+  }
+  const left = cross(1), right = cross(3);
+  expect(left.speed).toBeCloseTo(right.speed * 1.5);
+  expect(left.pass).toBe(right.pass * 1.5);
+});
+
+it.each([KENNEDY_SPLIT, DECK])('keeps traffic on both sides of the $left divider without jumps', split => {
+  const sim = new Sim(track), c = makeControls(), { traffic } = sim;
+  sim.reset(split.from - 280, 1, 60);
+  let sides = 0, jumps = 0;
+  for (let i = 0; i < 16 / STEP; i++) {
+    sim.advance(STEP, autopilot(sim, 60, c));
+    for (let k = 0; k < traffic.count; k++) {
+      if (traffic.s[k]! <= split.from || traffic.s[k]! >= split.to) continue;
+      const right = traffic.d[k]! > split.divider;
+      sides |= right ? 2 : 1;
+      if ((traffic.prevD[k]! > split.divider) !== right || Math.abs(traffic.d[k]! - traffic.prevD[k]!) > .1) jumps++;
+    }
+  }
+  expect(sides).toBe(3);
+  expect(jumps).toBe(0);
 });

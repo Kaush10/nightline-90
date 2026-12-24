@@ -39,6 +39,7 @@ export class Scoring {
   comboT = 0;
   nearMisses = 0;
   tier = 0;
+  routeFactor = 1;
   /** 0 to 1 while tucked in behind another vehicle. */
   draft = 0;
   readonly events: ScoreEvent[] = [];
@@ -51,6 +52,7 @@ export class Scoring {
   reset(): void {
     this.score = this.distance = this.topSpeed = this.combo = this.bestCombo = this.comboT = 0;
     this.nearMisses = this.tier = this.draft = this.draftHeld = this.calledTier = this.calledT = 0;
+    this.routeFactor = 1;
     this.lastSide = 0;
     this.sinceLast = 99;
     this.events.length = 0;
@@ -58,7 +60,7 @@ export class Scoring {
 
   /** 1, then one step up for every three links in the chain, up to 8. */
   get multiplier(): number {
-    return Math.min(8, 1 + Math.floor(this.combo / 3));
+    return this.routeFactor * Math.min(8, 1 + Math.floor(this.combo / 3));
   }
 
   step(dt: number, speed: number, tucked: boolean): void {
@@ -101,8 +103,8 @@ export class Scoring {
    */
   pass(clearance: number, closing: number, side: -1 | 1, heavy: boolean): void {
     if (closing < MIN_CLOSING || clearance < 0) return;
-    const found = GRADES.find((g) => clearance < g.under);
-    if (!found) return;
+    if (clearance >= GRADES[2]!.under) return;
+    const found = GRADES[clearance < GRADES[0]!.under ? 0 : clearance < GRADES[1]!.under ? 1 : 2]!;
     this.nearMisses++;
     const points = this.award(found.points * (heavy ? 1.5 : 1));
     this.events.push({ kind: 'near-miss', grade: found.grade, side, points });

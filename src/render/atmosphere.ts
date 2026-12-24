@@ -34,10 +34,12 @@ function mix(a: Rgb, b: Rgb, t: number, out: { set(x: number, y: number, z: numb
 }
 
 /** Blend the mood for the player's position into the shared shader inputs. */
-export function setAtmosphere(track: Track, s: number, storm: number): void {
+export function setAtmosphere(track: Track, s: number, storm: number, upper: boolean): void {
   let k = 0;
   while (k + 1 < KEYS.length && s >= KEYS[k + 1]!.at) k++;
-  const { at, over, mood: to } = KEYS[k]!, from = KEYS[(k + KEYS.length - 1) % KEYS.length]!.mood;
+  const { at, over, mood } = KEYS[k]!, previous = KEYS[(k + KEYS.length - 1) % KEYS.length]!.mood;
+  const to = upper && (mood === MOODS.wacker || mood === MOODS.emerald) ? MOODS.loop : mood;
+  const from = upper && (previous === MOODS.wacker || previous === MOODS.emerald) ? MOODS.loop : previous;
   const x = Math.min(1, track.delta(at, s) / over), t = track.delta(at, s) < 0 ? 1 : x * x * (3 - 2 * x);
   mix(from.fogLow, to.fogLow, t, shared.uFogLow.value);
   mix(from.fogHigh, to.fogHigh, t, shared.uFogHigh.value);
