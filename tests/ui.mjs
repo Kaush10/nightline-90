@@ -23,6 +23,15 @@ async function checkUI(url, engine) {
   const key = (name) => page.keyboard.press(name);
   const shown = async (selector) => assert.ok(await page.isVisible(selector), selector);
 
+  const redZone = () => page.locator('.ticks path[stroke="var(--ruby)"]').count();
+  const fastback = await redZone();
+  await tap('#cars label:last-child');
+  assert.equal(await page.textContent('#model-name'), 'Wangan Midwest Interceptor');
+  assert.ok(await redZone() > fastback, 'The Interceptor reaches its red sector sooner');
+  await fits('#model-name, #cars label');
+  await tap('#cars label:first-child');
+  assert.equal(await redZone(), fastback);
+
   await tap('#title [data-open=controls]');
   await shown('#controls .touch-help');
   await tap('#controls [value=pad]');
@@ -49,6 +58,10 @@ async function checkUI(url, engine) {
   for (const [width, height] of [[390, 844], [844, 390]]) {
     await page.setViewportSize({ width, height });
     await fits('#cars label, #specs, #play, #race');
+    if (width > height) {
+      await fits('#cars label span');
+      assert.equal(await page.innerText('#cars label:last-child span'), 'Wangan Midwest Interceptor');
+    }
     await tap('#route label:last-child');
     await fits('#route label:last-child');
     await page.focus('#route input:checked');
@@ -56,6 +69,7 @@ async function checkUI(url, engine) {
     await tap('#play');
     await page.evaluate(() => qa.step(.1));
     assert.equal(await page.textContent('#district-name'), 'Lake Shore Drive');
+    assert.equal(await page.textContent('#unit'), 'km/h');
     await fits('#touch button, .corner button, #steer-pad, .drive');
     const pad = await page.locator('#steer-pad').boundingBox();
     const x = pad.x + pad.width / 2, y = pad.y + pad.height / 2;
@@ -65,12 +79,23 @@ async function checkUI(url, engine) {
     await page.evaluate(() => qa.step(.2));
     assert.ok(await page.evaluate(() => qa.sim.player.steer > 0 && qa.sim.player.throttle > 0));
     await page.mouse.up();
+    const roll = await page.evaluate(() => {
+      qa.sim.reset(25500, 2, 49);
+      qa.stage.rig.cut(qa.sim);
+      qa.step(.1);
+      // World vertical component of the camera's horizontal axis.
+      return qa.stage.camera.matrixWorld.elements[1];
+    });
+    assert.ok(Math.abs(roll) < .001, 'The lake horizon stays level through the Oak Street bend');
     await page.evaluate(() => {
       qa.sim.reset(15080, 4, 49);
       qa.stage.rig.cut(qa.sim);
       qa.step(.1);
     });
     await shown('#fork');
+    assert.match(await page.textContent('#fork-distance'), /^\d+ m$/);
+    assert.equal(await page.textContent('#gear'), String(await page.evaluate(() => qa.sim.player.gear)));
+    await fits('#fork .sign, #fork-distance');
     assert.equal(await page.isVisible('#district'), false, 'The fork gets the full sign area');
     await tap('#touch-camera');
     await tap('#touch-photo');

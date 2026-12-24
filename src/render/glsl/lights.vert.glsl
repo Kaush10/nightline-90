@@ -64,7 +64,10 @@ void main() {
   vGeom = vec3(camH, h, D);
   vWorld = at;
   vColor = iColor.rgb * gain * iPos.w / (iPos.w + .22);
-  gl_Position = projectionMatrix * viewMatrix * vec4(at, 1.);
+  gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * (at - uCam), 1.);
+  // Reject strips hidden by nearby cars and the dashboard before blending.
+  // Leave room for a chord spanning a bank or a crest above the lamp foot.
+  gl_Position.z += projectionMatrix[3][2];
 }
 #else
 /* A camera-facing glow. Never smaller than a couple of pixels, so distant lamps stay lit. */

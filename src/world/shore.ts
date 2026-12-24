@@ -23,13 +23,16 @@ export function layShore({ track, at, put, arc, guide, lamp, cover, signals, bui
     put('curve_right', right, farL(at(right)) - 1, { yaw: -.25 });
     put('curve_left', left, edgeR(at(left)) + 1, { yaw: .25 });
   }
-  const towers: readonly AssetName[] = ['tower_facet', 'slab_curtain', 'tower_deco', 'slab_stone', 'tower_corn', 'campus_twin'];
+  const towers: readonly AssetName[] = ['tower_facet', 'slab_curtain', 'tower_deco', 'slab_stone', 'midrise_deco', 'campus_twin'];
   for (let i = 0, s = 23000; s < 30500; i++, s += 85 + random() * 45) {
-    building(towers[i % towers.length]!, s, 25 + random() * 50, -1, random() * .4, .65 + random() * .65);
+    if (Math.abs(s - 25180) < 106 || Math.abs(s - 27710) < 125) continue;
+    const approach = (s > 24750 && s < 25180) || (s > 27280 && s < 27710);
+    const front = approach ? (i % 2 ? 'slab_stone' : 'midrise_deco') : towers[i % towers.length]!;
+    building(front, s, 25 + random() * 50, -1, random() * .4, .65 + random() * .65);
     building(towers[(i * 5 + 3) % towers.length]!, s + 38, 145 + random() * 75, -1, random(), 1.1 + random());
   }
-  building('tower_braced', 25180, 94, -1);
-  building('tower_monolith', 27710, 150, -1, .25);
+  building('tower_braced', 25180, 51, -1, -.25, 1);
+  building('tower_monolith', 27710, 83, -1, .48, 1);
   for (let s = 23000; s < 30400; s += 24) {
     put('revetment', s, edgeR(at(s)), { dEnd: edgeR(at(s + 24)) });
     glint({ s, d: edgeR(at(s)) + .45, h: 1.15, color: [.18, 2.6, 4.5], halo: .9, size: .18 });

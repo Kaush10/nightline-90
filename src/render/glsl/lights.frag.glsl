@@ -16,13 +16,13 @@ void main() {
   /* How far the water has to tilt to send this light to the eye, against a rippled film. */
   // Approximate the half-angle sine over the narrow specular lobe.
   float rise = h * eyeRun - camH * lampRun, run = eyeRun * lampRun + camH * h;
-  float tilt = .5 * rise * inversesqrt(run * run + .66 * rise * rise);
+  float rise2 = rise * rise;
   vec2 uv = vec2(vWorld.x + vWorld.z, vWorld.x - vWorld.z) * .055;
   vec2 n = textureLod(uNoise, uv, min(5., eyeRun * .026)).rg;
   float rough = .022 + .036 * n.g + .006 * uStorm;
-  float lobe = 1. / (1. + sq(tilt / rough));
-  lobe *= lobe;
-  float sheen = .105 / (1. + sq(tilt / (rough * 3.6)));
+  float slope2 = .25 * rise2 / ((run * run + .66 * rise2) * sq(rough));
+  float lobe = 1. / sq(1. + slope2);
+  float sheen = .105 / (1. + slope2 / 12.96);
   float wobble = (n.r - .5) * .55;
   float u = vUv.x + wobble;
   float body = exp(-u * u * 3.5);
@@ -43,7 +43,7 @@ void main() {
   /* Up close the lamp model itself glows and there is little mist in between. Far off, this is all there is. */
   float dist = vGeom.y;
   glow *= .16 + .84 * smoothstep(4., 60., dist);
-  float hot = smoothstep(core * .9 + .010, core * .2, r) * .72 * smoothstep(60., 180., dist);
+  float hot = (1. - smoothstep(core * .2, core * .9 + .010, r)) * .72 * smoothstep(60., 180., dist);
   /* Rain below a lamp catches the light as a soft falling cone. */
   float edge = 1. - smoothstep(.5, 1., r);
   if (vAlong == 0.) {

@@ -6,6 +6,7 @@ import { CARS, carOf, topSpeed } from '../sim/cars';
 import { MPH } from '../sim/player';
 import { DISTRICTS } from '../world/corridor';
 import { profile } from './showroom';
+import { dial } from './hud';
 import { type BestRun, type Saved, store } from './settings';
 
 const KM_PER_MILE = 1.609344;
@@ -34,7 +35,7 @@ export interface Outcome {
 const element = <T extends HTMLElement>(selector: string): T => document.querySelector<T>(selector)!;
 const words = (name: string) => name[0]!.toUpperCase() + name.slice(1);
 
-function choice(group: string, name: string, value: string, text: string) {
+function choice(group: string, name: string, value: string, text: string | Node) {
   const label = document.createElement('label'), input = document.createElement('input');
   Object.assign(input, { type: 'radio', name, value });
   label.append(input, text);
@@ -87,7 +88,11 @@ export class Menu {
       });
     });
     for (const { id, name } of CARS) {
-      const { label, input } = choice('#cars', 'car', id, name);
+      const model = document.createElement('span');
+      model.textContent = name;
+      const { label, input } = choice('#cars', 'car', id, model);
+      label.dataset.badge = LOOKS[id].badge;
+      input.ariaLabel = name;
       label.prepend(profile(id));
       input.checked = id === saved.car;
       input.addEventListener('change', () => {
@@ -112,6 +117,7 @@ export class Menu {
       this.showBest();
       this.showCar();
     }
+    if (screen === 'pause') element('#pause-car').textContent = carOf(this.saved.car).name;
     if (screen === null) (document.activeElement as HTMLElement | null)?.blur();
     else if (screen !== 'title') this.screens.get(screen)!.querySelector<HTMLElement>('.go')?.focus({ preventScroll: true });
   }
@@ -173,7 +179,10 @@ export class Menu {
 
   /** What the chosen car can do, against the best of the three. */
   private showCar(): void {
-    const { tune } = carOf(this.saved.car), rows = document.querySelectorAll('#specs div');
+    const { tune, name, line } = carOf(this.saved.car), rows = document.querySelectorAll('#specs div');
+    element('#model-name').textContent = name;
+    element('#handling').textContent = line;
+    dial(LOOKS[this.saved.car].tach.red);
     const best = (of: (t: typeof tune) => number) => of(tune) / Math.max(...CARS.map((c) => of(c.tune)));
     const g = (a: number) => `${(a / 9.81).toFixed(1)} g`;
     [

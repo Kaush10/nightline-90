@@ -11,6 +11,7 @@
 <body>
 <canvas id="view" aria-label="Nightline 90 driving view"></canvas>
 <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="fork-arrow" viewBox="0 0 32 32"><path fill="currentColor" stroke="none" d="M3 3h21l-7.6 7.6 9.7 9.7V30h-6v-7.2L12 14.7l-9 9Z"/></symbol>
   <symbol id="rain" viewBox="0 0 24 24"><path d="M5 15a4.5 4.5 0 0 1 1-9 6 6 0 0 1 11 1 4 4 0 0 1 2 8M10 13l-3 6m8-6-4 8m7-4-2 4"/></symbol>
   <symbol id="keys" viewBox="0 0 24 24"><rect x="1.5" y="5" width="21" height="14" rx="2"/><path d="M5 9h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1M19 9h.1M5 12h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1M19 12h.1M8 15h8"/></symbol>
   <symbol id="adjust" viewBox="0 0 24 24"><path d="M3 5h3m4 0h11M3 12h11m4 0h3M3 19h5m4 0h9"/><circle cx="8" cy="5" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="19" r="2"/></symbol>
@@ -52,14 +53,18 @@
     </header>
     <div class="dock">
       <div id="cars" role="radiogroup" aria-label="Car"></div>
-      <div id="specs" aria-live="polite">
-        <div>Top speed <output></output><i></i></div>
-        <div>Launch <output></output><i></i></div>
-        <div>Grip <output></output><i></i></div>
+      <div class="model" aria-live="polite">
+        <h2 id="model-name"></h2>
+        <p id="handling"></p>
+        <div id="specs">
+          <div>Top speed <output></output><i></i></div>
+          <div>Launch <output></output><i></i></div>
+          <div>Grip <output></output><i></i></div>
+        </div>
       </div>
       <div class="ignition">
         <button class="go" id="play">Drive <svg><use href="#forward"/></svg></button>
-        <button id="race"><svg><use href="#ghost"/></svg>Race Best</button>
+        <button id="race"><svg><use href="#ghost"/></svg>Race best</button>
       </div>
       <div class="corridor">
         <span class="east">I-90 East <svg><use href="#forward"/></svg></span>
@@ -118,6 +123,7 @@
 
   <section id="pause" class="screen rail" aria-label="Paused">
     <h2>Paused</h2>
+    <p id="pause-car"></p>
     <button id="resume" class="go"><svg><use href="#forward"/></svg>Resume <kbd>Esc</kbd></button>
     <button data-restart><svg><use href="#again"/></svg>Restart <kbd>R</kbd></button>
     <button data-open="controls"><svg><use href="#keys"/></svg>Controls</button>
@@ -127,7 +133,7 @@
 
   <section id="results" class="screen rail" aria-label="Run results">
     <h2 id="result-head"></h2>
-    <p id="result-score"><output></output><span></span></p>
+    <p id="result-score"><small>Score</small><output></output><span></span></p>
     <div class="stats">
       <div>Driving time<b id="result-time"></b></div>
       <div>Distance<b id="result-distance"></b></div>
@@ -138,7 +144,7 @@
     </div>
     <button class="go" data-restart>Drive again <svg><use href="#forward"/></svg></button>
     <div class="row">
-      <button id="result-race"><svg><use href="#ghost"/></svg>Race Best</button>
+      <button id="result-race"><svg><use href="#ghost"/></svg>Race best</button>
       <button data-title><svg><use href="#arrow"/></svg>Title</button>
     </div>
   </section>
@@ -158,8 +164,8 @@
     <img src="%BASE_URL%icon.svg" alt=""><b id="district-name"></b><span id="district-detail"></span>
   </div>
   <div id="fork">
-    <div class="sign"><b>The Loop</b><span>I-90/94 · Left</span></div>
-    <div class="sign"><b>Skyline Flyover</b><span>I-290 · Right</span></div>
+    <div class="sign"><svg><use href="#fork-arrow"/></svg><b>The Loop</b><span>I-90/94 · Left</span></div>
+    <div class="sign"><svg><use href="#fork-arrow"/></svg><b>Skyline Flyover</b><span>I-290 · Right</span></div>
     <output id="fork-distance"></output>
   </div>
   <div class="awards">
@@ -171,7 +177,7 @@
   </div>
   <div class="drive">
     <div class="tach">
-      <div class="ticks"></div><i id="needle"></i>
+      <svg class="ticks" viewBox="-120 -120 240 240"></svg><i id="needle"></i>
       <div class="gear"><small>Gear</small><b id="gear">1</b></div>
       <output id="speed">0</output><span id="unit">mph</span>
     </div>
@@ -196,7 +202,7 @@
 <p id="toast" role="status"></p>
 
 <div id="photo" role="group" aria-label="Photo mode">
-  <span>Drag to orbit<span> · Scroll to zoom</span></span>
+  <span><svg><use href="#camera"/></svg>Drag to orbit<span> · Scroll to zoom</span></span>
   <button id="photo-grid" aria-label="Rule of thirds" aria-pressed="false"><svg><use href="#grid"/></svg></button>
   <button id="photo-hide">Hide <kbd>H</kbd></button>
   <button id="photo-save" class="go">Save PNG <kbd>Enter</kbd></button>

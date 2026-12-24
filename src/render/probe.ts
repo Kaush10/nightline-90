@@ -1,6 +1,6 @@
 import {
   BufferGeometry, type Camera, CubeCamera, HalfFloatType, InterleavedBuffer, InterleavedBufferAttribute, type IUniform,
-  LinearMipmapLinearFilter, Scene, Vector3, WebGLCubeRenderTarget, type WebGLRenderer,
+  LinearMipmapLinearFilter, MathUtils, type Mesh, Scene, Vector3, WebGLCubeRenderTarget, type WebGLRenderer,
 } from 'three';
 import registry from '../../assets/materials.json';
 import type { Track } from '../world/track';
@@ -37,18 +37,24 @@ export class ProbeGeometry {
     const faces = reflectingFaces(model);
     if (!faces.length) return;
     const p = model.lod0.getAttribute('position'), mat = model.lod0.getAttribute('aMat'), uv = model.lod0.getAttribute('uv');
-    const a = new Vector3(), b = new Vector3(), right = new Vector3(), end = new Vector3(), up = new Vector3(), point = new Vector3();
+    const a = new Vector3(), b = new Vector3(), forward = new Vector3(), right = new Vector3(), end = new Vector3(), up = new Vector3(), point = new Vector3();
     for (const { s, values } of records) {
       const vertices = new Float32Array(faces.length * STRIDE);
       a.fromArray(values);
       b.fromArray(values, 4);
       end.fromArray(values, 12);
-      up.crossVectors(right.fromArray(values, 8), point.subVectors(b, a)).normalize();
+      forward.subVectors(b, a);
       let i = 0;
       for (const j of faces) {
         const t = -p.getZ(j) / model.length;
         right.fromArray(values, 8).lerp(end, Math.min(1, Math.max(t, 0)));
-        point.copy(a).lerp(b, t).addScaledVector(right, p.getX(j)).addScaledVector(up, p.getY(j) * values[3]!);
+        up.crossVectors(right, forward).normalize();
+        let y = p.getY(j);
+        if (model.name === 'sky_truss') {
+          const span = (Math.floor(values[7]!) + t) / 14 - 1;
+          y += MathUtils.smoothstep(y, 13.1, 14.3) * 7 * (1 - span * span);
+        }
+        point.copy(a).lerp(b, t).addScaledVector(right, p.getX(j)).addScaledVector(up, y * values[3]!);
         point.toArray(vertices, i);
         vertices[i + 3] = uv.getX(j);
         vertices[i + 4] = uv.getY(j);
@@ -60,15 +66,27 @@ export class ProbeGeometry {
     }
   }
 
-  build(track: Track, uniforms: Record<string, IUniform>): DistrictProbe {
+  build(track: Track, uniforms: Record<string, IUniform>, lights: readonly { s: number; values: Float32Array; bulb?: number }[]): DistrictProbe {
     const list = this.slices.sort((a, b) => a.s - b.s);
     const seam = list.filter(({ s }) => s < RADIUS * 2).map(({ s, vertices }) => ({ s: s + track.length, vertices }));
     list.push(...seam);
-    const buffer = new InterleavedBuffer(new Float32Array(list.reduce((n, item) => n + item.vertices.length, 0)), STRIDE);
+    const lamps = lights.filter(({ s, bulb }) => s >= 23000 && s <= 30500 && bulb !== undefined);
+    const buffer = new InterleavedBuffer(new Float32Array(list.reduce((n, item) => n + item.vertices.length, lamps.length * 4 * STRIDE)), STRIDE);
     const geometry = new BufferGeometry();
     const starts = new Uint32Array(Math.ceil(track.length + 2 * RADIUS) + 1);
+    const waterfront: number[] = [];
     let cursor = 0, metre = 0;
     for (const { s, vertices } of list) {
+      // Index just the shoreline facades into the same vertex store.
+      // These blocks remain visible in the water beyond the local light field.
+      if (s >= 23000 && s <= 30500) {
+        for (let i = 0; i < vertices.length; i += 3 * STRIDE) {
+          const fx = registry[vertices[i + 5]!]!.fx;
+          if (!fx?.startsWith('facade_')) continue;
+          const j = (cursor + i) / STRIDE;
+          waterfront.push(j, j + 1, j + 2);
+        }
+      }
       buffer.array.set(vertices, cursor);
       while (metre <= s) starts[metre++] = cursor / STRIDE;
       cursor += vertices.length;
@@ -77,7 +95,22 @@ export class ProbeGeometry {
     geometry.setAttribute('uv', new InterleavedBufferAttribute(buffer, 2, 3));
     geometry.setAttribute('aSurface', new InterleavedBufferAttribute(buffer, 2, 5));
     starts.fill(cursor / STRIDE, metre);
-    return new DistrictProbe(track, geometry, starts, uniforms);
+    // Keep subpixel luminaires visible across the bay. Only the shore index
+    // reaches these quads, after the last local draw range.
+    for (const { values, bulb } of lamps) {
+      const j = cursor / STRIDE;
+      waterfront.push(j, j + 1, j + 2, j, j + 2, j + 3);
+      for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+        buffer.array.set([values[0]!, values[1]!, values[2]!, x, y, bulb!, 0], cursor);
+        cursor += STRIDE;
+      }
+    }
+    const shore = new BufferGeometry();
+    shore.setAttribute('position', geometry.getAttribute('position'));
+    shore.setAttribute('uv', geometry.getAttribute('uv'));
+    shore.setAttribute('aMat', new InterleavedBufferAttribute(buffer, 1, 5));
+    shore.setIndex(waterfront);
+    return new DistrictProbe(track, geometry, starts, uniforms, shore);
   }
 }
 
@@ -89,11 +122,18 @@ export class DistrictProbe {
     type: HalfFloatType, generateMipmaps: true, minFilter: LinearMipmapLinearFilter,
   });
   private next = this.current.clone();
-  private readonly camera = new CubeCamera(.15, 320, this.current);
+  private readonly camera = new CubeCamera(.15, 1350, this.current);
+  private readonly shore: Mesh;
   private face = 0;
-  private ready = false;
+  private lastS: number | undefined;
+  private travel = 0;
 
-  constructor(private readonly track: Track, private readonly geometry: BufferGeometry, private readonly starts: Uint32Array, uniforms: Record<string, IUniform>) {
+  constructor(private readonly track: Track, private readonly geometry: BufferGeometry, private readonly starts: Uint32Array, uniforms: Record<string, IUniform>, shore: BufferGeometry) {
+    this.shore = plainMesh(shore, shader({
+      vert: 'skyline', defines: { ...materialDefines, SHORE: 1 }, doubleSided: true,
+      uniforms: { ...materialUniforms, uCam: { value: this.camera.position } },
+    }), -1);
+    this.scene.add(this.shore);
     this.scene.add(plainMesh(geometry, shader({
       vert: 'probe', defines: materialDefines, uniforms: { ...materialUniforms, ...uniforms, uProbe: { value: this.camera.position } }, doubleSided: true,
     }), 0));
@@ -103,22 +143,28 @@ export class DistrictProbe {
    * per frame from one fixed origin, swapping only when all mips are ready. */
   capture(renderer: WebGLRenderer, s: number, origin: Vector3, forward: Vector3, speed: number): void {
     const gap = shared.uProbe.value.distanceToSquared(origin);
-    const cut = !this.ready || gap > 24 ** 2;
+    const cut = this.lastS === undefined || gap > 24 ** 2;
+    // Include the far bank in the initial shader warm-up.
+    this.shore.visible = this.lastS === undefined || (s > 22200 && s < 31500);
+    // Five more frames to complete this cube, then another 2.5 to its
+    // midpoint of use. Measure actual travel so the lead follows frame rate.
+    this.travel = cut ? speed / 120 : .8 * this.travel + .2 * this.track.delta(this.lastS!, s);
+    this.lastS = s;
     if (cut || this.face === 0) {
       if (!cut && gap < .25) return;
-      const start = Math.floor(this.track.wrap(s - RADIUS)), first = this.starts[start]!;
+      const lead = cut ? 0 : Math.min(16, this.travel * 7.5);
+      const start = Math.floor(this.track.wrap(s + lead - RADIUS)), first = this.starts[start]!;
       this.geometry.setDrawRange(first, this.starts[start + 2 * RADIUS]! - first);
       this.camera.position.copy(origin);
       if (cut) {
         this.camera.renderTarget = this.current;
         this.camera.update(renderer, this.scene);
-        this.ready = true;
         this.face = 0;
         shared.uProbe.value.copy(origin);
         shared.uDistrict.value = this.current.texture;
         return;
       }
-      this.camera.position.addScaledVector(forward, speed * .05);
+      this.camera.position.addScaledVector(forward, lead);
       this.camera.updateMatrixWorld();
     }
     this.next.texture.mipmapsAutoUpdate = this.face === 5;

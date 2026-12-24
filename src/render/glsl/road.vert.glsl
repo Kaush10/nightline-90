@@ -2,13 +2,14 @@
 
 in vec4 aRoad;
 in vec4 aShape;
-in vec3 aLight;
+in vec4 aLight;
 /* direction to the right along the level (x, z), and tunnel coverage and visible sky fraction */
 in vec4 aSide;
 
 out vec3 vWorld;
 out vec3 vNormal;
 out vec3 vLight;
+out float vDrainage;
 /* s, metres from the carriageway's left lane edge, lane count, shoulder width on the right */
 out vec4 vRoad;
 /* verge (0.6 where it is paved), ballast, oncoming, concrete surface */
@@ -18,7 +19,8 @@ out vec4 vSide;
 void main() {
   vWorld = position;
   vNormal = normal;
-  vLight = aLight;
+  vLight = aLight.rgb;
+  vDrainage = aLight.w;
   vRoad = aRoad;
   vShape = aShape;
   vSide = aSide;

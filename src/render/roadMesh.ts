@@ -48,7 +48,7 @@ class Sheet {
     this.normal = new Int8Array(n * 4);
     this.road = new Float32Array(n * 4);
     this.shape = new Uint8Array(n * 4);
-    this.light = new Float32Array(n * 3);
+    this.light = new Float32Array(n * 4);
     this.side = new Int16Array(n * 4);
   }
 
@@ -69,7 +69,10 @@ class Sheet {
     this.normal.set(out === 0 ? [f.ux * 127, f.uy * 127, f.uz * 127] : [0, 127, 0], i * 4);
     this.road.set([this.along, x, lanes, shoulder], i * 4);
     this.shape.set([kind[0] * 255, kind[1] * 255, kind[2] * 255, this.slab * 255], i * 4);
-    this.light.set([lit * tint[0], lit * tint[1], lit * tint[2]], i * 3);
+    // Water runs down a grade and collects on the low side of banked turns.
+    const fall = (kind === ONCOMING ? -f.ry : f.ry) * (x - lanes * LANE * .5);
+    const drainage = Math.min(1, Math.abs(f.fy) * 45) + Math.max(-1, Math.min(1, fall * 1.7));
+    this.light.set([lit * tint[0], lit * tint[1], lit * tint[2], drainage], i * 4);
     this.side.set([hx * 32767, hz * 32767, this.roof * 32767, this.lamps.open(this.s, d) * 32767], i * 4);
   }
 
@@ -87,7 +90,7 @@ class Sheet {
     geometry.setAttribute('normal', new BufferAttribute(this.normal, 4, true));
     geometry.setAttribute('aRoad', new BufferAttribute(this.road, 4));
     geometry.setAttribute('aShape', new BufferAttribute(this.shape, 4, true));
-    geometry.setAttribute('aLight', new BufferAttribute(this.light, 3));
+    geometry.setAttribute('aLight', new BufferAttribute(this.light, 4));
     geometry.setAttribute('aSide', new BufferAttribute(this.side, 4, true));
     geometry.setIndex(new BufferAttribute(index, 1));
     return geometry;

@@ -1,5 +1,7 @@
 #include common
 #include swell
+uniform highp samplerCube uDistrict;
+uniform vec3 uProbe;
 in vec3 vWater;
 layout(location = 0) out vec4 outColor;
 void main() {
@@ -10,12 +12,23 @@ void main() {
   vec2 drift = uTime * vec2(.017, .024);
   vec4 wind = texture(uNoise, vWater.xz * vec2(.043,.079) - drift);
   vec4 chop = texture(uNoise, vWater.zx * .186 - drift.yx * 3.);
-  vec2 slope = wave.yz + .52 * (wind.gb - .5) + .32 * (chop.rg - .5);
+  // Short wind rows cross the long swell. Let their normal variation
+  // fall away with the projected footprint towards the horizon.
+  vec2 across = vec2(dot(vWater.xz, vec2(.8, -.6)), dot(vWater.xz, vec2(.6, .8)));
+  vec2 capillary = texture(uNoise, across * vec2(.035, .37) - drift * 2.6).ga - .5;
+  vec2 slope = wave.yz + (.40 * (wind.gb - .5) + .29 * (chop.rg - .5)
+             + capillary * vec2(.09, .19)) * (.56 + .55 * uStorm) * (1. - smoothstep(48., 510., dist));
   vec3 n = normalize(vec3(-slope.x, 1., -slope.y));
   vec3 R = reflect(-V, n);
   float fresnel = .035 + .965 * pow(1. - clamp(dot(V, n), 0., 1.), 5.);
   vec3 body = vec3(.006, .024, .032) * (.72 + .37 * wave.x);
-  vec3 water = mix(body, skyColor(R) * .81, fresnel);
+  // Project a broken vertical reflection onto the same skyline captured
+  // by the car. Across a wave the glint spreads much further than sideways.
+  vec3 mirror = reflect(-V, vec3(0., 1., 0.));
+  vec3 rayToBank = mix(mirror, R, vec3(.29, .67, .29));
+  vec4 bank = textureLod(uDistrict, rayToBank + (vWater - uProbe) / 610., .65 + .9 * wind.g);
+  vec3 reflected = bank.rgb + skyColor(R) * smoothstep(.70, 1., bank.a);
+  vec3 water = mix(body, reflected * .81, fresnel);
   float lace = wind.g * .48 + chop.a * .33 + chop.g * .19;
   float crest = smoothstep(.92, 1.26, wave.x + lace * .81);
   water += vec3(.26, .34, .39) * crest * smoothstep(.36, .74, lace);
