@@ -4,6 +4,9 @@ export interface Tune {
   readonly power: number;
   readonly traction: number;
   readonly drag: number;
+  /** Dry brake limit in m/s² and fractional loss of rubber contact on a wet road. */
+  readonly brakes: number;
+  readonly wetLoss: number;
   /** Cornering force before the tyres let go, m/s2. */
   readonly grip: number;
   /** How sharply slip builds side force. Low lets the tail drift, high keeps it planted. */
@@ -24,15 +27,15 @@ export interface Car {
 export const CARS = [
   {
     id: 'gt90', name: 'GT-90 Fastback', line: 'Balanced. Does everything well.',
-    tune: { power: 520, traction: 9.5, drag: 6.7e-4, grip: 16.2, bite: 7.2, turnIn: 19, overdrive: 3.4 },
+    tune: { power: 520, traction: 9.5, drag: 6.7e-4, brakes: 12.5, wetLoss: .21, grip: 16.2, bite: 7.2, turnIn: 19, overdrive: 3.4 },
   },
   {
     id: 'kspec', name: 'K-Spec Aero Saloon', line: 'All downforce. Sticks and turns, tops out sooner.',
-    tune: { power: 500, traction: 11.2, drag: 7.8e-4, grip: 18.6, bite: 9.6, turnIn: 23, overdrive: 3.2 },
+    tune: { power: 500, traction: 11.2, drag: 7.8e-4, brakes: 13.35, wetLoss: .17, grip: 18.6, bite: 9.6, turnIn: 23, overdrive: 3.2 },
   },
   {
     id: 'interceptor', name: 'Wangan Midwest Interceptor', line: 'Built for the top end. Slides if you rush it.',
-    tune: { power: 590, traction: 8.6, drag: 5.9e-4, grip: 14.8, bite: 5.6, turnIn: 16.5, overdrive: 4 },
+    tune: { power: 590, traction: 8.6, drag: 5.9e-4, brakes: 11.9, wetLoss: .25, grip: 14.8, bite: 5.6, turnIn: 16.5, overdrive: 4 },
   },
 ] as const satisfies readonly Car[];
 /** Tyres and bearings, m/s2. The same on every car. */

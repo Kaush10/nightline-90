@@ -5,6 +5,12 @@ uniform vec4 uMatEmit[MATERIALS];
 uniform int uMatFx[MATERIALS];
 
 in float aMat;
+#ifdef CABIN
+in float aCabin;
+flat out float vCabin;
+uniform vec4 uWater;
+uniform vec3 uHeadRight;
+#endif
 
 out vec3 vWorld;
 out vec3 vNormal;
@@ -84,11 +90,25 @@ void main() {
   vLight = iUp.w;
   vState = vec4(iPos.w, iFwd.w < -.5 ? 1. : 0., iFwd.w > .5 ? 1. : 0., 1.);
   vTint = iTint;
+  if (id == TRAILER) vTint.w += 1.;
   vLamp = iLamp;
 #else
   vBasis = mat3(uModel[0].xyz, uModel[1].xyz, -uModel[2].xyz);
   vec3 rel = (uModel * vec4(position, 1.)).xyz;
   vNormal = mat3(uModel) * normal;
+#ifdef CABIN
+  vCabin = aCabin;
+  if (aCabin < 0.) {
+    // The motor turns around the glass normal. Keep the authored pivot
+    // and rebuild its tangent axes from the parked direction and wet sweep.
+    vec3 axis = uModel[1].xyz;
+    vec3 tangent = cross(uHeadRight, axis);
+    float angle = aCabin * uWater.x, c = cos(angle), s = sin(angle);
+    mat3 arm = mat3(c * uHeadRight - s * tangent, axis, s * uHeadRight + c * tangent);
+    rel = uModel[3].xyz + arm * position;
+    vNormal = arm * normal;
+  }
+#endif
   vLight = uLamp.w;
   vState = uState;
   vTint = uTint;

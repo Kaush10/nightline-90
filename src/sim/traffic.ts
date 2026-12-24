@@ -367,10 +367,12 @@ export class Traffic {
   /** Space left to the lane neighbour after moving vehicle i by `shift`. Negative when it does not fit. */
   private roomFor(i: number, shift: number): number {
     let room = 400;
+    // A push cannot open a gap if the driver would immediately brake behind the next car.
+    const headway = shift > 0 ? 4 + .6 * this.v[i]! : 6;
     for (let j = 0; j < this.count; j++) {
       if (j === i || !this.occupies(j, this.lane[i]!)) continue;
       const gap = (this.rel[j]! - this.rel[i]!) * Math.sign(shift);
-      if (gap > 0) room = Math.min(room, gap - Math.abs(shift) - (this.length[i]! + this.length[j]!) / 2 - 6);
+      if (gap > 0) room = Math.min(room, gap - Math.abs(shift) - (this.length[i]! + this.length[j]!) / 2 - headway);
     }
     return room;
   }
@@ -443,6 +445,9 @@ export class Traffic {
     this.s[i] = s;
     const speed = this.settle(i, lane);
     if (at < 0 && speed < player.v + 1) return;
+    // Leave room to match the next car's pace on a rolling start in rain.
+    if (at > 0 && Math.abs(laneCentre(lane) - player.d) < LANE / 2 &&
+        at < 15 + Math.max(0, player.v - speed) ** 2 / (2 * 9)) return;
     this.count++;
     this.prevS[i] = s;
     this.d[i] = this.prevD[i] = laneCentre(lane);

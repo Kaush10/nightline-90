@@ -115,3 +115,55 @@ function hauler(): Model {
 }
 
 export const fleetKit = (): ReadonlyMap<string, Model> => new Map([coach(), box(), hauler()].map((model) => [model.name, model]));
+
+/** Distances to front and rearmost axles, then half-track at the tread centre. */
+export const CONTACTS = {
+  sedan: [1.50, 1.35, .79], ev: [1.46, 1.44, .81], coupe: [1.30, 1.32, .80],
+  suv: [1.42, 1.42, .84], pickup: [1.95, 1.72, .87], van: [2.72, 1.75, 1.03],
+  semi: [9.62, 8.80, 1.115], coach: [3.75, 4.40, 1.085], box: [2.95, 2.35, .95], hauler: [6.6, 6.4, 1.09],
+} as const;
+
+/** Close-range fittings sit in the same batch as the sleeper and trailer. */
+export function trailerTrim(): Model {
+  const f = new Forge();
+  for (const k of [-1, 1]) {
+    const x = k * 1.318;
+    // Rub rails, post shoes, recessed load locks, reflectors and service steps.
+    for (const h of [1.32, 3.938]) {
+      f.use('steel').beam([x, h, -5.35], [x, h, 10.68], .035, .047);
+      f.use('steel_dark').beam([x, h - .034, -5.35], [x, h - .034, 10.68], .032, .021);
+    }
+    for (let j = 1; j < 36; j++) {
+      const z = 10.68 - 16.04 * j / 36;
+      f.use('steel_dark').beam([x, 1.34, z], [x, 1.41, z], .014, .048);
+      if (j % 6 === 0) f.use('lamp_marker').beam([x, 1.19, z - .058], [x, 1.19, z + .058], .029, .037);
+    }
+    for (const z of [-5.32, 10.64]) f.use('steel').beam([x, 1.175, z], [x, 4.014, z], .048, .09);
+    for (const z of [-8.65, -7.19]) {
+      const band = (s: number) => Array.from({ length: 20 }, (_, i) => [k * .9 + s * Math.cos(i * Math.PI / 10), .66 + s * Math.sin(i * Math.PI / 10)] as const);
+      f.use('steel_dark').skin(band(.312), z - .044, band(.312), z + .044);
+    }
+    f.use('steel_dark').beam([k * 1.22, .88, -8.48], [k * 1.22, 1.96, -8.48], .039);
+    for (const y of [.5, .8]) for (let j = 0; j < 8; j++) {
+      const z = -8.51 + j * .085;
+      f.use('steel').beam([k * 1.19, y + .043, z], [k * 1.254, y + .043, z], .033, .008);
+    }
+    for (const z of [-9.62, -5.16, -3.84, 7.55, 8.8]) {
+      const x = k * (z < -9 ? 1.206 : 1.257);
+      f.use('steel_dark').drum(x - .022, x + .022, .51, z, .15);
+      f.use('chrome').drum(x - .05, x + .05, .51, z, .096);
+      for (let j = 0; j < 10; j++) {
+        const a = j * Math.PI / 5;
+        f.use('trim').drum(x - .012, x + .012, .51 + .215 * Math.cos(a), z + .215 * Math.sin(a), .035, 6);
+      }
+    }
+    f.use('trim').box(k * .93 - .318, .135, 9.55, k * .93 + .318, 1.07, 9.579);
+    f.use('steel').beam([k * .63, .908, 9.58], [k * 1.23, .908, 9.58], .042);
+    for (const y of [1.51, 2.11, 2.71, 3.31, 3.76]) {
+      f.use('steel_dark').beam([k * 1.173, y, 10.743], [k * 1.173, y + .115, 10.743], .044);
+      f.use('steel').beam([k * .998, y + .03, 10.74], [k * 1.17, y + .03, 10.74], .047);
+    }
+  }
+  f.use('trim').box(-.017, 1.314, 10.697, .017, 3.9, 10.731);
+  return f.model('trailer fittings');
+}

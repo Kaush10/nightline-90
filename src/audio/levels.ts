@@ -1,3 +1,10 @@
+import type { CarId } from '../sim/cars';
+import type { Windshield } from '../sim/storm';
+
+/** The currently presented vehicle. A live link keeps the blade motor and
+ * its audio on the same fixed clock even across camera cuts. */
+export const vehicleSound: { car: CarId; glass?: Windshield } = { car: 'gt90' };
+
 /** What the mixer needs to know about the game each frame. */
 export interface MixInput {
   /** Player speed, m/s. */
@@ -26,7 +33,7 @@ export interface MixInput {
 export interface MixLevels {
   engine_low: number; engine_mid: number; engine_high: number;
   rateLow: number; rateMid: number; rateHigh: number;
-  rain_outside: number; rain_cabin: number; tyre_hiss: number; scrape: number;
+  rain_outside: number; rain_cabin: number; windshield: number; tyre_hiss: number; scrape: number;
   /** Low-pass cutoff for sound arriving from outside the car, Hz. */
   outsideCutoff: number;
   /** How much of the outside world rings back off the tunnel walls. */
@@ -35,33 +42,42 @@ export interface MixLevels {
 }
 
 export const makeLevels = (): MixLevels => ({
-  engine_low: 0, engine_mid: 0, engine_high: 0, rateLow: 1, rateMid: 1, rateHigh: 1, rain_outside: 0, rain_cabin: 0, tyre_hiss: 0, scrape: 0, outsideCutoff: 20000, echo: 0, rush: 0,
+  engine_low: 0, engine_mid: 0, engine_high: 0, rateLow: 1, rateMid: 1, rateHigh: 1, rain_outside: 0, rain_cabin: 0, windshield: 0, tyre_hiss: 0, scrape: 0, outsideCutoff: 20000, echo: 0, rush: 0,
 });
 
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
 /** Engine speeds each recorded layer was made at. */
 const LAYER = { low: 0.26, mid: 0.58, high: 0.95 } as const;
 
+/** Intake resonance, pitch ratio and revs where the intake overtakes the exhaust. */
+export const ENGINES = {
+  gt90: { pitch: 1, crossover: .58, hz: 490 },
+  kspec: { pitch: 1.135, crossover: .49, hz: 940 },
+  interceptor: { pitch: .84, crossover: .68, hz: 215 },
+} as const;
+
 /** Turn game state into mix levels. Engine layers cross-fade at equal power, so loudness stays level through the revs. */
-export function mixLevels(input: MixInput, out: MixLevels): MixLevels {
+export function mixLevels(input: MixInput, out: MixLevels, car: CarId = 'gt90', spray = 0): MixLevels {
   const { rpm, cabin, presence } = input;
   const pace = clamp(input.speed / 95);
   const load = 0.42 + 0.58 * clamp(input.throttle) + (input.boosting ? 0.12 : 0);
   const engine = clamp(load) * (0.35 + 0.65 * presence) * (1 - 0.35 * cabin);
 
-  const toMid = clamp((rpm - LAYER.low) / (LAYER.mid - LAYER.low)), toHigh = clamp((rpm - LAYER.mid) / (LAYER.high - LAYER.mid));
+  const { pitch, crossover } = ENGINES[car];
+  const toMid = clamp((rpm - LAYER.low) / (crossover - LAYER.low)), toHigh = clamp((rpm - crossover) / (LAYER.high - crossover));
   out.engine_low = engine * Math.cos((toMid * Math.PI) / 2);
   out.engine_mid = engine * Math.sin((toMid * Math.PI) / 2) * Math.cos((toHigh * Math.PI) / 2);
   out.engine_high = engine * Math.sin((toHigh * Math.PI) / 2);
-  out.rateLow = Math.max(0.5, Math.min(2, rpm / LAYER.low));
-  out.rateMid = Math.max(0.5, Math.min(2, rpm / LAYER.mid));
-  out.rateHigh = Math.max(0.5, Math.min(2, rpm / LAYER.high));
+  out.rateLow = Math.max(0.5, Math.min(2, rpm * pitch / LAYER.low));
+  out.rateMid = Math.max(0.5, Math.min(2, rpm * pitch / LAYER.mid));
+  out.rateHigh = Math.max(0.5, Math.min(2, rpm * pitch / LAYER.high));
 
   // A bridge leaves the rain falling either side. In the tunnel there is none to hear.
   const tunnel = clamp(input.tunnel), shelter = (0.35 + 0.65 * clamp(input.open)) * (1 - tunnel);
-  const swell = shelter * (.44 + .56 * input.rain ** 2);
+  const swell = shelter * Math.min(1, input.rain / .2) * (.44 + .56 * input.rain ** 2);
   out.rain_outside = (1 - cabin) * swell * (.66 + .34 * pace);
-  out.rain_cabin = cabin * swell * (.70 + .30 * pace);
+  out.rain_cabin = cabin * swell * (.70 + .28 * pace);
+  out.windshield = cabin * (1 - tunnel) * clamp((.12 + .48 * pace) * input.rain * input.open + spray * .73);
   out.rush = input.crossing * pace * (1 - tunnel);
   // The wake of a lead car cuts the wind until the driver pulls out.
   const wind = 1 - .32 * input.draft;
@@ -81,8 +97,13 @@ export function passSound(clearance: number, closing: number, side: -1 | 1, heav
   const near = 1 - clamp(clearance / 5);
   return {
     stem: heavy ? 'pass_semi' : clearance < 0.95 ? 'pass_car_b' : 'pass_car_a',
-    gain: clamp((0.15 + 0.85 * near * near) * (0.35 + speed / 45)),
+    gain: clamp((0.15 + 0.85 * near * near) * ((heavy ? .55 : .35) + speed / 45)),
     pan: side * (0.35 + 0.55 * near),
-    rate: Math.max(0.75, Math.min(1.5, 0.72 + speed / 55 + seed * 0.12)),
+    rate: heavy ? .78 + .28 * clamp(speed / 48) : Math.max(.75, Math.min(1.5, .72 + speed / 55 + seed * .12)),
   };
+}
+
+/** Radial motion reverses at closest approach. */
+export function doppler(closing: number): number {
+  return 343 / (343 - closing);
 }

@@ -20,7 +20,6 @@ const G = 9.81;
 const WHEELBASE = 2.78;
 /** Charge overdrive needs before it fires. Once burning, it runs to empty. */
 export const BOOST_READY = 0.08;
-const BRAKING = 12.5;
 const HALF_WIDTH = PLAYER_WIDTH / 2;
 /** Wall contact faster than this sideways ends the run. */
 const WALL_WRECK = 9.5;
@@ -109,12 +108,17 @@ export class Player {
 
     const right = cross.lanes * LANE;
     const onShoulder = this.d < 0.4 || this.d > right - 0.4;
-    // Standing water at speed and on the shoulders lets the tyres float.
+    // The tread clears a thin film. At speed the deeper pools between
+    // wheel tracks lift one side first. Sample by road position for replays.
     const fast = ramp(v, 50, 96);
-    const flood = fast * (.65 + 2.55 * rain);
-    // The bank carries part of the cornering load. Hard braking spends some of the same tyre grip.
+    const standing = ramp(rain, .55, 1) * ramp(v, 26, 68);
+    const pool = standing * (.5 + .5 * Math.sin(this.s * .37 + this.d * 1.8));
+    const lift = tune.wetLoss * (standing * .48 + pool * .76);
+    const contact = (1 - tune.wetLoss * rain - lift) * (onShoulder ? .86 : 1);
     const bankLoad = v * v * road.kappa * Math.sin(road.bank) / G;
-    const grip = (tune.grip - flood) * (onShoulder ? .86 : 1) * (1 + bankLoad - .14 * input.brake ** 2);
+    this.braking = Math.max(input.brake, input.stabilise ? .35 : 0);
+    // ABS leaves steering authority. Cornering also reduces usable braking below.
+    const grip = tune.grip * (1 + bankLoad) * (.55 + .45 * contact) * (1 - .22 * this.braking ** 2);
 
     // Steering lock shrinks with speed so full lock always asks for about the same cornering force.
     const lock = Math.min(0.5, (WHEELBASE * 14.5) / Math.max(v * v, 1));
@@ -127,25 +131,26 @@ export class Player {
 
     // Tyres regain bite as the driver unwinds the wheel after a slide.
     const recovery = hands * this.slide * (1 - .5 * input.throttle);
-    const stiffness = (input.stabilise ? Math.max(11, tune.bite) : tune.bite + 3 * recovery) * this.slip;
+    const stiffness = (input.stabilise ? Math.max(11, tune.bite) : tune.bite + 3 * recovery) * this.slip * (1 - lift);
     const side = -grip * Math.tanh(stiffness / grip);
     this.slide = Math.max(this.slide - dt * 3, ramp(Math.abs(stiffness), grip * 0.85, grip * 1.6));
     const gravity = G * Math.sin(road.bank);
-    this.slip += (side - v * this.yawRate + gravity) * dt;
+    const squirm = lift * 4 * Math.sin(this.s * .63 - this.d);
+    this.slip += (side - v * this.yawRate + gravity + squirm) * dt;
     this.psi += (this.yawRate - road.kappa * ds) * dt;
     this.ay = side;
 
     this.throttle = input.throttle;
-    this.braking = Math.max(input.brake, input.stabilise ? 0.35 : 0);
     this.boosting = input.boost && input.throttle > 0.1 && this.boost > (this.boosting ? 0 : BOOST_READY);
     this.boost = this.boosting ? Math.max(0, this.boost - dt / 5.5) : Math.min(1, this.boost + dt / 26);
     this.shiftT = Math.max(0, this.shiftT - dt);
 
     let a = -tune.drag * v * v - ROLLING - G * road.grade;
-    if (this.shiftT === 0) a += input.throttle * Math.min(tune.traction, tune.power / Math.max(v, 8));
+    if (this.shiftT === 0) a += input.throttle * Math.min(tune.traction * (1 - .46 * (1 - contact)), tune.power / Math.max(v, 8));
     if (input.throttle < 0.05) a -= 0.9;
     if (this.boosting) a += tune.overdrive;
-    a += this.draft * tune.drag * v * v * .42 - this.braking * Math.min(1, v / 4) * BRAKING - this.slide * 1.8;
+    const brakeLimit = tune.brakes * contact * Math.sqrt(1 - .56 * (side / grip) ** 2);
+    a += this.draft * tune.drag * v * v * .42 - this.braking * Math.min(1, v / 4) * brakeLimit - this.slide * 1.8;
     if (onShoulder) a -= Math.min(v * 0.02, 1.3);
     this.ax = a;
     this.v = Math.max(0, v + a * dt);

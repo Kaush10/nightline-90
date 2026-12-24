@@ -11,6 +11,9 @@ uniform sampler2D uCluster;
 uniform vec4 uGauges; /* speed, gear, lit bars, signed boost */
 uniform vec4 uRadio;  /* map position, clock, combo */
 uniform vec3 uAccent;
+uniform vec4 uRear; // road position, lane, heading, cover
+uniform vec4 uBehind[6]; // lateral offset, range, signed width, height
+flat in float vCabin;
 #endif
 #ifdef STATIC
 const float TUBES[4] = float[4](TUBE_LIST);
@@ -209,6 +212,47 @@ vec3 beads(vec2 p) {
 #endif
 
 #ifdef CABIN
+/* Wide-angle mirror. The roof probe supplies real buildings and overhead
+ * lights. Project the lane tape and nearby traffic missing from the probe. */
+vec3 rearView() {
+  float side = abs(vLocal.x) > .5 ? sign(vLocal.x) : 0.;
+  vec2 q = vUv * (1. + .14 * dot(vUv, vUv));
+  vec2 look = q * (side == 0. ? vec2(.84, .22) : vec2(.68, .35));
+  look += vec2(side * .32 - uRear.z, -.036);
+  vec3 ray = normalize(vBasis * vec3(look, -1.));
+  vec4 reflected = textureLod(uDistrict, ray, .4);
+  vec3 col = reflected.rgb + uFogLow * (.045 + .76 * smoothstep(.7, 1., reflected.a));
+  float h = 1.13 - abs(side) * .21;
+  if (look.y < -.005) {
+    float back = h / -look.y;
+    float across = look.x * back + side;
+    float lane = uRear.y + across / 3.7;
+    float stripe = 1. - smoothstep(.017, .026 + back * .0006, abs(fract(lane + .5) - .5));
+    float dash = 1. - smoothstep(.21, .29, abs(fract((uRear.x - back) / 12.) - .5));
+    vec3 road = uFogLow * .24 + uLampColor * (.015 + .025 * uRear.w);
+    road += textureLod(uDistrict, reflect(ray, vBasis[1]), 3.).rgb * .29;
+    road += stripe * (abs(lane) < .1 ? vec3(.9,.45,.04) : vec3(.52) * dash);
+    col = mix(col, road, smoothstep(.005, .038, -look.y));
+  }
+  for (int i = 5; i >= 0; i--) {
+    vec4 car = uBehind[i];
+    if (car.w == 0.) continue;
+    vec2 p = look * car.y + vec2(side - car.x, h);
+    float x = abs(p.x), width = abs(car.z);
+    if (x > width + 1.5 || p.y > car.w + 1.) continue;
+    float body = 1. - smoothstep(.46, .53, x / width);
+    col *= 1. - .83 * body * smoothstep(.04,.19,p.y) * (1. - smoothstep(.76,1.,p.y / car.w));
+    vec2 delta = vec2(x - width * .37, p.y - min(1., car.w * .42));
+    vec3 lamp = car.z > 0. ? vec3(.72,.88,1.) : vec3(1.,.035,.012);
+    float spot = dot(delta, delta * vec2(.54,1.));
+    float bloom = .028 + .000004 * sq(car.y);
+    col += lamp * (2.8 * exp(-spot / bloom) + .065 / (.08 + spot));
+    col += lamp * .23 * exp(-9. * sq(delta.x) - .21 * abs(p.y)) * (1. - smoothstep(-.5,.05,p.y));
+  }
+  float edge = smoothstep(.36,.54,max(abs(vUv.x),abs(vUv.y)));
+  return col * vec3(.78,.94,1.02) * (1. - .56 * edge) + vec3(.012,.02,.026);
+}
+
 /* The screen layout and digits live on a 1024-unit sheet. Only uniforms change as we drive. */
 vec3 digit(float n, vec2 p) {
   vec2 origin = vec2((mod(n, 5.) + .5) * 200., 800. + floor(n / 5.) * 192.);
@@ -250,6 +294,12 @@ vec3 radio(vec2 p) {
 #endif
 
 void main() {
+#ifdef CABIN
+  if (vCabin == 1.) {
+    outColor = vec4(rearView(), 0.);
+    return;
+  }
+#endif
   vec3 toCam = uCam - vWorld;
   float dist = length(toCam);
   vec3 V = toCam / dist;
@@ -299,6 +349,15 @@ void main() {
       glow = base * .27;
       break;
     }
+#endif
+    case FX_TURN_L: glow = vEmit.rgb * vState.y * step(.5, fract(uTime * 1.55 + vTint.w)); break;
+    case FX_TURN_R: glow = vEmit.rgb * vState.z * step(.5, fract(uTime * 1.55 + vTint.w)); break;
+#ifdef CABIN
+    case FX_STRIP: glow = uStrip * .63; break;
+    case FX_SCREEN_CLUSTER: glow = cluster(vec2(vUv.x * 1024., 320. - vUv.y * 320.)) * 1.4; gloss = .25; break;
+    case FX_SCREEN_CENTER: glow = radio(vec2(vUv.x * 1024., 640. - vUv.y * 320.)) * .95; gloss = .25; break;
+#else
+#if !defined(STATIC) && !defined(VEHICLE)
     case FX_TYRE: {
       float angle = atan(vLocal.z, vLocal.y);
       float radius = length(vLocal.yz);
@@ -330,8 +389,6 @@ void main() {
     case FX_HEAD: glow = vEmit.rgb * vState.w; break;
     case FX_TAIL: glow = vEmit.rgb * (.62 + 1.15 * vState.x) * vState.w; break;
     case FX_BRAKE: glow = vEmit.rgb * (vState.x + .035); break;
-    case FX_TURN_L: glow = vEmit.rgb * vState.y * step(.5, fract(uTime * 1.55 + vTint.w)); break;
-    case FX_TURN_R: glow = vEmit.rgb * vState.z * step(.5, fract(uTime * 1.55 + vTint.w)); break;
     case FX_WEATHERED:
     case FX_STACK: {
       vec2 p = vLocal.zy + vLocal.x * vec2(.92, .13) + seed * 14.;
@@ -366,13 +423,7 @@ void main() {
     }
     case FX_BEACON: glow = vEmit.rgb * (.25 + 1.2 * pow(.5 + .5 * sin(uTime * 2.1 + seed * 6.28), 4.)); break;
     case FX_STROBE: glow = vEmit.rgb * step(.92, fract(uTime * 1.9 - vTint.x * .125)); break;
-    case FX_STRIP:
-#ifdef CABIN
-      glow = uStrip * .63;
-#else
-      glow = uStrip * .053;
-#endif
-      break;
+    case FX_STRIP: glow = uStrip * .053; break;
     case FX_SIGN: {
       vec4 rect = uSignRects[int(vTint.x + .5)];
       vec3 face = texture(uSigns, rect.xy + vec2(clamp(vUv.x, .003, .997), clamp(vUv.y, .003, .997)) * rect.zw).rgb;
@@ -481,9 +532,6 @@ void main() {
       gloss = .6;
       break;
     }
-#ifdef CABIN
-    case FX_SCREEN_CLUSTER: glow = cluster(vec2(vUv.x * 1024., 320. - vUv.y * 320.)) * 1.4; gloss = .25; break;
-    case FX_SCREEN_CENTER: glow = radio(vec2(vUv.x * 1024., 640. - vUv.y * 320.)) * .95; gloss = .25; break;
 #endif
   }
 
@@ -502,9 +550,22 @@ void main() {
     float grit = texture(uNoise, skin * vec2(.75, .28)).a;
     soil = (1. - smoothstep(.18, .58, vLocal.y + .19 * (spray - .5))) * (.25 + .64 * grit);
 #ifdef VEHICLE
-    soil *= .65 + .54 * vTint.w;
+    if (vTint.w >= 1.) {
+      // Dirt collects under each sheet joint. A shallow pressed rib rolls
+      // the moving highlight between the physical uprights of the trailer.
+      float panel = (10.68 - vLocal.z) / .44556;
+      float sheet = step(1.33,vLocal.y) * step(vLocal.y,3.94) * step(1.27,abs(vLocal.x));
+      float joint = abs(fract(panel + .5) - .5);
+      float bead = 1. - smoothstep(.042,.09,joint);
+      N = normalize(N + vBasis[2] * (.105 * sin(panel * 6.283) * sheet));
+      float streak = texture(uNoise, vec2(vLocal.z * .67, vLocal.y * .024)).g;
+      base *= 1. - sheet * (.36 * bead + .21 * streak + .15 * (1. - smoothstep(1.35,1.94,vLocal.y)));
+      gloss *= .66;
+      rough = .38;
+    }
+    soil *= .65 + .54 * fract(vTint.w);
     float drip = texture(uNoise, skin * vec2(1.3, .031)).g;
-    soil += .34 * smoothstep(.51, .89, drip) * vTint.w;
+    soil += .34 * smoothstep(.51, .89, drip) * fract(vTint.w);
 #else
     soil *= .46;
 #endif
@@ -532,6 +593,7 @@ void main() {
 #endif
   vec3 color = diffuse * lit;
 
+#ifndef CABIN
   vec3 beam = vWorld - uHeadPos;
   float reach = dot(beam, uHeadDir);
   if (uHeadPower > 0. && reach > .5 && reach < 260.) {
@@ -539,7 +601,7 @@ void main() {
     vec3 toLamp = -beam / max(length(beam), .01);
     color += diffuse * head * max(dot(N, toLamp), 0.) * 1.5 + base * retro * head * 1.1;
   }
-
+#endif
   /* Everything is soaked, so even matte surfaces carry a thin reflective film on top. */
   float film = max(gloss, .30 * smoothstep(-.1, .7, N.y) + .10);
   float facing = clamp(dot(N, V), .02, 1.);
@@ -547,14 +609,28 @@ void main() {
   mirror += (1. - mirror) * pow(1. - facing, 5.);
   vec3 R = reflect(-V, N);
   float coat = mix(rough, .06, gloss * .8);
+#ifdef CABIN
+  // Interior trim stays close to the probe. Sample the coat
+  // directly and reuse the reflection for the folded windscreen pillar.
+  vec3 reflected = uFogLow * (.18 + .82 * sky);
+  if (vCabin == 2. || gloss > .1 || metal > .2) reflected = textureLod(uDistrict, R, 4. * coat).rgb;
+  vec3 seen = reflected * .14;
+  if (vCabin == 2.) {
+    // The folded seam runs parallel to the windscreen pillar.
+    float along = vLocal.y + 1.8 * vLocal.z;
+    float edge = abs(vLocal.x) - .60 + .22 * vLocal.z;
+    float seam = 1. - smoothstep(.001,.0025,abs(edge - .014));
+    float grain = texture(uNoise, vec2(edge,along) * 5.).a;
+    color += (.016 + .05 * grain) * (.38 + uLampColor * (.20 + vLight)) + reflected * (.068 + .12 * sq(1. - facing));
+    color += seam * (.04 + .15 * step(.36,fract(along * 121.))) * (.5 + uAccent * .5);
+  }
+  if (vFx == FX_UPHOLSTERY) color += uFogLow * .07 + uLampColor * .032 * vLight;
+  color += uAccent * .036 * exp(-gap * 9.) * (1. - abs(N.y) * .5);
+#else
   vec3 seen = mix(uFogLow * .18, skyColor(R), smoothstep(-.16, .05, R.y));
   if (dist < 110. && (gloss > .1 || metal > .2)) {
     seen = mix(environment(vWorld, R, coat), seen, smoothstep(68., 110., dist));
   }
-#ifdef CABIN
-  /* The roof keeps nearly all of that out. */
-  seen *= .065;
-  color += uAccent * .036 * exp(-gap * 9.) * (1. - abs(N.y) * .5);
 #endif
 #if !defined(STATIC) && !defined(CABIN)
   if (vFx == FX_PAINT) {
@@ -589,7 +665,15 @@ void main() {
     color += (seen * .30 + uLampColor * vLight * .05) * smoothstep(.15, .9, dot(water.xy, vec2(.55, -.83))) * fine;
   }
 #endif
+#ifdef VEHICLE
+  if (vFx == FX_HEAD || vFx == FX_TAIL || vFx == FX_BRAKE || vFx == FX_ON) glow *= mix(.46,.85,smoothstep(14.,105.,dist));
+  if (vFx == FX_TYRE) color += vec3(.006, .0065, .007) * smoothstep(.04,.39,vLocal.y);
+#endif
   color += glow;
+#ifdef CABIN
+  outColor = vec4(color, 0.);
+#else
   float haze = max(fogAmount(dist) * (1. - uFade), smoothstep(5200., 7400., dist));
   outColor = vec4(mix(color, skyColor(-V), haze), 0.);
+#endif
 }

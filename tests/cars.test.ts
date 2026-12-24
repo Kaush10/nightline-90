@@ -41,3 +41,18 @@ describe('player cars', () => {
     expect(drive('interceptor', 62, 1.4, 1).slide).toBeGreaterThan(drive('kspec', 62, 1.4, 1).slide + 0.05);
   });
 });
+
+it.each(CARS)('$name takes progressively longer to stop on wet pavement and in standing water', ({ tune }) => {
+  const stop = (rain: number) => {
+    const car = new Player(track), pedal = makeControls();
+    car.tune = tune;
+    car.reset(250, 9.25, 109 / MPH);
+    pedal.brake = 1;
+    for (let tick = 0; tick < 8 / STEP && car.v > 0; tick++) car.step(STEP, pedal, rain);
+    expect(car.v).toBe(0);
+    return track.delta(250, car.s);
+  };
+  const dry = stop(0), wet = stop(.5), flooded = stop(1);
+  expect(wet).toBeGreaterThan(dry * 1.06);
+  expect(flooded).toBeGreaterThan(wet * 1.1);
+});

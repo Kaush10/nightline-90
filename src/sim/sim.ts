@@ -7,7 +7,7 @@ import { FLEET, PLAYER_LENGTH, PLAYER_WIDTH } from './fleet';
 import { type Controls, Player } from './player';
 import { Recorder } from './replay';
 import { type ScoreEvent, Scoring } from './scoring';
-import { Storm } from './storm';
+import { Storm, Windshield } from './storm';
 import { Oncoming, Traffic } from './traffic';
 
 export const STEP = 1 / 120;
@@ -45,6 +45,7 @@ export class Sim {
   readonly oncoming: Oncoming;
   readonly recording = new Recorder();
   readonly storm = new Storm();
+  readonly windshield = new Windshield();
   readonly scoring = new Scoring();
   readonly events: SimEvent[] = [];
   readonly pose: Pose = { s: 0, d: 0, psi: 0, pitch: 0, roll: 0, heave: 0, v: 0, steer: 0 };
@@ -69,6 +70,7 @@ export class Sim {
 
   reset(s: number, lane: number, v: number): void {
     this.player.reset(s, laneCentre(lane), v);
+    this.windshield.reset(this.storm.intensity * (1 - indoors(s)));
     this.scoring.reset();
     this.recording.start(this.player);
     this.events.length = 0;
@@ -134,8 +136,10 @@ export class Sim {
     }
     traffic.step(STEP, player);
     this.oncoming.step(STEP, player.s);
+    this.wake = 0;
+    const tucked = !this.wrecked && this.meetTraffic();
+    this.windshield.step(STEP, this.storm.intensity * open, player.v, this.wake);
     if (this.wrecked) return;
-    const tucked = this.meetTraffic();
     this.meetHazards();
     scoring.step(STEP, player.v, tucked);
     this.recording.step(player);
@@ -201,6 +205,8 @@ export class Sim {
     }
   }
 
+  private wake = 0;
+
   /** Collisions, passes and drafting against every vehicle. Returns true while tucked into a slipstream. */
   private meetTraffic(): boolean {
     const { traffic, player, scoring } = this;
@@ -223,6 +229,10 @@ export class Sim {
         if (!ahead) scoring.pass(clearance, closing, side, heavy);
       }
       const gapS = rel - bodiesS;
+      if (heavy && clearance < 3 && gapS < 18 && rel > -2) {
+        const plume = Math.min(1, traffic.v[i]! / 28) * (1 - Math.max(0, clearance) / 3);
+        this.wake = Math.max(this.wake, plume * (1 - Math.max(0, gapS) / 18));
+      }
       if (gapS > 2 && gapS < 26 && Math.abs(across) < 1.1 && player.v > 38) tucked = true;
       if (clearance < 0 && Math.abs(rel) < bodiesS) this.collide(i, side, -clearance, bodiesS - Math.abs(rel), closing);
       if (this.wrecked) return false;
@@ -278,17 +288,23 @@ export class Sim {
   }
 }
 
+function gapSpeed(gap: number, decel: number): number {
+  return Math.sqrt(2 * decel * Math.max(0, gap - 12));
+}
+
 /** Lane-keeping driver for the title screen and soak runs: takes the clearest lane it can reach. */
 export function autopilot(sim: Sim, speed: number, out: Controls): Controls {
   const { player, traffic, track, lanes } = sim;
   // Judge lanes from where the car is already drifting, so a change of mind never swings it into a neighbour.
   const here = laneAt(player.d + player.lateral * 0.4), reach = lanesInReach(player.s, player.d);
+  // Reserve room to brake through a wet lane change before the taper.
+  const decel = player.tune.brakes * (1 - player.tune.wetLoss * sim.storm.intensity) * .72;
   let best = here, bestRoom = -Infinity, bestPace = 0;
   for (let lane = 0; lane < MAX_LANES; lane++) {
     const open = lanes.openAhead(lane, player.s);
     if ((open === 0 && lane !== here) || !(reach & (1 << lane))) continue;
     // Pace is the speed that still allows slowing down for whatever ends this lane's clear stretch.
-    let room = Math.min(280, open - 30), pace = open > 300 ? speed : Math.max(0, open - 30) * 0.4;
+    let room = Math.min(280, open - 60), pace = Math.min(speed, gapSpeed(open - 35, decel));
     const step = Math.sign(lane - here);
     for (let i = 0; i < traffic.count; i++) {
       const rel = track.delta(player.s, traffic.s[i]!);
@@ -297,7 +313,7 @@ export function autopilot(sim: Sim, speed: number, out: Controls): Controls {
       const inLane = Math.abs(traffic.d[i]! - laneCentre(lane)) < 2.7;
       if (inLane && rel > 0) {
         room = Math.min(room, rel - bodies);
-        pace = Math.min(pace, traffic.v[i]! + Math.max(-8, rel - bodies - 14) * 0.42);
+        pace = Math.min(pace, traffic.v[i]! + Math.min(gapSpeed(rel - bodies, decel), Math.max(-8, rel - bodies - 14) * .42));
       }
       const crossing = step !== 0 && (traffic.d[i]! - laneCentre(here)) * step > 1 && (laneCentre(lane) - traffic.d[i]!) * step > -2.7;
       // Room to change lanes includes the distance closed while changing.
@@ -315,7 +331,8 @@ export function autopilot(sim: Sim, speed: number, out: Controls): Controls {
   for (let i = 0; i < traffic.count; i++) {
     const rel = track.delta(player.s, traffic.s[i]!);
     if (rel <= 0 || rel > 160 || Math.abs(traffic.d[i]! - player.d) > 2.3) continue;
-    bestPace = Math.min(bestPace, traffic.v[i]! + Math.max(-8, rel - (traffic.length[i]! + PLAYER_LENGTH) / 2 - 8) * 0.5);
+    const gap = rel - (traffic.length[i]! + PLAYER_LENGTH) / 2;
+    bestPace = Math.min(bestPace, traffic.v[i]! + Math.min(gapSpeed(gap, decel), Math.max(-8, gap - 8) * .5));
   }
   const drift = Math.max(-4, Math.min(4, (laneCentre(best) - player.d) * 1.3));
   // A slower tyre response needs less steering gain to settle after changing lanes.

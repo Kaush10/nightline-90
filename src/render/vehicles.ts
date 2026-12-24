@@ -1,21 +1,25 @@
 import {
   type BufferGeometry, InstancedBufferGeometry, InterleavedBufferAttribute, type IUniform, type Mesh, type RawShaderMaterial, type Vector3,
 } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { vehicleSound } from '../audio/levels';
+import { CARS } from '../sim/cars';
 import { FLEET } from '../sim/fleet';
 import { type Sim } from '../sim/sim';
 import { Move, MAX_ONCOMING, MAX_TRAFFIC } from '../sim/traffic';
 import { indoors } from '../world/corridor';
 import { makeFrame, type Track } from '../world/track';
 import { need, type Model } from './assets';
+import { CONTACTS, trailerTrim } from './fleetKit';
 import { Forge } from './forge';
 import type { LampField, Overhead } from './lamps';
 import { LIGHT_LOOKS, writeLight } from './lightField';
-import { materialDefines, materialUniforms, plainMesh, shader } from './shaders';
+import { materialIndex, materialDefines, materialUniforms, plainMesh, shader } from './shaders';
 import { InstanceStream } from './stream';
 import type { Decals, Spray } from './weather';
 
 const STRIDE = 20;
-const LOD_FAR = 95;
+const LOD_FAR = 68;
 const MAX_VISIBLE = MAX_TRAFFIC + MAX_ONCOMING;
 
 /** Muted real-world car colours, weighted by repetition. */
@@ -63,11 +67,12 @@ export class Vehicles {
   private subject!: Vector3;
 
   constructor(kit: ReadonlyMap<string, Model>, private readonly track: Track, private readonly field: LampField, uniforms: Record<string, IUniform>) {
-    const material = shader({ vert: 'solid', uniforms: { ...materialUniforms, ...uniforms, uFade: { value: 0 } }, defines: { ...materialDefines, VEHICLE: 1 }, doubleSided: true });
+    const material = shader({ vert: 'solid', uniforms: { ...materialUniforms, ...uniforms, uFade: { value: 0 } }, defines: { ...materialDefines, VEHICLE: 1, TRAILER: materialIndex.get('trailer')! }, doubleSided: true });
     for (const { id, length, width, height, heavy } of FLEET) {
       const model = need(kit, id);
       this.lamps.push(flatten(model));
-      const near = batch(model.lod0, material), far = model.lod1 ? batch(model.lod1, material) : near;
+      const close = id === 'semi' ? mergeGeometries([model.lod0, trailerTrim().lod0]) : model.lod0;
+      const near = batch(close, material), far = model.lod1 ? batch(model.lod1, material) : near;
       // Beyond 300 m only the silhouette and the separately drawn lights resolve.
       const w = width / 2, l = length / 2;
       const shell = new Forge().use('paint').box(-w, 0.15, -l, w, heavy ? height : height * 0.65, l, 'b');
@@ -88,6 +93,10 @@ export class Vehicles {
     this.eye = eye;
     this.subject = subject;
     const { track } = this, { traffic, oncoming, pose, alpha } = sim;
+    const { id } = CARS.find(c => c.tune === sim.player.tune)!;
+    vehicleSound.car = id;
+    vehicleSound.glass = sim.windshield;
+    spray.align(sim, id);
     for (const list of this.batches) for (const b of list) b.count = 0;
     for (let i = 0; i < traffic.count; i++) {
       const s = track.wrap(traffic.prevS[i]! + track.delta(traffic.prevS[i]!, traffic.s[i]!) * alpha);
@@ -141,7 +150,7 @@ export class Vehicles {
     kind: number, seed: number, brake: number, turn: number, v: number, time: number,
   ): number {
     const f = this.track.sampleAt(s, d, this.frame);
-    const { length, width, heavy } = FLEET[kind]!;
+    const { id, length, width, heavy } = FLEET[kind]!;
     const x = f.px + f.rx * d, y = f.py + f.ry * d, z = f.pz + f.rz * d;
     let fx = (f.fx + f.rx * drift) * way, fy = (f.fy + f.ry * drift) * way, fz = (f.fz + f.rz * drift) * way;
     const n = 1 / Math.sqrt(fx * fx + fy * fy + fz * fz);
@@ -161,14 +170,25 @@ export class Vehicles {
 
     if (rel < 260 && rel > -40) {
       decals.shadow(x, y, z, fx, fy, fz, rx, ry, rz, length / 2 + 0.35, width / 2 + 0.3, 0.95);
-      if (way > 0 ? rel < 200 : rel < 240) decals.pool(x + fx * (length / 2 + 9), y + fy * (length / 2 + 9), z + fz * (length / 2 + 9), fx, fy, fz, rx, ry, rz, 9.5, 2.9, way > 0 ? 0.075 : 0.05);
+      if (Math.abs(rel) < 45) {
+        const [front, rear, track] = CONTACTS[id];
+        for (let side = -1; side <= 1; side += 2) {
+          const offset = track * side;
+          for (let end = 0; end < 2; end++) {
+            const at = end ? -rear : front;
+            decals.shadow(x + fx * at + rx * offset, y + fy * at + ry * offset, z + fz * at + rz * offset,
+              fx, fy, fz, rx, ry, rz, heavy ? .54 : .34, heavy ? .29 : .21, .93);
+          }
+        }
+      }
+      if (way > 0 ? rel < 200 : rel < 240) decals.pool(x + fx * (length / 2 + 9), y + fy * (length / 2 + 9), z + fz * (length / 2 + 9), fx, fy, fz, rx, ry, rz, 9.5, 2.9, way > 0 ? .047 : .034);
     }
     if (rel < 130 && rel > -30 && v > 14) {
-      const back = length * .33, red = way > 0 ? 1 : 0;
-      const strength = (heavy ? 1.7 : .54) * (1 - .93 * indoors(s));
+      const [, back, track] = CONTACTS[id], red = way > 0 ? 1 : 0;
+      const strength = (heavy ? 1.29 : .54) * (1 - indoors(s));
       for (let side = -1; side <= 1; side += 2) {
-        const tyre = side * width * .414;
-        spray.emit(x - fx * back + rx * tyre, y - fy * back + ry * tyre, z - fz * back + rz * tyre,
+        const tyre = side * track;
+        spray.tyre(x - fx * back + rx * tyre, y - fy * back + ry * tyre, z - fz * back + rz * tyre,
           fx, fy, fz, v, strength, heavy ? 1.26 : .69, red);
       }
     }
@@ -176,7 +196,8 @@ export class Vehicles {
     const { data, n: count } = this.lamps[kind]!;
     const blink = ((time * 1.55 + seed) % 1) >= 0.5;
     /* Only one side of a vehicle faces the camera, so half its lamps never need a light. */
-    const rearVisible = way > 0 ? rel > -4 : rel < 4;
+    const rearVisible = (this.eye.x - x) * fx + (this.eye.z - z) * fz < 0;
+    const spill = .44 + .42 * Math.min(1, Math.abs(rel) / 85);
     for (let i = 0; i < count; i++) {
       const k = i * L.Stride, lampKind = data[k + L.Kind]!;
       if (lampKind === 0 ? rearVisible : !rearVisible && lampKind !== 4) continue;
@@ -186,10 +207,10 @@ export class Vehicles {
       const right = data[k]!, up = data[k + L.Up]!, fwd = data[k + L.Fwd]!;
       const lx = x + rx * right + fx * fwd, ly = y + ry * right + fy * fwd, lz = z + rz * right + fz * fwd;
       const look = lampKind === 0 ? LIGHT_LOOKS.head! : lampKind === 1 ? LIGHT_LOOKS.tail! : lampKind === 4 ? LIGHT_LOOKS.marker! : LIGHT_LOOKS.turn_l!;
-      const power = lampKind === 1 ? 1 + brake * 1.9 : 1, size = data[k + L.Width]!;
+      const power = spill * (lampKind === 1 ? .88 + brake * 1.45 : 1), size = 1 + .5 * (data[k + L.Width]! - 1);
       const heading = lampKind === 4 ? null : Math.atan2(fx, -fz) + (lampKind === 0 ? 0 : Math.PI);
       writeLight(lights, slot++, lx + f.ux * up, ly + f.uy * up, lz + f.uz * up, lx, ly, lz, look.width * size,
-        look.color[0] * power, look.color[1] * power, look.color[2] * power, look.halo * (1 + brake * 0.35), heading);
+        look.color[0] * power, look.color[1] * power, look.color[2] * power, look.halo * spill * (1 + brake * .23), heading);
     }
     return slot;
   }

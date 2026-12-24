@@ -1,7 +1,7 @@
 import type { SimEvent } from '../sim/sim';
 import { stalkClick, tunnelEcho } from './effects';
 import { synthesise } from './fallback';
-import { makeLevels, mixLevels, passSound, type MixInput } from './levels';
+import { doppler, ENGINES, makeLevels, mixLevels, passSound, vehicleSound, type MixInput, type PassSound } from './levels';
 import stems from './stems.json';
 
 export type StemName = keyof typeof stems;
@@ -48,6 +48,9 @@ export class Mixer {
   private musicBus!: GainNode;
   private outside!: BiquadFilterNode;
   private echo!: GainNode;
+  private intake!: BiquadFilterNode;
+  private glassRain!: GainNode;
+  private blade!: GainNode;
   private click!: AudioBuffer;
   private readonly far = new Map<'train' | 'jet', { gain: GainNode; pan: StereoPannerNode }>();
   private volume = 0.8;
@@ -97,7 +100,17 @@ export class Mixer {
     this.outside = new BiquadFilterNode(context, { type: 'lowpass', frequency: 20000, Q: 0.4 });
     this.outside.connect(this.master);
     this.echo = new GainNode(context, { gain: 0 });
-    this.outside.connect(this.echo).connect(new ConvolverNode(context, { buffer: tunnelEcho(context) })).connect(this.master);
+    const reflections = new ConvolverNode(context, { buffer: tunnelEcho(context) });
+    this.outside.connect(this.echo).connect(reflections).connect(this.master);
+    // A short, bright return from the low deck precedes the diffuse tail.
+    this.echo.connect(new DelayNode(context, { delayTime: .031 }))
+      .connect(new GainNode(context, { gain: .32 })).connect(this.master);
+    this.intake = new BiquadFilterNode(context, { type: 'peaking', Q: 1.4, gain: 3 });
+    this.intake.connect(this.outside);
+    this.blade = new GainNode(context, { gain: 0 });
+    this.blade.connect(this.master);
+    this.glassRain = new GainNode(context, { gain: 0 });
+    this.glassRain.connect(this.master);
     this.click = stalkClick(context);
     this.musicBus.connect(this.master);
     this.master.connect(limiter).connect(context.destination);
@@ -115,7 +128,11 @@ export class Mixer {
       }
       this.buffers.set(name, stems[name].loop ? seamless(context, buffer) : buffer);
     }));
-    for (const name of ['engine_low', 'engine_mid', 'engine_high', 'tyre_hiss', 'rain_outside', 'scrape'] as const) this.startLoop(name, this.outside);
+    for (const name of ['engine_low', 'engine_mid', 'engine_high'] as const) this.startLoop(name, this.intake);
+    for (const name of ['tyre_hiss', 'rain_outside', 'scrape'] as const) this.startLoop(name, this.outside);
+    // Split the sharp impacts off the exterior recording above the muffled roof bed.
+    const taps = new BiquadFilterNode(context, { type: 'highpass', frequency: 2700 });
+    this.loops.get('rain_outside')!.source.connect(taps).connect(this.glassRain);
     this.startLoop('rain_cabin', this.master);
     this.startLoop('pulse', this.musicBus).gain.gain.value = 1;
     const pan = new StereoPannerNode(context);
@@ -128,7 +145,12 @@ export class Mixer {
   update(input: MixInput, train: { distance: number; pan: number }, jet: { distance: number; pan: number }, wiperStroke: number, dt: number): void {
     const { context } = this;
     if (!context || !this.loops.size) return;
-    const now = context.currentTime, m = mixLevels(input, this.levels);
+    const { car, glass } = vehicleSound;
+    const now = context.currentTime, m = mixLevels(input, this.levels, car, glass?.spray);
+    this.intake.frequency.setTargetAtTime(ENGINES[car].hz * (.53 + input.rpm), now, .048);
+    this.intake.gain.setTargetAtTime(1 + 4 * input.throttle + 2 * input.tunnel, now, .06);
+    this.glassRain.gain.setTargetAtTime(m.windshield * .48, now, .048);
+    this.loops.get('rain_cabin')!.source.playbackRate.setTargetAtTime(.86 + .19 * input.rain + .001 * input.speed, now, .2);
     this.glide('engine_low', m.engine_low, now);
     this.glide('engine_mid', m.engine_mid, now);
     this.glide('engine_high', m.engine_high, now);
@@ -156,15 +178,41 @@ export class Mixer {
     }
     if (input.boosting && !this.boosted) this.play('surge', 0.8, 0, 1);
     this.boosted = input.boosting;
-    const phase = wiperStroke < 0.5 ? 0 : 1;
-    if (phase !== this.wiperPhase && input.cabin > 0.5) this.play('wiper', 0.35, 0, phase ? 0.94 : 1.04, this.master);
-    this.wiperPhase = phase;
+    const stroke = glass?.phase ?? wiperStroke;
+    const phase = input.cabin < .5 || stroke === 0 ? 0 : stroke < .5 ? 1 : 2;
+    if (phase !== this.wiperPhase) {
+      this.blade.gain.setTargetAtTime(phase ? 1 : 0, now, .014);
+      if (phase) {
+        const rate = .88 + .5 * (glass?.rate ?? 1);
+        this.play('wiper', .36 + .15 * m.windshield, phase === 1 ? -.18 : .12, rate, this.blade);
+      } else if (input.cabin && this.wiperPhase === 2) {
+        this.sound(this.click, .16, -.2, .66, this.master);
+      }
+      this.wiperPhase = phase;
+    }
+  }
+
+  private truck(sound: PassSound, speed: number): void {
+    const { context } = this, buffer = this.buffers.get('pass_semi');
+    if (!context || !buffer) return;
+    const now = context.currentTime, span = .24 + 7 / speed;
+    const source = new AudioBufferSourceNode(context, { buffer });
+    const pan = new StereoPannerNode(context, { pan: sound.pan });
+    const gain = new GainNode(context, { gain: 0 });
+    source.connect(gain).connect(pan).connect(this.outside);
+    gain.gain.linearRampToValueAtTime(sound.gain * TRIM.pass_semi, now + .09);
+    source.playbackRate.setValueAtTime(sound.rate * doppler(speed), now);
+    source.playbackRate.exponentialRampToValueAtTime(sound.rate * doppler(-speed), now + span);
+    pan.pan.linearRampToValueAtTime(sound.pan * .47, now + span);
+    // The recorded rush peaks at .95 s. Start near it as the cab passes the listener.
+    source.start(now, .68);
   }
 
   event(e: SimEvent): void {
     switch (e.kind) {
       case 'pass': {
         const sound = passSound(e.clearance, e.closing, e.side, e.heavy, (this.pass = (this.pass + 0.618) % 1));
+        if (sound && e.heavy) return this.truck(sound, Math.abs(e.closing));
         if (sound) this.play(sound.stem, sound.gain, sound.pan, sound.rate);
         return;
       }
