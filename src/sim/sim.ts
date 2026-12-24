@@ -252,7 +252,8 @@ export class Sim {
 /** Lane-keeping driver for the title screen and soak runs: takes the clearest lane it can reach. */
 export function autopilot(sim: Sim, speed: number, out: Controls): Controls {
   const { player, traffic, track, lanes } = sim;
-  const here = laneAt(player.d);
+  // Judge lanes from where the car is already drifting, so a change of mind never swings it into a neighbour.
+  const here = laneAt(player.d + player.lateral * 0.4);
   let best = here, bestRoom = -Infinity, bestPace = 0;
   for (let lane = 0; lane < MAX_LANES; lane++) {
     const open = lanes.openAhead(lane, player.s);
@@ -270,7 +271,9 @@ export function autopilot(sim: Sim, speed: number, out: Controls): Controls {
         pace = Math.min(pace, traffic.v[i]! + Math.max(-8, rel - reach - 14) * 0.42);
       }
       const crossing = step !== 0 && (traffic.d[i]! - laneCentre(here)) * step > 1 && (laneCentre(lane) - traffic.d[i]!) * step > -2.7;
-      if (crossing && Math.abs(rel) < reach + 10) room = -Infinity;
+      // Room to change lanes includes the distance closed while changing.
+      const closing = (player.v - traffic.v[i]!) * Math.sign(rel);
+      if (crossing && Math.abs(rel) < reach + 8 + Math.max(0, closing) * 2) room = -Infinity;
     }
     room -= Math.abs(lane - here) * 14;
     if (room > bestRoom) {
@@ -279,8 +282,14 @@ export function autopilot(sim: Sim, speed: number, out: Controls): Controls {
       bestPace = pace;
     }
   }
-  const error = laneCentre(best) - player.d;
-  out.steer = Math.max(-1, Math.min(1, error * 0.34 - player.lateral * 0.24));
+  // Until the change is done, whatever is still in front of the bumper sets the pace too.
+  for (let i = 0; i < traffic.count; i++) {
+    const rel = track.delta(player.s, traffic.s[i]!);
+    if (rel <= 0 || rel > 160 || Math.abs(traffic.d[i]! - player.d) > 2.3) continue;
+    bestPace = Math.min(bestPace, traffic.v[i]! + Math.max(-8, rel - (traffic.length[i]! + PLAYER_LENGTH) / 2 - 8) * 0.5);
+  }
+  const drift = Math.max(-4, Math.min(4, (laneCentre(best) - player.d) * 1.3));
+  out.steer = Math.max(-1, Math.min(1, (drift - player.lateral) * 0.35));
   const goal = Math.max(0, Math.min(speed, bestPace));
   out.throttle = player.v < goal ? Math.min(1, (goal - player.v) * 0.5) : 0;
   out.brake = player.v > goal + 1 ? Math.min(1, (player.v - goal) * 0.16) : 0;

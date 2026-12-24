@@ -19,6 +19,8 @@ export type ScoreEvent =
 const COMBO_TIME = 4.5;
 const NEEDLE_WINDOW = 0.55;
 const MIN_CLOSING = 6;
+/** Seconds before a tier already called out may be called out again. */
+const TIER_QUIET = 14;
 const GRADES: readonly { readonly grade: NearGrade; readonly under: number; readonly points: number }[] = [
   { grade: 'razor', under: 0.5, points: 400 },
   { grade: 'close', under: 0.95, points: 200 },
@@ -41,10 +43,12 @@ export class Scoring {
   private lastSide: -1 | 0 | 1 = 0;
   private sinceLast = 99;
   private draftHeld = 0;
+  private calledTier = 0;
+  private calledT = 0;
 
   reset(): void {
     this.score = this.distance = this.topSpeed = this.combo = this.bestCombo = this.comboT = 0;
-    this.nearMisses = this.tier = this.draft = this.draftHeld = 0;
+    this.nearMisses = this.tier = this.draft = this.draftHeld = this.calledTier = this.calledT = 0;
     this.lastSide = 0;
     this.sinceLast = 99;
     this.events.length = 0;
@@ -65,7 +69,12 @@ export class Scoring {
     let tier = this.tier;
     while (tier + 1 < TIERS.length && mph >= TIERS[tier + 1]!.mph) tier++;
     while (tier > 0 && mph < TIERS[tier]!.mph - 6) tier--;
-    if (tier > this.tier) this.events.push({ kind: 'tier', tier });
+    this.calledT -= dt;
+    if (tier > this.tier && (tier > this.calledTier || this.calledT <= 0)) {
+      this.calledTier = tier;
+      this.calledT = TIER_QUIET;
+      this.events.push({ kind: 'tier', tier });
+    }
     this.tier = tier;
 
     if (this.combo > 0) {

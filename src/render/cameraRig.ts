@@ -132,9 +132,9 @@ export class CameraRig {
       const t = ease(Math.min(1, this.wreckT / 2.6));
       orbit += t * 0.9 + this.wreckT * 0.08;
       radius += t * 2.4;
-      height += t * 0.5;
+      height += t * 1.9;
       ahead *= 1 - t;
-      aim -= t * 0.4;
+      aim -= t * 0.5;
       fov -= t * 12;
     } else if (this.handover < 1) {
       const t = ease(this.handover), slow = this.titleT;

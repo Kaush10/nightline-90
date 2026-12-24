@@ -52,6 +52,7 @@ export class Stage {
   /** Fixed quality level, or null to let the scaler choose. */
   manual: number | null = null;
   accent: Accent = 'magenta';
+  metric = false;
   onLightning: () => void = () => {};
   /** 1 under open sky, 0 beneath a bridge. */
   readonly shelter: (s: number) => number;
@@ -173,7 +174,7 @@ export class Stage {
     let slot = this.lights.start;
     this.decals.begin();
     this.spray.begin();
-    slot = this.vehicles.update(sim, data, slot, this.decals, this.spray, this.level.reach);
+    slot = this.vehicles.update(sim, data, slot, this.decals, this.spray, this.level.reach, camera.position, sim.wrecked ? hero.body.position : camera.position);
     slot = this.movers.update(pose.s, pose.v, camera.position, dt, data, slot);
     if (!rig.rigid) slot = hero.writeLights(data, slot, sim);
     const { position: p, fwd, right } = hero.body;
@@ -196,7 +197,7 @@ export class Stage {
     shared.uHeadPower.value = sim.wrecked ? 0 : 1.25;
     shared.uPixel.value = (2 * Math.tan((camera.fov * Math.PI) / 360)) / this.height;
     shared.uRain.value = 1;
-    if (rig.seated) this.dash.update(sim, dt, ACCENTS[this.accent].css);
+    if (rig.seated) this.dash.update(sim, dt, ACCENTS[this.accent].css, this.metric);
   }
   private readonly up = new Vector3();
 
@@ -225,7 +226,7 @@ export class Stage {
     this.render();
     rig.mode = 'cockpit';
     rig.handover = 1;
-    this.dash.update(sim, 1, ACCENTS[this.accent].css);
+    this.dash.update(sim, 1, ACCENTS[this.accent].css, this.metric);
     this.render();
     rig.mode = mode;
     rig.handover = handover;

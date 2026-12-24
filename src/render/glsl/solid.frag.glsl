@@ -227,8 +227,8 @@ void main() {
       gloss = .6;
       break;
     }
-    case FX_SCREEN_CLUSTER: glow = texture(uCluster, vec2(vUv.x, vUv.y * .5 + .5)).rgb * 1.15; gloss = .25; break;
-    case FX_SCREEN_CENTER: glow = texture(uCluster, vec2(vUv.x, vUv.y * .5)).rgb * .95; gloss = .25; break;
+    case FX_SCREEN_CLUSTER: glow = texture(uCluster, vec2(vUv.x, .5 - vUv.y * .5)).rgb * 1.15; gloss = .25; break;
+    case FX_SCREEN_CENTER: glow = texture(uCluster, vec2(vUv.x, 1. - vUv.y * .5)).rgb * .95; gloss = .25; break;
   }
 
   /* Diffuse light: street lamps from above, storm sky, the player's beams. */

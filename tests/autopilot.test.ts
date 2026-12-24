@@ -1,0 +1,19 @@
+import { expect, it } from 'vitest';
+import { makeControls } from '../src/sim/player';
+import { autopilot, Sim } from '../src/sim/sim';
+import { Track } from '../src/world/track';
+
+it('cruises the title screen round a whole loop without touching anything', () => {
+  const track = new Track(), sim = new Sim(track), controls = makeControls();
+  sim.reset(0, 2, 41);
+  let metres = 0, touches = 0;
+  for (let t = 0; t < 600 && metres < track.length; t += 1 / 60) {
+    const from = sim.pose.s;
+    sim.advance(1 / 60, autopilot(sim, 41, controls));
+    metres += track.delta(from, sim.pose.s);
+    for (const e of sim.events) if (e.kind === 'bump' || e.kind === 'wreck' || e.kind === 'barrel') touches++;
+    sim.events.length = 0;
+  }
+  expect(touches).toBe(0);
+  expect(metres).toBeGreaterThan(track.length);
+});

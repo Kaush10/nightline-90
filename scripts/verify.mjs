@@ -115,7 +115,7 @@ async function measure(url, sizes) {
     const from = at(`from-${i}`), to = at(`to-${i}`), cpu = scripts.filter((e) => e.ts > from && e.ts < to).map((e) => e.tdur / 1000);
     Object.assign(leg, { js50: ms(quantile(cpu, 0.5)), js95: ms(quantile(cpu, 0.95)), js99: ms(quantile(cpu, 0.99)) });
   }
-  const pauses = main.filter((e) => e.tid === tid && (e.name === 'MinorGC' || e.name === 'MajorGC') && e.dur).map((e) => e.dur / 1000);
+  const pauses = main.filter((e) => e.tid === tid && (e.name === 'MinorGC' || e.name === 'MajorGC') && e.tdur !== undefined).map((e) => e.tdur / 1000);
   const seconds = (at(`to-${legs.length - 1}`) - at('from-0')) / 1e6;
   const gc = { perSecond: ms(pauses.length / seconds), worst: ms(Math.max(0, ...pauses)) };
   console.table(legs);

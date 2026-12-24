@@ -40,7 +40,7 @@ function applySettings(): void {
   stage.setPaint(saved.paint);
   stage.setAccent(saved.accent);
   stage.rig.mode = saved.camera;
-  hud.metric = saved.metric;
+  hud.metric = stage.metric = saved.metric;
   fit();
 }
 

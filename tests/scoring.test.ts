@@ -30,6 +30,14 @@ describe('near-miss combo', () => {
     expect(points(s)).toEqual([1200]);
   });
 
+  it('calls a tier out once while speed wavers around it, and the next tier at once', () => {
+    const s = run(100), called: number[] = [];
+    for (let t = 0; t < 8; t += 0.1) s.step(0.1, (Math.sin(t * 3) > 0 ? 125 : 110) / MPH, false);
+    s.step(0.1, 152 / MPH, false);
+    for (const e of s.events) if (e.kind === 'tier') called.push(e.tier);
+    expect(called).toEqual([1, 2]);
+  });
+
   it('raises the multiplier every three links and drops it when the timer runs out', () => {
     const s = run(100);
     for (let i = 0; i < 6; i++) s.pass(1.2, 30, 1, false);

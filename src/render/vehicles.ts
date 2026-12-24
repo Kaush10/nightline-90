@@ -1,5 +1,5 @@
 import {
-  type BufferGeometry, DynamicDrawUsage, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute, type IUniform, type Mesh, type RawShaderMaterial,
+  type BufferGeometry, DynamicDrawUsage, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute, type IUniform, type Mesh, type RawShaderMaterial, type Vector3,
 } from 'three';
 import { FLEET } from '../sim/fleet';
 import { type Sim } from '../sim/sim';
@@ -54,6 +54,8 @@ export class Vehicles {
   private readonly far: Batch[] = [];
   private readonly lamps: Lamps[] = [];
   private readonly frame = makeFrame();
+  private eye!: Vector3;
+  private subject!: Vector3;
 
   constructor(kit: ReadonlyMap<string, Model>, private readonly track: Track, private readonly field: LampField, uniforms: Record<string, IUniform>) {
     for (const { id } of FLEET) {
@@ -68,8 +70,13 @@ export class Vehicles {
     }
   }
 
-  /** Write every visible vehicle for this frame. Returns the next free light slot. */
-  update(sim: Sim, lights: Float32Array, slot: number, decals: Decals, spray: Spray, reach: number): number {
+  /**
+   * Write every visible vehicle for this frame. Returns the next free light slot.
+   * Vehicles standing between `eye` and `subject` are left out, so nothing ever swallows the camera.
+   */
+  update(sim: Sim, lights: Float32Array, slot: number, decals: Decals, spray: Spray, reach: number, eye: Vector3, subject: Vector3): number {
+    this.eye = eye;
+    this.subject = subject;
     const { track } = this, { traffic, oncoming, pose, alpha } = sim;
     for (const b of this.near) b.count = 0;
     for (const b of this.far) b.count = 0;
@@ -102,6 +109,25 @@ export class Vehicles {
     return slot;
   }
 
+  /** Does the line of sight cross this vehicle's footprint, with room for the lens? */
+  private inTheWay(x: number, y: number, z: number, fx: number, fz: number, kind: number): boolean {
+    const { eye, subject } = this, { length, width, height } = FLEET[kind]!;
+    if (eye.y - y > height + 0.35) return false;
+    const ex = eye.x - x, ez = eye.z - z, dx = subject.x - eye.x, dz = subject.z - eye.z;
+    const along = ex * fx + ez * fz, across = ez * fx - ex * fz, dAlong = dx * fx + dz * fz, dAcross = dz * fx - dx * fz;
+    let from = 0, to = 0.75;
+    for (const [at, step, half] of [[along, dAlong, length / 2 + 0.5], [across, dAcross, width / 2 + 0.45]] as const) {
+      if (Math.abs(step) < 1e-6) {
+        if (Math.abs(at) > half) return false;
+        continue;
+      }
+      const a = (-half - at) / step, b = (half - at) / step;
+      from = Math.max(from, Math.min(a, b));
+      to = Math.min(to, Math.max(a, b));
+    }
+    return from <= to;
+  }
+
   private write(
     lights: Float32Array, slot: number, decals: Decals, spray: Spray, s: number, d: number, rel: number, drift: number, way: 1 | -1,
     kind: number, seed: number, brake: number, turn: number, v: number, time: number,
@@ -113,6 +139,7 @@ export class Vehicles {
     const n = 1 / Math.hypot(fx, fy, fz);
     fx *= n; fy *= n; fz *= n;
     const rx = fy * f.uz - fz * f.uy, ry = fz * f.ux - fx * f.uz, rz = fx * f.uy - fy * f.ux;
+    if (Math.abs(rel) < 40 && this.inTheWay(x, y, z, fx, fz, kind)) return slot;
 
     const b = (Math.abs(rel) < LOD_FAR ? this.near : this.far)[kind]!;
     const out = b.buffer.array as Float32Array, o = b.count++ * STRIDE;

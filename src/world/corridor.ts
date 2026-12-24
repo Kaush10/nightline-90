@@ -39,9 +39,9 @@ export interface District {
   readonly start: number;
 }
 export const DISTRICTS: readonly District[] = [
-  { id: 'addams', name: 'Jane Addams Tollway', detail: 'I-90 · Schaumburg', start: 0 },
-  { id: 'ohare', name: "O'Hare Approach", detail: 'I-90 · I-190', start: OHARE_START },
-  { id: 'kennedy', name: 'Kennedy Expressway', detail: 'I-90 · I-94', start: KENNEDY_START },
+  { id: 'addams', name: 'Jane Addams Tollway', detail: 'I-90, Schaumburg', start: 0 },
+  { id: 'ohare', name: "O'Hare Approach", detail: 'I-90 and I-190', start: OHARE_START },
+  { id: 'kennedy', name: 'Kennedy Expressway', detail: 'I-90 and I-94', start: KENNEDY_START },
 ];
 
 export function districtAt(s: number): District {

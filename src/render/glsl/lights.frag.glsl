@@ -42,8 +42,8 @@ void main() {
   /* Rain below a lamp catches the light as a soft falling cone. */
   float below = max(-vUv.y, 0.);
   float width = .10 + below * .52;
-  float cone = vAlong * exp(-sq(vUv.x / width) * 1.3) * exp(-below * 1.35) * smoothstep(-.03, .10, -vUv.y) * .030;
-  cone *= .72 + .56 * texture(uNoise, vec2(vUv.x * .35 + vGeom.z * 9., vUv.y * .07 + uTime * .55)).a;
+  float cone = vAlong * exp(-sq(vUv.x / width) * 1.3) * exp(-below * 1.35) * smoothstep(-.03, .10, -vUv.y) * .030 * smoothstep(12., 75., dist);
+  cone *= .80 + .40 * texture(uNoise, vec2(vUv.x * 1.3 + vGeom.z * 9., vUv.y * .05 + uTime * .55)).a;
   float edge = smoothstep(1., .55, r) + vAlong * smoothstep(1.65, 1.1, r) * (1. - smoothstep(1., .55, r));
   outColor = vec4(vColor * (glow * smoothstep(1., .5, r) + hot + cone * edge), 0.);
 }
