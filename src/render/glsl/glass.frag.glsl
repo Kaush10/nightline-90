@@ -5,10 +5,9 @@ uniform sampler2D uScene;
 uniform sampler2D uBlur;
 uniform vec4 uFilm[48]; // 192 swept sectors
 uniform sampler2D uDrops;
-uniform mat4 uUnproject;
-uniform vec3 uGlassOrigin;
-uniform vec3 uGlassX;
-uniform vec3 uGlassY;
+in vec3 vDir;
+in vec3 vPane;
+flat in vec3 vGlassNormal;
 uniform vec4 uWiperA;
 uniform vec4 uWiperB;
 uniform vec4 uWater; // sweep, outside film, truck wash, motor speed
@@ -37,17 +36,13 @@ vec3 beads(vec2 uv, float wet) {
 }
 
 void main() {
-  vec4 far = uUnproject * vec4(vUv * 2. - 1., 1., 1.);
-  vec3 dir = far.xyz - far.w * uCam;
-  vec3 n = cross(uGlassX, uGlassY);
-  vec3 hit = dir * (dot(uGlassOrigin - uCam, n) / dot(dir, n)) - (uGlassOrigin - uCam);
-  vec2 g = vec2(dot(hit, uGlassX), dot(hit, uGlassY));
-  vec3 ray = normalize(dir);
+  vec3 n = vGlassNormal, ray = normalize(vDir);
   vec3 ghost = textureLod(uDistrict, reflect(ray, n), 2.).rgb * (.017 + .034 * sq(1. - abs(dot(ray,n))));
   if (uWater.y < .002) {
     outColor = vec4(texture(uScene, vUv).rgb + ghost, 0.);
     return;
   }
+  vec2 g = vPane.xy / vPane.z;
   float wet = uWater.y, ridge = 0.;
   blade(g, uWiperA, wet, ridge);
   blade(g, uWiperB, wet, ridge);

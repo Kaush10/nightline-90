@@ -1,7 +1,6 @@
 import { type PerspectiveCamera, Vector3 } from 'three';
 import type { Sim } from '../sim/sim';
-import { indoors } from '../world/corridor';
-import { pavement } from '../world/fork';
+import { pavement, tunnelAt } from '../world/fork';
 import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
 import type { Hero } from './hero';
 
@@ -36,7 +35,7 @@ export class CameraRig {
   mode: CameraMode = 'close';
   /** 0 on the title orbit, 1 in the player's hands. The Play button sweeps it across. */
   handover = 0;
-  readonly photo = { active: false, orbit: .55, radius: 7, height: 1.8 };
+  readonly photo = { active: false, orbit: .55, radius: 7, height: 1.8, ev: 0, mm: 26, freeze: true, rainTime: 0 };
   readonly position = new Vector3();
   private readonly boom: Boom = { ...BOOMS.close };
   private readonly target = new Vector3();
@@ -90,7 +89,7 @@ export class CameraRig {
     if (this.photo.active) {
       const { orbit, radius, height } = this.photo, body = hero.body;
       const { left, right } = pavement(pose.s, pose.d, sectionAt(pose.s, this.section), this.edges);
-      const lift = Math.min(height, indoors(pose.s) ? 4.6 : 12);
+      const lift = Math.min(height, tunnelAt(pose.s, pose.d) ? 4.6 : 12);
       const across = Math.sin(orbit) * radius;
       const lateral = Math.max(left + .4 - pose.d, Math.min(right - .4 - pose.d, across));
       // On the shoulder, lift the lens above the barrier instead of pushing it into the car.
@@ -98,7 +97,8 @@ export class CameraRig {
         .addScaledVector(body.right, lateral).addScaledVector(body.up, Math.max(lift, Math.min(4, Math.abs(across - lateral))));
       this.target.copy(body.position).addScaledVector(body.up, .8);
       this.up.copy(body.up);
-      fov = this.aspectFov(43);
+      // Full-frame equivalent focal length, using the 16:9 sensor crop.
+      fov = this.aspectFov(360 / Math.PI * Math.atan(10.125 / this.photo.mm));
     } else if (this.rigid && !sim.wrecked) fov = this.ride(sim, hero);
     else fov = this.follow(sim, dt);
 

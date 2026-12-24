@@ -1,4 +1,4 @@
-import { FORK, LANE, type Section } from './corridor';
+import { type District, districtAt, FORK, indoors, LANE, type Section, TUNNEL } from './corridor';
 import type { Frame } from './track';
 
 /** The line between the two roads, down the middle of the gore lane. */
@@ -14,17 +14,71 @@ const SWING = 0.42;
 /** The ramp turns about its own middle. */
 const PIVOT = (FORK.gore + 2) * LANE;
 
-export type Branch = 'expressway' | 'flyover';
+export const KENNEDY_SPLIT = { from: 11480, to: 12580, divider: 2 * LANE, left: 'express', right: 'local' } as const;
+export const DECK = { from: 19520, to: 22612, divider: 2 * LANE, left: 'lower', right: 'upper' } as const;
+const BYRNE = { ...FORK, divider: GORE_D, left: 'expressway', right: 'flyover' } as const;
+export type Split = typeof KENNEDY_SPLIT | typeof DECK | typeof BYRNE;
+export type Branch = Split['left' | 'right'];
+export const ROUTES = {
+  express: { name: 'Express', detail: '2 lanes · ×1.5', factor: 1.5 },
+  local: { name: 'Local', detail: '3 lanes', factor: 1 },
+  expressway: { name: 'The Loop', detail: '3 lanes · ×1.25', factor: 1.25 },
+  flyover: { name: 'Skyline Flyover', detail: '2 lanes · Boost', factor: 1 },
+  lower: { name: 'Lower Wacker', detail: 'Tunnel · ×1.5', factor: 1.5 },
+  upper: { name: 'Upper Wacker', detail: 'Open deck', factor: 1 },
+} as const;
+
+/** A positive lead includes the approach. All consumers use the same divider. */
+export function splitAt(s: number, lead = 0): Split | undefined {
+  if (s > KENNEDY_SPLIT.from - lead && s < KENNEDY_SPLIT.to) return KENNEDY_SPLIT;
+  if (s > BYRNE.from - lead && s < BYRNE.to) return BYRNE;
+  if (s > DECK.from - lead && s < DECK.to) return DECK;
+}
+
+export const branchAt = (split: Split, d: number): Branch => d > split.divider ? split.right : split.left;
+export const upperDeck = (s: number, d: number) => s > DECK.from && s < DECK.to && d > DECK.divider && d < 21;
+export const tunnelAt = (s: number, d: number) => upperDeck(s, d) ? 0 : indoors(s);
+
+const UPPER: District = { id: 'wacker', name: 'Upper Wacker Drive', detail: 'Open deck', start: DECK.from };
+export function routeDistrict(s: number, d: number): District {
+  const district = districtAt(s);
+  return district.id === 'wacker' && upperDeck(s, d) ? UPPER : district;
+}
+
+/** Climb and descend over the portals with a level tangent at each join. */
+const CLIMB = TUNNEL.from - DECK.from, HEIGHT = 18;
+export function deckHeight(s: number): number {
+  const t = Math.min(1, Math.max(0, Math.min(s - DECK.from, DECK.to - s) / CLIMB));
+  return HEIGHT * t * t * (3 - 2 * t);
+}
+
+export function raiseDeck(s: number, f: Frame): void {
+  f.py += deckHeight(s);
+  const t = Math.min(s - DECK.from, DECK.to - s) / CLIMB;
+  if (t >= 1) return;
+  const slope = 6 * HEIGHT * t * (1 - t) / CLIMB * (s < TUNNEL.from ? 1 : -1);
+  const cos = 1 / Math.sqrt(1 + slope * slope), sin = slope * cos;
+  const { fx, fy, fz, ux, uy, uz } = f;
+  f.fx = fx * cos + ux * sin; f.fy = fy * cos + uy * sin; f.fz = fz * cos + uz * sin;
+  f.ux = ux * cos - fx * sin; f.uy = uy * cos - fy * sin; f.uz = uz * cos - fz * sin;
+  f.grade = f.fy;
+  f.run = 1 / cos;
+}
 
 export const inFork = (s: number) => s > FORK.from && s < FORK.to;
 /** Is the pavement at (s, d) on the ramp? Land beyond the ramp's far edge belongs to the main road again. */
 export const onRamp = (s: number, d: number) => inFork(s) && d > GORE_D && d < (FORK.gore + 3) * LANE + 6;
 /** Lanes on the same road as offset d, one bit each. */
-export const branchMask = (d: number) => (d > GORE_D ? ~((2 << FORK.gore) - 1) : (1 << FORK.gore) - 1);
-/** Which road offset d leads to. */
-export const branchAt = (d: number): Branch => (d > GORE_D ? 'flyover' : 'expressway');
-/** Lanes a careful driver at (s, d) can still choose from. */
-export const lanesInReach = (s: number, d: number) => (s > FORK.from - COMMIT && s < FORK.to ? branchMask(d) : ~0);
+export function branchMask(split: Split, d: number): number {
+  const right = d > split.divider;
+  if (split === BYRNE) return right ? ~((2 << FORK.gore) - 1) : (1 << FORK.gore) - 1;
+  const left = (1 << (split.divider / LANE)) - 1;
+  return right ? ~left : left;
+}
+export function lanesInReach(s: number, d: number): number {
+  const split = splitAt(s, COMMIT);
+  return split ? branchMask(split, d) : ~0;
+}
 
 /** Traffic sorts itself out for the fork this far ahead of the nose. */
 const SORTING = 1500;
@@ -38,9 +92,9 @@ export function laneRank(s: number, lane: number, lanes: number): number {
 
 /** Left and right limits of the pavement a car at (s, d) is driving on. */
 export function pavement(s: number, d: number, c: Section, out: { left: number; right: number }): typeof out {
-  const forked = inFork(s);
-  out.left = forked && d > GORE_D ? GORE_D + GORE_HALF : -c.shoulderL;
-  out.right = forked && d <= GORE_D ? GORE_D - GORE_HALF : c.lanes * LANE + c.shoulderR;
+  const split = splitAt(s);
+  out.left = split && d > split.divider ? split.divider + GORE_HALF : -c.shoulderL;
+  out.right = split && d <= split.divider ? split.divider - GORE_HALF : c.lanes * LANE + c.shoulderR;
   return out;
 }
 

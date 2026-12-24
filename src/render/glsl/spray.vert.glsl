@@ -5,12 +5,13 @@ in vec4 iFwd;
 in vec4 iTint;
 in float iPhase;
 uniform vec3 uLampColor;
+uniform float uRainTime;
 out vec2 vUv;
 flat out vec4 vColor;
 flat out float vSeed;
 
 void main() {
-  float cycle = uTime * 2.1 + iPhase;
+  float cycle = uRainTime * 2.1 + iPhase;
   float life = fract(cycle);
   float born = floor(cycle);
   vec2 r = vec2(hash(vec2(born, iPhase * 91.)), hash(vec2(iPhase * 57., born))) - .5;

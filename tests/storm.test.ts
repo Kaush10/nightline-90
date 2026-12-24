@@ -26,6 +26,7 @@ it('builds from mist to downpour and sounds thunder once per double flash under 
 
 it('clears only the blade path, completes the return under cover and starts again on exit', () => {
   const glass = new Windshield(), dt = 1 / 120;
+  const { film } = glass;
   glass.reset(1);
   for (let i = 0; i < 36; i++) glass.step(dt, 1, 52, 0);
   const at = Math.floor(glass.sweep * SECTORS);
@@ -42,6 +43,7 @@ it('clears only the blade path, completes the return under cover and starts agai
   for (let i = 0; i < 30; i++) glass.step(dt, 1, 52, 0);
   expect(glass.sweep).toBeGreaterThan(0);
   expect(glass.water).toBeGreaterThan(.2);
+  expect(glass.film).toBe(film);
 });
 
 it('loads the glass faster in the wake of a passing semi', () => {
@@ -62,4 +64,23 @@ it('loads the glass faster in the wake of a passing semi', () => {
     clear.step(STEP, sim.storm.intensity, sim.player.v, 0);
   }
   expect(windshield.water).toBeGreaterThan(clear.water + .1);
+});
+
+it('meets a moving front sooner at speed and drops the delayed thunder under cover', () => {
+  const parked = new Storm(), moving = new Storm();
+  let strike = 0, peak = 0;
+  for (let i = 0; i < 6 / STEP; i++) {
+    parked.step(STEP, 1);
+    expect(moving.step(STEP, 1, 80 * STEP)).toBe(false);
+    strike = Math.max(strike, moving.flash);
+    peak = Math.max(peak, Math.abs(moving.wind));
+  }
+  expect(parked.flash).toBe(0);
+  expect(strike).toBeGreaterThan(.5);
+  expect(peak).toBeGreaterThan(5);
+  let heard = false;
+  for (let i = 0; i < 6 / STEP; i++) heard ||= moving.step(STEP, 0, 80 * STEP);
+  expect(moving.wind).toBe(0);
+  expect(heard).toBe(false);
+  expect(moving.step(STEP, 1)).toBe(false);
 });

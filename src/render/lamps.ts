@@ -1,5 +1,5 @@
 import { FORK } from '../world/corridor';
-import { peeled } from '../world/fork';
+import { DECK, peeled, upperDeck } from '../world/fork';
 import type { Lamp, Layout } from '../world/layout';
 import type { Track } from '../world/track';
 
@@ -49,6 +49,13 @@ export class LampField {
   }
 
   overhead(s: number, d: number, out: Overhead): Overhead {
+    if (upperDeck(s, d)) {
+      out.right = 14.2 - d;
+      out.up = 13;
+      out.ahead = Math.round((s - DECK.from - 40) / 43) * 43 + DECK.from + 40 - s;
+      out.power = 1;
+      return out;
+    }
     const lamp = this.lamps[this.nearestIndex[Math.min(this.nearestIndex.length - 1, Math.floor(s / CELL))]!]!, aside = peeled(s, d);
     out.right = lamp.d - d - aside * FORK.spread;
     out.up = lamp.h - aside * FORK.lift;
@@ -93,9 +100,9 @@ export class LampField {
   }
 
   /** Irradiance on a flat surface at road coordinates (s, d, h), including shade from bridges. */
-  at(s: number, d: number, h = 0): number {
+  at(s: number, d: number, h = 0, upper = false): number {
     let sky = 0, roof = 0;
-    const open = this.open(s, d);
+    const open = upper ? 1 : this.open(s, d);
     const aside = peeled(s, d);
     d += aside * FORK.spread;
     h += aside * FORK.lift;
@@ -106,6 +113,7 @@ export class LampField {
       const ds = this.track.delta(s, lamp.s);
       if (ds < -REACH) continue;
       if (ds > REACH) break;
+      if (upper && lamp.under) continue;
       const dd = lamp.d - d, up = Math.max(1, lamp.h - h), r2 = ds * ds + dd * dd + up * up;
       // Luminaires throw sideways along the road, so falloff is gentler than a bare bulb.
       const light = (lamp.power * up * lamp.h * 9) / (r2 * Math.sqrt(r2) * 0.55 + 260);

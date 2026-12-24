@@ -1,7 +1,7 @@
 import { BufferAttribute, BufferGeometry } from 'three';
 import { districtAt, type DistrictId, FORK, LANE, TUNNEL } from '../world/corridor';
 import { CANYON } from '../world/downtown';
-import { GORE_D, inFork } from '../world/fork';
+import { DECK, GORE_D, inFork } from '../world/fork';
 import { groundBeside } from '../world/layout';
 import { type Frame, makeFrame, makeSection, sectionAt, type Track } from '../world/track';
 import type { LampField } from './lamps';
@@ -40,6 +40,7 @@ class Sheet {
   private slab = 0;
   private roof = 0;
   private s = 0;
+  private upper = false;
   private tint: Rgb = SODIUM;
 
   constructor(private readonly rows: number, private readonly columns: number, private readonly lamps: LampField) {
@@ -52,12 +53,13 @@ class Sheet {
     this.side = new Int16Array(n * 4);
   }
 
-  row(f: Frame, along: number, s: number, slab: number): void {
+  row(f: Frame, along: number, s: number, slab: number, upper = false): void {
+    this.upper = upper;
     this.f = f;
     this.along = along;
     this.slab = slab;
-    this.tint = lampTint(s);
-    this.roof = s >= TUNNEL.from && s <= TUNNEL.to ? 1 : 0;
+    this.tint = upper ? LAMP_TINT.loop : lampTint(s);
+    this.roof = !upper && s >= TUNNEL.from && s <= TUNNEL.to ? 1 : 0;
     this.s = s;
   }
 
@@ -73,7 +75,7 @@ class Sheet {
     const fall = (kind === ONCOMING ? -f.ry : f.ry) * (x - lanes * LANE * .5);
     const drainage = Math.min(1, Math.abs(f.fy) * 45) + Math.max(-1, Math.min(1, fall * 1.7));
     this.light.set([lit * tint[0], lit * tint[1], lit * tint[2], drainage], i * 4);
-    this.side.set([hx * 32767, hz * 32767, this.roof * 32767, this.lamps.open(this.s, d) * 32767], i * 4);
+    this.side.set([hx * 32767, hz * 32767, this.roof * 32767, (this.upper ? 1 : this.lamps.open(this.s, d)) * 32767], i * 4);
   }
 
   finish(): BufferGeometry {
@@ -102,6 +104,7 @@ export class RoadMesh {
   readonly geometry: BufferGeometry;
   /** The fork's flyover. */
   readonly ramp: BufferGeometry;
+  readonly upper: BufferGeometry;
   private readonly columns = OUT.length * 2 + MAIN + FAR + MEDIAN;
 
   constructor(private readonly track: Track, lamps: LampField) {
@@ -155,21 +158,23 @@ export class RoadMesh {
     }
     this.geometry = sheet.finish();
     this.ramp = this.buildRamp(lamps);
+    this.upper = this.buildRamp(lamps, true);
   }
 
   /** Its own lanes, counted from its own left edge. It overlaps one row of the main road at either end. */
-  private buildRamp(lamps: LampField): BufferGeometry {
-    const rows = (FORK.to - FORK.from) / STEP + 3, sheet = new Sheet(rows, RAMP, lamps), f = makeFrame(), c = makeSection();
-    const first = (FORK.gore + 1) * LANE, left = GORE_D + NOSE;
+  private buildRamp(lamps: LampField, upper = false): BufferGeometry {
+    const { from, to } = upper ? DECK : FORK;
+    const rows = (to - from) / STEP + 3, sheet = new Sheet(rows, RAMP, lamps), f = makeFrame(), c = makeSection();
+    const first = upper ? DECK.divider : (FORK.gore + 1) * LANE, left = upper ? first : GORE_D + NOSE;
     for (let row = 0; row < rows; row++) {
-      const s = FORK.from + (row - 1) * STEP;
-      this.track.sampleAt(s, first, f);
+      const s = from + (row - 1) * STEP;
+      this.track.sampleAt(s, first + .1, f);
       sectionAt(s, c);
-      sheet.row(f, s, s, 1);
+      sheet.row(f, s, s, 1, upper);
       const right = c.lanes * LANE + c.shoulderR;
       for (let k = 0; k < RAMP; k++) {
         const d = left + ((right - left) * k) / (RAMP - 1);
-        sheet.vertex(d, 0, 0, d - first, c.lanes - FORK.gore - 1, c.shoulderR, PAVED, lamps.at(s, d));
+        sheet.vertex(d, 0, 0, d - first, c.lanes - first / LANE, c.shoulderR, PAVED, lamps.at(s, d, 0, upper));
       }
     }
     return sheet.finish();

@@ -18,8 +18,7 @@ export class Pipeline {
   readonly rush = { value: 0 };
   readonly shock = { value: 0 };
   readonly fade = { value: 1 };
-  /** How wet the windshield is: 1 in the storm, 0 after a while under a roof. */
-  readonly soaked = { value: 1 };
+  readonly exposure = { value: 1.21 };
   private world = target(4, 4, 0, true, true);
   private cabin = target(4, 4);
   private readonly cabinParts: { mesh: Hero['interior'][number]; finish: RawShaderMaterial; copy: RawShaderMaterial }[] = [];
@@ -39,22 +38,22 @@ export class Pipeline {
   private readonly filmPass: RawShaderMaterial;
   private readonly glass = {
     uUnproject: { value: new Matrix4() }, uGlassOrigin: { value: new Vector3() }, uGlassX: { value: new Vector3() }, uGlassY: { value: new Vector3() },
-    uWiperA: { value: new Vector4() }, uWiperB: { value: new Vector4() }, uStroke: { value: 0 }, uStrokeTime: { value: 1 }, uFlow: { value: 0 }, uSoaked: this.soaked,
+    uWiperA: { value: new Vector4() }, uWiperB: { value: new Vector4() }, uFlow: { value: 0 },
   };
 
   constructor(private readonly renderer: WebGLRenderer) {
     const triangle = new BufferGeometry();
     triangle.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
-    const pass = (frag: string, uniforms: Parameters<typeof shader>[0]['uniforms'], add = false, depthTest = false) =>
-      shader({ vert: 'post', frag, uniforms, blend: add ? 'add' : 'opaque', depthTest, depthWrite: false });
+    const pass = (frag: string, uniforms: Parameters<typeof shader>[0]['uniforms'], add = false) =>
+      shader({ vert: 'post', frag, uniforms, blend: add ? 'add' : 'opaque', depthTest: false, depthWrite: false });
     this.downPass = pass('down', { uSource: this.source, uTexel: this.texel, uFirst: this.first });
     this.upPass = pass('up', { uSource: this.source, uTexel: this.texel, uGain: this.gain }, true);
-    this.windshield = new Mesh(triangle, pass('glass', { uScene: this.source, uBlur: this.soft, ...this.glass }, false, true));
+    this.windshield = new Mesh(triangle, shader({ vert: 'glass', uniforms: { uScene: this.source, uBlur: this.soft, ...this.glass }, depthWrite: false }));
     this.windshield.frustumCulled = false;
     this.windshield.renderOrder = 100;
     this.windshield.visible = false;
     this.filmPass = pass('composite', {
-      uScene: this.source, uBloom: this.soft, uBloomGain: { value: 0.096 }, uExposure: { value: 1.21 }, uRush: this.rush, uShock: this.shock, uFadeOut: this.fade, uAspect: this.aspect,
+      uScene: this.source, uBloom: this.soft, uBloomGain: { value: 0.096 }, uExposure: this.exposure, uRush: this.rush, uShock: this.shock, uFadeOut: this.fade, uAspect: this.aspect,
     });
     this.quad = new Mesh(triangle, this.filmPass);
     this.quad.frustumCulled = false;
@@ -154,15 +153,13 @@ export class Pipeline {
   }
 
   private lookThroughGlass(hero: Hero, unproject: Matrix4): void {
-    const { windshield: w, body, stroke, strokeTime } = hero, { glass } = this;
+    const { windshield: w, body } = hero, { glass } = this;
     turn(body, w.origin, glass.uGlassOrigin.value).add(body.position);
     turn(body, w.x, glass.uGlassX.value);
     turn(body, w.y, glass.uGlassY.value);
     glass.uWiperA.value.copy(w.wipers[0]);
     glass.uWiperB.value.copy(w.wipers[1]);
     glass.uUnproject.value.copy(unproject);
-    glass.uStroke.value = stroke;
-    glass.uStrokeTime.value = strokeTime;
     glass.uFlow.value = hero.flow;
   }
 }

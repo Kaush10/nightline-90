@@ -32,7 +32,7 @@ function start() {
 function drive({ sync, count, width, height }) {
   const { sim, stage, game } = qa, { renderer } = stage, gl = renderer.getContext();
   if (gl.drawingBufferWidth !== width || gl.drawingBufferHeight !== height) throw Error('Drawing buffer size mismatch');
-  const gaps = new Float32Array(count), district = document.querySelector('#district-name');
+  const gaps = new Float32Array(count), district = document.querySelector('#district');
   let i = 0, last;
   function frame() {
     const from = sim.pose.s, phase = sim.storm.phase;
@@ -41,7 +41,7 @@ function drive({ sync, count, width, height }) {
     game.frame(.1);
     if (sync) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, run.pixel);
     if (sim.wrecked || game.paused || !sim.traffic.count || !renderer.info.render.calls) throw Error('Drive interrupted at ' + from);
-    run.districts[Math.floor(run.metres / sim.track.length)].add(district.textContent);
+    run.districts[Math.floor(run.metres / sim.track.length)].add(district.dataset.district);
     run.metres += sim.track.delta(from, sim.pose.s);
     run.frames++;
     run.calls = Math.max(run.calls, renderer.info.render.calls);
@@ -143,7 +143,7 @@ async function endurance(url, engine) {
     s.geometries === initial.geometries && s.textures === samples[0].textures && !s.retained);
   // Allow the first quarter for caches to warm. Keep the first census in the report.
   const growth = cdp ? samples.at(-1).heapBytes - samples[1].heapBytes : null;
-  const ok = stable && (growth === null || growth < 1024 ** 2) && state.calls <= 120 && state.metres >= state.length * 2 &&
+  const ok = stable && (growth === null || growth < 1024 ** 2) && state.calls <= 100 && state.metres >= state.length * 2 &&
     state.districts.every(d => d.length === initial.districts) && state.cycles >= 2 && state.switches >= 3 && state.cuts >= 4 &&
     totals.fps >= 120 && totals.p95 <= 8.33 && !problems.length;
   const result = { engine, ok, ...totals, stable, growth, initial, samples, problems };

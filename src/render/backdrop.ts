@@ -27,7 +27,7 @@ export class Backdrop {
     }), 24);
   }
 
-  update(camera: PerspectiveCamera, glow: Vector3, s: number): void {
+  update(camera: PerspectiveCamera, glow: Vector3, s: number, upper: boolean): void {
     // Stabilise the lens against gravity on the shore, leaving the road
     // bank and the actual water plane untouched. Reproject the sky with it.
     if (s > 22600 && s < 36800) {
@@ -37,8 +37,8 @@ export class Backdrop {
       camera.updateMatrixWorld();
     }
     glow.subVectors(this.centre, camera.position).setY(0).normalize();
-    this.skyline.visible = indoors(s) < 1 && camera.position.distanceToSquared(this.centre) < 8500 ** 2;
-    this.sky.visible = s < TUNNEL.from + GLIMPSE || s > TUNNEL.emerald - SHAFTS;
+    this.skyline.visible = (upper || indoors(s) < 1) && camera.position.distanceToSquared(this.centre) < 8500 ** 2;
+    this.sky.visible = upper || s < TUNNEL.from + GLIMPSE || s > TUNNEL.emerald - SHAFTS;
     this.view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.unproject.value.copy(this.view).invert();
   }

@@ -8,6 +8,15 @@ const mix = (over: Partial<MixInput> = {}) => mixLevels(input(over), makeLevels(
 const GAINS = ['engine_low', 'engine_mid', 'engine_high', 'rain_outside', 'rain_cabin', 'tyre_hiss', 'scrape'] as const;
 
 describe('mix levels', () => {
+  it('reuses the same level buffer across the tunnel boundary and car switches', () => {
+    const levels = makeLevels();
+    expect(mixLevels(input(), levels, 'gt90')).toBe(levels);
+    expect(levels.rain_outside).toBeGreaterThan(0);
+    expect(mixLevels(input({ tunnel: 1 }), levels, 'interceptor')).toBe(levels);
+    expect(levels.rain_outside).toBe(0);
+    expect(levels.echo).toBeGreaterThan(0);
+  });
+
   it('keeps every gain between silence and full, and engine pitch within an octave, at the extremes of play', () => {
     for (const speed of [0, 45, 95, 130]) for (const rpm of [0, 0.26, 0.6, 1, 1.2]) for (const throttle of [0, 1]) for (const cabin of [0, 0.5, 1]) for (const open of [0, 1]) {
       const m = mix({ speed, rpm, throttle, cabin, open, slide: 1, boosting: true, scraping: true });

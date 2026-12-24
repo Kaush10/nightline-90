@@ -59,11 +59,12 @@ export class Movers {
   private readonly departure = RAIL_LINES.map(() => 0);
 
   constructor(private readonly track: Track, highway: ReadonlyMap<string, Model>, architecture: ReadonlyMap<string, Model>, uniforms: Record<string, IUniform>) {
+    const material = shader({
+      vert: 'solid', uniforms: { ...materialUniforms, ...uniforms, uLength: { value: 1 }, uFade: { value: 0 } }, defines: { ...materialDefines, STATIC: 1 }, doubleSided: true,
+    });
     const make = (model: Model, capacity: number): Mover => {
       const { geometry, buffer } = instanced(model.lod0, capacity);
-      const mesh = plainMesh(geometry, shader({
-        vert: 'solid', uniforms: { ...materialUniforms, ...uniforms, uLength: { value: 1 }, uFade: { value: 0 } }, defines: { ...materialDefines, STATIC: 1 }, doubleSided: true,
-      }), 8);
+      const mesh = plainMesh(geometry, material, 8);
       this.meshes.push(mesh);
       return { mesh, geometry, buffer, model, count: 0 };
     };
@@ -114,7 +115,7 @@ export class Movers {
             const train = Math.abs(rel) > 160 ? this.farTrains : this.trains;
             if (rel > 1250 || rel < -120 || train.count >= TRAIN_CAPACITY) continue;
             const f = this.track.sample(s, this.frame), g = this.track.sample(this.track.wrap(s + 4), this.ahead);
-            const road = sectionAt(s, this.section), d = -road.shoulderL - road.median / 2 + line.gauge * way;
+            const d = this.track.medianAt(s) + line.gauge * way;
             const x = f.px + f.rx * d, y = f.py + f.ry * d + line.rail, z = f.pz + f.rz * d;
             const heading = Math.atan2(g.px - f.px, f.pz - g.pz) + (way > 0 ? 0 : Math.PI);
             const pitch = Math.atan((g.py - f.py) / 4) * way;

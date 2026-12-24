@@ -140,6 +140,12 @@ void main() {
     float gore = step(5., vRoad.w) * smoothstep(.5, .9, x - right) * (1. - smoothstep(vRoad.w - 1.3, vRoad.w - .9, x - right));
     paint = max(paint, gore * line(mod(s + (x - right) * 1.1, 9.), 4.5, .26, aa * 1.6));
     /* The fork: arrows over each lane, solid lines where it is too late to cross, and chevrons up to the nose. */
+    float split = (s < FORK_FROM - 1600. ? KENNEDY_FROM : DECK_FROM) - s;
+    if (vShape.z < .5 && split > 0. && split < 580.) {
+      if (split > 28. && x > 0. && x < right)
+        paint = max(paint, arrow(mod(-split, 85.) - 20., lane < 2. ? -lx : lx, 1., aa));
+      if (split < 200.) paint = max(paint, line(abs(x - 2. * LANE), .31, .09, aa));
+    }
     float ahead = FORK_FROM - s;
     if (vShape.z < .5 && ahead > 4. && ahead < 720.) {
       float away = abs(lane - 3.);
@@ -175,7 +181,7 @@ void main() {
   float facing = clamp(dot(N, V), .02, 1.);
   float ring = 0.;
   if (paved && dist < 26. && roof <= .5) ring = uStorm * ripples(q, uTime * 1.3) * (1. - dist / 26.) * (.10 + .90 * water);
-  float fresnel = .025 + .975 * pow(1. - facing, 5.);
+  float fresnel = .025 + .975 * sq(sq(1. - facing)) * (1. - facing);
   float rough = mix(.40 - .19 * rut + .10 * patchy - .2 * max(tar, oil), .063, water);
   vec2 bump = ((stone.rg - .5) * .38 + (fine.gb - .5) * .23) * rough * detail;
   bump = vec2(vSide.y, -vSide.x) * bump.x + vSide.xy * bump.y;
@@ -186,6 +192,7 @@ void main() {
   if (dist < 94. && grit == 0.) {
     seen = mix(environment(vWorld, R, rough, horizon), seen, smoothstep(55., 94., dist));
   }
+  if (uFlash > 0.) seen += uFlash * water * openSky * vec3(.68,.89,1.4) * sq(sq(max(0.,dot(R,uCell))));
   color += seen * fresnel * mirror * .82;
   color += (vLight / (1. + vLight * .42)) * mirror * fresnel * .13 + vLight * ring * .05 * mirror;
   color *= .55 + .45 * max(openSky, roof);

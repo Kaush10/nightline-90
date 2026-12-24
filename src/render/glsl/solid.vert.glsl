@@ -8,8 +8,6 @@ in float aMat;
 #ifdef CABIN
 in float aCabin;
 flat out float vCabin;
-uniform vec4 uWater;
-uniform vec3 uHeadRight;
 #endif
 
 out vec3 vWorld;
@@ -40,6 +38,9 @@ in vec4 iFwd;
 in vec4 iUp;
 in vec4 iLamp;
 in vec4 iTint;
+#ifdef DISTANT
+in vec3 iDimensions;
+#endif
 #else
 /* Model to world, relative to the camera. */
 uniform mat4 uModel;
@@ -85,7 +86,11 @@ void main() {
 #elif defined(VEHICLE)
   vec3 right = normalize(cross(iFwd.xyz, iUp.xyz));
   vBasis = mat3(right, iUp.xyz, iFwd.xyz);
-  vec3 rel = iPos.xyz - uCam + right * position.x + iUp.xyz * position.y - iFwd.xyz * position.z;
+#ifdef DISTANT
+  vLocal *= iDimensions;
+  vLocal.y = max(.15, vLocal.y);
+#endif
+  vec3 rel = iPos.xyz - uCam + right * vLocal.x + iUp.xyz * vLocal.y - iFwd.xyz * vLocal.z;
   vNormal = vBasis * (normal * vec3(1., 1., -1.));
   vLight = iUp.w;
   vState = vec4(iPos.w, iFwd.w < -.5 ? 1. : 0., iFwd.w > .5 ? 1. : 0., 1.);
@@ -98,16 +103,6 @@ void main() {
   vNormal = mat3(uModel) * normal;
 #ifdef CABIN
   vCabin = aCabin;
-  if (aCabin < 0.) {
-    // The motor turns around the glass normal. Keep the authored pivot
-    // and rebuild its tangent axes from the parked direction and wet sweep.
-    vec3 axis = uModel[1].xyz;
-    vec3 tangent = cross(uHeadRight, axis);
-    float angle = aCabin * uWater.x, c = cos(angle), s = sin(angle);
-    mat3 arm = mat3(c * uHeadRight - s * tangent, axis, s * uHeadRight + c * tangent);
-    rel = uModel[3].xyz + arm * position;
-    vNormal = arm * normal;
-  }
 #endif
   vLight = uLamp.w;
   vState = uState;

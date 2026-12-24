@@ -1,18 +1,35 @@
-/** Rain builds from lake mist into a squall. The second pulse lights the same cloud bank. */
+// Each 5 km of travel crosses another front moving against the driver.
+// A stopped car still sees the weather pass. The pulse and sound clocks
+// run in seconds so vehicle speed cannot stretch a lightning strike.
+const PERIOD = 64, STRIKE = 47;
 export class Storm {
   intensity = 1;
   flash = 0;
+  wind = 0;
+  bearing = 0;
   private phase = 36;
+  private age = 10;
+  private delay = 0;
+  private cell = 0;
 
-  step(dt: number, sky: number): boolean {
+  step(dt: number, sky: number, metres = 0): boolean {
     const previous = this.phase;
-    const t = this.phase = (previous + dt) % 64;
-    const rain = Math.max(0, Math.min(1, (t - 7) / 28, (64 - t) / 13));
+    const t = this.phase = (previous + dt + metres * PERIOD / 5000) % PERIOD;
+    const rain = Math.max(0, Math.min(1, (t - 7) / 28, (PERIOD - t) / 13));
     this.intensity = .2 + .8 * rain * rain * (3 - 2 * rain);
-    const age = t - 47;
-    const flash = age < 0 || age > 1 ? 0 : age < .18 ? .4 * Math.exp(-age * 15) : .55 * Math.exp(-8 * (age - .18));
-    this.flash = sky * flash;
-    return previous < 47 && age >= 0 && sky > 0;
+    const gust = Math.max(0, Math.min(1, (t - 32) / 10, (58 - t) / 7));
+    this.wind = sky * gust * (7 * Math.sin(t * 1.37) + 4 * Math.sin(t * .63));
+    this.age += dt;
+    if (previous < STRIKE && t >= STRIKE) {
+      this.bearing = Math.sin(++this.cell * 2.4) * .57;
+      this.age = t - STRIKE;
+      this.delay = sky > 0 ? 1.65 + Math.abs(this.bearing) * 3 : 0;
+    }
+    const a = this.age;
+    this.flash = sky * (a > 1 ? 0 : a < .18 ? .46 * Math.exp(-a * 15) : .66 * Math.exp(-8 * (a - .18)));
+    if (!this.delay || a < this.delay) return false;
+    this.delay = 0;
+    return sky > 0;
   }
 }
 

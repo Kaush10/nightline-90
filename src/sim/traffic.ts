@@ -1,5 +1,5 @@
 import { FORK, LANE } from '../world/corridor';
-import { branchMask, inFork, laneRank, nearFork } from '../world/fork';
+import { branchMask, laneRank, lanesInReach, nearFork, splitAt } from '../world/fork';
 import { laneCentre, MAX_LANES, type LaneSchedule } from '../world/lanes';
 import { makeSection, sectionAt, type Track } from '../world/track';
 import { FLEET, PLAYER_LENGTH } from './fleet';
@@ -120,9 +120,11 @@ export class Traffic {
 
   /** The player flashed the high beams: the nearest car ahead in the same lane makes room. Returns it, or -1. */
   flash(player: PlayerView): number {
+    const split = splitAt(player.s);
     let best = -1, nearest = 170;
     for (let i = 0; i < this.count; i++) {
       const gap = this.track.delta(player.s, this.s[i]!);
+      if (split && (this.d[i]! > split.divider) !== (player.d > split.divider)) continue;
       if (gap > 0 && gap < nearest && this.move[i] !== Move.Change && Math.abs(this.d[i]! - player.d) < LANE * 0.6) {
         best = i;
         nearest = gap;
@@ -220,6 +222,7 @@ export class Traffic {
   /** Room for vehicle i in `lane`, looking `scale` times the usual safety distance. */
   private fits(i: number, lane: number, scale: number, player: PlayerView): boolean {
     const s = this.s[i]!, v = this.v[i]!;
+    if (!(lanesInReach(s, this.d[i]!) & (1 << lane))) return false;
     // A lane that will close too is still the way out of one that ends first.
     if (this.lanes.openAhead(lane, s) < Math.min(720, this.lanes.openAhead(this.lane[i]!, s) + 200)) return false;
     for (let j = 0; j < this.count; j++) {
@@ -269,7 +272,7 @@ export class Traffic {
       // Signal at once so the driver behind sees the answer, then move over when the gap comes.
       const next = this.lanes.openAhead(lane + 1, s) > 720 ? lane + 1 : lane - 1;
       this.nudge[i] = Math.max(this.nudge[i]!, 1);
-      if (this.lanes.openAhead(next, s) > 720) this.begin(i, next);
+      if ((lanesInReach(s, this.d[i]!) & (1 << next)) && this.lanes.openAhead(next, s) > 720) this.begin(i, next);
       return;
     }
     if (this.patience[i]! > 0) return;
@@ -333,7 +336,8 @@ export class Traffic {
       const s = this.track.wrap(player.s + row * SLICE * this.pace);
       for (let l = 0; l < MAX_LANES; l++) if (this.lanes.openAhead(l, s) > 0) mask |= 1 << l;
       // Past the nose only the player's own road counts: a clear flyover is no help on the expressway.
-      this.base[row] = inFork(s) ? mask & branchMask(player.d) : mask;
+      const split = splitAt(s);
+      this.base[row] = split ? mask & branchMask(split, player.d) : mask;
     }
     this.shift.fill(0);
     this.clearRows = this.sweep();
@@ -475,7 +479,6 @@ export class Oncoming {
   readonly kind = new Uint8Array(MAX_ONCOMING);
   readonly seed = new Float32Array(MAX_ONCOMING);
   private readonly lane = new Uint8Array(MAX_ONCOMING);
-  private readonly section = makeSection();
 
   constructor(private readonly track: Track, seed: number) {
     const random = rng(seed);
@@ -502,8 +505,7 @@ export class Oncoming {
         this.prevS[i] = s;
       }
       this.s[i] = s;
-      const c = sectionAt(s, this.section);
-      this.d[i] = -(2 * c.shoulderL + c.median + (this.lane[i]! + 0.5) * LANE);
+      this.d[i] = 2 * this.track.medianAt(s) - (this.lane[i]! + .5) * LANE;
     }
   }
 }

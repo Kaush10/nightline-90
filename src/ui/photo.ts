@@ -4,6 +4,22 @@ import type { Stage } from '../render/stage';
 export function bindPhoto(stage: Stage, toggle: () => void, capture: () => void): void {
   const canvas = stage.renderer.domElement, { photo } = stage.rig;
   let x = 0, y = 0;
+  const exposure = document.querySelector<HTMLInputElement>('#photo-ev')!;
+  const lens = document.querySelector<HTMLInputElement>('#photo-mm')!;
+  const freeze = document.querySelector<HTMLButtonElement>('#photo-freeze')!;
+  exposure.addEventListener('input', () => {
+    photo.ev = exposure.valueAsNumber;
+    document.querySelector<HTMLOutputElement>('[for=photo-ev]')!.value = `${photo.ev > 0 ? '+' : ''}${photo.ev.toFixed(1)} EV`;
+  });
+  lens.addEventListener('input', () => {
+    photo.mm = lens.valueAsNumber;
+    document.querySelector<HTMLOutputElement>('[for=photo-mm]')!.value = `${photo.mm} mm`;
+  });
+  freeze.addEventListener('click', (event) => {
+    photo.freeze = !photo.freeze;
+    freeze.ariaPressed = String(photo.freeze);
+    if (event.detail) freeze.blur();
+  });
   const grid = document.querySelector<HTMLButtonElement>('#photo-grid')!;
   grid.addEventListener('click', (event) => {
     grid.ariaPressed = String(grid.ariaPressed !== 'true');
@@ -33,10 +49,7 @@ export function bindPhoto(stage: Stage, toggle: () => void, capture: () => void)
 }
 
 export function savePhoto(stage: Stage): void {
-  // Read before the browser discards the WebGL back buffer.
-  stage.update(0, false);
-  stage.render();
-  stage.renderer.domElement.toBlob((blob) => {
+  stage.capture((blob) => {
     if (!blob) return;
     const a = document.createElement('a');
     a.download = 'nightline-90.png';

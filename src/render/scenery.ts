@@ -2,6 +2,7 @@ import {
   BoxGeometry, BufferGeometry, InstancedBufferAttribute, InstancedBufferGeometry, InterleavedBufferAttribute, type IUniform, type Mesh,
 } from 'three';
 import type { AssetName, Layout, Placement } from '../world/layout';
+import { DECK } from '../world/fork';
 import { SIGN_ART } from '../world/signs';
 import { makeFrame, type Frame, type Track } from '../world/track';
 import { need, type Emitter, type Model } from './assets';
@@ -10,7 +11,7 @@ import type { LampField } from './lamps';
 import { LIGHT_LOOKS, LIGHT_STRIDE, writeLight } from './lightField';
 import { ProbeGeometry, type DistrictProbe } from './probe';
 import { materialDefines, materialIndex, materialUniforms, plainMesh, shader } from './shaders';
-import { InstanceStream, Ribbon } from './stream';
+import { InstanceStream, Ribbon, View } from './stream';
 
 /** Floats per scenery instance: two road frames with height scale, variant and baked light packed in. */
 export const INSTANCE_STRIDE = 16;
@@ -52,6 +53,7 @@ export function writeRigid(
 const headingOf = (f: Frame) => Math.atan2(f.fx, -f.fz);
 
 interface Layer {
+  readonly radius: number;
   readonly ribbon: Ribbon;
   readonly buffer: InstanceStream;
   readonly mesh: Mesh;
@@ -64,7 +66,7 @@ interface BakedLight { s: number; values: Float32Array; flare?: boolean; bulb?: 
 
 /** All fixed scenery: one draw per model and level of detail, refilled as the window slides forward. */
 export class Scenery {
-  readonly meshes: Mesh[] = [];
+  readonly meshes: ReturnType<typeof plainMesh>[] = [];
   readonly lights: Ribbon;
   readonly probe: DistrictProbe;
   private readonly layers: Layer[] = [];
@@ -102,7 +104,13 @@ export class Scenery {
         materials.set(key, material);
         const mesh = plainMesh(geometry, material, 10);
         this.meshes.push(mesh);
-        const layer = { ribbon, buffer, mesh, geometry, from, to };
+        // All transforms are baked. Bound the entire instance about its
+        // origin including stretched gantries and curved viaduct panels.
+        lod.computeBoundingSphere();
+        const sphere = lod.boundingSphere!;
+        const scale = placements.reduce((max, p) => Math.max(max, p.tall, p.stretch), 1);
+        const radius = (sphere.radius + sphere.center.length()) * scale + (asset === 'sky_truss' ? 7 : 0);
+        const layer = { radius, ribbon, buffer, mesh, geometry, from, to };
         this.layers.push(layer);
         return layer;
       };
@@ -141,16 +149,38 @@ export class Scenery {
     const origins = lights.filter(l => l.flare).flatMap(({ values }) => [values[0]!, values[1]!, values[2]!]);
     stacks.setAttribute('iStack', new InstancedBufferAttribute(new Float32Array(origins), 3));
     stacks.instanceCount = origins.length / 3;
+    // Keep equal-length batches together so Three uploads their shared uniforms once.
+    this.meshes.sort((a, b) => a.material.id - b.material.id);
     this.meshes.push(plainMesh(stacks, shader({ vert: 'smoke', blend: 'over' }), 64));
   }
 
   /** Refill every layer for a window starting at s. */
-  setWindow(s: number): void {
+  private readonly view = new View();
+
+  setWindow(s: number, view: View): void {
+    this.view.eye.copy(view.eye);
+    this.view.right.copy(view.right);
+    this.view.forward.copy(view.forward);
     for (const layer of this.layers) this.fill(layer, s);
   }
 
-  private fill({ ribbon, buffer, mesh, geometry, from, to }: Layer, s: number): void {
-    const n = ribbon.copy(s + from, s + to, buffer.array as Float32Array);
+  moved(view: View): boolean {
+    return this.view.eye.distanceToSquared(view.eye) > 100 ||
+      this.view.right.distanceToSquared(view.right) > .0009 || this.view.forward.distanceToSquared(view.forward) > .0009;
+  }
+
+  private fill({ ribbon, buffer, mesh, geometry, from, to, radius }: Layer, s: number): void {
+    const data = buffer.array as Float32Array, total = ribbon.copy(s + from, s + to, data);
+    let n = 0;
+    for (let i = 0; i < total; i++) {
+      const j = i * INSTANCE_STRIDE, x = data[j]!, y = data[j + 1]!, z = data[j + 2]!;
+      const { eye } = this.view;
+      const travel = Math.abs(x - eye.x) + Math.abs(y - eye.y) + Math.abs(z - eye.z);
+      // Refill after 10 m or a .03 change of either scaled axis.
+      if (this.view.outside(x, y, z, radius + 10 + .06 * travel)) continue;
+      if (i !== n) data.copyWithin(n * INSTANCE_STRIDE, j, j + INSTANCE_STRIDE);
+      n++;
+    }
     geometry.instanceCount = n;
     mesh.visible = n > 0;
     buffer.upload(n);
@@ -170,7 +200,8 @@ export class Scenery {
 
   private bake(p: Placement, model: Model, lights: BakedLight[]): Float32Array {
     const out = new Float32Array(INSTANCE_STRIDE);
-    const a = this.track.sampleAt(p.s, p.d, makeFrame());
+    const lower = !p.upper && p.s >= DECK.from - 20 && p.s <= DECK.to;
+    const a = lower ? this.track.sample(p.s, makeFrame()) : this.track.sampleAt(p.s, p.d, makeFrame());
     const variant = p.variant + p.seed;
     const bent = model.length > 1;
     if (p.span) {
@@ -179,7 +210,8 @@ export class Scenery {
         out.set([rx, ry, rz, this.field.at(this.track.wrap(s), d, h)], k * 4 + 8);
       });
     } else if (bent) {
-      const b = this.track.sampleAt(p.s + model.length * p.stretch, p.dEnd ?? p.d, makeFrame());
+      const end = p.s + model.length * p.stretch;
+      const b = lower ? this.track.sample(end, makeFrame()) : this.track.sampleAt(end, p.dEnd ?? p.d, makeFrame());
       const ends: [Frame, number][] = [[a, p.d], [b, p.dEnd ?? p.d]];
       if (p.flip) ends.reverse();
       const sign = p.flip ? -1 : 1;

@@ -9,6 +9,7 @@ export type SignArt =
     readonly note?: string;
     readonly arrow?: 'down' | 'right';
     readonly only?: boolean;
+    readonly split?: 'left' | 'right';
   }
   | { readonly kind: 'warning'; readonly id: string; readonly lines: readonly string[] }
   /** Upright neon, one letter above the next. */
@@ -38,10 +39,14 @@ export const SIGN_ART = [
   { kind: 'guide', id: 'fullerton', exit: 'EXIT 47', lines: ['Fullerton Ave'], note: '1/2 MILE' },
   { kind: 'guide', id: 'ohio', exit: 'EXIT 50', lines: ['Ohio St'], note: 'EXPRESS LANES' },
   { kind: 'guide', id: 'rockford', shields: I90('WEST'), lines: ['Schaumburg', 'Rockford'], arrow: 'down' },
+  { kind: 'guide', id: 'express', split: 'left', lines: ['Express'], note: 'LEFT 2 LANES' },
+  { kind: 'guide', id: 'local', split: 'right', lines: ['Local'], note: 'RIGHT 3 LANES' },
+  { kind: 'guide', id: 'lower', split: 'left', lines: ['Lower Wacker'], note: 'TUNNEL • 13 FT 6 IN' },
+  { kind: 'guide', id: 'upper', split: 'right', lines: ['Upper Wacker'], note: 'OPEN DECK' },
   { kind: 'guide', id: 'stay-1', shields: I9094, lines: ['THE LOOP'], note: 'LEFT 3 LANES' },
   { kind: 'guide', id: 'flyover-1', shields: I290, lines: ['Skyline Flyover'], note: 'RIGHT 2 LANES' },
-  { kind: 'guide', id: 'stay', shields: I9094, lines: ['THE LOOP'], arrow: 'down' },
-  { kind: 'guide', id: 'flyover', shields: I290, lines: ['Skyline', 'Flyover'], arrow: 'right' },
+  { kind: 'guide', id: 'stay', split: 'left', lines: ['The Loop'], note: 'EXPRESSWAY' },
+  { kind: 'guide', id: 'flyover', split: 'right', lines: ['Skyline'], note: 'FLYOVER' },
   { kind: 'guide', id: 'byrne', shields: I9094, lines: ['Jane Byrne', 'Interchange'], note: '1/2 MILE' },
   { kind: 'guide', id: 'wacker-1', lines: ['Lower', 'Wacker Dr'], note: '1 MILE' },
   { kind: 'guide', id: 'wacker', lines: ['Lower', 'Wacker Dr'], arrow: 'down' },
