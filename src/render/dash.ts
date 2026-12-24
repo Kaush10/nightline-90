@@ -1,9 +1,11 @@
 import { CanvasTexture, Color, LinearFilter, SRGBColorSpace, Vector4 } from 'three';
+import { FLEET } from '../sim/fleet';
 import { MPH } from '../sim/player';
 import type { Sim } from '../sim/sim';
-import { type District, districtAt } from '../world/corridor';
+import { type District, districtAt, indoors, LANE } from '../world/corridor';
 import { makeFrame, type Track } from '../world/track';
 import type { Look } from './garage';
+import { wetGlass } from './weather';
 
 /** Layout units, and canvas pixels per unit. */
 const W = 1024, H = 640, HALF = H / 2, DENSITY = 1;
@@ -30,6 +32,8 @@ export class Dash {
   readonly texture: CanvasTexture;
   private readonly c = sheet();
   readonly uniforms = {
+    uRear: { value: new Vector4() },
+    uBehind: { value: Array.from({ length: 6 }, () => new Vector4()) },
     uGauges: { value: new Vector4() }, uRadio: { value: new Vector4() }, uAccent: { value: new Color() },
   };
   private district?: District;
@@ -56,6 +60,8 @@ export class Dash {
   }
 
   update(sim: Sim, dt: number, look: Look, accent: string, metric: boolean): void {
+    wetGlass(sim.windshield);
+    this.reflect(sim);
     this.wait -= dt;
     if (this.wait > 0) return;
     this.wait = EVERY;
@@ -73,6 +79,32 @@ export class Dash {
     this.uniforms.uGauges.value.set(Math.round(pose.v * (metric ? 3.6 : MPH)), player.gear,
       Math.floor(Math.min(1, player.rpm) * (BARS - 1)), player.boosting ? -player.boost : player.boost);
     this.uniforms.uRadio.value.set(MAP_X + (at.px - x) * k, MAP_Y + (at.pz - z) * k, sim.time, scoring.combo);
+  }
+
+  /** Three nearest following vehicles and three receding across the median.
+   * Work in road coordinates, with signed width distinguishing red tail lamps. */
+  private reflect({ pose, traffic, oncoming, track }: Sim): void {
+    const lights = this.uniforms.uBehind.value;
+    const road = track.sampleAt(pose.s, pose.d, this.here);
+    this.uniforms.uRear.value.set(pose.s, pose.d / LANE, pose.psi, indoors(pose.s));
+    for (const light of lights) light.set(0, 200, 0, 0);
+    for (let side = 0; side < 2; side++) {
+      const cars = side ? oncoming : traffic, first = side * 3;
+      for (let i = 0; i < (side ? oncoming.s.length : traffic.count); i++) {
+        const gap = track.delta(cars.s[i]!, pose.s);
+        if (gap < 2) continue;
+        const { length, height, width } = FLEET[cars.kind[i]!]!;
+        const face = Math.max(1, gap - length * .5);
+        let k = first + 2;
+        if (face >= lights[k]!.y) continue;
+        while (k > first && face < lights[k - 1]!.y) {
+          lights[k]!.copy(lights[k - 1]!);
+          k--;
+        }
+        const d = cars.d[i]! - pose.d + .5 * road.kappa * gap * gap;
+        lights[k]!.set(d, face, (side ? -1 : 1) * width, height);
+      }
+    }
   }
 
   private drawStill(district: District, { badge, tach }: Look, accent: string, metric: boolean): void {

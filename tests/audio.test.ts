@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { makeLevels, type MixInput, mixLevels, passSound } from '../src/audio/levels';
+import type { CarId } from '../src/sim/cars';
+import { doppler, makeLevels, type MixInput, mixLevels, passSound } from '../src/audio/levels';
 import { loadStem } from '../src/audio/mixer';
 
 const input = (over: Partial<MixInput> = {}): MixInput => ({ speed: 50, rpm: 0.5, throttle: 1, slide: 0, boosting: false, scraping: false, cabin: 0, open: 1, crossing: 0, rain: 1, draft: 0, tunnel: 0, presence: 1, ...over });
@@ -101,4 +102,27 @@ describe('loading a recording', () => {
     }));
     expect(await loadStem('a.mp3')).toBeNull();
   });
+});
+
+it('moves from a lower exhaust register to an earlier intake crossover in the saloon', () => {
+  const rev = (car: CarId, rpm: number) => mixLevels(input({ rpm }), makeLevels(), car);
+  for (const rpm of [.26, .55, .9]) {
+    const rate = rpm < .4 ? 'rateLow' : rpm < .8 ? 'rateMid' : 'rateHigh';
+    expect(rev('kspec', rpm)[rate]).toBeGreaterThan(rev('gt90', rpm)[rate]);
+    expect(rev('interceptor', rpm)[rate]).toBeLessThan(rev('gt90', rpm)[rate]);
+  }
+  expect(rev('kspec', .63).engine_high).toBeGreaterThan(rev('interceptor', .63).engine_high);
+});
+
+it('adds bright spray on the glass but cuts it under cover', () => {
+  const taps = (spray: number, tunnel: number) => mixLevels(input({ cabin: 1, tunnel }), makeLevels(), 'gt90', spray).windshield;
+  expect(taps(.7, 0)).toBeGreaterThan(taps(0, 0));
+  expect(taps(.7, 1)).toBe(0);
+});
+
+it('bends pitch down through a truck pass as relative speed reverses', () => {
+  expect(doppler(42)).toBeGreaterThan(doppler(15));
+  expect(doppler(15)).toBeGreaterThan(1);
+  expect(doppler(-42)).toBeLessThan(doppler(-15));
+  expect(doppler(-15)).toBeLessThan(1);
 });

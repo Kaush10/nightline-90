@@ -1,10 +1,14 @@
 import {
-  BufferAttribute, BufferGeometry, InstancedBufferAttribute, InstancedBufferGeometry, InterleavedBufferAttribute, type Mesh, Vector3, Vector4,
+  BufferAttribute, BufferGeometry, DataTexture, LinearFilter, RedFormat, RepeatWrapping, InstancedBufferAttribute, InstancedBufferGeometry, InterleavedBufferAttribute, type Mesh, Vector3, Vector4,
 } from 'three';
+import type { CarId } from '../sim/cars';
+import type { Sim } from '../sim/sim';
+import { SECTORS, type Windshield } from '../sim/storm';
 import { rng } from '../sim/rng';
 import { LANE, TUNNEL } from '../world/corridor';
 import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
-import { plainMesh, shader } from './shaders';
+import { LOOKS } from './garage';
+import { plainMesh, shader, shared } from './shaders';
 import { InstanceStream } from './stream';
 
 const QUAD = new BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3);
@@ -24,6 +28,51 @@ function quads(stride: number, capacity: number, names: readonly string[]): { ge
 function upload(geometry: InstancedBufferGeometry, buffer: InstanceStream, count: number): void {
   geometry.instanceCount = count;
   buffer.upload(count);
+}
+
+/** Slopes, coverage and nucleation threshold of beads on one tile of glass.
+ * Bake once, so the glass pass need only move and refract the two scales. */
+function drops(): DataTexture {
+  const n = 768, data = new Uint8Array(n * n * 4), random = rng(97);
+  for (let i = 0; i < 5300; i++) {
+    const x = random() * n, y = random() * n, r = 1.1 + 6 * random() ** 4;
+    const threshold = random() * .84 + .02 * r;
+    const run = r > 5 && random() < .35 ? r * (2 + random() * 6) : 0;
+    for (let v = Math.floor(y - r - run); v <= y + r; v++) {
+      const tail = Math.max(0, (y - v) / r);
+      const dx = (Math.round(x) - x) / r;
+      const radius = tail > .9 && run ? .22 * (1 - tail * r / run) : 0;
+      for (let u = Math.floor(x - r); u <= x + r; u++) {
+        const a = (u - x) / r, b = (v - y) / r;
+        const head = 1 - Math.hypot(a, b);
+        const cover = Math.min(1, Math.max(head, radius - Math.abs(a - dx)) * r);
+        if (cover <= 0) continue;
+        const at = (((v + n) % n) * n + (u + n) % n) * 4;
+        data[at] = 128 + 126 * a;
+        data[at + 1] = 128 + 126 * (head > 0 ? b : .12);
+        data[at + 2] = 255 * cover;
+        data[at + 3] = 255 * threshold;
+      }
+    }
+  }
+  const tile = new DataTexture(data, n, n);
+  tile.minFilter = tile.magFilter = LinearFilter;
+  tile.wrapS = tile.wrapT = RepeatWrapping;
+  tile.needsUpdate = true;
+  return tile;
+}
+
+const sectors = new Uint8Array(SECTORS);
+const film = new DataTexture(sectors, SECTORS, 1, RedFormat);
+film.minFilter = film.magFilter = LinearFilter;
+const water = new Vector4();
+// The solid cabin and the post-process glass share the same blade position.
+Object.assign(shared, { uWater: { value: water }, uFilm: { value: film }, uDrops: { value: drops() } });
+
+export function wetGlass(glass: Windshield): void {
+  water.set(glass.sweep, glass.water, glass.spray, glass.rate);
+  for (let i = 0; i < SECTORS; i++) sectors[i] = Math.round(glass.film[i]! * 255);
+  film.needsUpdate = true;
 }
 
 const RAIN_DROPS = 9000;
@@ -82,8 +131,30 @@ export class Spray {
     this.count = 0;
   }
 
-  emit(x: number, y: number, z: number, fx: number, fy: number, fz: number, speed: number, strength: number, size: number, red: number): void {
-    if (this.count + PUFFS > SPRAY_SOURCES * PUFFS) return;
+  private readonly frame = makeFrame();
+  private readonly rear = new Vector3();
+  private readonly right = new Vector3();
+  private readonly forward = new Vector3();
+
+  /** The sprung body pitches on the brakes. The tyre contacts stay in the road plane. */
+  align({ track, pose }: Sim, car: CarId): void {
+    const f = track.sampleAt(pose.s, pose.d, this.frame);
+    const cos = Math.cos(pose.psi), sin = Math.sin(pose.psi);
+    this.forward.set(f.fx * cos + f.rx * sin, f.fy * cos + f.ry * sin, f.fz * cos + f.rz * sin);
+    this.right.set(f.rx * cos - f.fx * sin, f.ry * cos - f.fy * sin, f.rz * cos - f.fz * sin);
+    this.right.multiplyScalar(.832 + LOOKS[car].track);
+    this.rear.set(f.px + f.rx * pose.d, f.py + f.ry * pose.d, f.pz + f.rz * pose.d).addScaledVector(this.forward, -1.32);
+  }
+
+  /** Snap each player wake to the rear tyre on that side of the body. */
+  emit(x: number, y: number, z: number, _fx: number, _fy: number, _fz: number, speed: number, strength: number, size: number, red: number): void {
+    const { rear, right, forward } = this;
+    const k = Math.sign((x - rear.x) * right.x + (y - rear.y) * right.y + (z - rear.z) * right.z);
+    this.tyre(rear.x + k * right.x, rear.y + k * right.y, rear.z + k * right.z, forward.x, forward.y, forward.z, speed, strength, size, red);
+  }
+
+  tyre(x: number, y: number, z: number, fx: number, fy: number, fz: number, speed: number, strength: number, size: number, red: number): void {
+    if (strength === 0 || this.count + PUFFS > SPRAY_SOURCES * PUFFS) return;
     const { data } = this.quads;
     const power = strength * Math.min(1, (speed - 8) / 22);
     for (let k = 0; k < PUFFS; k++) {
@@ -99,7 +170,7 @@ export class Spray {
   }
 }
 
-const MAX_DECALS = 170;
+const MAX_DECALS = 256;
 
 /** Flat marks on the road under and ahead of vehicles: contact shadows and pools of headlight. */
 export class Decals {
