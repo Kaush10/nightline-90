@@ -29,6 +29,9 @@ export function seamless(context: BaseAudioContext, source: AudioBuffer, overlap
   return out;
 }
 
+/** Bytes of one recording, or null when it is missing or the connection drops part way. */
+export const loadStem = (url: string): Promise<ArrayBuffer | null> => fetch(url).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
+
 interface Loop { readonly source: AudioBufferSourceNode; readonly gain: GainNode }
 
 /** Everything heard. Silent until `unlock` runs inside a click or key press, as browsers require. */
@@ -54,7 +57,7 @@ export class Mixer {
   constructor(base: string) {
     // Bytes can load before the first click. Decoding needs the audio context, so it waits.
     for (const name of NAMES) {
-      this.files.set(name, fetch(`${base}audio/${name}.mp3`).then((r) => (r.ok ? r.arrayBuffer() : null), () => null));
+      this.files.set(name, loadStem(`${base}audio/${name}.mp3`));
     }
   }
 

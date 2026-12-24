@@ -7,13 +7,13 @@ const feed = (q: AutoQuality, seconds: number, gap: number) => {
 
 describe('automatic quality', () => {
   it('leaves quality alone on a screen that is simply slow to refresh', () => {
-    const q = new AutoQuality(0);
+    const q = new AutoQuality(0, 1000 / 60);
     feed(q, 30, 1000 / 60);
     expect(q.level).toBe(0);
   });
 
   it('steps down when frames start missing the refresh it has already seen', () => {
-    const q = new AutoQuality(0);
+    const q = new AutoQuality(0, 1000 / 120);
     feed(q, 3, 1000 / 120);
     feed(q, 2, 1000 / 60);
     expect(q.level).toBeGreaterThan(0);
@@ -21,8 +21,14 @@ describe('automatic quality', () => {
     expect(q.level).toBe(LEVELS.length - 1);
   });
 
+  it('steps down on a machine that was too slow from the first frame', () => {
+    const q = new AutoQuality(0, 1000 / 120);
+    feed(q, 30, 1000 / 30);
+    expect(q.level).toBe(LEVELS.length - 1);
+  });
+
   it('climbs back after a calm spell, and waits longer after a climb that failed', () => {
-    const q = new AutoQuality(2);
+    const q = new AutoQuality(2, 1000 / 120);
     const calmUntilClimb = () => {
       const from = q.level;
       let frames = 0;

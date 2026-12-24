@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { makeLevels, type MixInput, mixLevels, passSound } from '../src/audio/levels';
+import { loadStem } from '../src/audio/mixer';
 
 const input = (over: Partial<MixInput> = {}): MixInput => ({ speed: 50, rpm: 0.5, throttle: 1, slide: 0, boosting: false, scraping: false, cabin: 0, open: 1, presence: 1, ...over });
 const mix = (over: Partial<MixInput> = {}) => mixLevels(input(over), makeLevels());
@@ -56,5 +57,24 @@ describe('pass-by sound', () => {
     expect(tight.pan).toBeLessThan(wide.pan);
     expect(tight.pan).toBeGreaterThanOrEqual(-1);
     expect(passSound(0.4, 30, 1, true, 0)!.stem).toBe('pass_semi');
+  });
+});
+
+describe('loading a recording', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const answer = (body: BodyInit | null, status = 200) => vi.stubGlobal('fetch', () => Promise.resolve(new Response(body, { status })));
+
+  it('gives the bytes, or null when it is missing or the connection drops part way', async () => {
+    answer('sound');
+    expect((await loadStem('a.mp3'))?.byteLength).toBe(5);
+    answer(null, 404);
+    expect(await loadStem('a.mp3')).toBeNull();
+    answer(new ReadableStream({
+      pull(body) {
+        body.enqueue(new Uint8Array(2));
+        body.error(new TypeError('network error'));
+      },
+    }));
+    expect(await loadStem('a.mp3')).toBeNull();
   });
 });

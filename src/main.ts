@@ -77,14 +77,18 @@ async function boot(): Promise<void> {
   });
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
+    game?.keep();
+    game = null; // Every key, button and frame goes through it.
+    void mixer.suspend();
     menu.fail('The graphics driver restarted', 'Reload the page to get back on the road. Your best run is saved.');
   });
 
   const { quality } = stage;
   const frame = (now: number) => {
-    const gap = game!.tick(now);
+    if (!game) return;
+    const gap = game.tick(now);
     if (saved.quality === null && quality.sample(gap * 1000)) fit();
-    game!.frame(gap);
+    game.frame(gap);
   };
   if (new URLSearchParams(location.search).has('qa')) (await import('./qa')).attach(game, stage, frame);
   else {

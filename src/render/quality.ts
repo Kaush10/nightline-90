@@ -18,22 +18,32 @@ export const LEVELS: readonly QualityLevel[] = [
 const WINDOW = 90;
 const FASTEST = 1000 / 120;
 
+/** The display's own frame interval in ms, timed while there is nothing to draw yet. */
+export async function displayInterval(): Promise<number> {
+  const frame = () => new Promise<number>(requestAnimationFrame), gaps: number[] = [];
+  for (let last = await frame(); gaps.length < 24;) {
+    const now = await frame();
+    gaps.push(now - last);
+    last = now;
+  }
+  return gaps.sort((a, b) => a - b)[6]!;
+}
+
 /**
- * Holds the display's refresh rate, up to 120 Hz, by moving along the quality ladder. It learns the
- * display's own frame interval, so a 60 Hz screen is not mistaken for a slow machine.
+ * Holds the display's refresh rate, up to 120 Hz, by moving along the quality ladder. `refresh` is the
+ * display's own frame interval, so a 60 Hz screen is not mistaken for a slow machine, nor the reverse.
  */
 export class AutoQuality {
   level: number;
   private readonly gaps = new Float32Array(WINDOW);
   private readonly sorted = new Float32Array(WINDOW);
   private n = 0;
-  private refresh = 1000 / 30;
   private calm = 0;
   /** Windows of calm needed before trying a higher level. Doubles each time a climb fails. */
   private patience = 6;
   private climbed = false;
 
-  constructor(start: number) {
+  constructor(start: number, private refresh: number) {
     this.level = start;
   }
 

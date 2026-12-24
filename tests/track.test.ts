@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CLOSURES, SECTIONS } from '../src/world/corridor';
 import { LaneSchedule } from '../src/world/lanes';
+import { BEND, buildLayout } from '../src/world/layout';
 import { makeFrame, makeSection, sectionAt, Track } from '../src/world/track';
 
 const track = new Track();
@@ -82,6 +83,22 @@ describe('cross-section and lanes', () => {
     const lanes = new LaneSchedule(track);
     for (let s = 0; s < track.length; s += 10) {
       expect([0, 1, 2, 3, 4, 5].filter((l) => lanes.openAhead(l, s) > 0).length).toBeGreaterThanOrEqual(3);
+    }
+  });
+});
+
+describe('scenery', () => {
+  it('has a barrier on both sides of the road, all the way round', () => {
+    const { placements } = buildLayout(track, new LaneSchedule(track));
+    const edges = placements.filter((p) => ['barrier_jersey', 'barrier_glare', 'guardrail'].includes(p.asset));
+    for (const right of [true, false]) {
+      const sides = edges.filter((p) => p.d > 0 === right).map((p) => [p.s, p.s + BEND[p.asset]! * p.stretch] as const).sort((a, b) => a[0] - b[0]);
+      let covered = 0;
+      for (const [from, to] of sides) {
+        expect(from - covered, `hole at ${covered.toFixed(0)} m`).toBeLessThan(0.1);
+        covered = Math.max(covered, to);
+      }
+      expect(track.length - covered, 'hole at the seam').toBeLessThan(0.1);
     }
   });
 });

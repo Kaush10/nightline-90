@@ -6,7 +6,7 @@ import { type Controls, makeControls, MPH } from './sim/player';
 import { autopilot, type Sim } from './sim/sim';
 import type { Hud } from './ui/hud';
 import type { Action, Input } from './ui/input';
-import type { Menu } from './ui/menu';
+import type { Menu, Outcome } from './ui/menu';
 import { type BestRun, type Saved, store } from './ui/settings';
 
 /** title: the car drives itself. drive: the player does. wrecked: the run is over and results are up. */
@@ -30,6 +30,7 @@ export class Game {
   private startS = 0;
   private handing = 0;
   private wreckT = 0;
+  private outcome: Outcome | null = null;
   private last = 0;
   private tempo = 1;
   private readonly manual = makeControls();
@@ -48,6 +49,7 @@ export class Game {
 
   /** Back to the title scene, cruising through the chosen district. */
   title(startS: number): void {
+    this.keep();
     this.startS = startS;
     this.phase = 'title';
     this.paused = false;
@@ -71,6 +73,7 @@ export class Game {
 
   restart(): void {
     if (this.phase === 'title') return;
+    this.keep();
     this.paused = false;
     this.phase = 'drive';
     this.handing = 0;
@@ -81,6 +84,11 @@ export class Game {
     this.hud.show(true);
     this.menu.show(null);
     void this.mixer.unlock();
+  }
+
+  /** Leaving a run part way counts the same as wrecking: the score stands. */
+  keep(): void {
+    if (this.phase === 'drive') this.bank();
   }
 
   setPaused(paused: boolean): void {
@@ -142,7 +150,7 @@ export class Game {
     if (this.phase === 'wrecked') {
       const before = this.wreckT;
       this.wreckT += gap;
-      if (before < RESULTS_AFTER && this.wreckT >= RESULTS_AFTER) this.finish();
+      if (before < RESULTS_AFTER && this.wreckT >= RESULTS_AFTER) this.menu.results(this.outcome!);
     }
     this.scrape();
     stage.pipeline.shock.value *= Math.exp(-gap * 3.2);
@@ -208,6 +216,7 @@ export class Game {
         case 'wreck':
           this.phase = 'wrecked';
           this.wreckT = 0;
+          this.outcome = this.bank();
           stage.rig.shake(1);
           stage.pipeline.shock.value = 1;
           this.throwSparks(70, 0, 13);
@@ -234,7 +243,8 @@ export class Game {
     if (contact.side && v > 8 && !this.sim.wrecked) this.throwSparks(3, contact.side, 5);
   }
 
-  private finish(): void {
+  /** Work out how the run went and save it if it is the best yet. Done at once, so no key press can lose it. */
+  private bank(): Outcome {
     const { scoring } = this.sim, { saved } = this;
     const run: BestRun = { score: Math.round(scoring.score), combo: scoring.bestCombo, topMph: Math.round(scoring.topSpeed * MPH), miles: scoring.distance / MILE };
     const best = saved.best, record = run.score > (best?.score ?? 0);
@@ -242,7 +252,7 @@ export class Game {
       saved.best = run;
       store(saved);
     }
-    this.menu.results(run, best, record, scoring.distance >= this.sim.track.length);
+    return { run, best, record, looped: scoring.distance >= this.sim.track.length };
   }
 
   /** Point the microphones: where trains and jets are relative to the camera, and what is overhead. */

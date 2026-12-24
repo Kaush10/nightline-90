@@ -16,6 +16,14 @@ export interface MenuActions {
   settings(): void;
 }
 
+/** How a run ended. `best` is the one to beat before it. */
+export interface Outcome {
+  readonly run: BestRun;
+  readonly best: BestRun | null;
+  readonly record: boolean;
+  readonly looped: boolean;
+}
+
 const element = <T extends HTMLElement>(selector: string): T => document.querySelector<T>(selector)!;
 const words = (name: string) => name[0]!.toUpperCase() + name.slice(1);
 
@@ -36,6 +44,7 @@ export class Menu {
     for (const node of document.querySelectorAll('[data-title]')) node.addEventListener('click', () => actions.title(this.startS));
     for (const node of document.querySelectorAll('[data-open=settings]')) node.addEventListener('click', () => {
       this.under = this.current!;
+      this.showSaved();
       this.show('settings');
     });
     element('[data-back]').addEventListener('click', () => this.closeSettings());
@@ -84,7 +93,7 @@ export class Menu {
     this.toastTimer = setTimeout(() => this.toastNode.classList.remove('on'), 1100);
   }
 
-  results(run: BestRun, best: BestRun | null, record: boolean, looped: boolean): void {
+  results({ run, best, record, looped }: Outcome): void {
     element('#result-head').textContent = looped ? 'You made it a full loop' : 'End of the line';
     element('#result-score output').textContent = run.score.toLocaleString('en-US');
     element('#result-score span').textContent = record ? 'New best' : best ? `Best ${best.score.toLocaleString('en-US')}` : '';
@@ -109,10 +118,23 @@ export class Menu {
     element('#title-best').textContent = best ? `Best run ${best.score.toLocaleString('en-US')}, ${best.combo} in a chain, ${this.speed(best.topMph)}` : '';
   }
 
+  private field(name: string): HTMLInputElement | HTMLSelectElement {
+    return this.form.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement;
+  }
+
+  /** Put the saved choices in the form. The camera can change in play, so this runs on every opening. */
+  private showSaved(): void {
+    const { saved } = this;
+    this.field('quality').value = saved.quality === null ? 'auto' : String(saved.quality);
+    this.field('camera').value = saved.camera;
+    this.field('units').value = saved.metric ? 'kmh' : 'mph';
+    this.field('volume').value = String(saved.volume);
+    this.field('music').value = String(saved.music);
+  }
+
   private fillForm(): void {
     const { form, saved } = this;
-    const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement;
-    const options = (name: string, list: readonly (readonly [string, string])[]) => field(name).append(...list.map(([value, text]) => new Option(text, value)));
+    const options = (name: string, list: readonly (readonly [string, string])[]) => this.field(name).append(...list.map(([value, text]) => new Option(text, value)));
     options('quality', [['auto', 'Auto, 120 Hz'], ...LEVELS.map((l, i) => [String(i), l.name] as const)]);
     options('camera', CAMERA_MODES.map((m) => [m, CAMERA_NAMES[m]]));
     const swatches = <K extends string>(id: string, name: string, table: Readonly<Record<K, { readonly css: string }>>, chosen: K) => {
@@ -126,11 +148,6 @@ export class Menu {
     };
     swatches('#paints', 'paint', PAINTS, saved.paint);
     swatches('#accents', 'accent', ACCENTS, saved.accent);
-    field('quality').value = saved.quality === null ? 'auto' : String(saved.quality);
-    field('camera').value = saved.camera;
-    field('units').value = saved.metric ? 'kmh' : 'mph';
-    field('volume').value = String(saved.volume);
-    field('music').value = String(saved.music);
     form.addEventListener('submit', (e) => e.preventDefault());
     form.addEventListener('input', () => {
       const data = new FormData(form), quality = String(data.get('quality'));

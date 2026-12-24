@@ -112,13 +112,12 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
   const lamp = (s: number, d: number, h: number, power: number) => lamps.push({ s: track.wrap(s), d, h, power });
 
   /* Edges of the road. */
-  const SEAM = Math.floor(END / 10) * 10;
-  run('barrier_glare', 0, SEAM, (c) => edgeL(c) - 0.42, {}, (c) => c.median < 6);
-  run('barrier_jersey', 0, SEAM, (c) => edgeL(c) - 0.42, {}, (c) => c.median >= 6);
-  run('barrier_jersey', 0, SEAM, (c) => edgeL(c) - c.median + 0.42, {}, (c) => c.median >= 6);
-  run('guardrail', 0, SEAM, (c) => edgeR(c) + 0.25, {}, (c) => c.trench < 0.5 && c.raised < 0.5);
-  run('barrier_jersey', 0, SEAM, (c) => edgeR(c) + 0.35, {}, (c) => c.trench >= 0.5 || c.raised >= 0.5);
-  run('barrier_jersey', 0, SEAM, (c) => farL(c) - 0.35);
+  run('barrier_glare', 0, END, (c) => edgeL(c) - 0.42, {}, (c) => c.median < 6);
+  run('barrier_jersey', 0, END, (c) => edgeL(c) - 0.42, {}, (c) => c.median >= 6);
+  run('barrier_jersey', 0, END, (c) => edgeL(c) - c.median + 0.42, {}, (c) => c.median >= 6);
+  run('guardrail', 0, END, (c) => edgeR(c) + 0.25, {}, (c) => c.trench < 0.5 && c.raised < 0.5);
+  run('barrier_jersey', 0, END, (c) => edgeR(c) + 0.35, {}, (c) => c.trench >= 0.5 || c.raised >= 0.5);
+  run('barrier_jersey', 0, END, (c) => farL(c) - 0.35);
   run('wall_trench', 9900, 13344, (c) => edgeR(c) + 0.75, {}, (c) => c.trench > 0.9);
   run('wall_trench', 9900, 13344, (c) => farL(c) - 0.75, { flip: true }, (c) => c.trench > 0.9);
   for (const { asset, track: [from, to], median } of RAIL_LINES) run(asset, from, to, (c) => edgeL(c) - c.median / 2, {}, (c) => c.median > median);

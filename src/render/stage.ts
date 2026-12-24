@@ -13,7 +13,7 @@ import { LampField } from './lamps';
 import { LightField } from './lightField';
 import { Movers } from './movers';
 import { Pipeline } from './pipeline';
-import { AutoQuality, LEVELS } from './quality';
+import { AutoQuality, displayInterval, LEVELS } from './quality';
 import { RoadMesh } from './roadMesh';
 import { BACK, MAX_RANGE, Scenery } from './scenery';
 import { plainMesh, shader, shared } from './shaders';
@@ -46,7 +46,6 @@ export class Stage {
   readonly rig: CameraRig;
   readonly hero: Hero;
   readonly movers: Movers;
-  readonly quality: AutoQuality;
   readonly pipeline: Pipeline;
   readonly sparks = new Sparks();
   /** Fixed quality level, or null to let the scaler choose. */
@@ -78,22 +77,22 @@ export class Stage {
     const renderer = new WebGLRenderer({ canvas, antialias: false, alpha: false, stencil: false, depth: false, powerPreference: 'high-performance' });
     const base = `${import.meta.env.BASE_URL}models/`;
     const small = renderer.capabilities.maxTextureSize < 8192 || matchMedia('(pointer: coarse)').matches;
-    const [player, traffic, highway, architecture, signs] = await Promise.all([
+    const [player, traffic, highway, architecture, signs, interval] = await Promise.all([
       loadKit(`${base}player.glb`), loadKit(`${base}traffic.glb`), loadKit(`${base}highway.glb`), loadKit(`${base}architecture.glb`),
       signAtlas(small ? 256 : 512, Math.min(8, renderer.capabilities.getMaxAnisotropy())),
+      displayInterval(),
     ]);
-    return new Stage(renderer, track, sim, { player, traffic, highway, architecture }, signs, startLevel);
+    return new Stage(renderer, track, sim, { player, traffic, highway, architecture }, signs, new AutoQuality(startLevel, interval));
   }
 
   private constructor(
     readonly renderer: WebGLRenderer, private readonly track: Track, private readonly sim: Sim,
     kits: Record<'player' | 'traffic' | 'highway' | 'architecture', Awaited<ReturnType<typeof loadKit>>>,
-    signs: Awaited<ReturnType<typeof signAtlas>>, startLevel: number,
+    signs: Awaited<ReturnType<typeof signAtlas>>, readonly quality: AutoQuality,
   ) {
     renderer.toneMapping = NoToneMapping;
     renderer.info.autoReset = false;
     renderer.setPixelRatio(1);
-    this.quality = new AutoQuality(startLevel);
     this.pipeline = new Pipeline(renderer);
     this.dash = new Dash(track);
     const uniforms: Record<string, IUniform> = {
