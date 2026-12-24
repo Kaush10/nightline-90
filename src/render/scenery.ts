@@ -187,8 +187,8 @@ export class Scenery {
     const facing = e.facing ? heading + Math.atan2(e.facing.right, e.facing.fwd) : null;
     let look = LIGHT_LOOKS[e.kind], halo: number | undefined;
     if (e.kind === 'signal') {
-      const colors = [[0.12, 5.2, 1.3], [7, 0.16, 0.1], [5.4, 2.2, 0.1]] as const;
-      look = { color: colors[p.variant as 0 | 1 | 2], halo: 1.5, width: 0.42 };
+      const colors = [[0.06, 7.6, 1.9], [10, 0.09, 0.18], [5.4, 2.2, 0.1]] as const;
+      look = { color: colors[p.variant as 0 | 1 | 2], halo: 2.1, width: 0.52 };
     } else if (e.kind === 'sign') look = { color: [0.10, 0.95, 0.42], halo: 0, width: 2.6 };
     else if (e.kind === 'blade') {
       const art = SIGN_ART[p.variant]!;

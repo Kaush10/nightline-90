@@ -181,7 +181,9 @@ vec3 suites(vec2 uv, vec2 bay, vec4 pane, vec3 eye, float seed, float lit, float
     float blind = hash(cell * 1.3 + seed * 19.);
     if (!shop && blind > .55 && f.y > 1.75 - blind) room = vec3(.50 + .12 * step(.5, fract(uv.y * 9.)));
   }
-  return tone * room * average * open;
+  float service = step(.89, storey) * (shop ? 0. : 1.);
+  float lights = mix(.58, 1.25, fract(seed * 23.));
+  return tone * room * average * open * lights * (1. - service * .87);
 }
 
 vec3 facade(int kind, vec3 N, vec3 V, float dist, inout vec3 base, inout float rough, float seed) {
@@ -207,8 +209,12 @@ vec3 facade(int kind, vec3 N, vec3 V, float dist, inout vec3 base, inout float r
     float course = texture(uNoise, vUv * vec2(.05, .9)).g, stain = texture(uNoise, vec2(vUv.x * .21 + seed, vUv.y * .016)).r;
     base = mix(base * (.55 + .55 * course) * (.55 + .8 * stain), vec3(.008), glassy);
   } else if (kind == FX_FACADE_CURTAIN) {
-    /* Glass from slab to slab between fine mullions. */
+    /* Reflected bands of neighbouring windows travel across the unlit panes. */
     glow = suites(vUv, vec2(1.6, 3.9), vec4(.05, .17, .90, .80), eye, seed, .36, dist, false, glassy) * .85;
+    vec2 reflected = vUv + eye.xy * (22. / max(.24, eye.z));
+    float block = texture(uNoise, reflected * vec2(.008, .004) + seed).b;
+    glow += vec3(.065, .12, .17) * smoothstep(.42, .75, block) * glassy;
+    base *= .52 + .55 * glassy;
   } else if (kind == FX_SHOPFRONT) {
     glow = suites(vUv, vec2(4., 5.4), vec4(.02, .09, .96, .72), eye, seed, .80, dist, true, glassy) * 1.35;
     /* Lit fascia over the glass, a different colour for each shop. */
@@ -250,7 +256,7 @@ vec3 cluster(vec2 p) {
     float scale = place > 1.5 ? 100. : place > .5 ? 10. : 1.;
     return digit(mod(floor(speed / scale), 10.), vec2((fract(column) - .5) * 108., q.y));
   }
-  vec2 gear = (p - vec2(86., 166.)) * (186. / 84.);
+  vec2 gear = (p - vec2(104., 166.)) * (186. / 108.);
   if (abs(gear.x) < 62. && gear.y > -155. && gear.y < 18.) return digit(uGauges.y, gear);
   vec3 c = texture(uCluster, p / 1024.).rgb;
   if (p.y > 257. && p.x > 50. + (uGauges.z + .5) * (924. / 43.)) {
@@ -314,7 +320,7 @@ void main() {
     case FX_BRAKE: glow = vEmit.rgb * (vState.x + .035); break;
     case FX_TURN_L: glow = vEmit.rgb * vState.y * step(.5, fract(uTime * 1.55 + vTint.w)); break;
     case FX_TURN_R: glow = vEmit.rgb * vState.z * step(.5, fract(uTime * 1.55 + vTint.w)); break;
-    case FX_FLARE: glow = vEmit.rgb * (.8 + .28 * sin(uTime * 19. + seed * 50. + vLocal.y)); break;
+    case FX_FLARE: glow = vEmit.rgb * mix(vec3(1., 1.55, 2.), vec3(.68, .26, .1), smoothstep(94., 109., vLocal.y)) * (.83 + .33 * sin(uTime * 19. + seed * 50. + vLocal.y)); break;
     case FX_ON: glow = vEmit.rgb; break;
     case FX_BEACON: glow = vEmit.rgb * (.25 + 1.2 * pow(.5 + .5 * sin(uTime * 2.1 + seed * 6.28), 4.)); break;
     case FX_STROBE: glow = vEmit.rgb * step(.92, fract(uTime * 1.9 - vTint.x * .125)); break;
@@ -397,6 +403,12 @@ void main() {
         sum += (max(dot(n.xy, to), 0.) + .30 * abs(n.z) * sqrt(r2)) / r2;
       }
       near = (vTint.x > .5 ? EMERALD : SODIUM) * sum * 1.15;
+      // Grazing bounce under the deck. Cross beams cast narrow bands of shade.
+      float bay = abs(mod(vLocal.z, 4.) - 2.);
+      float pool = 1. / (1. + sq((abs(vLocal.x - 7.4) - 3.7) * .76));
+      near *= .70 + .30 * smoothstep(.22, 1.1, bay);
+      near += (vTint.x > .5 ? EMERALD : SODIUM) * pool * smoothstep(4.6, 6., vLocal.y)
+        * (.22 + .88 * smoothstep(.15, 1.35, bay));
       lamps = 0.;
       vec2 p = vUv + seed * 7.;
       float stain = texture(uNoise, vec2(p.x * .19, p.y * .03)).g, grime = texture(uNoise, p * .35).a;
@@ -420,7 +432,7 @@ void main() {
       break;
     }
 #ifdef CABIN
-    case FX_SCREEN_CLUSTER: glow = cluster(vec2(vUv.x * 1024., 320. - vUv.y * 320.)) * 1.15; gloss = .25; break;
+    case FX_SCREEN_CLUSTER: glow = cluster(vec2(vUv.x * 1024., 320. - vUv.y * 320.)) * 1.4; gloss = .25; break;
     case FX_SCREEN_CENTER: glow = radio(vec2(vUv.x * 1024., 640. - vUv.y * 320.)) * .95; gloss = .25; break;
 #endif
   }
@@ -441,7 +453,7 @@ void main() {
   float dash = length(vec2(vLocal.y - .72, vLocal.z + .69 - .05 * k * k - .15 * pow(k, 3.4)));
   float door = length(vec2(vLocal.y - .73, abs(vLocal.x) - .80)) + max(-.47 - vLocal.z, 0.);
   float gap = min(dash, door);
-  lit += uStrip * (.95 / (1. + sq(gap / .035)) + .07 / (1. + sq(gap / .30)));
+  lit += uStrip * (1.25 / (1. + sq(gap / .048)) + .12 / (1. + sq(gap / .27)));
 #endif
   vec3 color = diffuse * lit;
 
@@ -465,7 +477,8 @@ void main() {
   vec3 seen = surroundings(R, coat, gloss);
 #ifdef CABIN
   /* The roof keeps nearly all of that out. */
-  seen *= .10;
+  seen *= .065;
+  color += uAccent * .036 * exp(-gap * 9.) * (1. - abs(N.y) * .5);
 #endif
   color += seen * mirror * mix(film, 1., metal);
 #if !defined(STATIC) && !defined(CABIN)
@@ -479,5 +492,5 @@ void main() {
   }
 #endif
   color += glow;
-  outColor = vec4(mix(applyFog(color, vWorld), color, uFade), 0.);
+  outColor = vec4(mix(color, skyColor(-V), fogAmount(dist) * (1. - uFade)), 0.);
 }

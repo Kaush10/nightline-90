@@ -5,7 +5,7 @@ import { buildLayout } from '../world/layout';
 import { FORK, indoors, TUNNEL } from '../world/corridor';
 import type { Track } from '../world/track';
 import { loadKit } from './assets';
-import { Storm, setAtmosphere } from './atmosphere';
+import { setAtmosphere } from './atmosphere';
 import { Backdrop } from './backdrop';
 import { CameraRig } from './cameraRig';
 import { cityKit } from './cityKit';
@@ -60,9 +60,7 @@ export class Stage {
   accent: Accent = 'magenta';
   private car: CarId = 'gt90';
   metric = false;
-  onLightning: () => void = () => {};
-  /** 1 under open sky, 0 beneath a bridge. */
-  readonly shelter: (s: number) => number;
+  readonly field: LampField;
   private readonly world = new Scene();
   private readonly cabin = new Scene();
   private readonly scenery: Scenery;
@@ -77,9 +75,8 @@ export class Stage {
   private readonly spray = new Spray();
   private readonly decals = new Decals();
   private readonly dash: Dash;
-  readonly storm = new Storm();
   private readonly velocity = new Vector3();
-  private windowS = Number.NaN;
+  private windowS: number | null = null;
   private width = 0;
   private height = 0;
 
@@ -109,8 +106,7 @@ export class Stage {
       uSigns: { value: signs.texture }, uSignRects: { value: signs.rects }, uCluster: { value: this.dash.texture }, ...this.dash.uniforms, uStrip: this.strip,
     };
     const layout = buildLayout(track, sim.lanes);
-    const field = new LampField(track, layout);
-    this.shelter = (s) => field.open(s);
+    const field = this.field = new LampField(track, layout);
     this.road = new RoadMesh(track, field);
     this.scenery = new Scenery(track, layout, new Map([...cityKit(), ...shoreKit(), ...kits.highway, ...kits.architecture]), field, uniforms);
     this.lights = new LightField(this.scenery.lights, MAX_RANGE + BACK);
@@ -172,7 +168,7 @@ export class Stage {
 
   /** Put a knocked barrel back, or take one away. */
   knock(hazard: number | null): void {
-    this.scenery.knock(hazard, this.windowS);
+    this.scenery.knock(hazard, this.windowS ?? this.sim.pose.s);
   }
 
   /** Bring the picture up to date with the simulation. `dt` is game time and `sweeping` runs the title handover. */
@@ -183,8 +179,7 @@ export class Stage {
     hero.pose(sim, camera.position);
     hero.trace(sim, camera.position);
 
-    const moved = Math.abs(track.delta(this.windowS, pose.s));
-    if (!(moved < WINDOW_STEP)) {
+    if (this.windowS === null || Math.abs(track.delta(this.windowS, pose.s)) >= WINDOW_STEP) {
       this.windowS = pose.s;
       this.scenery.setWindow(pose.s);
       // The roof hides every lamp beyond the tunnel, and streaks on the road would show through it.
@@ -209,17 +204,18 @@ export class Stage {
     if (!rig.rigid) slot = hero.writeLights(data, slot, sim);
     const { position: p, fwd, right } = hero.body;
     this.decals.shadow(p.x, p.y, p.z, fwd.x, fwd.y, fwd.z, right.x, right.y, right.z, 2.6, 1.18, 0.9);
+    const inside = indoors(pose.s);
     if (pose.v > 14 && !rig.rigid) {
-      for (const side of REAR_TYRES) this.spray.emit(p.x - fwd.x * 1.7 + right.x * side, p.y, p.z - fwd.z * 1.7 + right.z * side, fwd.x, fwd.y, fwd.z, pose.v, 0.24, 0.42, 0.2);
+      for (const side of REAR_TYRES) this.spray.emit(p.x - fwd.x * 1.7 + right.x * side, p.y, p.z - fwd.z * 1.7 + right.z * side, fwd.x, fwd.y, fwd.z, pose.v, .59 * (1 - .72 * inside), .59, .48);
     }
     this.decals.end();
     this.spray.end();
     this.lights.end(slot);
     this.sparks.step(dt, p.y + 0.02);
 
-    const { soaked } = this.pipeline, inside = indoors(pose.s);
-    if (this.storm.step(dt, 1 - inside)) this.onLightning();
-    const storm = this.storm.intensity;
+    const { soaked } = this.pipeline;
+    shared.uFlash.value = sim.storm.flash;
+    const storm = sim.storm.intensity;
     this.rain.setDensity(this.level.rain * storm);
     soaked.value += (storm * (1 - inside) - soaked.value) * Math.min(1, dt * (inside ? 0.45 : 2.5));
     this.rain.shelter(pose.s, camera.position);
@@ -242,7 +238,7 @@ export class Stage {
     const inside = rig.seated && !sim.wrecked;
     this.cabin.visible = inside;
     for (const mesh of hero.exterior) mesh.visible = !inside;
-    this.pipeline.render(this.world, this.camera, inside ? this.cabin : null, hero, this.backdrop.unproject.value, sim.pose.v);
+    this.pipeline.render(this.world, this.camera, inside ? this.cabin : null, hero, this.backdrop.unproject.value);
   }
 
   /** Draw one instance of everything in every pipeline state, so no shader compiles mid-run. */
@@ -271,6 +267,6 @@ export class Stage {
     rig.mode = mode;
     rig.handover = handover;
     for (const mesh of hidden) mesh.visible = false;
-    this.windowS = Number.NaN;
+    this.windowS = null;
   }
 }

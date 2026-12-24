@@ -45,7 +45,7 @@ export class CameraRig {
   private readonly frame = makeFrame();
   private readonly section = makeSection();
   private readonly edges = { left: 0, right: 0 };
-  private sideD = Number.NaN;
+  private sideD = 0;
   private rush = 0;
   private pull = 0;
   private sway = 0;
@@ -76,15 +76,14 @@ export class CameraRig {
 
   update(sim: Sim, hero: Hero, dt: number, sweeping: boolean): void {
     const { pose, player } = sim, { camera } = this;
-    if (Number.isNaN(this.sideD)) this.cut(sim);
     if (sweeping && this.handover < 1) this.handover = Math.min(1, this.handover + dt / 2.3);
     if (this.handover === 0) this.titleT += dt;
     this.wreckT = sim.wrecked ? this.wreckT + dt : 0;
 
     const pace = Math.min(1.15, pose.v / 94);
-    this.rush = damp(this.rush, Math.pow(pace, 1.6) + (player.boosting ? 0.32 : 0), 3.2, dt);
-    this.pull = damp(this.pull, Math.max(-12, Math.min(9, player.ax)), 5, dt);
-    this.sway = damp(this.sway, player.ay, 5.5, dt);
+    this.rush = damp(this.rush, Math.pow(pace, 1.6) + player.draft * .14 + (player.boosting ? 0.32 : 0), 3.2, dt);
+    this.pull = damp(this.pull, Math.max(-12, Math.min(9, player.ax)), 6.5, dt);
+    this.sway = damp(this.sway, player.ay, 7.5, dt);
     this.trauma = Math.max(0, this.trauma - dt * 1.5);
 
     let fov: number;

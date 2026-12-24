@@ -14,10 +14,16 @@ export class LampField {
   private readonly nearestIndex: Int16Array;
   private readonly lamps: readonly Lamp[];
   private readonly coverStart: Uint16Array;
+  private readonly crossings: Float32Array;
   private readonly first: Int32Array;
 
   constructor(private readonly track: Track, private readonly layout: Layout) {
     this.lamps = layout.lamps;
+    const crossings = layout.covers.map(c => c.from);
+    for (const p of layout.placements) {
+      if (p.asset.startsWith('gantry_') || p.asset === 'toll_arch') crossings.push(p.s);
+    }
+    this.crossings = Float32Array.from(crossings).sort();
     const cells = Math.ceil(track.length / CELL);
     this.nearestIndex = new Int16Array(cells);
     this.first = new Int32Array(cells);
@@ -62,6 +68,19 @@ export class LampField {
       if (inside > -7) light = Math.min(light, 1 - Math.min(1, (inside + 7) / 9));
     }
     return light;
+  }
+
+  /** Air displaced by an overhead structure. Peak just before the leading edge. */
+  crossing(s: number): number {
+    let lo = 0, hi = this.crossings.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (this.crossings[mid]! < s) lo = mid + 1;
+      else hi = mid;
+    }
+    const ahead = lo < this.crossings.length ? this.crossings[lo]! - s : 20;
+    const behind = lo ? s - this.crossings[lo - 1]! : 20;
+    return Math.max(0, 1 - Math.min(ahead / 19, behind / 7));
   }
 
   /** Irradiance on a flat surface at road coordinates (s, d, h), including shade from bridges. */

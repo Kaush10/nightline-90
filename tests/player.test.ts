@@ -76,6 +76,32 @@ describe('player car', () => {
     expect(p.contact.side).toBe(0);
   });
 
+  it('loses bite in standing water and recovers when the wheel unwinds', () => {
+    const swerve = (rain: number) => {
+      const car = new Player(track), controls = makeControls();
+      car.reset(START, laneCentre(2), 90);
+      controls.steer = 1;
+      for (let i = 0; i < 62; i++) car.step(STEP, controls, rain);
+      const slip = Math.abs(car.slip);
+      controls.steer = 0;
+      controls.stabilise = true;
+      for (let i = 0; i < 120; i++) car.step(STEP, controls, rain);
+      expect(car.contact.side).toBe(0);
+      expect(Math.abs(car.slip)).toBeLessThan(.2);
+      return slip;
+    };
+    expect(swerve(1)).toBeGreaterThan(swerve(.2));
+  });
+
+  it('saves more drag in a high-speed slipstream', () => {
+    const gain = (speed: number) => {
+      const solo = drive(.5, speed, () => {});
+      const tucked = drive(.5, speed, (_, __, car) => { car.draft = 1; });
+      return tucked.v - solo.v;
+    };
+    expect(gain(80)).toBeGreaterThan(3 * gain(40));
+  });
+
   it('pitches forward under braking and stops from 100 MPH within 90 m', () => {
     let pitch = 0;
     const p = drive(6, 100 / MPH, (c, _, car) => {

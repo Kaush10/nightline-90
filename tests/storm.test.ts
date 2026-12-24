@@ -1,6 +1,5 @@
 import { expect, it } from 'vitest';
-import { Storm } from '../src/render/atmosphere';
-import { shared } from '../src/render/shaders';
+import { Storm } from '../src/sim/storm';
 
 it('builds from mist to downpour and sounds thunder once per double flash under open sky', () => {
   const storm = new Storm();
@@ -8,7 +7,7 @@ it('builds from mist to downpour and sounds thunder once per double flash under 
     let light = false, pulses = 0, thunder = 0, low = 1, high = 0;
     for (let i = 0; i < 64 * 60; i++) {
       if (storm.step(1 / 60, sky)) thunder++;
-      const bright = shared.uFlash.value > .2;
+      const bright = storm.flash > .2;
       if (!light && bright) pulses++;
       light = bright;
       low = Math.min(low, storm.intensity);

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { makeLevels, type MixInput, mixLevels, passSound } from '../src/audio/levels';
 import { loadStem } from '../src/audio/mixer';
 
-const input = (over: Partial<MixInput> = {}): MixInput => ({ speed: 50, rpm: 0.5, throttle: 1, slide: 0, boosting: false, scraping: false, cabin: 0, open: 1, tunnel: 0, presence: 1, ...over });
+const input = (over: Partial<MixInput> = {}): MixInput => ({ speed: 50, rpm: 0.5, throttle: 1, slide: 0, boosting: false, scraping: false, cabin: 0, open: 1, crossing: 0, rain: 1, draft: 0, tunnel: 0, presence: 1, ...over });
 const mix = (over: Partial<MixInput> = {}) => mixLevels(input(over), makeLevels());
 const GAINS = ['engine_low', 'engine_mid', 'engine_high', 'rain_outside', 'rain_cabin', 'tyre_hiss', 'scrape'] as const;
 
@@ -37,6 +37,16 @@ describe('mix levels', () => {
     expect(inside.rain_outside).toBe(0);
     expect(inside.rain_cabin).toBeGreaterThan(0.5);
     expect(inside.outsideCutoff).toBeLessThan(outside.outsideCutoff / 8);
+  });
+
+  it('separates a squall, the wind shadow and an overhead crossing', () => {
+    const rain = mix(), mist = mix({ rain: .2 }), bridge = mix({ crossing: 1 }), wake = mix({ draft: 1 });
+    expect(rain.rain_outside).toBeGreaterThan(2 * mist.rain_outside);
+    expect(wake.tyre_hiss).toBeLessThan(rain.tyre_hiss);
+    expect(bridge.tyre_hiss).toBeGreaterThan(rain.tyre_hiss);
+    expect(bridge.echo).toBeGreaterThan(rain.echo);
+    expect(bridge.rush).toBeGreaterThan(mix({ crossing: 1, speed: 20 }).rush);
+    expect(mix({ crossing: 1, tunnel: 1 }).rush).toBe(0);
   });
 
   it('drops the rain under a bridge', () => {

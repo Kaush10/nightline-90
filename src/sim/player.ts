@@ -99,7 +99,7 @@ export class Player {
     return this.v * Math.sin(this.psi) + this.slip * Math.cos(this.psi);
   }
 
-  step(dt: number, input: Controls): void {
+  step(dt: number, input: Controls, rain = 1): void {
     const road = this.track.sampleAt(this.s, this.d, this.frame);
     const cross = sectionAt(this.s, this.section);
     const v = this.v, { tune } = this;
@@ -110,18 +110,24 @@ export class Player {
     const right = cross.lanes * LANE;
     const onShoulder = this.d < 0.4 || this.d > right - 0.4;
     // Standing water at speed and on the shoulders lets the tyres float.
-    const grip = (tune.grip - 2.6 * ramp(v, 62, 104)) * (onShoulder ? 0.86 : 1);
+    const fast = ramp(v, 50, 96);
+    const flood = fast * (.65 + 2.55 * rain);
+    // The bank carries part of the cornering load. Hard braking spends some of the same tyre grip.
+    const bankLoad = v * v * road.kappa * Math.sin(road.bank) / G;
+    const grip = (tune.grip - flood) * (onShoulder ? .86 : 1) * (1 + bankLoad - .14 * input.brake ** 2);
 
     // Steering lock shrinks with speed so full lock always asks for about the same cornering force.
     const lock = Math.min(0.5, (WHEELBASE * 14.5) / Math.max(v * v, 1));
     const along = v * Math.cos(this.psi) - this.slip * Math.sin(this.psi);
     const ds = along / (road.run - road.kappa * this.d);
     const hands = 1 - Math.min(1, Math.abs(input.steer) * 1.6);
-    const settle = (input.stabilise ? 4.2 : 1.5) * Math.max(hands, input.stabilise ? 1 : 0);
+    const settle = (input.stabilise ? 4.6 : 1.5 + .42 * fast) * Math.max(hands, input.stabilise ? 1 : 0);
     const wanted = (v * lock * shape(this.steer)) / WHEELBASE + road.kappa * ds * 0.93 - this.psi * settle;
-    this.yawRate += (wanted - this.yawRate) * Math.min(1, dt * tune.turnIn * (v > 60 ? 0.842 : 1));
+    this.yawRate += (wanted - this.yawRate) * Math.min(1, dt * tune.turnIn * (1 - .12 * fast));
 
-    const stiffness = (input.stabilise ? Math.max(10, tune.bite) : tune.bite) * this.slip;
+    // Tyres regain bite as the driver unwinds the wheel after a slide.
+    const recovery = hands * this.slide * (1 - .5 * input.throttle);
+    const stiffness = (input.stabilise ? Math.max(11, tune.bite) : tune.bite + 3 * recovery) * this.slip;
     const side = -grip * Math.tanh(stiffness / grip);
     this.slide = Math.max(this.slide - dt * 3, ramp(Math.abs(stiffness), grip * 0.85, grip * 1.6));
     const gravity = G * Math.sin(road.bank);
@@ -139,7 +145,7 @@ export class Player {
     if (this.shiftT === 0) a += input.throttle * Math.min(tune.traction, tune.power / Math.max(v, 8));
     if (input.throttle < 0.05) a -= 0.9;
     if (this.boosting) a += tune.overdrive;
-    a += this.draft * 1.6 - this.braking * Math.min(1, v / 4) * BRAKING - this.slide * 1.8;
+    a += this.draft * tune.drag * v * v * .42 - this.braking * Math.min(1, v / 4) * BRAKING - this.slide * 1.8;
     if (onShoulder) a -= Math.min(v * 0.02, 1.3);
     this.ax = a;
     this.v = Math.max(0, v + a * dt);
@@ -191,11 +197,11 @@ export class Player {
 
   /** Critically-ish damped springs carry the weight transfer the camera and the body show. */
   private moveBody(dt: number): void {
-    const pitchGoal = clamp(this.ax, -13, 10) * 0.0034;
-    this.pitchV += ((pitchGoal - this.pitch) * 85 - this.pitchV * 11) * dt;
+    const pitchGoal = clamp(this.ax, -13, 10) * .0039;
+    this.pitchV += ((pitchGoal - this.pitch) * 110 - this.pitchV * 13) * dt;
     this.pitch += this.pitchV * dt;
-    const rollGoal = clamp(this.ay, -17, 17) * -0.0036;
-    this.rollV += ((rollGoal - this.roll) * 70 - this.rollV * 11.5) * dt;
+    const rollGoal = clamp(this.ay, -17, 17) * -.0041;
+    this.rollV += ((rollGoal - this.roll) * 93 - this.rollV * 13) * dt;
     this.roll += this.rollV * dt;
     // Slab joints every 6 m come up through the suspension.
     const joint = Math.max(0, Math.sin((this.s * Math.PI * 2) / 6) - 0.96) * 25;

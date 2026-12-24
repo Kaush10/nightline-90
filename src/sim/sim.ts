@@ -1,3 +1,4 @@
+import { indoors } from '../world/corridor';
 import { type Branch, branchAt, GORE_D, inFork, lanesInReach, pavement } from '../world/fork';
 import { HAZARDS } from '../world/hazards';
 import { LaneSchedule, laneCentre, laneAt, MAX_LANES } from '../world/lanes';
@@ -6,6 +7,7 @@ import { FLEET, PLAYER_LENGTH, PLAYER_WIDTH } from './fleet';
 import { type Controls, Player } from './player';
 import { Recorder } from './replay';
 import { type ScoreEvent, Scoring } from './scoring';
+import { Storm } from './storm';
 import { Oncoming, Traffic } from './traffic';
 
 export const STEP = 1 / 120;
@@ -15,6 +17,7 @@ const HIT_WRECK = 11;
 
 export type SimEvent =
   | ScoreEvent
+  | { readonly kind: 'thunder' }
   | { readonly kind: 'pass'; readonly side: -1 | 1; readonly clearance: number; readonly closing: number; readonly heavy: boolean }
   | { readonly kind: 'bump'; readonly force: number; readonly side: -1 | 0 | 1 }
   | { readonly kind: 'barrel'; readonly index: number }
@@ -41,6 +44,7 @@ export class Sim {
   readonly traffic: Traffic;
   readonly oncoming: Oncoming;
   readonly recording = new Recorder();
+  readonly storm = new Storm();
   readonly scoring = new Scoring();
   readonly events: SimEvent[] = [];
   readonly pose: Pose = { s: 0, d: 0, psi: 0, pitch: 0, roll: 0, heave: 0, v: 0, steer: 0 };
@@ -117,11 +121,13 @@ export class Sim {
   private step(controls: Controls): void {
     const { player, traffic, scoring } = this;
     this.time += STEP;
+    const open = 1 - indoors(player.s);
+    if (this.storm.step(STEP, open)) this.events.push({ kind: 'thunder' });
     if (this.wrecked) this.tumble();
     else {
       player.draft = scoring.draft;
       const forked = inFork(player.s);
-      player.step(STEP, controls);
+      player.step(STEP, controls, this.storm.intensity * open);
       if (forked !== inFork(player.s)) this.crossFork(!forked);
       if (player.wallWreck || player.damage >= 1) this.wreck();
       else if (player.contact.side !== 0) scoring.breakCombo();

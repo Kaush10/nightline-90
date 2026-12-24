@@ -53,6 +53,7 @@ export class Mixer {
   private volume = 0.8;
   private music = 0.6;
   private boosted = false;
+  private underpass = false;
   private jetWait = 0;
   private wiperPhase = 0;
   private pass = 0;
@@ -128,21 +129,25 @@ export class Mixer {
     const { context } = this;
     if (!context || !this.loops.size) return;
     const now = context.currentTime, m = mixLevels(input, this.levels);
-    const glide = (name: StemName, level: number) => this.loops.get(name)!.gain.gain.setTargetAtTime(level * TRIM[name], now, FADE);
-    glide('engine_low', m.engine_low);
-    glide('engine_mid', m.engine_mid);
-    glide('engine_high', m.engine_high);
-    glide('rain_outside', m.rain_outside);
-    glide('rain_cabin', m.rain_cabin);
-    glide('tyre_hiss', m.tyre_hiss);
-    glide('scrape', m.scrape);
+    this.glide('engine_low', m.engine_low, now);
+    this.glide('engine_mid', m.engine_mid, now);
+    this.glide('engine_high', m.engine_high, now);
+    this.glide('rain_outside', m.rain_outside, now);
+    this.glide('rain_cabin', m.rain_cabin, now);
+    this.glide('tyre_hiss', m.tyre_hiss, now);
+    this.glide('scrape', m.scrape, now);
     this.loops.get('engine_low')!.source.playbackRate.setTargetAtTime(m.rateLow, now, 0.04);
     this.loops.get('engine_mid')!.source.playbackRate.setTargetAtTime(m.rateMid, now, 0.04);
     this.loops.get('engine_high')!.source.playbackRate.setTargetAtTime(m.rateHigh, now, 0.04);
     this.outside.frequency.setTargetAtTime(m.outsideCutoff, now, 0.08);
-    this.echo.gain.setTargetAtTime(m.echo, now, FADE);
+    this.echo.gain.setTargetAtTime(m.echo, now, m.rush > 0 ? .035 : FADE);
+    if (!this.underpass && m.rush > .18) {
+      this.play('pass_car_a', .32 * input.speed / 95, 0, 1.45 + .005 * input.speed);
+      this.underpass = true;
+    }
+    if (!m.rush) this.underpass = false;
 
-    glide('train', Math.min(1, 18 / Math.max(train.distance, 12)) * (train.distance < 260 ? 1 : 0));
+    this.glide('train', Math.min(1, 18 / Math.max(train.distance, 12)) * (train.distance < 260 ? 1 : 0), now);
     this.far.get('train')!.pan.pan.setTargetAtTime(train.pan, now, 0.1);
     this.jetWait -= dt;
     if (jet.distance < 420 && this.jetWait <= 0) {
@@ -166,15 +171,18 @@ export class Mixer {
       case 'bump': return this.play('bump', 0.4 + e.force * 0.6, e.side * 0.6, 0.9 + e.force * 0.2);
       case 'barrel': return this.play('bump', 0.7, 0, 1.35);
       case 'wreck': return this.play('wreck', 1, 0, 1);
-      case 'near-miss': case 'needle': case 'slipstream': case 'tier': case 'flyover': case 'route': return;
+      case 'thunder': return this.play('thunder', .6, 0, .95);
+      case 'needle': return this.play('surge', .46, 0, 1.65);
+      case 'slipstream': return this.play('pass_car_a', .22, 0, 1.24);
+      case 'near-miss': case 'tier': case 'flyover': case 'route': return;
       case 'flash': return this.sound(this.click, 0.5, 0, 1, this.master);
     }
     const _exhaustive: never = e;
     return _exhaustive;
   }
 
-  thunder(): void {
-    this.play('thunder', 0.6, 0, 0.95);
+  private glide(name: StemName, level: number, now: number): void {
+    this.loops.get(name)!.gain.gain.setTargetAtTime(level * TRIM[name], now, name === 'tyre_hiss' ? .045 : FADE);
   }
 
   /** Hush everything, for the pause menu and hidden tabs. */

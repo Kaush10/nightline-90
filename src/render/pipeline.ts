@@ -38,7 +38,7 @@ export class Pipeline {
   private readonly filmPass: RawShaderMaterial;
   private readonly glass = {
     uUnproject: { value: new Matrix4() }, uGlassOrigin: { value: new Vector3() }, uGlassX: { value: new Vector3() }, uGlassY: { value: new Vector3() },
-    uWiperA: { value: new Vector4() }, uWiperB: { value: new Vector4() }, uStroke: { value: 0 }, uStrokeTime: { value: 1 }, uSpeed: { value: 0 }, uSoaked: this.soaked,
+    uWiperA: { value: new Vector4() }, uWiperB: { value: new Vector4() }, uStroke: { value: 0 }, uStrokeTime: { value: 1 }, uFlow: { value: 0 }, uSoaked: this.soaked,
   };
 
   constructor(private readonly renderer: WebGLRenderer) {
@@ -71,7 +71,7 @@ export class Pipeline {
     this.aspect.value = width / height;
   }
 
-  render(world: Scene, camera: PerspectiveCamera, interior: Scene | null, hero: Hero, unproject: Matrix4, speed: number): void {
+  render(world: Scene, camera: PerspectiveCamera, interior: Scene | null, hero: Hero, unproject: Matrix4): void {
     const { renderer } = this;
     renderer.setRenderTarget(this.world);
     // Draw cabin depth first in the same scene, so the world resolves only once.
@@ -80,7 +80,7 @@ export class Pipeline {
     let picture = this.world;
     if (interior) {
       for (const { material } of hero.interior) material.colorWrite = true;
-      this.lookThroughGlass(hero, unproject, speed);
+      this.lookThroughGlass(hero, unproject);
       // A wide filter straight into the eighth-size target for defocused glass.
       this.source.value = this.world.texture;
       this.texel.value.set(2 / this.world.width, 2 / this.world.height);
@@ -129,17 +129,20 @@ export class Pipeline {
     this.renderer.render(this.scene, this.lens);
   }
 
-  private lookThroughGlass(hero: Hero, unproject: Matrix4, speed: number): void {
+  private lookThroughGlass(hero: Hero, unproject: Matrix4): void {
     const { windshield: w, body, stroke, strokeTime } = hero, { glass } = this;
-    const turn = (v: Vector3, out: Vector3) => out.set(0, 0, 0).addScaledVector(body.right, v.x).addScaledVector(body.up, v.y).addScaledVector(body.fwd, -v.z);
-    turn(w.origin, glass.uGlassOrigin.value).add(body.position);
-    turn(w.x, glass.uGlassX.value);
-    turn(w.y, glass.uGlassY.value);
+    turn(body, w.origin, glass.uGlassOrigin.value).add(body.position);
+    turn(body, w.x, glass.uGlassX.value);
+    turn(body, w.y, glass.uGlassY.value);
     glass.uWiperA.value.copy(w.wipers[0]);
     glass.uWiperB.value.copy(w.wipers[1]);
     glass.uUnproject.value.copy(unproject);
     glass.uStroke.value = stroke;
     glass.uStrokeTime.value = strokeTime;
-    glass.uSpeed.value = speed;
+    glass.uFlow.value = hero.flow;
   }
+}
+
+function turn(body: Hero['body'], v: Vector3, out: Vector3): Vector3 {
+  return out.set(0, 0, 0).addScaledVector(body.right, v.x).addScaledVector(body.up, v.y).addScaledVector(body.fwd, -v.z);
 }

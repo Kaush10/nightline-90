@@ -21,6 +21,8 @@ export class Input {
   private readonly padDown = new Set<number>();
 
   constructor(private readonly onAction: (action: Action) => void, private readonly driving: () => boolean) {
+    // A snapshot from getGamepads allocates an array. Only poll while a controller is present.
+    addEventListener('gamepadconnected', () => { this.pollPad = true; });
     addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const held = HELD[e.code];
@@ -50,11 +52,17 @@ export class Input {
   }
 
   private gamepad: Gamepad | undefined;
+  private pollPad = true;
 
   /** Turn gamepad button presses into actions. Runs every frame, so menus answer the gamepad too. */
   poll(): void {
+    if (!this.pollPad) return;
     const pad = this.gamepad = navigator.getGamepads?.().find(standardPad) ?? undefined;
-    if (!pad) return;
+    if (!pad) {
+      this.padDown.clear();
+      this.pollPad = false;
+      return;
+    }
     for (const [button, action] of PAD) {
       const on = (pad.buttons[button]?.value ?? 0) > 0.5;
       if (on && !this.padDown.has(button)) {
@@ -72,12 +80,12 @@ export class Input {
     if (touch.steer) steer = touch.steer;
     const pad = this.gamepad;
     if (pad) {
-      const x = pad.axes[0] ?? 0, value = (i: number) => pad.buttons[i]?.value ?? 0;
+      const x = pad.axes[0] ?? 0;
       if (Math.abs(x) > DEAD_ZONE) steer = Math.sign(x) * Math.pow((Math.abs(x) - DEAD_ZONE) / (1 - DEAD_ZONE), 1.4);
-      throttle = Math.max(throttle, value(7));
-      brake = Math.max(brake, value(6));
-      boost ||= value(0) > 0.5 && this.driving();
-      stabilise ||= value(1) > 0.5;
+      throttle = Math.max(throttle, pad.buttons[7]?.value ?? 0);
+      brake = Math.max(brake, pad.buttons[6]?.value ?? 0);
+      boost ||= (pad.buttons[0]?.value ?? 0) > 0.5 && this.driving();
+      stabilise ||= (pad.buttons[1]?.value ?? 0) > 0.5;
     }
     out.steer = Math.max(-1, Math.min(1, steer));
     out.throttle = throttle;

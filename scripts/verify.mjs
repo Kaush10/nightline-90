@@ -378,7 +378,7 @@ async function play(url, engine) {
   for (const [phase, name] of [[4, 'mist'], [38, 'rain'], [47.18, 'squall']]) {
     await page.evaluate(phase => {
       const { stage } = qa;
-      stage.storm.step((phase - stage.storm.phase + 64) % 64, 1);
+      qa.sim.storm.step((phase - qa.sim.storm.phase + 64) % 64, 1);
       stage.update(0, false);
       stage.render();
     }, phase);

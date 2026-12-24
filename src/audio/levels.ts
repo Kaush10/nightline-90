@@ -13,6 +13,9 @@ export interface MixInput {
   cabin: number;
   /** 1 in the open, 0 under a bridge deck. */
   open: number;
+  rain: number;
+  draft: number;
+  crossing: number;
   /** 0 outside, 1 with the tunnel closed in all round. */
   tunnel: number;
   /** 1 while driving, lower on the title screen and after a wreck. */
@@ -28,10 +31,11 @@ export interface MixLevels {
   outsideCutoff: number;
   /** How much of the outside world rings back off the tunnel walls. */
   echo: number;
+  rush: number;
 }
 
 export const makeLevels = (): MixLevels => ({
-  engine_low: 0, engine_mid: 0, engine_high: 0, rateLow: 1, rateMid: 1, rateHigh: 1, rain_outside: 0, rain_cabin: 0, tyre_hiss: 0, scrape: 0, outsideCutoff: 20000, echo: 0,
+  engine_low: 0, engine_mid: 0, engine_high: 0, rateLow: 1, rateMid: 1, rateHigh: 1, rain_outside: 0, rain_cabin: 0, tyre_hiss: 0, scrape: 0, outsideCutoff: 20000, echo: 0, rush: 0,
 });
 
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
@@ -55,12 +59,16 @@ export function mixLevels(input: MixInput, out: MixLevels): MixLevels {
 
   // A bridge leaves the rain falling either side. In the tunnel there is none to hear.
   const tunnel = clamp(input.tunnel), shelter = (0.35 + 0.65 * clamp(input.open)) * (1 - tunnel);
-  out.rain_outside = (1 - cabin) * shelter * (0.62 + 0.30 * pace);
-  out.rain_cabin = cabin * shelter * (0.70 + 0.30 * pace);
-  out.tyre_hiss = clamp(Math.pow(pace, 0.8) * 0.85 + clamp(input.slide) * 0.35) * (1 - 0.45 * cabin);
+  const swell = shelter * (.44 + .56 * input.rain ** 2);
+  out.rain_outside = (1 - cabin) * swell * (.66 + .34 * pace);
+  out.rain_cabin = cabin * swell * (.70 + .30 * pace);
+  out.rush = input.crossing * pace * (1 - tunnel);
+  // The wake of a lead car cuts the wind until the driver pulls out.
+  const wind = 1 - .32 * input.draft;
+  out.tyre_hiss = clamp(Math.pow(pace, .8) * .78 * wind + input.slide * .35 + out.rush * .65) * (1 - 0.45 * cabin);
   out.scrape = input.scraping ? clamp(0.4 + pace) : 0;
-  out.outsideCutoff = 20000 * Math.pow(0.075, clamp(cabin));
-  out.echo = 0.62 * Math.sin((tunnel * Math.PI) / 2);
+  out.outsideCutoff = (20000 - 8700 * tunnel - 5400 * out.rush) * Math.pow(.075, cabin);
+  out.echo = .71 * Math.sin((tunnel * Math.PI) / 2) + .23 * out.rush;
   return out;
 }
 

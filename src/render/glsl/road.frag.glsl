@@ -41,6 +41,8 @@ float ripples(vec2 p, float t) {
 vec3 tubes(vec3 R, float x, float across, float lanes, float s) {
   float k = TUBE_H / max(R.y, .012), at = x + across * k, blur = .15 + k * .034;
   float sum = exp(-sq((at - LANE) / blur)) + exp(-sq((at - (lanes - 1.) * LANE) / blur));
+  float joint = smoothstep(.04, .2 + blur, abs(mod(s + k, 12.) - 6.));
+  sum *= .66 + .34 * joint;
   return mix(SODIUM, EMERALD, smoothstep(EMERALD_FROM - 8., EMERALD_FROM + 8., s)) * sum * 2.6 / blur;
 }
 
@@ -80,9 +82,10 @@ void main() {
     vec2 waves = vec2(s, x) * vec2(.024, .081);
     float swell = texture(uNoise, waves + vec2(.024, .15) * uTime).r;
     float chop = texture(uNoise, waves * 2.6 - vec2(.056, .21) * uTime).g;
-    float foam = smoothstep(.65, .83, swell * .63 + chop * .37 + .13 * vWorld.y + .2);
+    float front = sin(s * .19 - x * .7 - uTime * 2.6 + swell * 5.);
+    float foam = smoothstep(.66, .9, swell * .55 + chop * .34 + .19 * front + .13 * vWorld.y + .18);
     vec3 water = uFogLow * (.07 + .26 * swell + .09 * chop);
-    water += vec3(.36, .53, .62) * foam * (.3 + .7 * uStorm);
+    water += uFogHigh * (.4 + .6 * front) + vec3(.42, .59, .68) * foam * (.3 + .7 * uStorm);
     water += uLampColor * pow(chop, 7.) * (.25 + .75 * sq(sin(s * .034)));
     float mist = max(fogAmount(dist), smoothstep(120., 324., x));
     outColor = vec4(mix(water * (1. + uFlash * 4.), skyColor(-V), mist), 0.);
@@ -115,10 +118,10 @@ void main() {
   float crack = (1. - smoothstep(0., .008, abs(mid.g - .5 + (fine.r - .5) * .09))) * smoothstep(.6, .75, broad.b) * detail;
 
   float water = smoothstep(.42, .72, broad.r * .62 + mid.b * .42 + rut * .20 + shoulder * .16);
-  float film = .52 + .30 * vSide.z + .30 * rut + .10 * strip - .09 * patchy * (1. - water) + (mid.r - .5) * .34;
+  float film = .29 + .19 * uStorm + .17 * vSide.z + .33 * rut + .10 * strip - .09 * patchy * (1. - water) + (mid.r - .5) * .34;
   float wet = clamp(mix(film, 1., water), .12, 1.);
 
-  vec3 tone = mix(vec3(.030, .030, .032), vec3(.088, .083, .076), vShape.w);
+  vec3 tone = mix(vec3(.030, .030, .032), vec3(.066, .062, .057), vShape.w);
   tone *= .72 + .42 * strip + .34 * (fine.r - .5) * detail * 1.6 + .45 * (mid.r - .5);
   tone *= 1. - .30 * rut - .28 * patchy - .24 * crack - .55 * joint - .35 * seam;
   tone *= mix(1., .55, water);
@@ -192,11 +195,11 @@ void main() {
   /* Sky mirrored in the film, stronger towards grazing angles. */
   float facing = clamp(dot(N, V), .02, 1.);
   float ring = 0.;
-  if (paved && dist < 26.) ring = uStorm * ripples(q, uTime * 1.3) * (1. - dist / 26.) * (.10 + .90 * water) * step(roof, .5);
+  if (paved && dist < 26. && roof <= .5) ring = uStorm * ripples(q, uTime * 1.3) * (1. - dist / 26.) * (.10 + .90 * water);
   float fresnel = .025 + .975 * pow(1. - facing, 5.);
   vec3 R = reflect(-V, normalize(N + vec3(ring * .10, 0., ring * .08) + (vec3(fine.g, .5, fine.b) - .5) * .05 * detail));
   R.y = abs(R.y);
-  float mirror = wet * (1. - .55 * clamp(paint, 0., 1.)) * (1. - grit * .7) * (plaza ? .55 : 1.);
+  float mirror = wet * (1. - .74 * clamp(paint, 0., 1.)) * (1. - grit * .7) * (plaza ? .55 : 1.);
   vec3 seen = skyColor(R);
   if (roof + vSide.w > .01) {
     float way = vShape.z > .5 ? -1. : 1., across = dot(R.xz, vSide.xy) * way, along = dot(R.xz, vec2(vSide.y, -vSide.x)) * way;
@@ -204,7 +207,8 @@ void main() {
     else seen = mix(seen, street(R, seen, x, across, along * way, lanes, s), vSide.w);
   }
   color += seen * fresnel * mirror * .95;
-  color += vLight * mirror * fresnel * .30 + vLight * ring * .05 * mirror;
+  // Preserve lane contrast beneath the long rows of lights.
+  color += (vLight / (1. + vLight * .22)) * mirror * fresnel * .23 + vLight * ring * .05 * mirror;
 
   /* Splash glints picked out by the beams. */
   if (paved && dist < 60. && roof < .5) {
