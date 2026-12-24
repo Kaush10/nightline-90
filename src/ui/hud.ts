@@ -39,19 +39,22 @@ export class Hud {
   private readonly gear = new Readout(element('#gear'));
   private readonly score = new Readout(element('#score'), new Intl.NumberFormat('en-US').format);
   private readonly multiplier = new Readout(element('#multiplier'), (factor) => `×${factor}`);
-  private readonly chain = new Readout(element('#chain'), (n) => n === 1 ? '1 pass' : `${n} passes`);
+  private readonly chain = new Readout(element('#chain'), (n) => `Chain ${n}`);
+  private readonly needle = element<HTMLElement>('#needle');
+  private readonly charge = new Readout(element('#charge'), (n) => `${n}%`);
   private readonly boost = element<HTMLElement>('#boost-fill');
   private readonly comboBox = element<HTMLElement>('#combo');
-  private readonly comboBar = element<HTMLElement>('#combo-fill');
+  private readonly arcs = document.querySelectorAll<HTMLElement>('.ring i');
   private readonly draft = element<HTMLElement>('#draft');
   private readonly wake = element<HTMLElement>('#draft i');
   private readonly damage = element<HTMLElement>('#damage-fill');
+  private readonly chassis = element<HTMLElement>('.damage');
   private readonly sign = element<HTMLElement>('#district');
   private readonly signName = new Readout(element('#district-name'));
   private readonly signDetail = new Readout(element('#district-detail'));
   private readonly fork = element<HTMLElement>('#fork');
   private readonly forkSides = this.fork.querySelectorAll('div');
-  private readonly forkDistance = new Readout(element('#fork-distance'), (n) => n < 1 ? `${n.toFixed(1)} mi` : `${n} ${this.metric ? 'm' : 'ft'}`);
+  private readonly forkDistance = new Readout(element('#fork-distance'));
   private readonly calls: { node: HTMLElement; label: Readout; points: Readout }[] = [];
   private nextCall = 0;
   private shown = 0;
@@ -63,6 +66,9 @@ export class Hud {
     for (let i = 0; i < CALLS; i++) {
       const node = document.createElement('div');
       node.className = 'call';
+      node.addEventListener('animationend', (event) => {
+        if (event.animationName === 'announce') node.classList.remove('on');
+      });
       const label = document.createElement('span'), points = document.createElement('b');
       node.append(label, points);
       list.append(node);
@@ -77,23 +83,26 @@ export class Hud {
 
   reset(): void {
     this.shown = this.combo = 0;
+    for (const { node } of this.calls) node.className = 'call';
     this.district = null;
   }
 
-  /** `seated` is the cockpit view, where the instrument cluster already shows speed and boost. */
+  /** Keep a small repeater in the cockpit when the wheel crosses the instruments. */
   update(sim: Sim, dt: number, seated: boolean): void {
     const { player, scoring, pose } = sim;
     this.root.classList.toggle('seated', seated);
     this.speed.set(Math.round(pose.v * (this.metric ? 3.6 : MPH)));
     this.unit.set(this.metric ? 'km/h' : 'mph');
     this.gear.set(player.gear);
+    this.charge.set(Math.round(player.boost * 100));
+    this.needle.style.transform = `rotate(${Math.round(Math.min(1, player.rpm) * 248) - 124}deg)`;
     this.shown += (scoring.score - this.shown) * Math.min(1, dt * 9);
     this.score.set(Math.round(this.shown));
     fill(this.boost, player.boost);
     this.boost.parentElement!.classList.toggle('hot', player.boosting);
     this.boost.parentElement!.classList.toggle('low', !player.boosting && player.boost < BOOST_READY);
-    fill(this.damage, Math.min(1, player.damage));
-    this.damage.parentElement!.classList.toggle('on', player.damage > 0.02);
+    fill(this.damage, 1 - Math.min(1, player.damage));
+    this.chassis.classList.toggle('on', player.damage > 0.02);
     this.draft.classList.toggle('on', scoring.draft > .18);
     if (scoring.draft > .18) fill(this.wake, scoring.draft);
     const { combo } = scoring, factor = TIERS[scoring.tier]!.factor * scoring.multiplier;
@@ -101,7 +110,10 @@ export class Hud {
     if (combo > 0) {
       this.multiplier.set(factor);
       this.chain.set(combo);
-      fill(this.comboBar, scoring.comboT / COMBO_TIME);
+      // Two masked semicircles drain clockwise without repainting a gradient.
+      const angle = Math.round(scoring.comboT / COMBO_TIME * 360);
+      this.arcs[0]!.style.transform = `rotate(${Math.min(180, angle) - 180}deg)`;
+      this.arcs[1]!.style.transform = `rotate(${Math.max(180, angle) - 360}deg)`;
       if (combo > this.combo) replay(this.comboBox, 'bump');
     }
     this.combo = combo;
@@ -113,7 +125,8 @@ export class Hud {
       this.forkSides[0]!.classList.toggle('yours', !flyover);
       this.forkSides[1]!.classList.toggle('yours', flyover);
       // Rounded the way road signs are, so it changes a few times on the way in and not every frame.
-      this.forkDistance.set(this.metric ? Math.ceil(toFork / 100) * 100 : toFork > MILE / 4 ? Math.ceil((toFork / MILE) * 10) / 10 : Math.ceil((toFork * 3.281) / 100) * 100);
+      this.forkDistance.set(this.metric ? `${Math.ceil(toFork / 100) * 100} m`
+        : toFork > MILE / 4 ? `${Math.ceil(toFork / MILE * 10) / 10} mi` : `${Math.ceil(toFork * 3.281 / 100) * 100} ft`);
     }
     const district = districtAt(pose.s);
     if (district.id !== this.district) {
@@ -126,8 +139,8 @@ export class Hud {
 
   event(e: ScoreEvent | Extract<SimEvent, { kind: 'route' }>): void {
     switch (e.kind) {
-      case 'near-miss': return this.call(GRADE[e.grade], e.points, e.grade === 'razor' ? 'razor' : e.side < 0 ? 'left' : 'right');
-      case 'needle': return this.call('Threaded', e.points, 'needle');
+      case 'near-miss': return this.call(GRADE[e.grade], e.points, e.grade === 'razor' ? 'razor' : '');
+      case 'needle': return this.call('Thread the needle', e.points, 'needle');
       case 'slipstream': return this.call('Slipstream', e.points, '');
       case 'flyover': return this.call('Flyover clear', e.points, 'needle');
       case 'route': return this.call(e.branch === 'flyover' ? 'Skyline Flyover' : 'Expressway to the Loop', 0, 'tier');
@@ -160,14 +173,15 @@ function replay(node: HTMLElement, name: string): void {
 /** Thumb steering on the left, brake and boost on the right. The throttle is always open. */
 export function bindTouch(input: Input, onFlash: () => void): void {
   const pad = element<HTMLElement>('#steer-pad'), knob = element<HTMLElement>('#steer-knob');
-  let origin = 0;
+  let origin = 0, reach = 0;
   const move = (x: number) => {
-    const reach = Math.min(90, pad.clientWidth * 0.3), t = Math.max(-1, Math.min(1, (x - origin) / reach));
+    const t = Math.max(-1, Math.min(1, (x - origin) / reach));
     input.touch.steer = Math.sign(t) * Math.pow(Math.abs(t), 1.3);
     knob.style.transform = `translateX(${t * reach}px)`;
   };
   pad.addEventListener('pointerdown', (e) => {
     pad.setPointerCapture(e.pointerId);
+    reach = Math.min(90, pad.clientWidth * 0.3);
     origin = e.clientX;
     input.touch.used = true;
     move(e.clientX);
@@ -179,16 +193,18 @@ export function bindTouch(input: Input, onFlash: () => void): void {
     input.touch.steer = 0;
     knob.style.transform = '';
   };
-  pad.addEventListener('pointerup', lift);
-  pad.addEventListener('pointercancel', lift);
+  pad.addEventListener('lostpointercapture', lift);
   for (const key of ['brake', 'boost'] as const) {
     const button = element<HTMLElement>(`#touch-${key}`);
     const set = (on: boolean) => {
       input.touch[key] = on;
       if (on) input.touch.used = true;
     };
-    button.addEventListener('pointerdown', () => set(true));
-    for (const end of ['pointerup', 'pointercancel', 'pointerleave']) button.addEventListener(end, () => set(false));
+    button.addEventListener('pointerdown', (e) => {
+      button.setPointerCapture(e.pointerId);
+      set(true);
+    });
+    button.addEventListener('lostpointercapture', () => set(false));
   }
   element<HTMLElement>('#touch-flash').addEventListener('pointerdown', onFlash);
 }

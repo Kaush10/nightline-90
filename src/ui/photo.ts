@@ -1,11 +1,19 @@
 import type { Stage } from '../render/stage';
 
 /** The DOM stays separate from the drawing buffer, including the photo controls. */
-export function bindPhoto(stage: Stage, leave: () => void, capture: () => void): void {
+export function bindPhoto(stage: Stage, toggle: () => void, capture: () => void): void {
   const canvas = stage.renderer.domElement, { photo } = stage.rig;
   let x = 0, y = 0;
+  const grid = document.querySelector<HTMLButtonElement>('#photo-grid')!;
+  grid.addEventListener('click', (event) => {
+    grid.ariaPressed = String(grid.ariaPressed !== 'true');
+    if (event.detail) grid.blur();
+  });
+  document.querySelector('#touch-photo')!.addEventListener('click', toggle);
+  document.querySelector('#photo-hide')!.addEventListener('click', () => document.body.classList.add('clean'));
   canvas.addEventListener('pointerdown', (event) => {
     if (!photo.active) return;
+    document.body.classList.remove('clean');
     canvas.setPointerCapture(event.pointerId);
     x = event.clientX;
     y = event.clientY;
@@ -21,7 +29,7 @@ export function bindPhoto(stage: Stage, leave: () => void, capture: () => void):
     if (photo.active) photo.radius = Math.min(16, Math.max(4.2, photo.radius + event.deltaY * .01));
   });
   document.querySelector('#photo-save')!.addEventListener('click', capture);
-  document.querySelector('#photo-exit')!.addEventListener('click', leave);
+  document.querySelector('#photo-exit')!.addEventListener('click', toggle);
 }
 
 export function savePhoto(stage: Stage): void {

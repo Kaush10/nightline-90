@@ -1,1 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M50 3c12 8 26 8 38 2 12 26 10 62-38 92C2 67 0 31 12 5c12 6 26 6 38-2z" fill="#f4f6f5"/><path d="M50 8c12 7 24 7 35 3 1 4 3 9 3 15H12c0-6 2-11 3-15 11 4 23 4 35-3z" fill="#b3202b"/><path d="M12 29h76c0 22-10 44-38 62C22 73 12 51 12 29z" fill="#123f86"/><text x="50" y="66" text-anchor="middle" font-family="Arial, sans-serif" font-size="38" font-weight="800" fill="#f4f6f5">90</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <path fill="#f6f8f8" d="M50 1Q31 13 9 4C-8 40 9 84 50 99 91 84 108 40 91 4 69 13 58 6 50 1Z"/>
+  <path fill="#c52b39" d="M50 6Q32 17 12 10Q8 20 8 31H92Q92 20 88 10 68 17 50 6Z"/>
+  <path fill="#154384" d="M8 35H92Q89 77 50 94 11 77 8 35Z"/>
+  <text x="50" y="26" fill="white" text-anchor="middle" font-family="Arial,sans-serif" font-size="10" font-weight="bold" letter-spacing=".5">INTERSTATE</text>
+  <path fill="white" fill-rule="evenodd" d="M23 74Q34 70 37 62C25 67 19 60 19 52 19 36 45 34 46 53Q47 72 27 81ZM27 52C27 60 38 60 38 52S27 44 27 52ZM52 59C52 32 81 32 81 59S52 86 52 59ZM60 59C60 77 73 77 73 59S60 41 60 59Z"/>
+</svg>
