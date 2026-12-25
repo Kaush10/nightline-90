@@ -20,6 +20,7 @@ describe('near-miss combo', () => {
     expect(grade(0.3)).toBe(400);
     expect(grade(0.8)).toBe(200);
     expect(grade(1.2)).toBe(100);
+    expect(grade(1.6)).toBe(100);
     expect(grade(1.8)).toBe(0);
     expect(grade(0.3, 3)).toBe(0);
   });
@@ -44,6 +45,8 @@ describe('near-miss combo', () => {
     expect(s.multiplier).toBe(3);
     expect(points(s)).toEqual([100, 100, 200, 200, 200, 300]);
     for (let t = 0; t < 5; t += 0.1) s.step(0.1, 40, false);
+    expect(s.combo).toBe(6);
+    for (let t = 0; t < 1.5; t += 0.1) s.step(0.1, 40, false);
     expect(s.combo).toBe(0);
     expect(s.multiplier).toBe(1);
     expect(s.bestCombo).toBe(6);
@@ -59,15 +62,18 @@ describe('near-miss combo', () => {
     };
     expect(needle(1, 0.2)).toBe(true);
     expect(needle(-1, 0.2)).toBe(false);
-    expect(needle(1, 0.9)).toBe(false);
+    expect(needle(1, 0.8)).toBe(true);
+    expect(needle(1, 1.1)).toBe(false);
   });
 
-  it('does not award a needle across a collision', () => {
+  it('halves the chain on a knock, and never threads a needle across one', () => {
     const s = run(180);
-    s.pass(0.4, 30, 1, false);
-    s.breakCombo();
+    for (let i = 0; i < 8; i++) s.pass(1.2, 30, 1, false);
+    s.graze();
+    expect(s.combo).toBe(4);
     s.pass(0.4, 30, -1, false);
-    expect(s.combo).toBe(1);
+    expect(s.combo).toBe(5);
+    expect(s.events.some((e) => e.kind === 'needle')).toBe(false);
   });
 
   it('pays for a held slipstream when it ends', () => {

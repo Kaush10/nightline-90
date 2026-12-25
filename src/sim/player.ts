@@ -21,8 +21,10 @@ const WHEELBASE = 2.78;
 /** Charge overdrive needs before it fires. Once burning, it runs to empty. */
 export const BOOST_READY = 0.08;
 const HALF_WIDTH = PLAYER_WIDTH / 2;
-/** Wall contact faster than this sideways ends the run. */
-const WALL_WRECK = 9.5;
+/** Sideways speed at which a car meets the wall nose first instead of glancing off, m/s. */
+const WALL_SLAM = 17;
+/** Seconds after a knock in which nothing else can hurt the car. */
+export const GRACE = 1.2;
 
 /** Top speed of each gear in m/s. */
 const GEARS = [17, 29, 42, 56, 71, 88, 118] as const;
@@ -33,6 +35,8 @@ export interface Contact {
   /** Sideways speed into the wall, m/s. 0 when not touching. */
   wall: number;
   side: -1 | 0 | 1;
+  /** The same speed on the step the knock cost something, 0 on every other. */
+  hit: number;
 }
 
 /** The hero car in road coordinates: a slip-angle bicycle model with body springs. */
@@ -63,11 +67,14 @@ export class Player {
   /** Felt lateral and longitudinal acceleration, m/s2. */
   ay = 0;
   ax = 0;
+  /** 0 with the chassis whole, 1 when it gives out. */
   damage = 0;
+  /** Seconds of cover left from the last knock. */
+  grace = 0;
   /** Extra acceleration from drafting, set by the scoring engine's slipstream. */
   draft = 0;
   tune: Tune = CARS[0].tune;
-  readonly contact: Contact = { wall: 0, side: 0 };
+  readonly contact: Contact = { wall: 0, side: 0, hit: 0 };
 
   private pitchV = 0;
   private rollV = 0;
@@ -85,14 +92,31 @@ export class Player {
     this.v = v;
     this.psi = this.slip = this.yawRate = this.steer = this.pitch = this.roll = this.heave = 0;
     this.pitchV = this.rollV = this.heaveV = this.shiftT = this.slide = this.ay = this.ax = 0;
-    this.damage = this.draft = this.throttle = this.braking = 0;
+    this.damage = this.grace = this.draft = this.throttle = this.braking = 0;
     this.boost = 1;
     this.boosting = false;
     this.gear = 1;
     while (this.gear < GEARS.length && v >= GEARS[this.gear - 1]! * 0.92) this.gear++;
     this.rpm = Math.max(0.16, Math.min(1.02, v / GEARS[this.gear - 1]!));
-    this.contact.wall = 0;
+    this.contact.wall = this.contact.hit = 0;
     this.contact.side = 0;
+  }
+
+  /** Take a knock. False while still covered from the last one. */
+  hurt(amount: number): boolean {
+    if (this.grace > 0) return false;
+    this.grace = GRACE;
+    this.damage += amount;
+    return true;
+  }
+
+  mend(amount: number): void {
+    this.damage = Math.max(0, this.damage - amount);
+  }
+
+  /** Lose whatever speed is carrying the body towards `side`, then rebound away from it. */
+  rebound(side: -1 | 1, speed: number): void {
+    this.slip -= side * (Math.max(0, this.lateral * side) / Math.cos(this.psi) + speed);
   }
 
   /** Sideways speed over the ground, m/s, positive to the right. */
@@ -104,6 +128,7 @@ export class Player {
     const road = this.track.sampleAt(this.s, this.d, this.frame);
     const cross = sectionAt(this.s, this.section);
     const v = this.v, { tune } = this;
+    this.grace = Math.max(0, this.grace - dt);
 
     const quick = Math.sign(input.steer) !== Math.sign(this.steer) || Math.abs(input.steer) < Math.abs(this.steer);
     this.steer += clamp(input.steer - this.steer, -dt * (quick ? 10 : 7), dt * (quick ? 10 : 7));
@@ -127,13 +152,15 @@ export class Player {
     const along = v * Math.cos(this.psi) - this.slip * Math.sin(this.psi);
     const ds = along / (road.run - road.kappa * this.d);
     const hands = 1 - Math.min(1, Math.abs(input.steer) * 1.6);
-    const settle = (input.stabilise ? 4.6 : 1.5 + .42 * fast) * Math.max(hands, input.stabilise ? 1 : 0);
+    // Steering into the slide, the way out of it. The nose comes back with the wheel instead of whipping past straight.
+    const counter = clamp(input.steer * this.slip * .55, 0, 1) * this.slide;
+    const settle = (input.stabilise ? 4.6 : 1.5 + .42 * fast) * Math.max(hands, .12 * counter, input.stabilise ? 1 : 0);
     const wanted = (v * lock * shape(this.steer)) / WHEELBASE + road.kappa * ds * 0.93 - this.psi * settle;
     this.yawRate += (wanted - this.yawRate) * Math.min(1, dt * tune.turnIn * (1 - .12 * fast));
 
-    // Tyres regain bite as the driver unwinds the wheel after a slide.
-    const recovery = hands * this.slide * (1 - .5 * input.throttle);
-    const stiffness = (input.stabilise ? Math.max(11, tune.bite) : tune.bite + 3 * recovery) * this.slip * (1 - lift);
+    // Tyres regain bite as the driver unwinds the wheel after a slide, or turns into it.
+    const recovery = Math.max(hands, counter) * this.slide * (1 - .5 * input.throttle);
+    const stiffness = (input.stabilise ? Math.max(11, tune.bite) : tune.bite + 3.4 * recovery) * this.slip * (1 - lift * (1 - .6 * recovery));
     const side = -grip * Math.tanh(stiffness / grip);
     this.slide = Math.max(this.slide - dt * 3, ramp(Math.abs(stiffness), grip * 0.85, grip * 1.6));
     const gravity = G * Math.sin(road.bank);
@@ -144,7 +171,7 @@ export class Player {
 
     this.throttle = input.throttle;
     this.boosting = input.boost && input.throttle > 0.1 && this.boost > (this.boosting ? 0 : BOOST_READY);
-    this.boost = this.boosting ? Math.max(0, this.boost - dt / 5.5) : Math.min(1, this.boost + dt / 26);
+    this.boost = this.boosting ? Math.max(0, this.boost - dt / tune.tank) : Math.min(1, this.boost + dt / 26);
     this.shiftT = Math.max(0, this.shiftT - dt);
 
     let a = -tune.drag * v * v - ROLLING - G * road.grade;
@@ -152,7 +179,7 @@ export class Player {
     if (input.throttle < 0.05) a -= 0.9;
     if (this.boosting) a += tune.overdrive;
     const brakeLimit = tune.brakes * contact * Math.sqrt(1 - .56 * (side / grip) ** 2);
-    a += this.draft * tune.drag * v * v * .42 - this.braking * Math.min(1, v / 4) * brakeLimit - this.slide * 1.8;
+    a += this.draft * tune.drag * v * v * tune.tow - this.braking * Math.min(1, v / 4) * brakeLimit - this.slide * 1.8;
     if (onShoulder) a -= Math.min(v * 0.02, 1.3);
     this.ax = a;
     this.v = Math.max(0, v + a * dt);
@@ -167,34 +194,29 @@ export class Player {
     this.moveBody(dt);
   }
 
-  /** True when the wall contact this step was hard enough to end the run. */
-  get wallWreck(): boolean {
-    return this.contact.wall > WALL_WRECK;
-  }
-
   private touchWalls(dt: number, min: number, max: number): void {
     const { contact } = this;
     const side = this.d < min ? -1 : this.d > max ? 1 : 0;
     const sliding = contact.side === side;
     contact.side = side;
-    contact.wall = 0;
+    contact.wall = contact.hit = 0;
     if (side === 0) return;
-    const into = this.lateral * side;
+    const into = Math.max(this.lateral * side, 0.3);
     this.d = side < 0 ? min : max;
-    contact.wall = Math.max(into, 0.3);
+    contact.wall = into;
+    if (this.hurt(into > WALL_SLAM ? 1 : 0.035 + into * 0.012)) contact.hit = into;
     if (sliding) {
       // Constrain normal velocity without reapplying impact damping every tick.
       // The driver needs yaw authority to steer off a curved divider.
-      this.slip -= side * into / Math.cos(this.psi);
-    } else if (into > 0) {
+      this.rebound(side, 0);
+    } else {
       this.psi *= 0.2;
-      this.slip = -side * into * 0.28;
+      this.slip = 0;
+      this.rebound(side, into * 0.36);
       this.yawRate *= 0.3;
-      this.v -= Math.min(into * 0.55, this.v * 0.2);
-      this.damage += into * 0.018;
+      this.v -= Math.min(into * 0.42, this.v * 0.14);
     }
-    this.v = Math.max(0, this.v - 7 * dt);
-    this.damage += dt * 0.09;
+    this.v = Math.max(0, this.v - 5 * dt);
   }
 
   private shiftGears(dt: number): void {
