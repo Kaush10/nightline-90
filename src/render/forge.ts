@@ -1,6 +1,6 @@
 import { BufferAttribute, BufferGeometry } from 'three';
 import type { Emitter, Model } from './assets';
-import { materialIndex } from './shaders';
+import { materialIndex } from './materials';
 
 export type Vec = readonly [x: number, y: number, z: number];
 /** A closed outline seen from above, counter-clockwise, as [x, z] pairs. */

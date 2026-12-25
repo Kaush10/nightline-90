@@ -7,12 +7,10 @@ import { Mixer } from './audio/mixer';
 import { Game } from './game';
 import { largeOutput, LEVELS } from './render/quality';
 import { ACCENTS, Stage } from './render/stage';
-import { Sim } from './sim/sim';
 import { bindTouch, Hud } from './ui/hud';
 import { Input } from './ui/input';
 import { Menu } from './ui/menu';
 import { loadSaved } from './ui/settings';
-import { Track } from './world/track';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
 const saved = loadSaved(LEVELS.length);
@@ -65,16 +63,15 @@ async function boot(): Promise<void> {
     menu.fail('This browser cannot draw the road', 'Nightline 90 needs WebGL 2. Turn on hardware acceleration, or try a current version of Chrome, Edge, Firefox or Safari.');
     return;
   }
-  const track = new Track(), sim = new Sim(track);
   try {
-    stage = await Stage.create(canvas, track, sim, matchMedia('(pointer: coarse)').matches ? 2 : 0);
+    stage = await Stage.create(canvas, matchMedia('(pointer: coarse)').matches ? 2 : 0);
   } catch (error) {
     menu.fail('The road did not load', `Check your connection, then try again. (${error instanceof Error ? error.message : String(error)})`);
     return;
   }
   hud = new Hud();
   const input = new Input((action) => game?.act(action), () => game?.phase === 'drive' && !game.paused);
-  game = new Game(sim, stage, input, hud, menu, mixer, saved);
+  game = new Game(stage.sim, stage, input, hud, menu, mixer, saved);
   bindTouch(input, () => game?.act('flash'));
   document.querySelector('#touch-camera')!.addEventListener('click', () => game?.act('camera'));
   document.querySelector('#touch-pause')!.addEventListener('click', () => game?.act('pause'));

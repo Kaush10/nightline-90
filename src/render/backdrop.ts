@@ -1,7 +1,6 @@
 import { BufferAttribute, BufferGeometry, MathUtils, Matrix4, type Mesh, type PerspectiveCamera, Vector3 } from 'three';
 import { indoors, TUNNEL } from '../world/corridor';
 import { makeFrame, type Track } from '../world/track';
-import { skyline } from './cityKit';
 import { materialDefines, materialUniforms, plainMesh, shader } from './shaders';
 
 /** Metres of tunnel at each end from which some sky still shows. */
@@ -16,13 +15,13 @@ export class Backdrop {
   private readonly centre = new Vector3();
   private readonly view = new Matrix4();
 
-  constructor(track: Track) {
+  constructor(track: Track, skyline: BufferGeometry) {
     const triangle = new BufferGeometry();
     triangle.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
     this.sky = plainMesh(triangle, shader({ vert: 'sky', uniforms: { uUnproject: this.unproject }, depthWrite: false }), 25);
     const f = track.sample(17900, makeFrame());
     this.centre.set(f.px, 0, f.pz);
-    this.skyline = plainMesh(skyline(track), shader({
+    this.skyline = plainMesh(skyline, shader({
       vert: 'skyline', defines: materialDefines, doubleSided: true, uniforms: materialUniforms,
     }), 24);
   }

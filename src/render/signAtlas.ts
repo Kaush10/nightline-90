@@ -310,5 +310,6 @@ export async function signAtlas(unit: number, anisotropy: number): Promise<{ tex
   texture.anisotropy = anisotropy;
   const tall = canvas.height / unit;
   const rects = new Float32Array(cells.flatMap(({ x, y, w, h }) => [x / width, 1 - (y + h) / tall, w / width, h / tall]));
+  texture.onUpdate = () => { canvas.width = canvas.height = 0; };
   return { texture, rects };
 }

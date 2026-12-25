@@ -1,13 +1,13 @@
-import { BackSide, EdgesGeometry, LineSegments, type BufferGeometry, type IUniform, Matrix4, type Mesh, type RawShaderMaterial, Vector3, Vector4 } from 'three';
+import { BackSide, LineSegments, type BufferGeometry, type IUniform, Matrix4, type Mesh, type RawShaderMaterial, Vector3, Vector4 } from 'three';
 import type { CarId } from '../sim/cars';
 import { replayAt, type Replay } from '../sim/replay';
 import type { Sim } from '../sim/sim';
 import { makeFrame, type Track } from '../world/track';
-import { need, type Model } from './assets';
-import { garage, type Look, LOOKS, type Shell } from './garage';
+import type { KitData, Model } from './assets';
+import { type Look, LOOKS, type Shell } from './garage';
 import type { LampField } from './lamps';
-import { LIGHT_LOOKS, LIGHT_STRIDE, type LightLook } from './lightField';
-import { materialDefines, materialUniforms, plainMesh, shader, shared } from './shaders';
+import { LIGHT_LOOKS, LIGHT_STRIDE, type LightLook } from './lightRecord';
+import { handOver, materialDefines, materialUniforms, plainMesh, shader, shared } from './shaders';
 
 /** The hero car's place in the world this frame: ground contact point and body axes. */
 export interface CarBody {
@@ -42,7 +42,6 @@ export interface Windshield {
 export class Hero {
   readonly exterior: Mesh<BufferGeometry, RawShaderMaterial>[] = [];
   readonly ghost: (Mesh<BufferGeometry, RawShaderMaterial> | LineSegments<BufferGeometry, RawShaderMaterial>)[] = [];
-  private readonly outlines: Record<CarId, EdgesGeometry>;
   replay?: Replay;
   /** Metres ahead of the ghost, or null with none on the road. */
   lead: number | null = null;
@@ -54,7 +53,6 @@ export class Hero {
   readonly windshield: Windshield;
   readonly paint = new Vector4(0.05, 0.055, 0.065, 0.3);
   private readonly livery = new Vector4();
-  private readonly shells: Record<CarId, Shell>;
   private look: Look = LOOKS.gt90;
   flow = 0;
   private readonly state = new Vector4(0, 0, 0, 1);
@@ -72,8 +70,10 @@ export class Hero {
   private readonly turn = new Matrix4();
   private readonly roll = new Matrix4();
 
-  constructor(kit: ReadonlyMap<string, Model>, private readonly track: Track, private readonly field: LampField, uniforms: Record<string, IUniform>) {
-    const car = need(kit, 'gt90'), cabin = need(kit, 'cockpit');
+  constructor(
+    cabin: Model, wheels: KitData['wheels'], private readonly shells: Record<CarId, Shell>, private readonly outlines: Record<CarId, BufferGeometry>,
+    private readonly track: Track, private readonly field: LampField, uniforms: Record<string, IUniform>,
+  ) {
     // Three binds matrixWorld per draw. All the parts of each finish
     // share one material, including the lamp and instrument uniforms.
     const finish = (inside: boolean, pane = false) => shader({
@@ -89,9 +89,9 @@ export class Hero {
       this.parts.push({ name, matrix: mesh.matrixWorld, rest });
     };
     const still = new Matrix4();
-    this.shells = garage(kit);
-    add(this.exterior, 'body', car.lod0, still, body);
-    for (const [name, part] of car.parts) if (part.geometry) add(this.exterior, name, part.geometry, part.matrix, body);
+    for (const shell of Object.values(this.shells)) for (const part of shell) handOver(part);
+    add(this.exterior, 'body', this.shells.gt90[0]!, still, body);
+    wheels.forEach(({ name, matrix }, i) => add(this.exterior, name, this.shells.gt90[i + 1]!, new Matrix4().fromArray(matrix), body));
     add(this.exterior, 'glazing', this.shells.gt90.at(-1)!, still, glass);
     const ghost = shader({ vert: 'ghost', blend: 'add', uniforms: { uStrength: this.strength } });
     for (const { geometry } of this.exterior) {
@@ -99,9 +99,6 @@ export class Hero {
       part.matrixWorldAutoUpdate = part.visible = false;
       this.ghost.push(part);
     }
-    // Trace the actual window boundaries, without the tessellation of the glass.
-    const edges = (id: CarId) => new EdgesGeometry(this.shells[id].at(-1)!, 32);
-    this.outlines = { gt90: edges('gt90'), kspec: edges('kspec'), interceptor: edges('interceptor') };
     const lines = new LineSegments(this.outlines.gt90, shader({
       vert: 'ghost', defines: { OUTLINE: 1 }, blend: 'add', uniforms: ghost.uniforms,
     }));

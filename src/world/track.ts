@@ -75,6 +75,12 @@ function controlPoints(legs: readonly Leg[]): Float64Array {
   return points;
 }
 
+export interface TrackTable {
+  length: number;
+  data: Float32Array;
+  median: Float32Array;
+}
+
 /** Closed uniform cubic B-spline (C2 everywhere, seam included) resampled at even arc length. */
 export class Track {
   readonly length: number;
@@ -83,8 +89,21 @@ export class Track {
   private readonly data: Float32Array;
   private readonly median: Float32Array;
 
-  constructor(legs: readonly Leg[] = LEGS) {
-    const control = controlPoints(legs);
+  /** Transfer the sampled loop with the scenery built against it. */
+  get table(): TrackTable {
+    return { length: this.length, data: this.data, median: this.median };
+  }
+
+  constructor(source: readonly Leg[] | TrackTable = LEGS) {
+    if ('data' in source) {
+      this.length = source.length;
+      this.data = source.data;
+      this.median = source.median;
+      this.count = this.data.length / STRIDE;
+      this.spacing = this.length / this.count;
+      return;
+    }
+    const control = controlPoints(source);
     const n = control.length / 3;
     const sub = 240;
     const dense = new Float64Array(n * sub * 3 + 3);

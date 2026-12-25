@@ -14,6 +14,7 @@ in vec4 vSide;
 
 uniform sampler2D uStreaks;
 uniform sampler2D uMirror;
+uniform float uHistory;
 layout(location = 0) out vec4 outColor;
 
 const float LANE = 3.7;
@@ -197,11 +198,12 @@ void main() {
   vec3 horizon = skyColor(R);
   vec3 seen = horizon * (.15 + .85 * openSky);
   vec4 image = grit == 0. ? textureLod(uMirror, screen + ripple * vec2(.10, .34), 2.6 * rough * (1. - .4 * water)) : vec4(0.);
+  image *= uHistory;
   if (image.a < .97 && dist < 94. && grit == 0.) {
     seen = mix(environment(vWorld, R, rough, horizon), seen, smoothstep(55., 94., dist));
   }
   // Bright sources outrun the display by far more than the scene stores. Give their images that headroom back.
-  seen = mix(seen, image.rgb / max(image.a, .01), image.a);
+  seen = seen * (1. - image.a) + image.rgb;
   seen *= 1. + 1.6 * smoothstep(.12, 1.4, max(seen.r, max(seen.g, seen.b))) * exp(-dist * .012);
   if (uFlash > 0.) {
     float wire = dot(R.xz, vec2(uCell.z, -uCell.x)) + .12 * ring + .035 * (fine.r - .5);

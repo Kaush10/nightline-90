@@ -235,8 +235,11 @@ export class Game {
       this.handing = Math.max(0, this.handing - gap / (this.input.active ? 0.35 : 2.6));
       autopilot(sim, CRUISE + 6, auto);
       manual.steer += (auto.steer - manual.steer) * this.handing;
-      manual.throttle = Math.max(manual.throttle, auto.throttle * this.handing);
-      manual.brake = Math.max(manual.brake, auto.brake * this.handing);
+      // A driver on either pedal takes both pedals immediately.
+      if (!manual.throttle && !manual.brake) {
+        manual.throttle = auto.throttle * this.handing;
+        manual.brake = auto.brake * this.handing;
+      }
     }
     return manual;
   }

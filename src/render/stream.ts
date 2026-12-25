@@ -1,4 +1,5 @@
 import { DynamicDrawUsage, InstancedInterleavedBuffer, type PerspectiveCamera, Vector3 } from 'three';
+import type { RibbonData } from './sceneData';
 import type { Track } from '../world/track';
 
 // Signed distances to the side planes. A sphere intersecting either plane
@@ -56,12 +57,10 @@ export class Ribbon {
   private readonly keys: Float64Array;
   readonly data: Float32Array;
 
-  constructor(private readonly track: Track, readonly stride: number, records: readonly { readonly s: number; readonly values: ArrayLike<number> }[]) {
-    const sorted = [...records].sort((a, b) => a.s - b.s);
-    this.count = sorted.length;
-    this.keys = Float64Array.from(sorted, (r) => r.s);
-    this.data = new Float32Array(this.count * stride);
-    sorted.forEach((r, i) => this.data.set(r.values, i * stride));
+  constructor(private readonly track: Track, readonly stride: number, { keys, data }: RibbonData) {
+    this.count = keys.length;
+    this.keys = keys;
+    this.data = data;
   }
 
   /** Copy every record between `from` and `to` metres (unwrapped, to - from below one loop). Returns how many. */

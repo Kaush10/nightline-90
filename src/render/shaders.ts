@@ -1,5 +1,5 @@
 import {
-  type BufferAttribute, type BufferGeometry, type CubeTexture, CustomBlending, DoubleSide, FrontSide, GLSL3, type InterleavedBuffer, type IUniform, Mesh, RawShaderMaterial, type Blending, NoBlending,
+  type BufferAttribute, type BufferGeometry, type CubeTexture, CustomBlending, DoubleSide, FrontSide, GLSL3, type InterleavedBuffer, type IUniform, Mesh, RawShaderMaterial, type Blending, NoBlending, StaticDrawUsage,
   AddEquation, OneFactor, OneMinusSrcAlphaFactor, ZeroFactor, Vector3, Vector4,
 } from 'three';
 import registry from '../../assets/materials.json';
@@ -7,7 +7,6 @@ import { FORK, TUNNEL_SHAPE } from '../world/corridor';
 import { DECK, KENNEDY_SPLIT } from '../world/fork';
 import { BEND } from '../world/layout';
 import { SIGN_ART, signVariant } from '../world/signs';
-import { aggregateTexture, noiseTexture } from './noise';
 
 const sources = import.meta.glob<string>('./glsl/*.glsl', { eager: true, query: '?raw', import: 'default' });
 const glsl = (name: string): string => sources[`./glsl/${name}.glsl`]!.replace(/#include (\w+)/g, (_, file) => glsl(file));
@@ -30,8 +29,6 @@ export const shared = {
   uCell: { value: new Vector3() },
   uGust: { value: new Vector4() },
   uRainTime: { value: 0 },
-  uAggregate: { value: aggregateTexture() },
-  uNoise: { value: noiseTexture() },
   uLampColor: { value: new Vector3() },
   uHeadPos: { value: new Vector3() },
   uHeadDir: { value: new Vector3(0, 0, -1) },
@@ -76,7 +73,6 @@ export const routeDefines: Record<string, string> = {
 };
 
 const effects = [...new Set(registry.map((m) => m.fx ?? 'plain'))];
-export const materialIndex: ReadonlyMap<string, number> = new Map(registry.map((m, i) => [m.name, i]));
 
 /** Constant tables the solid shader looks materials up in, straight from the shared registry. */
 export const materialUniforms = {
@@ -139,6 +135,7 @@ export function shader({ vert, frag = vert, uniforms = {}, defines = {}, blend =
 
 /** Mesh for the hot path: never culled by Three (instances spread everywhere) and never moved. */
 export function plainMesh(geometry: BufferGeometry, material: RawShaderMaterial, order: number): Mesh<BufferGeometry, RawShaderMaterial> {
+  handOver(geometry);
   const mesh = new Mesh(geometry, material);
   mesh.frustumCulled = false;
   mesh.matrixAutoUpdate = false;
@@ -146,7 +143,17 @@ export function plainMesh(geometry: BufferGeometry, material: RawShaderMaterial,
   return mesh;
 }
 
-/** Drop the page's copy of data that never changes once the driver holds it. A lost context asks for a reload, so nothing reads it again. */
-export function handOver(data: BufferAttribute | InterleavedBuffer): void {
-  data.onUpload(() => { data.array = new Uint8Array(0); });
+// Static draws only need counts after upload. A lost context reloads the scene.
+const empty = new Uint8Array(0);
+function release(this: BufferAttribute | InterleavedBuffer): void {
+  (this.array.buffer as ArrayBuffer).transfer(0);
+  this.array = empty;
+}
+
+export function handOver(geometry: BufferGeometry): void {
+  geometry.index?.onUpload(release);
+  for (const a of Object.values(geometry.attributes)) {
+    const data = 'data' in a ? a.data : a;
+    if (data.usage === StaticDrawUsage) data.onUpload(release);
+  }
 }

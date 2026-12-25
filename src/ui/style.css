@@ -212,7 +212,7 @@ input[type=range]::-moz-range-thumb { width: 5px; height: 20px; border: 0; borde
 #hud { position: fixed; inset: 0; contain: strict; pointer-events: none; text-shadow: 0 0 10px #000a, 0 1px 2px #000c; }
 #hud > div { position: absolute; contain: layout style; }
 :is(.tally, .route, .drive)::before {
-  content: ''; position: absolute; z-index: -1; inset: -7rem -9rem; background: radial-gradient(closest-side, #04060aa6, #04060a5c 45%, transparent);
+  content: ''; position: absolute; z-index: -1; inset: -7rem -9rem; background: radial-gradient(closest-side, #04060ab8 24%, #04060a88 54%, transparent);
 }
 .bar { display: block; height: 3px; background: #ffffff3d; overflow: hidden; }
 .bar i { display: block; height: 100%; background: var(--ink); transform-origin: left; will-change: transform; }
@@ -255,9 +255,9 @@ input[type=range]::-moz-range-thumb { width: 5px; height: 20px; border: 0; borde
 #wash { color: #ffcf87; }
 #draft { width: 7rem; text-align: right; }
 #draft .bar { margin-top: .25rem; }
-.tach { position: relative; overflow: hidden; }
+.tach { position: relative; overflow: hidden; filter: drop-shadow(0 1px 2px #000); }
 .ticks { display: block; width: 100%; aspect-ratio: 300 / 40; fill: none; color: #ffffff6b; }
-.ticks text { font-size: 10.5px; font-weight: 600; text-anchor: middle; fill: var(--soft); }
+.ticks text { font-size: 12px; font-weight: 700; text-anchor: middle; fill: var(--soft); }
 #revs { position: absolute; inset: 0; overflow: hidden; will-change: transform; }
 #revs .ticks { color: #fff; will-change: transform; }
 #revs .ticks text { fill: #fff; }
@@ -271,9 +271,8 @@ input[type=range]::-moz-range-thumb { width: 5px; height: 20px; border: 0; borde
 .boost .bar i { background: var(--accent); }
 .boost.low .bar i { background: #9aa4ab; }
 .boost.hot .bar i { background: #fff; }
-@media (min-width: 761px) and (min-height: 561px) and (pointer: fine) {
+@media (min-height: 561px) {
   /* In the cockpit the car's own cluster does this job. Only the warnings stay. */
-  .seated .drive { bottom: calc(var(--bottom) - .6rem); }
   .seated .drive::before, .seated .drive > :not(.tells) { display: none; }
 }
 
@@ -298,11 +297,14 @@ input[type=range]::-moz-range-thumb { width: 5px; height: 20px; border: 0; borde
     repeating-linear-gradient(45deg, #87919899 0 .13rem, transparent .13rem .81rem),
     repeating-linear-gradient(-45deg, #6b757c99 0 .13rem, transparent .13rem .81rem);
 }
-#fork .sign { position: relative; filter: brightness(.62) saturate(.8); }
+#fork .sign { position: relative; }
+#fork .sign:not(.yours) {
+  color: #d1e2dc; background: #113e34;
+  box-shadow: inset 0 0 0 .14em #113e34, inset 0 0 0 .25em #789a90, 0 .3em 1.2em #0008;
+}
 #fork .sign::before { content: ''; position: absolute; inset: -.5rem 16% auto; height: .6rem; border: solid #7d868c; border-width: 0 .2rem; }
 #fork .sign svg { width: 2.1em; height: 2.1em; grid-row: span 2; }
 #fork .sign + .sign svg { transform: scaleX(-1); }
-#fork .yours { filter: none; }
 #fork-distance {
   grid-column: 1; justify-self: center; margin-top: .4rem; padding: .22em .9em .08em; border-radius: .3em;
   font: 800 1.1rem/1.3 Overpass, sans-serif; color: #111; text-shadow: none; background: #ffc72c; box-shadow: inset 0 0 0 .12em #ffc72c, inset 0 0 0 .2em #111;
@@ -317,6 +319,7 @@ input[type=range]::-moz-range-thumb { width: 5px; height: 20px; border: 0; borde
 
 /* Touch: thumbs at the bottom corners, the cluster between or above them. */
 @media (pointer: coarse) {
+  #photo input { height: 44px; }
   #photo kbd, .menu kbd { display: none; }
   .driving:not(.photograph):has(#hud.on) :is(#touch, .corner) { position: fixed; display: flex; }
   .corner { top: var(--top); right: calc(var(--right) - 11px); }
@@ -369,7 +372,9 @@ input[type=range]::-moz-range-thumb { width: 5px; height: 20px; border: 0; borde
   .sheet { padding-right: var(--right); gap: 18px; }
   .field, .fader { grid-template-columns: 82px minmax(0, 1fr); min-height: 50px; }
   .fader { grid-template-columns: 82px minmax(0, 1fr) 44px; }
-  .segments { gap: 14px; }
+  .segments { gap: 0; }
+  .segments label { padding-inline: 4px; min-width: 44px; font-size: 14px; flex: 1 0 auto; justify-items: center; }
+  .segments label::after { inset-inline: 7px; }
   .tally { width: 11rem; }
   #score { font-size: 28px; }
   #combo, .damage { width: 128px; margin-top: 6px; }
@@ -405,7 +410,6 @@ input[type=range]::-moz-range-thumb { width: 5px; height: 20px; border: 0; borde
   #specs output { font-size: 21px; }
   .dock { grid-template-columns: minmax(0, 1fr); gap: 18px; }
   #cars { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-  #cars label { font-size: 14px; }
   #cars label { font-size: 0; }
   #cars label > span { display: none; }
   #cars label::before { content: attr(data-badge); order: 1; font-size: 14px; }
@@ -413,7 +417,9 @@ input[type=range]::-moz-range-thumb { width: 5px; height: 20px; border: 0; borde
   .ignition { display: grid; grid-template-columns: 1fr 1.5fr; gap: 10px; }
   #play, #race { min-height: 54px; padding: 0; }
   #play { font-size: 21px; }
-  #route { margin-right: calc(-1 * var(--right)); scroll-snap-type: x proximity; }
+  #route { margin-right: calc(-1 * var(--right)); padding-right: var(--right); scroll-snap-type: x proximity;
+    mask-image: linear-gradient(to left, transparent, #000 32px);
+  }
   #route label { min-height: 44px; padding: 13px 16px 0 0; scroll-snap-align: center; }
   .stats { grid-template-columns: 1fr 1fr; }
   #result-score output { font-size: 19vw; }
@@ -435,6 +441,7 @@ input[type=range]::-moz-range-thumb { width: 5px; height: 20px; border: 0; borde
   .lens-controls { gap: 20px; }
   #photo label { width: 50%; }
   #photo button { padding-inline: 10px; }
+  .seated .tells { right: auto; justify-items: center; width: 100%; }
   #photo-save { flex: 1 0 100%; margin: 6px 0 0; }
 }
 /* Phone on its side */

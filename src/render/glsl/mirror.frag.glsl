@@ -20,10 +20,11 @@ vec2 project(vec3 p) { return .5 + .5 * p.xy / (-p.z * uLens); }
 void main() {
   float z = depthAt(vUv);
   outColor = vec4(0.);
-  if (z == 0. || z > 420.) return;
   vec3 p = vec3((vUv * 2. - 1.) * uLens, -1.) * z;
   vec3 n = normalize(cross(dFdx(p), dFdy(p)));
-  if (dot(n, uRoadUp) < .985) n = uRoadUp;
+  // Derivatives need both sides of a silhouette. Reject vertical surfaces
+  // before their colours can bleed into newly exposed road in the next frame.
+  if (z == 0. || z > 420. || dot(n, uRoadUp) < .94) return;
   vec3 eye = normalize(p), ray = reflect(eye, n);
   if (dot(ray, n) <= 0.) return;
 
@@ -33,7 +34,7 @@ void main() {
     vec3 q = p + ray * t;
     if (q.z > -NEAR) break;
     at = project(q);
-    if (at.y > 1. || abs(at.x - .5) > .5) break;
+    if (any(greaterThan(abs(at - .5), vec2(.5)))) break;
     float behind = -q.z - depthAt(at);
     if (behind > 0. && behind < (t - back) * 1.3 + 1.2) {
       float lo = back, hi = t;
@@ -44,7 +45,10 @@ void main() {
       }
       t = hi;
       at = project(p + ray * t);
-      found = 1.;
+      // A depth step across a foreground car can straddle the ray without
+      // intersecting it. Fade back to the local probe at that edge.
+      float gap = -p.z - ray.z * t - depthAt(at);
+      found = 1. - smoothstep(.4, 1.6 + .02 * z, gap);
       break;
     }
     back = t;
@@ -57,7 +61,7 @@ void main() {
     found = step(420., depthAt(clamp(at, 0., 1.)));
   }
   vec2 rim = smoothstep(vec2(0.), vec2(.07, .10), min(at, 1. - at));
-  found *= rim.x * smoothstep(1., .90, at.y);
+  found *= rim.x * rim.y;
   if (found <= .004) return;
   // Reflections stay sharp at the foot of whatever casts them and stretch with distance.
   float reach = .115 * t / (t + z);
@@ -65,12 +69,17 @@ void main() {
   float total = 0.;
   for (int i = 0; i < 9; i++) {
     float o = float(i) / 4. - 1.;
-    vec2 tap = vec2(at.x, min(at.y + o * reach, .995));
+    vec2 tap = vec2(at.x, at.y + o * reach);
+    if (tap.y <= 0. || tap.y >= 1.) continue;
     // The road must never mirror itself: last frame's reflections would feed the next and burn out.
     float depth = depthAt(tap), clear = dot(vec3((tap * 2. - 1.) * uLens, -1.) * depth - p, n);
     float w = exp(-o * o * 2.1) * smoothstep(.04, .30, clear - depth * .002);
     sum += min(textureLod(uSoft, tap, 0.).rgb, vec3(5.)) * w;
     total += w;
   }
-  if (total > .01) outColor = vec4(sum / total, found * min(1., total * .6));
+  // Premultiply before bilinear filtering and mip generation.
+  if (total > .01) {
+    float coverage = found * min(1., total * .6);
+    outColor = vec4(sum * (coverage / total), coverage);
+  }
 }

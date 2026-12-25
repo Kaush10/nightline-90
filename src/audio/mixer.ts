@@ -62,6 +62,7 @@ export class Mixer {
   private boosted = false;
   private underpass = false;
   private jetWait = 0;
+  private lastMix = -1;
   private wiperPhase = 0;
   private pass = 0;
 
@@ -141,6 +142,7 @@ export class Mixer {
       }
       this.buffers.set(name, stems[name].loop ? seamless(context, buffer) : buffer);
     }));
+    this.files.clear();
     for (const name of ['engine_low', 'engine_mid', 'engine_high'] as const) this.startLoop(name, this.intake);
     for (const name of ['tyre_hiss', 'rain_outside', 'scrape'] as const) this.startLoop(name, this.outside);
     // Split the sharp impacts off the exterior recording above the muffled roof bed.
@@ -159,32 +161,37 @@ export class Mixer {
     const { context } = this;
     if (!context || !this.loops.size) return;
     const now = context.currentTime, m = mixLevels(input, this.levels, car, glass.spray);
-    const sky = (1 - input.tunnel) * (1 - .52 * input.cabin);
-    if (this.storm.gain.value !== sky) this.storm.gain.value = sky;
-    this.intake.frequency.setTargetAtTime(ENGINES[car].hz * (.53 + input.rpm), now, .048);
-    this.intake.gain.setTargetAtTime(1 + 4 * input.throttle + 2 * input.tunnel, now, .06);
-    this.glassRain.gain.setTargetAtTime(m.windshield * .48, now, .048);
-    this.loops.get('rain_cabin')!.source.playbackRate.setTargetAtTime(.86 + .19 * input.rain + .001 * input.speed, now, .2);
-    this.glide('engine_low', m.engine_low, now);
-    this.glide('engine_mid', m.engine_mid, now);
-    this.glide('engine_high', m.engine_high, now);
-    this.glide('rain_outside', m.rain_outside, now);
-    this.glide('rain_cabin', m.rain_cabin, now);
-    this.glide('tyre_hiss', m.tyre_hiss, now);
-    this.glide('scrape', m.scrape, now);
-    this.loops.get('engine_low')!.source.playbackRate.setTargetAtTime(m.rateLow, now, 0.04);
-    this.loops.get('engine_mid')!.source.playbackRate.setTargetAtTime(m.rateMid, now, 0.04);
-    this.loops.get('engine_high')!.source.playbackRate.setTargetAtTime(m.rateHigh, now, 0.04);
-    this.outside.frequency.setTargetAtTime(m.outsideCutoff, now, 0.08);
-    this.echo.gain.setTargetAtTime(m.echo, now, m.rush > 0 ? .035 : FADE);
+    // The shortest continuous glide takes 35 ms. Schedule targets on the audio
+    // clock without queuing the same transition several times per physics tick.
+    if (now - this.lastMix >= 1 / 120) {
+      this.lastMix = now;
+      const sky = (1 - input.tunnel) * (1 - .52 * input.cabin);
+      if (this.storm.gain.value !== sky) this.storm.gain.value = sky;
+      this.intake.frequency.setTargetAtTime(ENGINES[car].hz * (.53 + input.rpm), now, .048);
+      this.intake.gain.setTargetAtTime(1 + 4 * input.throttle + 2 * input.tunnel, now, .06);
+      this.glassRain.gain.setTargetAtTime(m.windshield * .48, now, .048);
+      this.loops.get('rain_cabin')!.source.playbackRate.setTargetAtTime(.86 + .19 * input.rain + .001 * input.speed, now, .2);
+      this.glide('engine_low', m.engine_low, now);
+      this.glide('engine_mid', m.engine_mid, now);
+      this.glide('engine_high', m.engine_high, now);
+      this.glide('rain_outside', m.rain_outside, now);
+      this.glide('rain_cabin', m.rain_cabin, now);
+      this.glide('tyre_hiss', m.tyre_hiss, now);
+      this.glide('scrape', m.scrape, now);
+      this.loops.get('engine_low')!.source.playbackRate.setTargetAtTime(m.rateLow, now, 0.04);
+      this.loops.get('engine_mid')!.source.playbackRate.setTargetAtTime(m.rateMid, now, 0.04);
+      this.loops.get('engine_high')!.source.playbackRate.setTargetAtTime(m.rateHigh, now, 0.04);
+      this.outside.frequency.setTargetAtTime(m.outsideCutoff, now, 0.08);
+      this.echo.gain.setTargetAtTime(m.echo, now, m.rush > 0 ? .035 : FADE);
+      this.glide('train', Math.min(1, 18 / Math.max(train.distance, 12)) * (train.distance < 260 ? 1 : 0), now);
+      this.far.get('train')!.pan.pan.setTargetAtTime(train.pan, now, 0.1);
+    }
     if (!this.underpass && m.rush > .18) {
       this.play('pass_car_a', .32 * input.speed / 95, 0, 1.45 + .005 * input.speed);
       this.underpass = true;
     }
     if (!m.rush) this.underpass = false;
 
-    this.glide('train', Math.min(1, 18 / Math.max(train.distance, 12)) * (train.distance < 260 ? 1 : 0), now);
-    this.far.get('train')!.pan.pan.setTargetAtTime(train.pan, now, 0.1);
     this.jetWait -= dt;
     if (jet.distance < 420 && this.jetWait <= 0) {
       this.jetWait = 12;

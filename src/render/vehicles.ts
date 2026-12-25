@@ -2,18 +2,18 @@ import {
   type BufferGeometry, DynamicDrawUsage, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute,
   type IUniform, type Mesh, type RawShaderMaterial, type Vector3,
 } from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FLEET } from '../sim/fleet';
 import { type Sim } from '../sim/sim';
 import { Move, MAX_ONCOMING, MAX_TRAFFIC } from '../sim/traffic';
 import { tunnelAt } from '../world/fork';
 import { makeFrame } from '../world/track';
 import { need, type Model } from './assets';
-import { CONTACTS, trailerTrim } from './fleetKit';
+import { CONTACTS } from './fleetKit';
 import { Forge } from './forge';
 import type { LampField } from './lamps';
-import { LIGHT_LOOKS, LIGHT_STRIDE, OMNI } from './lightField';
-import { materialIndex, materialDefines, materialUniforms, plainMesh, shader } from './shaders';
+import { LIGHT_LOOKS, LIGHT_STRIDE, OMNI } from './lightRecord';
+import { materialIndex } from './materials';
+import { materialDefines, materialUniforms, plainMesh, shader } from './shaders';
 import type { View } from './stream';
 import type { Decals, Spray } from './weather';
 
@@ -84,8 +84,7 @@ export class Vehicles {
     for (const { id } of FLEET) {
       const model = need(kit, id);
       this.lamps.push(flatten(model));
-      const close = id === 'semi' ? mergeGeometries([model.lod0, trailerTrim().lod0]) : model.lod0;
-      const near = batch(close, material), far = model.lod1 ? batch(model.lod1, material) : near;
+      const near = batch(model.lod0, material), far = model.lod1 ? batch(model.lod1, material) : near;
       this.near.push(near);
       this.far.push(far);
       this.batches.push(near);

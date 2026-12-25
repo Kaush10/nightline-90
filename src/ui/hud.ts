@@ -30,34 +30,8 @@ class Readout {
   }
 }
 
-// Group scores by thousands without formatting a new string each frame.
-const numbers = Array.from({ length: 1000 }, (_, i) => String(i));
-const groups = numbers.map(s => ',' + s.padStart(3, '0'));
-
-class Score {
-  private readonly millions: Readout;
-  private readonly thousands: Readout;
-  private readonly ones: Readout;
-
-  constructor(node: Element) {
-    const a = document.createElement('span'), b = document.createElement('span'), c = document.createElement('span');
-    node.replaceChildren(a, b, c);
-    this.millions = new Readout(a);
-    this.thousands = new Readout(b);
-    this.ones = new Readout(c);
-  }
-
-  set(value: number): void {
-    const high = Math.floor(value / 1000000), mid = Math.floor(value / 1000) % 1000;
-    this.millions.set(high || '');
-    this.thousands.set(high ? groups[mid]! : mid ? numbers[mid]! : '');
-    this.ones.set((high || mid ? groups : numbers)[value % 1000]!);
-  }
-}
-
-const scales = Array.from({ length: 1001 }, (_, i) => `scaleX(${i / 1000})`);
-/** From one width to the left to one width to the right. */
-const slides = Array.from({ length: 2001 }, (_, i) => `translateX(${i / 10 - 100}%)`);
+const scales = Array.from({ length: 501 }, (_, i) => `scaleX(${i / 500})`);
+const slides = Array.from({ length: 501 }, (_, i) => `translateX(${(i - 250) * 4 / 10}%)`);
 
 const TICKS = 64, LIMITER = 8;
 let redline = 0;
@@ -69,7 +43,7 @@ export function dial(red: number): void {
   for (let i = 0; i <= TICKS; i++) {
     const ratio = i / TICKS, x = 2 + 296 * ratio, major = i % (TICKS / LIMITER) === 0;
     marks.push(`<path d="M${x} 27v${-(8 + 15 * ratio * ratio + (major ? 4 : 0))}" stroke="${ratio >= red ? 'var(--ruby)' : 'currentColor'}" stroke-width="${major ? 2.6 : 1.7}"/>`);
-    if (major && i) marks.push(`<text x="${Math.min(x, 296)}" y="39">${i / TICKS * LIMITER}</text>`);
+    if (major && i) marks.push(`<text x="${Math.min(x, 295)}" y="38.5">${i / TICKS * LIMITER}</text>`);
   }
   for (const face of document.querySelectorAll('.ticks')) face.innerHTML = marks.join('');
 }
@@ -82,7 +56,7 @@ function motion(node: HTMLElement) {
 }
 const bar = (selector: string) => {
   const set = motion(element(selector));
-  return (value: number) => set(scales[Math.round(value * 1000)]!);
+  return (value: number) => set(scales[Math.round(value * 500)]!);
 };
 const flag = (selector: string, name = 'on') => {
   const node = element(selector);
@@ -100,7 +74,7 @@ export class Hud {
   private readonly speed = new Readout(element('#speed'));
   private readonly unit = new Readout(element('#unit'));
   private readonly gear = new Readout(element('#gear'));
-  private readonly score = new Score(element('#score'));
+  private readonly score = new Readout(element('#score'), new Intl.NumberFormat('en-US').format);
   private readonly multiplier = new Readout(element('#multiplier'), (factor) => `×${factor}`);
   private readonly chain = new Readout(element('#chain'), (n) => `Chain ${n}`);
   private readonly comboBox = element<HTMLElement>('#combo');
@@ -145,6 +119,7 @@ export class Hud {
   private readonly calls: { node: HTMLElement; label: Readout; points: Readout }[] = [];
   private nextCall = 0;
   private shown = 0;
+  private scoreTime = 0;
   private district: District | null = null;
   private combo = 0;
 
@@ -170,7 +145,8 @@ export class Hud {
   }
 
   reset(): void {
-    this.shown = this.combo = this.gapT = 0;
+    this.shown = this.combo = this.gapT = this.scoreTime = 0;
+    this.score.set(0);
     for (const { node } of this.calls) node.className = 'call';
     this.district = null;
     this.gap.set('');
@@ -180,19 +156,24 @@ export class Hud {
   update(sim: Sim, dt: number, seated: boolean, lead: number | null = null): void {
     const { player, scoring, pose } = sim;
     this.seated(seated);
-    this.speed.set(numbers[Math.round(pose.v * (this.metric ? 3.6 : MPH))]!);
+    this.speed.set(Math.round(pose.v * (this.metric ? 3.6 : MPH)));
     this.unit.set(this.metric ? 'km/h' : 'mph');
-    this.gear.set(numbers[player.gear]!);
-    const rpm = Math.min(1, player.rpm), shift = Math.round(rpm * 250) * 4;
+    this.gear.set(player.gear);
+    const rpm = Math.min(1, player.rpm), shift = Math.round(rpm * 250);
     this.revs[0](slides[shift]!);
-    this.revs[1](slides[2000 - shift]!);
+    this.revs[1](slides[500 - shift]!);
     this.redlining(rpm >= redline);
     this.charge.set(Math.round(player.boost * 100));
     this.boost(player.boost);
     this.boosting(player.boosting);
     this.spent(!player.boosting && player.boost < BOOST_READY);
     this.shown += (scoring.score - this.shown) * Math.min(1, dt * 9);
-    this.score.set(Math.round(this.shown));
+    // Let the digits settle between readings while the gauge continues at display rate.
+    this.scoreTime += dt;
+    if (this.scoreTime >= 1 / 30) {
+      this.scoreTime %= 1 / 30;
+      this.score.set(Math.round(this.shown));
+    }
     if (player.damage > .02) this.damage(1 - Math.min(1, player.damage));
     this.damaged(player.damage > .02);
     this.draft(scoring.draft > .18);
@@ -245,7 +226,7 @@ export class Hud {
 
   /** Position on the loop, distance to the next district, run time and the gap to the ghost. */
   private follow({ pose, recording }: Sim, dt: number, lead: number | null): void {
-    this.here(slides[1000 + Math.round(pose.s / LOOP_LENGTH * 1000)]!);
+    this.here(slides[250 + Math.round(pose.s / LOOP_LENGTH * 250)]!);
     this.runTime.set(Math.floor(recording.ticks / 120));
     const leg = DISTRICTS.indexOf(districtAt(pose.s)), next = DISTRICTS[(leg + 1) % DISTRICTS.length]!;
     if (leg !== this.leg) {

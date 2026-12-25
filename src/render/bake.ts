@@ -1,0 +1,130 @@
+import { need, type Emitter, type Model } from './assets';
+import { INSTANCE_STRIDE, writeRigid } from './instance';
+import { LampField, streetLights } from './lamps';
+import { LIGHT_LOOKS, LIGHT_STRIDE, writeLight } from './lightRecord';
+import { materialIndex } from './materials';
+import type { SceneryData } from './sceneData';
+import { DECK } from '../world/fork';
+import { LaneSchedule } from '../world/lanes';
+import { buildLayout, type AssetName, type Placement } from '../world/layout';
+import { SIGN_ART } from '../world/signs';
+import { type Frame, makeFrame, type Track } from '../world/track';
+import { ProbeGeometry } from './reflectors';
+
+const headingOf = (f: Frame) => Math.atan2(f.fx, -f.fz);
+
+interface BakedLight { s: number; values: Float32Array; plume?: 'flare' | 'steam'; bulb?: number }
+
+function ribbon(records: { s: number; values: Float32Array }[], stride: number) {
+  records.sort((a, b) => a.s - b.s);
+  const keys = Float64Array.from(records, r => r.s);
+  const data = new Float32Array(keys.length * stride);
+  records.forEach((r, i) => data.set(r.values, i * stride));
+  return { keys, data };
+}
+
+export function scenery(track: Track, kits: ReadonlyMap<string, Model>) {
+  const layout = buildLayout(track, new LaneSchedule(track));
+  const street = streetLights(layout), field = new LampField(track, street);
+  const reflectors = new ProbeGeometry();
+  const layers: SceneryData['layers'] = [];
+  let barrels: number[] = [];
+  const groups = new Map<AssetName, Placement[]>();
+  for (const p of layout.placements) {
+    const group = groups.get(p.asset);
+    if (group) group.push(p);
+    else groups.set(p.asset, [p]);
+  }
+  const lights: BakedLight[] = [];
+  const start = makeFrame(), end = makeFrame();
+
+  for (const [asset, placements] of groups) {
+    const kit = need(kits, asset);
+    const records = placements.map((p) => ({ s: p.s, hazard: p.hazard, values: bake(p, kit, track, field, lights, start, end) }));
+    reflectors.add(kit, records);
+    const scale = placements.reduce((max, p) => Math.max(max, p.tall, p.stretch), 1);
+    layers.push({ asset, scale, ...ribbon(records, INSTANCE_STRIDE) });
+    if (asset === 'barrel') barrels = records.map(r => r.hazard!);
+  }
+
+  const f = makeFrame();
+  for (const g of layout.glints) {
+    track.sample(g.s, f);
+    const flat = Math.hypot(f.fx, f.fz);
+    const x = f.px - (f.fz / flat) * g.d, z = f.pz + (f.fx / flat) * g.d, y = f.py + g.h;
+    const values = new Float32Array(LIGHT_STRIDE);
+    writeLight(values, 0, x, y, z, x, y - 4, z, 0, ...g.color, g.halo, null);
+    lights.push({ s: g.s, values });
+  }
+  const origins = new Float32Array(lights.filter(l => l.plume).flatMap(({ plume, values }) => [values[0]!, values[1]!, values[2]!, plume === 'flare' ? 1 : 0]));
+  const probe = reflectors.build(track, lights);
+  const scene: SceneryData = { layers, barrels, origins, street, probe, lights: ribbon(lights, LIGHT_STRIDE) };
+  return { scene, field };
+}
+
+function bake(p: Placement, model: Model, track: Track, field: LampField, lights: BakedLight[], a: Frame, b: Frame): Float32Array {
+  const out = new Float32Array(INSTANCE_STRIDE);
+  const lower = !p.upper && p.s >= DECK.from - 20 && p.s <= DECK.to;
+  track.sampleAt(p.s, lower ? 0 : p.d, a);
+  const variant = p.variant + p.seed;
+  const bent = model.length > 1;
+  if (p.span) {
+    p.span.forEach(({ s, d, h, x, y, z, rx, ry, rz }, k) => {
+      out.set([x, y, z, k ? variant : p.tall], k * 4);
+      out.set([rx, ry, rz, field.at(track.wrap(s), d, h)], k * 4 + 8);
+    });
+  } else if (bent) {
+    const end = p.s + model.length * p.stretch;
+    track.sampleAt(end, lower ? 0 : p.dEnd ?? p.d, b);
+    const sign = p.flip ? -1 : 1;
+    for (let k = 0; k < 2; k++) {
+      const first = k === (p.flip ? 1 : 0);
+      const o = k * 4, f = first ? a : b, d = first ? p.d : p.dEnd ?? p.d;
+      out[o] = f.px + f.rx * d + f.ux * p.h;
+      out[o + 1] = f.py + f.ry * d + f.uy * p.h;
+      out[o + 2] = f.pz + f.rz * d + f.uz * p.h;
+      out[o + 3] = k ? variant : p.tall;
+      out[o + 8] = f.rx * sign;
+      out[o + 9] = f.ry * sign;
+      out[o + 10] = f.rz * sign;
+      out[o + 11] = field.at(f.s, d - sign * 1.5, 1);
+    }
+  } else {
+    // Anything standing on open ground is level; the offset beyond the road edge runs level too.
+    const flat = Math.hypot(a.fx, a.fz), beside = Math.sign(p.d) * Math.max(0, Math.abs(p.d) - 24), onRoad = p.d - beside;
+    const x = a.px + a.rx * onRoad - (a.fz / flat) * beside, z = a.pz + a.rz * onRoad + (a.fx / flat) * beside;
+    const y = a.py + a.ry * onRoad + p.h;
+    writeRigid(out, 0, x, y, z, headingOf(a) + p.yaw, 0, p.stretch, p.tall, variant, field.at(p.s, p.d, Math.max(0, p.h) + 2));
+  }
+  for (const e of model.emitters) bakeLight(p, e, out, model.length, a, lights);
+  return out;
+}
+
+/** Turn a model's lamp marker into a light record at its world position, with its foot on the road below. */
+function bakeLight(p: Placement, e: Emitter, o: Float32Array, length: number, road: Frame, lights: BakedLight[]): void {
+  const t = e.fwd / length, v = (k: number) => o[k]!;
+  const x = v(0) + (v(4) - v(0)) * t + v(8) * e.right, z = v(2) + (v(6) - v(2)) * t + v(10) * e.right;
+  const y = v(1) + (v(5) - v(1)) * t + v(9) * e.right + e.up * p.tall;
+  const footY = road.py + road.ry * p.d - 0.02;
+  const heading = Math.atan2(v(4) - v(0), v(2) - v(6));
+  // Street lamps share one casting. Variant 1 has been refitted with LED.
+  const kind = e.kind === 'sodium' && p.variant === 1 ? 'led' : e.kind;
+  let look = LIGHT_LOOKS[kind];
+  if (e.kind === 'signal') {
+    const colors = [[0.06, 7.6, 1.9], [10, 0.09, 0.18], [5.4, 2.2, 0.1]] as const;
+    look = { color: colors[p.variant as 0 | 1 | 2], halo: 2.1, width: 0.52 };
+  } else if (e.kind === 'sign') look = { color: [0.10, 0.95, 0.42], halo: 0, width: 2.6 };
+  else if (e.kind === 'blade') {
+    const art = SIGN_ART[p.variant]!;
+    look = { ...LIGHT_LOOKS['palette' in art ? art.palette : 'warm']!, halo: 0, width: 1.5 };
+  } else if (e.kind === 'arrow') look = { color: [6, 2.5, 0.12], halo: 2.2, width: 0.9 };
+  if (!look) throw new Error(`Asset ${p.asset} has an unknown light "${e.kind}"`);
+  // Anything hung over a road glows all round.
+  const facing = e.facing && !look.cone ? heading + Math.atan2(e.facing.right, e.facing.fwd) : null;
+  const halo = look.halo * (look.cone ? -1 : 1) * (e.count > 3 ? 1.9 : 1);
+  const boost = Math.min(2.6, Math.sqrt(e.count));
+  const values = new Float32Array(LIGHT_STRIDE);
+  writeLight(values, 0, x, y, z, x, footY, z, look.width * (e.count > 3 ? 1.7 : 1), look.color[0] * boost, look.color[1] * boost, look.color[2] * boost, halo, facing);
+  const bulb = kind === 'led' || kind === 'sodium' ? materialIndex.get(`lamp_${kind}`) : undefined;
+  lights.push({ s: p.s, values, plume: e.kind === 'flare' || e.kind === 'steam' ? e.kind : undefined, bulb });
+}

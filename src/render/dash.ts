@@ -11,7 +11,7 @@ import { wetGlass } from './weather';
 /** Layout units, and canvas pixels per unit. */
 const W = 1024, H = 640, HALF = H / 2, DENSITY = 1;
 const FONT = 'Archivo, Arial, sans-serif';
-const INK = '#eef4f8', DIM = '#bccdd6', UNLIT = '#151b21';
+const INK = '#eef4f8', DIM = '#dce7ee', UNLIT = '#151b21';
 const BARS = 44;
 /** Top left corner of the route map. */
 const MAP_X = 44, MAP_Y = HALF + 44;
@@ -117,10 +117,10 @@ export class Dash {
     c.fillStyle = '#030507';
     c.fillRect(0, 0, W, W);
     for (let i = 0; i < 10; i++) label(String(i), (i % 5 + 0.5) * 200, H + 160 + Math.floor(i / 5) * 192, 186, 'center', INK, 800);
-    label(metric ? 'km/h' : 'mph', W / 2, HALF * 0.775, 34, 'center');
-    label('Gear', 112, HALF * 0.69, 34, 'center');
+    label(metric ? 'km/h' : 'mph', W / 2, HALF * 0.79, 42, 'center');
+    label('Gear', 112, HALF * 0.71, 42, 'center');
     label(badge, W / 2, 50, 33, 'center', INK, 700);
-    label('Boost', W - 62, HALF * 0.69, 34, 'right');
+    label('Boost', W - 62, HALF * 0.71, 42, 'right');
     label('rpm', 45, 271, 29);
     c.fillStyle = UNLIT;
     c.fillRect(W - 250, HALF * 0.40, 188, 26);
@@ -141,9 +141,9 @@ export class Dash {
     c.strokeStyle = accent;
     c.stroke(this.route);
     label(district.name, 480, HALF + 92, 42, 'left', INK, 700);
-    label(district.detail, 480, HALF + 134, 28);
+    label(district.detail, 480, HALF + 141, 34);
     c.fillStyle = accent;
     c.fillRect(480, HALF + 176, 480, 3);
-    label('90.1 All Night Radio', 480, HALF + 226, 30, 'left', INK);
+    label('90.1 All Night Radio', 480, HALF + 226, 34, 'left', INK);
   }
 }

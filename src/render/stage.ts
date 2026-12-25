@@ -1,17 +1,15 @@
 import { type Mesh, NoToneMapping, PerspectiveCamera, Scene, Vector3, WebGLRenderer, type IUniform } from 'three';
 import { type CarId, carOf, CARS } from '../sim/cars';
-import type { Sim } from '../sim/sim';
-import { buildLayout } from '../world/layout';
+import { Sim } from '../sim/sim';
 import { DECK, tunnelAt, upperDeck } from '../world/fork';
 import { FORK, TUNNEL } from '../world/corridor';
-import type { Track } from '../world/track';
-import { loadKit } from './assets';
+import { Track } from '../world/track';
+import { need } from './assets';
+import { loadModels } from './load';
 import { setAtmosphere } from './atmosphere';
 import { Backdrop } from './backdrop';
 import { CameraRig } from './cameraRig';
-import { cityKit } from './cityKit';
 import { Dash } from './dash';
-import { fleetKit } from './fleetKit';
 import { LOOKS } from './garage';
 import { Hero } from './hero';
 import { LampField } from './lamps';
@@ -19,10 +17,9 @@ import { LightField } from './lightField';
 import { Movers } from './movers';
 import { Pipeline } from './pipeline';
 import { AutoQuality, displayInterval, largeOutput, LEVELS } from './quality';
-import { RoadMesh } from './roadMesh';
+import { showRoad } from './roadMesh';
 import { BACK, MAX_RANGE, Scenery } from './scenery';
 import { materialUniforms, packFrame, plainMesh, routeDefines, shader, shared } from './shaders';
-import { shoreKit } from './shoreKit';
 import { signAtlas } from './signAtlas';
 import { View } from './stream';
 import { SkywayTraffic } from './skywayTraffic';
@@ -69,7 +66,7 @@ export class Stage {
   private readonly scenery: Scenery;
   private readonly vehicles: Vehicles;
   private readonly lights: LightField;
-  private readonly road: RoadMesh;
+  private readonly road: Mesh['geometry'];
   private readonly backdrop: Backdrop;
   private readonly surf: Mesh;
   private readonly water = lake();
@@ -86,21 +83,21 @@ export class Stage {
   private width = 0;
   private height = 0;
 
-  static async create(canvas: HTMLCanvasElement, track: Track, sim: Sim, startLevel: number): Promise<Stage> {
+  static async create(canvas: HTMLCanvasElement, startLevel: number): Promise<Stage> {
     const renderer = new WebGLRenderer({ canvas, antialias: false, alpha: false, stencil: false, depth: false, powerPreference: 'high-performance' });
-    const base = `${import.meta.env.BASE_URL}models/`;
     const small = renderer.capabilities.maxTextureSize < 8192 || matchMedia('(pointer: coarse)').matches;
-    const [player, traffic, highway, architecture, signs, interval] = await Promise.all([
-      loadKit(`${base}player.glb`), loadKit(`${base}traffic.glb`), loadKit(`${base}highway.glb`), loadKit(`${base}architecture.glb`),
+    const [kits, signs, interval] = await Promise.all([
+      loadModels(),
       signAtlas(small ? 256 : 512, Math.min(8, renderer.capabilities.getMaxAnisotropy())),
       displayInterval(),
     ]);
-    return new Stage(renderer, track, sim, { player, traffic, highway, architecture }, signs, new AutoQuality(startLevel, interval));
+    const track = new Track(kits.track);
+    return new Stage(renderer, track, new Sim(track), kits, signs, new AutoQuality(startLevel, interval));
   }
 
   private constructor(
-    readonly renderer: WebGLRenderer, private readonly track: Track, private readonly sim: Sim,
-    kits: Record<'player' | 'traffic' | 'highway' | 'architecture', Awaited<ReturnType<typeof loadKit>>>,
+    readonly renderer: WebGLRenderer, private readonly track: Track, readonly sim: Sim,
+    kits: Awaited<ReturnType<typeof loadModels>>,
     signs: Awaited<ReturnType<typeof signAtlas>>, readonly quality: AutoQuality,
   ) {
     renderer.toneMapping = NoToneMapping;
@@ -112,27 +109,26 @@ export class Stage {
       uSigns: { value: signs.texture }, uSignRects: { value: signs.rects }, uCluster: { value: this.dash.texture }, ...this.dash.uniforms, uStrip: this.strip,
     };
     this.tables = [materialUniforms.uMatColor, materialUniforms.uMatEmit, materialUniforms.uMatFx, uniforms.uSignRects!];
-    const layout = buildLayout(track, sim.lanes);
-    const field = this.field = new LampField(track, layout);
-    this.road = new RoadMesh(track, field);
-    this.scenery = new Scenery(track, layout, new Map([...cityKit(), ...shoreKit(), ...kits.highway, ...kits.architecture]), field, uniforms);
+    const field = this.field = new LampField(track, kits.scene.street);
+    this.road = kits.road;
+    this.scenery = new Scenery(track, kits.scene, kits.models, uniforms);
     this.lights = new LightField(this.scenery.lights, MAX_RANGE + BACK);
-    this.vehicles = new Vehicles(new Map([...fleetKit(), ...kits.traffic]), field, uniforms);
-    this.hero = new Hero(kits.player, track, field, uniforms);
-    this.movers = new Movers(track, kits.highway, kits.architecture, this.scenery.material);
-    this.backdrop = new Backdrop(track);
+    this.vehicles = new Vehicles(kits.models, field, uniforms);
+    this.hero = new Hero(need(kits.models, 'cockpit'), kits.wheels, kits.shells, kits.outlines, track, field, uniforms);
+    this.movers = new Movers(track, kits.models, this.scenery.material);
+    this.backdrop = new Backdrop(track, kits.skyline);
     this.rig = new CameraRig(track, this.camera);
     this.rain = new Rain(track);
     this.surf = breakers(track);
     this.skyways = new SkywayTraffic(track);
     this.pipeline.reflections.add(this.lights.pillars);
-    const pavement = { vert: 'road', defines: routeDefines, doubleSided: true, uniforms: { uStreaks: this.pipeline.roadLight, uMirror: this.pipeline.roadMirror } };
+    const pavement = { vert: 'road', defines: routeDefines, doubleSided: true, uniforms: { uStreaks: this.pipeline.roadLight, uMirror: this.pipeline.roadMirror, uHistory: this.pipeline.history } };
     const ramp = shader({ ...pavement, onTop: true });
-    this.ramp = plainMesh(this.road.ramp, ramp, 21);
-    this.upper = plainMesh(this.road.upper, ramp, 21);
+    this.ramp = plainMesh(kits.ramp, ramp, 21);
+    this.upper = plainMesh(kits.upper, ramp, 21);
     this.world.matrixWorldAutoUpdate = this.cabin.matrixWorldAutoUpdate = false;
     this.world.add(this.cabin,
-      plainMesh(this.road.geometry, shader(pavement), 20), this.ramp, this.upper, this.backdrop.skyline, this.backdrop.sky,
+      plainMesh(this.road, shader(pavement), 20), this.ramp, this.upper, this.backdrop.skyline, this.backdrop.sky,
       ...this.scenery.meshes, ...this.vehicles.meshes, ...this.movers.meshes, ...this.hero.exterior, ...this.hero.ghost,
       this.decals.shadows, this.decals.pools, this.lights.halos, this.spray.mesh, this.sparks.mesh, this.rain.mesh, this.surf, this.water,
     );
@@ -233,7 +229,7 @@ export class Stage {
       this.surf.visible = last > first;
       this.water.visible = pose.s > SURF.start - 560 && pose.s < 36800;
       this.surf.geometry.setDrawRange(first * 6, Math.max(0, last - first) * 6);
-      this.road.show(pose.s - BACK, pose.s + (tunnelAt(pose.s, pose.d) && pose.s < TUNNEL.to - 440 ? 520 : 1450));
+      showRoad(this.road, track, pose.s - BACK, pose.s + (tunnelAt(pose.s, pose.d) && pose.s < TUNNEL.to - 440 ? 520 : 1450));
     }
 
     if (moved || this.scenery.moved(this.view)) this.scenery.setWindow(pose.s, this.view);
@@ -319,6 +315,12 @@ export class Stage {
     rig.handover = handover;
     for (const table of this.tables) table.needsUpdate = false;
     for (const mesh of hidden) mesh.visible = false;
+    // Each linked program has a different set of vertex inputs. Keep their
+    // lookup tables in dictionary form so the binding loop stays optimized.
+    for (const program of this.renderer.info.programs!) {
+      const attributes = Object.assign(Object.create(null), program.getAttributes());
+      program.getAttributes = () => attributes;
+    }
     this.windowS = null;
   }
 }

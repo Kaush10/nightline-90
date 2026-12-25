@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { CarId } from '../sim/cars';
 import { need, type Model } from './assets';
 import { Forge, type Outline } from './forge';
-import { materialIndex } from './shaders';
+import { materialIndex } from './materials';
 import type { Accent, Paint } from './stage';
 
 /** How a player car is dressed. Paint and accent are its own colours, until the driver picks others. */

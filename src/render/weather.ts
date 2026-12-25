@@ -1,5 +1,5 @@
 import {
-  BufferAttribute, BufferGeometry, DataTexture, InstancedBufferAttribute, InstancedBufferGeometry, InterleavedBufferAttribute, LinearFilter, type Mesh, RepeatWrapping, Vector3, Vector4,
+  BufferAttribute, BufferGeometry, InstancedBufferAttribute, InstancedBufferGeometry, InterleavedBufferAttribute, type Mesh, Vector3, Vector4,
 } from 'three';
 import type { CarId } from '../sim/cars';
 import { FLEET } from '../sim/fleet';
@@ -33,43 +33,11 @@ function upload(geometry: InstancedBufferGeometry, buffer: InstanceStream, count
   buffer.upload(count);
 }
 
-/** Slopes, coverage and nucleation threshold of beads on one tile of glass.
- * Bake once, so the glass pass need only move and refract the two scales. */
-function drops(): DataTexture {
-  const n = 768, data = new Uint8Array(n * n * 4), random = rng(97);
-  for (let i = 0; i < 5300; i++) {
-    const x = random() * n, y = random() * n, r = 1.1 + 6 * random() ** 4;
-    const threshold = random() * .84 + .02 * r;
-    const run = r > 5 && random() < .35 ? r * (2 + random() * 6) : 0;
-    for (let v = Math.floor(y - r - run); v <= y + r; v++) {
-      const tail = Math.max(0, (y - v) / r);
-      const dx = (Math.round(x) - x) / r;
-      const radius = tail > .9 && run ? .22 * (1 - tail * r / run) : 0;
-      for (let u = Math.floor(x - r); u <= x + r; u++) {
-        const a = (u - x) / r, b = (v - y) / r;
-        const head = 1 - Math.hypot(a, b);
-        const cover = Math.min(1, Math.max(head, radius - Math.abs(a - dx)) * r);
-        if (cover <= 0) continue;
-        const at = (((v + n) % n) * n + (u + n) % n) * 4;
-        data[at] = 128 + 126 * a;
-        data[at + 1] = 128 + 126 * (head > 0 ? b : .12);
-        data[at + 2] = 255 * cover;
-        data[at + 3] = 255 * threshold;
-      }
-    }
-  }
-  const tile = new DataTexture(data, n, n);
-  tile.minFilter = tile.magFilter = LinearFilter;
-  tile.wrapS = tile.wrapT = RepeatWrapping;
-  tile.needsUpdate = true;
-  return tile;
-}
-
 // Keep the motor and the last pass on the same clock. Four adjacent
 // sectors fit a vec4, so the glass can read the simulation's array directly.
 const water = new Vector4();
 const film = { value: null as Float32Array | null };
-Object.assign(shared, { uWater: { value: water }, uFilm: film, uDrops: { value: drops() } });
+Object.assign(shared, { uWater: { value: water }, uFilm: film });
 
 export function wetGlass(glass: Windshield): void {
   water.set(glass.sweep, glass.water, glass.spray, glass.rate);
