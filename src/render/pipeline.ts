@@ -76,7 +76,7 @@ export class Pipeline {
   get width(): number { return this.world.width; }
   get height(): number { return this.world.height; }
 
-  /** World and cabin share a source size. Film always runs at output resolution. */
+  /** The world is drawn at the source size. Film always runs at output resolution. */
   resize(width: number, height: number, samples: number): void {
     if (this.world.width === width && this.world.height === height && this.world.samples === samples) return;
     this.world.dispose();
