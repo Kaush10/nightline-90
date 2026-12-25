@@ -5,7 +5,7 @@ import {
 import registry from '../../assets/materials.json';
 import type { Track } from '../world/track';
 import type { Model } from './assets';
-import { materialDefines, materialUniforms, plainMesh, shader, shared } from './shaders';
+import { handOver, materialDefines, materialUniforms, plainMesh, shader, shared } from './shaders';
 
 const RADIUS = 165, STRIDE = 7;
 type Slice = { s: number; vertices: Float32Array };
@@ -110,6 +110,7 @@ export class ProbeGeometry {
     shore.setAttribute('uv', geometry.getAttribute('uv'));
     shore.setAttribute('aMat', new InterleavedBufferAttribute(buffer, 1, 5));
     shore.setIndex(waterfront);
+    handOver(buffer);
     return new DistrictProbe(track, geometry, starts, uniforms, shore);
   }
 }

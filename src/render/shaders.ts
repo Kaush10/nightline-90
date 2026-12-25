@@ -1,5 +1,5 @@
 import {
-  type BufferGeometry, type CubeTexture, CustomBlending, DoubleSide, FrontSide, GLSL3, type IUniform, Mesh, RawShaderMaterial, type Blending, NoBlending,
+  type BufferAttribute, type BufferGeometry, type CubeTexture, CustomBlending, DoubleSide, FrontSide, GLSL3, type InterleavedBuffer, type IUniform, Mesh, RawShaderMaterial, type Blending, NoBlending,
   AddEquation, OneFactor, OneMinusSrcAlphaFactor, ZeroFactor, Vector3, Vector4,
 } from 'three';
 import registry from '../../assets/materials.json';
@@ -144,4 +144,9 @@ export function plainMesh(geometry: BufferGeometry, material: RawShaderMaterial,
   mesh.matrixAutoUpdate = false;
   mesh.renderOrder = order;
   return mesh;
+}
+
+/** Drop the page's copy of data that never changes once the driver holds it. A lost context asks for a reload, so nothing reads it again. */
+export function handOver(data: BufferAttribute | InterleavedBuffer): void {
+  data.onUpload(() => { data.array = new Uint8Array(0); });
 }

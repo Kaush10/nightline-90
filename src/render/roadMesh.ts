@@ -6,6 +6,7 @@ import { groundBeside } from '../world/layout';
 import { type Frame, makeFrame, makeSection, sectionAt, type Track } from '../world/track';
 import { MOODS } from './atmosphere';
 import type { LampField } from './lamps';
+import { handOver } from './shaders';
 
 const STEP = 4;
 /** Extra rows past the seam, so any window along the loop is one unbroken index range. */
@@ -92,6 +93,7 @@ class Sheet {
     geometry.setAttribute('aLight', new BufferAttribute(this.light, 4));
     geometry.setAttribute('aSide', new BufferAttribute(this.side, 4, true));
     geometry.setIndex(new BufferAttribute(index, 1));
+    for (const data of [geometry.index!, ...Object.values(geometry.attributes)]) handOver(data as BufferAttribute);
     return geometry;
   }
 }
