@@ -476,29 +476,38 @@ def lathe(out, at, prof, n, mat):
     out.grid(rows, mat if isinstance(mat, str) else lambda i, j: mat(j))
 
 
-def wheel(out, x, y, r, width, rim, far, spokes=10, style="rim"):
-    """Right-hand wheel whose outer face sits at x. The tyre is round-shouldered, the rim dished and spoked."""
+def wheel(out, x, y, r, width, rim, far, spokes=10, style="rim", wide=0.42, fork=0.0):
+    """Right-hand wheel whose outer face sits at x. Behind the spokes are a dark barrel, a vented disc and a caliper.
+
+    `wide` is how much of its share of the circle a spoke fills, and `fork` how far each one splits in two.
+    """
     w = width
     if far:
-        lathe(out, (x, y, r), [(-w, r), (0, r), (0, rim), (-0.03, 0.0)], 10, lambda j: "rubber" if j < 2 else style)
+        lathe(out, (x, y, r), [(-w, r), (0, r), (0, rim), (-0.05, rim * 0.86), (-0.03, 0.0)], 10, lambda j: "rubber" if j < 2 else "rim" if j == 2 else style)
         return
-    n = 22
-    tyre = [(-w, rim), (-w, r - 0.045), (-w + 0.04, r), (-0.045, r), (-0.018, r - 0.012), (0.004, r - 0.05), (-0.004, rim + 0.014)]
-    face = [(-0.004, rim + 0.014), (-0.004, rim), (-0.022, rim - 0.018), (-0.085, rim - 0.03)]
-    lathe(out, (x, y, r), tyre, n, "rubber")
-    lathe(out, (x, y, r), face, n, style)
-    lathe(out, (x, y, r), [(-0.085, rim - 0.03), (-0.075, 0.0)], n, "trim")
+    n = 26
+    lathe(out, (x, y, r), [(-w, rim), (-w, r - 0.045), (-w + 0.04, r), (-0.045, r), (-0.018, r - 0.012), (0.004, r - 0.048), (0.002, rim + 0.030), (-0.006, rim + 0.012)], n, "rubber")
+    lathe(out, (x, y, r), [(-0.006, rim + 0.012), (0.001, rim + 0.006), (-0.002, rim - 0.004), (-0.020, rim - 0.012)], n, "rim")
+    lathe(out, (x, y, r), [(-0.020, rim - 0.012), (-0.150, rim - 0.026)], n, "steel_dark")
+    lathe(out, (x, y, r), [(-0.150, rim - 0.026), (-0.150, 0.0)], 12, "trim")
+    disc = rim * 0.76
+    lathe(out, (x, y, r), [(-0.125, disc), (-0.098, disc), (-0.096, disc - 0.010), (-0.096, disc * 0.52), (-0.078, disc * 0.50), (-0.078, 0.0)], 20,
+          lambda j: "steel_dark" if j == 0 or j > 2 else "steel")
+    grip = [math.radians(a) for a in (28, 44, 60, 76)]
+    at = lambda dx, q, a: (x + dx, y - q * math.cos(a), r + q * math.sin(a))
+    out.grid([[at(dx, q, a) for a in grip] for dx, q in ((-0.125, disc + 0.012), (-0.074, disc + 0.012), (-0.068, disc - 0.004), (-0.068, disc * 0.60), (-0.096, disc * 0.56))], "caliper")
     for k in range(spokes):
-        a = 2 * math.pi * k / spokes
-        d, t = Vector((0, math.cos(a), math.sin(a))), Vector((0, -math.sin(a), math.cos(a)))
-        c = Vector((x, y, r))
-        half = math.pi * rim / spokes * 0.42
-        rows = []
-        for side, lift in ((1, -0.05), (0.8, 0), (-0.8, 0), (-1, -0.05)):
-            rows.append([c + d * q + t * side * h + Vector((dx + lift, 0, 0))
-                         for q, h, dx in ((0.03, half * 0.7, -0.03), (rim * 0.55, half * 0.75, -0.022), (rim - 0.016, half, -0.016))])
-        out.grid(rows, style)
-    lathe(out, (x, y, r), [(-0.03, 0.055), (-0.018, 0.045), (-0.016, 0.0)], 8, "trim")
+        for lean in ((-fork, fork) if fork else (0,)):
+            a = 2 * math.pi * k / spokes
+            d, t = Vector((0, math.cos(a), math.sin(a))), Vector((0, -math.sin(a), math.cos(a)))
+            c = Vector((x, y, r))
+            half = math.pi * rim / spokes * wide * (0.55 if fork else 1)
+            rows = []
+            for side, lift in ((1, -0.034), (0.72, 0), (-0.72, 0), (-1, -0.034)):
+                rows.append([c + d * q + t * (side * h + lean * q) + Vector((dx + lift, 0, 0))
+                             for q, h, dx in ((0.034, half * 0.62, -0.046), (rim * 0.5, half * 0.72, -0.036), (rim - 0.008, half, -0.012))])
+            out.grid(rows, style)
+    lathe(out, (x, y, r), [(-0.060, 0.060), (-0.040, 0.054), (-0.036, 0.034), (-0.041, 0.030), (-0.040, 0.0)], 14, lambda j: style if j < 2 else "trim")
 
 
 def blob(out, at, size, mat, power=2.6, n=10, m=5):
@@ -584,9 +593,9 @@ def car(name, shell_spec, cabin_spec, wheels, dress, open_bed=None):
         cabin = Cabin(shell, cabin_spec, out, far)
         shell.build(lambda x, y: cabin.inside(x, y) or bool(open_bed and open_bed(x, y)))
         cabin.build()
-        r, w, rim, spokes, inset = wheels
+        r, w, rim, spokes, inset, look = wheels
         for axle in shell_spec["axles"]:
-            wheel(out, shell.hw(axle) - inset, axle, r, w, rim, far, spokes)
+            wheel(out, shell.hw(axle) - inset, axle, r, w, rim, far, spokes, **look)
         extra = dress(shell, cabin, out, far)
         lods.append(nl.join([out.obj()], f"{name}_LOD{int(far)}", 50))
         if not far:
@@ -676,18 +685,22 @@ def sedan():
         if not far:
             pipe(s, 0.56, 0.325, 0.044, flat=0.75)
             k.patch([(0, 0.93), (0.9, 0.93)], [(0, 0.965), (0.9, 0.965)], 0.006, "lamp_brake", edge=0.004)
-        front(s, grille=(0.36, 0.60, 0.42), lamp=[(0.50, 0.60), (0.80, 0.605), (1.20, 0.665)], high=[(0.48, 0.655), (0.80, 0.68), (1.28, 0.735)], intake=(0.27, 0.36, 0.55))
+        front(s, grille=(0.36, 0.60, 0.42), lamp=[(0.50, 0.60), (0.80, 0.605), (1.20, 0.665)], high=[(0.48, 0.655), (0.80, 0.68), (1.28, 0.735)], intake=(0.27, 0.36, 0.55),
+              sign=dict(bands=[(0.04, 0.96, 0.72, 0.92)], eyes=[(0.20, 0.36, 0.020), (0.42, 0.38, 0.020)]))
         door_lines(s, (-0.24, 0.92), 0.3, 0.95)
         s.line([(s.sy(-0.93), 0.62), (s.sy(-1.02), 0.80), (s.sy(-1.2), 0.98)])
         for y in (-0.93, 0.02):
             handle(s, y, 0.86)
         mirror(out, 0.99, 0.80, 1.03, far=far)
         return lamps(s, [("head", s.total - 0.82, 0.645, 0.34), ("tail", 0.80, 0.885, 0.42), ("turn", 0.98, 0.888, 0.2)])
-    return car("sedan", body, cab, (0.34, 0.22, 0.235, 10, 0.02), dress)
+    return car("sedan", body, cab, (0.34, 0.22, 0.245, 5, 0.008, dict(wide=0.40, fork=0.17)), dress)
 
 
-def front(s, grille, lamp, high, intake, bars=3, light=(0.28, 0.74)):
-    """Front face shared by the cars: grille, lower intake and wrap-around head lamps, measured from the centre."""
+def front(s, grille, lamp, high, intake, bars=3, light=(0.28, 0.74), sign=None):
+    """Front face shared by the cars: grille, lower intake and wrap-around head lamps, measured from the centre.
+
+    `sign` is what the lamps look like lit. Bands are (from, to) shares of the lamp's length and height.
+    """
     e = s.total
     if grille:
         z0, z1, w = grille
@@ -701,7 +714,24 @@ def front(s, grille, lamp, high, intake, bars=3, light=(0.28, 0.74)):
     lo, hi = [(e - a, z) for a, z in lamp][::-1], [(e - a, z) for a, z in high][::-1]
     s.patch(lo, hi, 0.008, "glass")
     inner = lambda f: [(lerp(a[0], b[0], f), lerp(a[1], b[1], f)) for a, b in zip(lo, hi)]
-    s.patch(inner(light[0]), inner(light[1]), 0.015, "lamp_head", edge=0.005)
+    # Points of the lamp at a share of its length, from the grille outwards.
+    low, top = curve([(p[0], p[1]) for p in lo]), curve([(p[0], p[1]) for p in hi])
+    inside, outside = max(lo[-1][0], hi[-1][0]), min(lo[0][0], hi[0][0])
+
+    def spot(u, v):
+        q = lerp(inside, outside, u)
+        return q, lerp(low(q), top(q), v)
+    if s.far or not sign:
+        return s.patch(inner(light[0]), inner(light[1]), 0.015, "lamp_head", edge=0.005)
+    for u0, u1, v0, v1 in sign.get("bands", ()):
+        us = [lerp(u1, u0, i / 4) for i in range(5)]
+        s.patch([spot(u, v0) for u in us], [spot(u, v1) for u in us], 0.015, "lamp_head", edge=0.004)
+    for u, v, r in sign.get("eyes", ()):
+        q, z = spot(u, v)
+        s.ring(q, z, r, r + 0.011, 0.024, "chrome", 16)
+        s.ring(q, z, 0, r, 0.016, "lamp_head", 16)
+    for z0, z1, w in sign.get("across", ()):
+        s.patch([(e - w, z0), (e, z0)], [(e - w, z1), (e, z1)], 0.012, "lamp_head", edge=0.004)
 
 
 # --- ev: cab-forward electric fastback, one light bar across the tail -----------------------------------
@@ -734,14 +764,15 @@ def ev():
             for x in (0.18, 0.42):
                 fin(s, x, 0.25, 0.37)
             k.patch([(0, 0.915), (0.8, 0.915)], [(0, 0.945), (0.8, 0.945)], 0.006, "lamp_brake", edge=0.004)
-        front(s, None, [(0.52, 0.575), (0.80, 0.59), (1.10, 0.65)], [(0.50, 0.605), (0.80, 0.65), (1.16, 0.725)], (0.27, 0.37, 0.56), light=(0.45, 0.85))
+        front(s, None, [(0.52, 0.575), (0.80, 0.59), (1.10, 0.65)], [(0.50, 0.605), (0.80, 0.65), (1.16, 0.725)], (0.27, 0.37, 0.56), light=(0.45, 0.85),
+              sign=dict(bands=[(0.0, 1.0, 0.55, 0.82)], across=[(0.592, 0.603, 0.53)]))
         door_lines(s, (-0.24, 1.0), 0.3, 0.96)
         s.line([(s.sy(-1.0), 0.62), (s.sy(-1.08), 0.80), (s.sy(-1.26), 0.99)])
         for y in (-0.98, 0.0):
             handle(s, y, 0.85)
         mirror(out, 1.0, 0.98, 1.03, (0.19, 0.12, 0.12), far=far)
         return lamps(s, [("head", s.total - 0.80, 0.625, 0.3), ("tail", 0, 0.95, 0.7), ("tail", 0.80, 0.95, 0.7), ("turn", 1.0, 0.905, 0.2)])
-    return car("ev", body, cab, (0.35, 0.23, 0.255, 5, 0.02), dress)
+    return car("ev", body, cab, (0.35, 0.23, 0.270, 5, 0.006, dict(wide=0.80)), dress)
 
 
 # --- coupe: low, long-hooded, wide-hipped, twin round lamps ---------------------------------------------
@@ -777,12 +808,13 @@ def coupe():
                 fin(s, x, 0.205, 0.36)
             k.patch([(0, 0.92), (0.8, 0.92)], [(0, 0.95), (0.8, 0.95)], 0.006, "lamp_brake", edge=0.004)
             s.patch([(0, 0.972), (0.70, 0.968), (0.98, 0.955)], [(0, 1.016), (0.70, 1.010), (1.02, 0.975)], 0.02, "paint_dark")
-        front(s, (0.26, 0.42, 0.46), [(0.58, 0.52), (0.84, 0.545), (1.12, 0.61)], [(0.54, 0.565), (0.84, 0.625), (1.20, 0.70)], (0.17, 0.225, 0.72), light=(0.4, 0.85))
+        front(s, (0.26, 0.42, 0.46), [(0.58, 0.52), (0.84, 0.545), (1.12, 0.61)], [(0.54, 0.565), (0.84, 0.625), (1.20, 0.70)], (0.17, 0.225, 0.72), light=(0.4, 0.85),
+              sign=dict(bands=[(0.0, 0.90, 0.84, 0.99)], eyes=[(0.26, 0.42, 0.023), (0.54, 0.44, 0.025)]))
         door_lines(s, (-0.70, 0.62), 0.24, 0.88)
         handle(s, -0.55, 0.77)
         mirror(out, 0.95, 0.36, 0.98, (0.19, 0.11, 0.115), far=far)
         return lamps(s, [("head", s.total - 0.84, 0.59, 0.28), ("tail", 0.80, 0.79, 0.17), ("tail", 0.56, 0.79, 0.15), ("turn", 0.56, 0.79, 0.12)])
-    return car("coupe", body, cab, (0.345, 0.26, 0.26, 7, 0.012), dress)
+    return car("coupe", body, cab, (0.345, 0.26, 0.272, 7, 0.000, dict(style="steel_dark", wide=0.44, fork=0.10)), dress)
 
 
 # --- suv: tall crossover, cladding, roof rails, slim blade lamps ----------------------------------------
@@ -827,14 +859,15 @@ def suv():
             x = 0.565
             out.grid([[(x + dx, y0, z0 + dz) for dx, dz in ((0.018, -0.014), (0.018, 0.012), (-0.018, 0.012), (-0.018, -0.014), (0.018, -0.014))],
                       [(x + dx, y1, z1 + dz) for dx, dz in ((0.018, -0.014), (0.018, 0.012), (-0.018, 0.012), (-0.018, -0.014), (0.018, -0.014))]][::-1], "trim")
-        front(s, (0.62, 0.80, 0.50), [(0.54, 0.77), (0.84, 0.77), (1.12, 0.80)], [(0.52, 0.815), (0.84, 0.845), (1.20, 0.90)], (0.40, 0.55, 0.52))
+        front(s, (0.62, 0.80, 0.50), [(0.54, 0.77), (0.84, 0.77), (1.12, 0.80)], [(0.52, 0.815), (0.84, 0.845), (1.20, 0.90)], (0.40, 0.55, 0.52),
+              sign=dict(bands=[(0.0, 1.0, 0.74, 0.97), (0.10, 0.42, 0.12, 0.50), (0.50, 0.82, 0.12, 0.50)]))
         door_lines(s, (-0.16, 0.94), 0.45, 1.05)
         s.line([(s.sy(-0.97), 0.76), (s.sy(-1.06), 0.92), (s.sy(-1.18), 1.08)])
         for y in (-0.92, 0.06):
             handle(s, y, 0.965)
         mirror(out, 1.02, 0.84, 1.16, (0.21, 0.13, 0.16), far=far)
         return lamps(s, [("head", s.total - 0.84, 0.81, 0.32), ("tail", 0.80, 1.02, 0.6), ("turn", 1.01, 0.98, 0.18)])
-    return car("suv", body, cab, (0.365, 0.23, 0.245, 5, 0.012), dress)
+    return car("suv", body, cab, (0.365, 0.23, 0.270, 6, 0.004, dict(wide=0.46)), dress)
 
 
 # --- pickup: crew cab, open bed, stacked vertical lamps, chrome step bumper -----------------------------
@@ -884,7 +917,8 @@ def pickup():
             out.grid([[(x, y, 0.737) for x in (0.30, 0.76)] for y in (-2.94, -2.83)], "trim")
             out.grid([[(x, y, 0.737) for x in (0, 0.26)] for y in (-2.93, -2.83)], "trim")
         plate(Wall(out, far, y=-2.945 if not far else -2.966), 0.625, "A80", 0.004, frame=False)
-        front(s, (0.80, 1.05, 0.58), [(0.62, 0.86), (0.92, 0.86), (1.10, 0.88)], [(0.62, 1.05), (0.92, 1.05), (1.16, 1.06)], (0.62, 0.72, 0.60), bars=2, light=(0.55, 0.9))
+        front(s, (0.80, 1.05, 0.58), [(0.62, 0.86), (0.92, 0.86), (1.10, 0.88)], [(0.62, 1.05), (0.92, 1.05), (1.16, 1.06)], (0.62, 0.72, 0.60), bars=2, light=(0.55, 0.9),
+              sign=dict(bands=[(0.04, 0.96, 0.86, 0.97), (0.04, 0.96, 0.05, 0.16), (0.04, 0.12, 0.18, 0.84), (0.26, 0.56, 0.32, 0.70), (0.62, 0.90, 0.32, 0.70)]))
         if not far:
             s.cladding(0.05, 0.016, "paint_dark", 0.54)
         door_lines(s, (0.08, 1.06), 0.58, 1.27)
@@ -896,7 +930,7 @@ def pickup():
             s.patch([(s.sy(-1.0), 0.555), (s.sy(1.2), 0.555)], [(s.sy(-1.0), 0.585), (s.sy(1.2), 0.585)], 0.09, "trim")
         mirror(out, 1.13, 0.88, 1.42, (0.22, 0.13, 0.25), "trim", far)
         return lamps(s, [("head", s.total - 0.88, 0.96, 0.32), ("tail", 0.90, 1.235, 0.2), ("tail", 1.03, 1.08, 0.3), ("turn", 0.90, 0.97, 0.16)])
-    return car("pickup", body, cab, (0.42, 0.28, 0.25, 6, 0.01), dress, open_bed=lambda x, y: y < -1.10)
+    return car("pickup", body, cab, (0.42, 0.28, 0.270, 8, 0.004, dict(style="steel_dark", wide=0.50)), dress, open_bed=lambda x, y: y < -1.10)
 
 
 # --- commercial vehicles --------------------------------------------------------------------------------
