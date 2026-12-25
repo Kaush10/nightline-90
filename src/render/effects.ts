@@ -72,7 +72,7 @@ const SMOULDER = 14;
 /** How close each grade of near miss was, 0 to 1. Everything it throws up follows from that. */
 export const CLOSE = { near: .3, close: .62, razor: 1 } as const;
 
-/** Everything thrown up by driving close: sparks, smoke, torn air, slipstream ribbons, high beams in the rain and light under the sills. */
+/** Everything thrown up by driving close: sparks, smoke, torn air, slipstream lines, high beams in the rain and light under the sills. */
 export class Effects {
   readonly meshes: readonly Mesh[];
   /** How recently something went past close, 1 falling to 0. The neon in and under the car swells with it. */

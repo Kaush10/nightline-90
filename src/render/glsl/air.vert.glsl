@@ -1,5 +1,5 @@
 #include common
-/* Three random numbers, then which job the ribbon does: 0 and 1 tear past the left and right doors, 2 streams off the car ahead. */
+/* Three random numbers, then which job the line does: 0 and 1 tear past the left and right doors, 2 streams off the car ahead. */
 in vec4 iSeed;
 uniform vec3 uCar;
 uniform vec3 uCarFwd;
@@ -16,15 +16,12 @@ vec3 torn(float z, float side, float close, vec3 up) {
   return uCarFwd * z + uCarRight * side * (1.08 + slot * iSeed.y) + up * (.20 + .115 * lane + .03 * iSeed.z);
 }
 
-/* A ribbon leaves the bumper ahead, dips, climbs the hood, then parts round the cabin and trails off the tail. */
+/* Straight off the corners of the car ahead and back down the flanks of this one. */
 vec3 drawn(float t, vec3 up) {
-  float lean = iSeed.x * 2. - 1., wide = abs(lean), wave = sin(t * 8. + uTime * 7. + iSeed.z * 40.) * .06;
-  vec3 from = uLead.xyz - uCar + uCarRight * lean * .85 - up * iSeed.y * .7;
-  vec3 hood = uCarFwd * 1.5 + uCarRight * lean * 1.05 + up * (.98 + .12 * iSeed.y);
-  if (t < 1.) return mix(from, hood, t) - up * .34 * sin(t * 3.14) + uCarRight * wave * t;
-  float past = t - 1.;
-  return hood - uCarFwd * past * 11. + uCarRight * (lean * .55 * smoothstep(0., .22, past) + wave)
-    + up * mix(.52, -.10, smoothstep(.25, .7, wide)) * sin(min(past * 4.4, 1.57));
+  float side = iSeed.x < .5 ? -1. : 1., high = fract(iSeed.y * 7.3 + iSeed.z);
+  vec3 from = uLead.xyz - uCar + uCarRight * side * .84 - up * (.15 + .7 * high);
+  vec3 to = uCarRight * side * (1.2 + .5 * iSeed.y) + up * (.2 + .8 * high) - uCarFwd * 8.;
+  return mix(from, to, t);
 }
 
 void main() {
@@ -48,11 +45,11 @@ void main() {
     gain *= mix(.62, 1.35, close);
     width = mix(.0065, .0095, iSeed.y) * (1. + 1.1 * blade);
   } else {
-    float head = fract(uTime * (.55 + .3 * iSeed.y) + iSeed.z) * 2., t = clamp(head - y * .34, 0., 1.6);
-    gain = uLead.w * 1.35 * smoothstep(0., .3, t) * smoothstep(1.6, 1.1, t);
+    float t = fract(uTime * (1.1 + .6 * iSeed.y) + iSeed.z) * 1.3 - y * .22;
+    gain = uLead.w * 1.1 * smoothstep(0., .2, t) * smoothstep(1., .8, t);
     a = drawn(t, up);
     b = drawn(t + .012, up);
-    width = .014 + .019 * iSeed.y;
+    width = .007 + .008 * iSeed.y;
     tint = vec3(.34, .72, 1.05);
   }
   if (gain <= .001) {
