@@ -44,15 +44,16 @@ function rim(id: RimId): SVGSVGElement {
 
 interface Unit { readonly text: string; readonly digits: number; readonly times: number }
 const G: Unit = { text: 'g', digits: 2, times: 1 / 9.81 }, SHARE: Unit = { text: '%', digits: 0, times: 100 };
+const weight = (kg: number, metric: boolean) => metric ? `${figures(kg)} kg` : `${figures(Math.round(kg * .22046) * 10)} lb`;
 const pace = (metric: boolean): Unit => metric ? { text: 'km/h', digits: 0, times: 3.6 } : { text: 'mph', digits: 0, times: MPH };
 /** What to say about a car, as figures and as a share of the best on sale. */
 const SPECS: readonly { readonly name: string; read(t: Tune): number; readonly from: number; readonly to: number; unit(metric: boolean): Unit }[] = [
-  { name: 'Top speed', read: topSpeed, from: 67, to: 112, unit: pace },
-  { name: 'Launch', read: (t) => t.traction, from: 6, to: 12, unit: () => G },
-  { name: 'Grip', read: (t) => t.grip, from: 11, to: 21.5, unit: () => G },
-  { name: 'In the wet', read: (t) => 1 - t.wetLoss, from: .6, to: .92, unit: () => SHARE },
-  { name: 'Brakes', read: (t) => t.brakes, from: 8, to: 17.5, unit: () => G },
-  { name: 'Boost', read: (t) => t.overdrive * t.tank, from: 8, to: 50, unit: pace },
+  { name: 'Top speed', read: topSpeed, from: 70, to: 115, unit: pace },
+  { name: 'Launch', read: (t) => t.traction, from: 6.5, to: 13, unit: () => G },
+  { name: 'Grip at speed', read: (t) => t.grip * (1 + t.downforce), from: 10, to: 27.5, unit: () => G },
+  { name: 'In the wet', read: (t) => 1 - t.wetLoss, from: .6, to: .93, unit: () => SHARE },
+  { name: 'Brakes', read: (t) => t.brakes, from: 8.5, to: 17.5, unit: () => G },
+  { name: 'Boost', read: (t) => t.overdrive * t.tank, from: 8, to: 53, unit: pace },
 ];
 
 /** The garage: six shelves down the left, the car itself on the road beside them wearing whatever is picked. */
@@ -156,7 +157,7 @@ export class GarageScreen {
     const car = carOf(style.car), stages = stagesOf(career, style.car);
     element('#offer').classList.toggle('brief', tab !== 'car' && tab !== 'parts');
     element('#ware').textContent = car.name;
-    element('#ware-make').textContent = tab === 'car' ? car.make : '';
+    element('#ware-make').textContent = tab === 'car' ? `${car.make}, ${weight(car.tune.mass, saved.metric)}` : '';
     element('#ware-line').textContent = tab === 'parts' ? 'Parts stay with the car they are fitted to.' : car.line;
     const now = fitted(carOf(saved.car).tune, stagesOf(career, saved.car)), then = fitted(car.tune, stages);
     element('#specs').replaceChildren(...SPECS.map(({ name, read, from, to, unit }) => {

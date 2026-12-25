@@ -48,6 +48,8 @@ const SHOTS = {
 /** `drive` is the player's own view of the road. */
 export type Shot = keyof typeof SHOTS | 'drive';
 const PARTS = Object.keys(SHOTS.hub) as (keyof Boom)[];
+/** Every shot is framed for a car this long, metres. */
+const LENGTH = 4.8;
 /** Seconds the lens takes between the boom and its mount in the car. */
 const CLIMB = .36;
 const TURN = Math.PI * 2;
@@ -327,19 +329,23 @@ export class CameraRig {
       if (this.swing < 1) boom[part] = from[part] + (to - from[part]) * t;
       else boom[part] += (to - boom[part]) * rate;
     }
-    const { aspect } = this.camera, still = 1 - loose, wide = Math.max(0, Math.min(1, aspect - .9)), tall = Math.max(0, Math.min(1, (1 - aspect) * 2));
+    const { aspect } = this.camera, still = 1 - loose, wide = Math.max(0, Math.min(1, (aspect - .9) * 2)), tall = Math.max(0, Math.min(1, (1 - aspect) * 2));
     let { radius, aim } = boom;
     const { orbit, ahead } = boom;
     const panel = wide > 0 ? this.panel : 0;
     // Held upright, a phone shows a car's width of road from the usual distance. Stand back and look down a little.
     const upright = tall * loose;
-    radius *= 1 + still * (Math.max(1, .68 / aspect) - 1 + panel * .5) + .42 * upright;
+    // On show, a long car needs more room, and so does any car beside a panel on a squarer screen.
+    const long = Math.max(0, sim.player.tune.length / LENGTH - 1);
+    const room = 1.5 * long + (boom.aside ? wide * Math.max(0, 1.95 / aspect - 1) : 0);
+    radius *= 1 + still * (Math.max(1, .68 / aspect) - 1 + panel * .5 + room) + .42 * upright;
     aim -= 1.5 * upright;
-    const height = boom.height * (1 + .32 * upright);
+    // On the road it takes a higher, longer boom to see past a big one.
+    const height = boom.height * (1 + .32 * upright) + 2.4 * long * loose;
     // A panel takes the left of a wide screen and the bottom of a tall one. The car stands clear of it.
     const aside = boom.aside * radius * wide * (1 + 1.05 * panel);
 
-    radius += (this.pull * 0.055 + this.rush * 0.35) * loose;
+    radius += (this.pull * 0.055 + this.rush * 0.35 + 4 * long) * loose;
     const fov = boom.fov + this.rush * 17 * loose;
 
     this.sideD = damp(this.sideD, pose.d, 9, dt);
@@ -350,7 +356,8 @@ export class CameraRig {
     let s = track.wrap(pose.s - along), edge = pavement(s, pose.d, sectionAt(s, this.section), this.edges);
     const beside = Math.max(edge.left + .45, Math.min(edge.right - .45, pose.d + across)) - pose.d;
     const spare = Math.sqrt(Math.max(radius * radius - beside * beside, along * along)) - Math.abs(along);
-    s = track.wrap(pose.s - along - spare * Math.max(-1, Math.min(1, (along / radius) * 3)));
+    const back = along + spare * Math.max(-1, Math.min(1, (along / radius) * 3));
+    s = track.wrap(pose.s - back);
     edge = pavement(s, pose.d, sectionAt(s, this.section), this.edges);
     const d = Math.max(edge.left + 0.45, Math.min(edge.right - 0.45, this.sideD + across));
     const f = track.sampleAt(s, d, this.frame);
@@ -360,10 +367,10 @@ export class CameraRig {
     // field for the entire car at the actual distance to the lens.
     let view = this.aspectFov(fov);
     if (tall && boom.aside) {
-      const distance = Math.hypot(Math.cos(orbit) * radius, d - pose.d);
-      const framed = Math.min(98, Math.atan(3.3 / (distance * aspect)) * 360 / Math.PI);
+      const distance = Math.hypot(back, d - pose.d);
+      const framed = Math.min(98, Math.atan(3.3 * (1 + 2 * long) / (distance * aspect)) * 360 / Math.PI);
       view += still * Math.max(0, framed - view) * tall;
-      aim -= .54 * Math.tan(view * Math.PI / 360) * distance * tall;
+      aim -= .56 * Math.tan(view * Math.PI / 360) * distance * tall;
     }
     // Past the nose of a fork the other road is somewhere else entirely, so the aim stays on this one.
     s = track.wrap(pose.s + ahead);
