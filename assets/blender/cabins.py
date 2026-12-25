@@ -1,4 +1,4 @@
-"""The seven cabins. Each belongs to its car: its period, its instruments, its wheel, and its own hood through the glass."""
+"""The cabins. Each belongs to its car: its period, its instruments, its wheel, and its own hood through the glass."""
 import math
 import os
 import sys
@@ -42,6 +42,11 @@ def housing(c, m, w, h, depth, material="dash", radius=.02, lip=None):
 def seam(c, dy, dz, x0=None, x1=None, share=1.0):
     a, b = -c.half + .02 if x0 is None else x0, c.half - .02 if x1 is None else x1
     c.stitch([c.bent(x, dy, dz, share) for x in np.linspace(a, b, 40)])
+
+
+def lamp(points, faces, at):
+    """Lamp that lights as the revs climb. `at` places it in the run: 0 comes on first, 1 at the red."""
+    return nl.mesh(points, faces, "lamp_shift", [(at, 0) for f in faces for _ in f])
 
 
 # ---------------------------------------------------------------- GT-90: a modern grand tourer
@@ -492,8 +497,338 @@ def zephyr(car):
     return c.finish()
 
 
+# ---------------------------------------------------------------- Cybertruck: one bare slab, one tablet and a squared-off wheel
+
+def cybertruck(car):
+    c = Cabin(car, eye=(-.40, .02, 1.500), drop=.125, reach=1.02, edge=16.2, wrap=(.0, .05), lift=.05)
+    c.shelf("dash_soft", slit=False)
+    c.frame()
+    # Folded, not moulded: a steel lip over a shadow gap, with the light running inside it from door to door.
+    c.sweep([(0, 0), (-.030, -.004), (-.036, -.010)], "dash_soft", smoothed=False)
+    c.sweep([(-.036, -.010), (-.036, -.022), (-.030, -.026)], "brushed", smoothed=False)
+    c.sweep([(-.030, -.026), (.010, -.030), (.010, -.060), (-.040, -.064)], "trim", smoothed=False)
+    c.dash_light(-.0310, -.0295)
+    c.sweep([(-.040, -.064), (-.058, -.074), (-.058, -.150), (-.030, -.190)], "dash", smoothed=False)
+    c.sweep([(-.030, -.190), (.02, -.30), (.05, -.42), (.08, -.60)], "dash_soft", smoothed=False)
+    # The only screen: what follows on top, the map underneath, standing clear of the slab on a steel foot.
+    m = Matrix.Translation(c.at(.045, .820, -.335)) @ level(-10, -12)
+    housing(c, m, .212, .116, .012, "piano", .012, "steel_dark")
+    rear = on(m, 0, .058, -.0006)
+    c.add(nl.mesh([rear @ Vector((x * .200, 0, z * .048)) for x, z in ((-1, -1), (1, -1), (1, 1), (-1, 1))], [(0, 1, 2, 3)], "mirror", [(-.5, -.5), (.5, -.5), (.5, .5), (-.5, .5)]))
+    c.panel("screen_center", on(m, 0, -.052, -.0006), (.376, .1175), WHOLE, case=None)
+    c.add(outward(nl.loft([[m @ Vector((a * k, y, b * k - .02)) for a, b in super_ring(.060, .050, 9, 24)] for y, k in ((.012, 1), (.13, 1.25))], "brushed")))
+    # The projector sits in a slot ahead of the wheel.
+    x = c.e.x
+    c.add(block((.200, .070, .010), c.bent(x, .070, .004), "piano", .003), nl.panel([c.bent(x, .070, -.002) + Vector(v) for v in ((-.080, -.024, .0122), (.080, -.024, .0122), (.080, .024, .0122), (-.080, .024, .0122))], "ambient_strip"))
+
+    def wheel(s):
+        rim(s, circle(.186, 80, p=4.6, squash=.70), .0160, .0185, (22, 158), (.0030, .0040))
+        out = rounded([(-.082, -.040), (.082, -.040), (.090, .030), (.070, .044), (-.070, .044), (-.090, .030)], .012, 4)
+        pad(s, out, "dash", -.022)
+        arm(s, [(.078, -.006, .000, .034), (.120, -.003, .000, .028), (.176, .001, .000, .030)], "piano")
+        plate(s, rounded([(-.030, -.004), (.030, -.004), (.030, .002), (-.030, .002)], .002, 2), -.0235, -.018, "rim", 0)
+        for k in (-1, 1):
+            # One scroll wheel under each thumb, with touch pads either side of it.
+            s.add(outward(nl.loft([[(k * .122 + dx, -.013 + .010 * math.cos(t), .013 * math.sin(t)) for t in np.arange(18) * 2 * math.pi / 18] for dx in (-.0055, .0055)], "rim")), 34)
+            for dx in (-.022, .022):
+                plate(s, rounded([(k * .122 + dx - .007, -.014), (k * .122 + dx + .007, -.014), (k * .122 + dx + .007, .014), (k * .122 + dx - .007, .014)], .004, 3), -.0135, -.008, "steel_dark", .001)
+            plate(s, [(k * .046, -.036), (k * .082, -.036), (k * .098, -.122), (k * .062, -.122)], -.006, .006, "dash", .002)
+    c.wheel(wheel, (.570, -.330), 18)
+    # A wide flat console, with two phone rests and nothing else on it.
+    c.console([(.72, -.500), (.62, -.515), (.30, -.525), (-.5, -.505)], (.165, .150), "dash", "piano", floor=.86)
+    for k in (-1, 1):
+        a = c.on_console(k * .066, .500, .009)
+        c.add(block((.090, .006, .150), a @ Vector((0, 0, 0)), "dash_soft", .003, a.to_quaternion().to_matrix().to_4x4()))
+    c.light([c.at(q, .640, -.507) for q in (-.12, 0, .12)])
+    c.door("dash_soft", "brushed", "dash", None, vent=False, low=.50)
+    c.mirror(c.at(.005, .55, .105), (.122, .027), "screen")
+    c.wipers((.02, 1.20))
+    return c.finish()
+
+
+# ---------------------------------------------------------------- Calumet: walnut, chrome bezels, a lamp-lit tuner and a tachometer clamped on top
+
+def calumet(car):
+    c = Cabin(car, drop=.095, reach=.90, edge=13.8, wrap=(.03, .09))
+    c.shelf()
+    c.frame()
+    c.sweep([(0, 0), (-.014, .006), (-.060, .009), (-.100, .000), (-.114, -.018), (-.106, -.032), (-.090, -.036)], "dash_soft", share=.6)
+    c.sweep([(-.090, -.036), (-.040, -.040), (-.036, -.048)], "trim", smoothed=False, share=.6)
+    c.sweep([(-.036, -.048), (-.042, -.052), (-.056, -.186), (-.052, -.190)], "wood", smoothed=False, share=.6)
+    for z, y in ((-.0495, -.043), (-.1885, -.058)):
+        c.add(strip([c.bent(q, y, z, .6) for q in np.linspace(-c.half, c.half, 44)], [(-.005, -.0035), (.005, -.0035), (.005, .0035), (-.005, .0035)], "chrome"))
+    c.sweep([(-.052, -.193), (-.086, -.200), (-.100, -.220), (-.092, -.252), (-.03, -.38), (.02, -.52)], "dash_soft", share=.6)
+    c.dash_light(-.088, -.1985)
+    x = c.e.x
+    fascia = lambda q, z: c.mount(q, -.049 + (z + .12) * .10, z, -5)
+    # Two deep chrome cups: road speed in one, four small needles sharing the other.
+    for q in (x - .098, x + .098):
+        c.add(c.turned([(.004, .069), (-.004, .069), (-.007, .067), (-.007, .063)], "chrome", fascia(q, -.120), 44))
+    c.dial(on(fascia(x - .098, -.120), 0, 0, -.006), .054, SPEED, 150, "chrome", .020, cowl=.012)
+    quad = on(fascia(x + .098, -.120), 0, 0, -.006)
+    c.add(c.turned([(-.001, .064), (-.002, .0001)], "piano", quad, 40))
+    for (a, b), at in zip(((-.0235, .0235), (.0235, .0235), (-.0235, -.0235), (.0235, -.0235)), SMALL):
+        c.dial(on(quad, a, b, -.003), .0195, at, 70, "chrome", .006)
+    # The tachometer came out of a catalogue: a chrome cup strapped to the top of the dash.
+    t = Matrix.Translation(c.bent(x + .205, -.026, .058)) @ level(-14, -6)
+    c.add(c.turned([(-.030, .047), (.010, .047), (.040, .043), (.058, .030), (.062, .0001)], "chrome", t, 44), c.turned([(-.004, .0482), (.010, .0482)], "steel_dark", t, 44))
+    c.dial(on(t, 0, 0, -.018), .042, REVS, 150, "chrome", .012, cowl=.004)
+    c.add(nl.box((.026, .034, .024), c.bent(x + .205, -.010, .006), "steel_dark", .004), nl.tube([c.bent(x + .205, .030, .044), c.bent(x + .205, .060, .010)], .003, "trim", 8))
+    # Radio with a lit scale and five keys, heater slides beneath it, and the script on the glovebox lid.
+    r = fascia(.055, -.090)
+    housing(c, r, .098, .030, .014, "piano", .006, "chrome")
+    c.panel("screen_center", on(r, 0, .009, -.0008), (.112, .0268), (0, 40, 1024, 285), case=None)
+    for k in (-1, 1):
+        c.knob(on(r, k * .078, .002, 0), .0145, .022, "chrome", "rim", False)
+    for k in range(5):
+        c.rocker(on(r, -.044 + k * .022, -.019, -.001), .019, .010, "chrome")
+    h = fascia(.055, -.155)
+    housing(c, h, .098, .022, .012, "piano", .006, "chrome")
+    for z, at in ((.008, .030), (-.008, -.020)):
+        c.add(nl.box((.140, .001, .0022), on(h, 0, z, -.0010) @ Vector((0, 0, 0)), "stitch", 0))
+        c.rocker(on(h, at, z, -.003), .012, .011, "chrome")
+    g = fascia(.42, -.120)
+    housing(c, g, .165, .052, .006, "wood", .008, "chrome")
+    c.add(block((.110, .003, .010), on(g, .030, .020, -.002) @ Vector((0, 0, 0)), "chrome", .003), c.turned([(.002, .011), (-.010, .010), (-.012, .008), (-.012, .0001)], "chrome", on(g, 0, -.030), 18))
+    for q in (-c.half + .055, c.half - .075):
+        c.eyeball(fascia(q, -.118), .036, "chrome", 4)
+
+    def wheel(s):
+        # A thin black rim with finger grips behind, three brushed spokes slotted lengthwise, and a wide horn cap.
+        rim(s, circle(.194, 84), .0125, .0140, (), material="leather")
+        for a in (16, 164, 270):
+            u = np.array((math.cos(math.radians(a)), math.sin(math.radians(a))))
+            v = np.array((-u[1], u[0]))
+            y = lambda t: .044 - .042 * t ** .9
+            for side in (-1, 1):
+                rows = []
+                for t in np.linspace(0, 1, 8):
+                    q, lo, hi = u * (.050 + .140 * t), .0045 * math.sin(math.pi * min(1, t * 1.08)) ** .5 if t < .93 else 0, .0215 - .005 * t
+                    rows.append([(q[0] + v[0] * w * side, y(t) + dy, q[1] + v[1] * w * side) for w, dy in ((lo, 0), (hi, 0), (hi, .004), (lo, .004))])
+                s.add(outward(nl.loft(rows, "brushed")), 34)
+        s.add(outward(nl.loft([[(r * math.cos(t), y, r * math.sin(t)) for t in np.arange(36) * 2 * math.pi / 36] for y, r in ((.066, .060), (.040, .060), (.030, .056), (.024, .046), (.022, .040))], "piano", caps=False)), 34)
+        s.add(outward(nl.loft([[(r * math.cos(t), y, r * math.sin(t)) for t in np.arange(32) * 2 * math.pi / 32] for y, r in ((.026, .044), (.018, .042), (.016, .038))], "chrome", caps=False)), 34)
+        disc(s, .038, .017, "caliper", tall=.006)
+        disc(s, .015, .0145, "chrome")
+    c.wheel(wheel, (.545, -.330), 19)
+    # The long cranked lever of a four-speed, out of a rubber boot in a chrome ring, with a white ball on top.
+    c.console([(.72, -.520), (.58, -.535), (.30, -.535), (-.5, -.520)], (.110, .092), "dash", "wood")
+    m = c.on_console(.010, .52, .007)
+    c.add(c.turned([(.002, .056), (-.006, .055), (-.014, .044), (-.018, .046), (-.026, .030), (-.030, .032), (-.040, .014)], "rubber", m, 28), c.turned([(.001, .064), (-.004, .064), (-.007, .057)], "chrome", m, 32))
+    run = [m @ Vector(v) for v in ((0, -.030, 0), (-.004, -.090, .006), (-.018, -.150, -.022), (-.024, -.215, -.046))]
+    c.add(nl.tube(run, .0062, "chrome", 12))
+    tip = run[-1]
+    c.add(outward(nl.loft([[tip + Vector((.026 * math.cos(t) * math.cos(q), .026 * math.cos(t) * math.sin(q), .026 * math.sin(t))) for q in np.arange(24) * 2 * math.pi / 24] for t in np.radians(np.linspace(-80, 88, 13))], "rim_white")))
+    c.door("bolster", "wood", "dash", "crank", low=.42)
+    c.mirror(c.at(.005, .53, .085), (.104, .022), "square", case="chrome")
+    c.wipers((-.60, .60), (.06, .54))
+    return c.finish()
+
+
+# ---------------------------------------------------------------- Cicero: a hide-covered box of needles, and a tunnel as high as your elbow
+
+def cicero(car):
+    c = Cabin(car, drop=.070, reach=1.00, edge=13.6, wrap=(.05, .10), lift=.020)
+    c.shelf("dash_soft", slit=False)
+    c.frame()
+    # The passenger looks at a plain padded shelf. Every instrument is in the box in front of the driver.
+    c.sweep([(0, 0), (-.012, .002), (-.060, -.004), (-.074, -.016), (-.074, -.040), (-.062, -.052)], "dash_soft")
+    seam(c, -.050, -.0010)
+    c.dash_light(-.0610, -.0555)
+    c.sweep([(-.058, -.058), (.000, -.066), (.006, -.130), (-.020, -.150)], "leather")
+    c.sweep([(-.020, -.150), (-.034, -.166), (-.030, -.210), (.02, -.32), (.06, -.50)], "dash_soft")
+    x = c.e.x
+    w, box = .232, Matrix.Translation(c.at(x + .030, .790, -.300)) @ level(-2, -8)
+    ring = lambda y, k, up=0: [box @ Vector((a * (1 - k / w), y, b * (1 - k / .070) + up)) for a, b in rounded([(-w, -.070), (w, -.070), (w, .070), (-w, .070)], .010, 3)]
+    c.add(outward(nl.loft([ring(.14, 0), ring(-.075, 0, .004), ring(-.082, .003, .004), ring(-.082, .009, .004), ring(-.076, .012, .004)], "dash_soft", caps=False)), face(nl.loft([ring(-.078, .011, .004), ring(.004, .012)], "trim", caps=False), box @ Vector((0, 0, 0))))
+    c.stitch([box @ Vector((a, -.070, .0745)) for a in np.linspace(-w + .02, w - .02, 30)])
+    plate_ = on(box, 0, 0, .002)
+    c.add(nl.mesh([plate_ @ Vector((a, 0, b)) for a, b in ((-.221, -.059), (.221, -.059), (.221, .059), (-.221, .059))], [(0, 1, 2, 3)], "steel_dark"))
+    for a, b, r, at, across in ((-.090, .000, .050, SPEED, 150), (.044, .000, .050, REVS, 150), (-.176, .027, .0235, SMALL[0], 70), (-.176, -.029, .0235, SMALL[2], 70), (.130, .027, .0235, SMALL[1], 70), (.130, -.029, .0235, SMALL[3], 70)):
+        c.dial(on(plate_, a, b, -.003), r, at, across, "steel", .007)
+    for k in range(4):
+        c.add(nl.box((.013, .002, .008), on(plate_, .190, .034 - .022 * k, -.002) @ Vector((0, 0, 0)), ("lamp_marker", "piano", "lamp_marker", "piano")[k], .0008, 1))
+    # Tunnel: a long lid of rocker switches running down to an open steel gate.
+    s = Matrix.Translation(c.at(.055, .800, -.372)) @ level(-8, -34)
+    housing(c, s, .118, .092, .14, "dash_soft", .012)
+    c.panel("screen_center", on(s, 0, .044, -.0010), (.150, .0469), WHOLE, frame=.004, depth=.004, radius=.003)
+    for k in (-1, 1):
+        c.knob(on(s, k * .096, .044, 0), .012, .015, "steel_dark", "rim")
+    for k in range(6):
+        c.rocker(on(s, -.080 + k * .032, -.012, 0), .025, .017, "piano", "lamp_marker" if k in (0, 3) else None)
+    for k in (-1, 0, 1):
+        c.knob(on(s, k * .056, -.056), .017, .015, "steel_dark", "rim")
+    for q in (.24, .56, -c.half + .070):
+        c.vent(c.mount(q, -.004, -.098, -4), .050, .022, 3, "steel_dark", radius=.003, upright=5)
+
+    def wheel(s):
+        # Thick hide over a small rim, three drilled flat spokes, all black but for the horn.
+        rim(s, circle(.172), .0170, .0180, (30, 150), (.0030, .0030), material="leather", bands=((0, 360, "leather"),))
+        for a in (0, 180, 270):
+            u = np.array((math.cos(math.radians(a)), math.sin(math.radians(a))))
+            v = np.array((-u[1], u[0]))
+            out = [(.030, -.026), (.080, -.0190), (.130, -.0170), (.164, -.0230), (.164, .0230), (.130, .0170), (.080, .0190), (.030, .026)]
+            plate(s, [tuple(u * r + v * w) for r, w in out], .012, .016, "steel_dark", .001)
+            for r, q in ((.072, .0090), (.098, .0080), (.122, .0070)):
+                p = u * r
+                disc(s, q, .0115, "trim", (p[0], p[1]), .001, 18)
+        disc(s, .046, .004, "leather", tall=.014)
+        disc(s, .026, -.002, "rim_gold", tall=.006)
+        disc(s, .021, -.0035, "piano")
+        for a in np.radians(np.arange(6) * 60 + 30):
+            disc(s, .0030, .0020, "chrome", (.037 * math.cos(a), .037 * math.sin(a)), .002, 8)
+    c.wheel(wheel, (.560, -.318), 19)
+    c.console([(.74, -.440), (.60, -.452), (.36, -.452), (.0, -.440), (-.5, -.430)], (.150, .134), "dash_soft", None, floor=.70)
+    m = c.on_console(.000, .470, .004)
+    turn = m.to_quaternion().to_matrix().to_4x4()
+    c.add(block((.112, .008, .124), m @ Vector((0, 0, 0)), "chrome", .003, turn))
+    for k in (-1, 0, 1):
+        c.add(block((.0100, .002, .092), m @ Vector((k * .030, -.0042, 0)), "trim", 0, turn))
+    c.add(block((.070, .002, .0100), m @ Vector((0, -.0042, 0)), "trim", 0, turn))
+    a, b = m @ Vector((0, 0, 0)), m @ Vector((-.030, -.116, -.040))
+    c.add(nl.tube([a, b], .0058, "chrome", 12))
+    c.add(outward(nl.loft([[b + Vector((.0225 * math.cos(t) * math.cos(q), .0225 * math.cos(t) * math.sin(q), .0225 * math.sin(t))) for q in np.arange(22) * 2 * math.pi / 22] for t in np.radians(np.linspace(-80, 88, 12))], "piano")))
+    for k in (-1, 1):
+        c.stitch([c.at(k * .128, y, -.4445) for y in np.linspace(.52, -.1, 14)])
+    c.door("dash_soft", "leather", "dash_soft", "strap", low=.34)
+    c.mirror(c.at(.005, .47, .070), (.100, .020), "square", case="trim")
+    c.wipers((-.08, .90))
+    return c.finish()
+
+
+# ---------------------------------------------------------------- Kinzie: a cockpit wrapped round the rev counter, three pods over the stack, one big lamp
+
+def kinzie(car):
+    c = Cabin(car, drop=.095, reach=.98, edge=14.4, wrap=(.06, .17), lift=.010)
+    c.shelf()
+    c.frame()
+    c.sweep([(0, 0), (-.012, .003), (-.050, .000), (-.086, -.018), (-.098, -.050), (-.090, -.068)], "dash")
+    c.dash_light(-.0915, -.0715)
+    c.sweep([(-.089, -.074), (-.098, -.080), (-.110, -.130), (-.106, -.200), (-.07, -.32), (-.01, -.44), (.02, -.52)], "dash_soft")
+    x = c.e.x
+    # The rev counter has the middle and most of the room. Speed tucks in on its right.
+    c.hood(.196, .078, (.800, -.318), (.690, -.300), "dash", 2.3, low=.82, thick=.014, brow=.022)
+    back = Matrix.Translation(c.at(x, .800, -.318)) @ level(0, -9)
+    c.add(face(nl.mesh([on(back, a * .97, b * .95, .003) @ Vector((0, 0, 0)) for a, b in super_ring(.196, .078, 2.3, 36, low=.82)], [tuple(range(36))], "piano"), c.at(x, 0, 0)))
+    for q, z, r, at, across in ((.0, -.004, .060, REVS, 150), (.114, -.010, .044, SPEED, 150), (-.108, -.012, .034, SMALL[1], 70)):
+        c.dial(on(back, q, z, -.002), r, at, across, "steel_dark", .008)
+    # The lamp that says change up, on the shoulder of the shroud where nobody can miss it.
+    s = Matrix.Translation(c.bent(x - .150, -.040, .040)) @ level(8, -4)
+    c.add(c.turned([(-.018, .0265), (.010, .0265), (.038, .020), (.043, .0001)], "steel_dark", s, 28), c.turned([(-.018, .0265), (-.021, .0255), (-.018, .0225)], "rim", s, 28))
+    lens = [s @ Vector((r * math.cos(t), y, r * math.sin(t))) for y, r in ((-.0165, .0227), (-.0225, .0165), (-.0255, .0001)) for t in np.arange(20) * 2 * math.pi / 20]
+    c.add(face(lamp(lens, [(j * 20 + i, j * 20 + (i + 1) % 20, (j + 1) * 20 + (i + 1) % 20, (j + 1) * 20 + i) for j in range(2) for i in range(20)], 1), s @ Vector((0, -1, 0))))
+    c.add(nl.tube([s @ Vector((0, .010, -.018)), s @ Vector((0, .020, -.050))], .006, "steel_dark", 10))
+    # Centre: three pods on top turned to the driver, then vents, the deck and three heater dials.
+    for k, at in ((-1, SMALL[0]), (0, SMALL[2]), (1, SMALL[3])):
+        p = Matrix.Translation(c.bent(.070 + k * .088, -.034, .034)) @ level(-22, -5)
+        c.add(c.turned([(-.030, .040), (.020, .041), (.070, .036), (.090, .024), (.094, .0001)], "dash", p, 32))
+        c.dial(on(p, 0, 0, -.012), .032, at, 70, "steel_dark", .014, cowl=.004)
+    m = Matrix.Translation(c.at(.080, .765, -.388)) @ level(-18, -13)
+    housing(c, m, .122, .128, .12, "dash", .020)
+    for k in (-1, 1):
+        c.vent(on(m, k * .058, .090), .050, .025, 4, "piano", radius=.012, upright=3)
+    d = on(m, 0, .026)
+    housing(c, on(d, 0, 0, -.003), .108, .028, .02, "piano", .004, "steel_dark")
+    c.panel("screen_center", on(d, 0, .003, -.0040), (.120, .0375), WHOLE, case=None)
+    for k in (-1, 1):
+        c.knob(on(d, k * .086, .003, -.003), .012, .015, "piano", "rim")
+    for k in range(5):
+        c.rocker(on(m, -.072 + k * .036, -.022, -.001), .029, .014, "piano", "lamp_marker" if k == 3 else None)
+    for k in (-1, 0, 1):
+        c.knob(on(m, k * .070, -.076, -.001), .023, .018, "piano", "steel_dark")
+        for a in np.radians(np.linspace(215, -35, 7)):
+            c.add(nl.box((.0016, .0012, .0050), on(m, k * .070 + .033 * math.cos(a), -.076 + .033 * math.sin(a), .0002) @ Vector((0, 0, 0)), "stitch", 0))
+    for q in (-c.half + .085, .56):
+        c.eyeball(c.mount(q, -.104, -.112, -8), .034, "steel_dark", 4)
+
+    def wheel(s):
+        # Three soft spokes and a round bag, as they came, with a thicker rim than most.
+        rim(s, circle(.182), .0165, .0180, (26, 154), (.0045, .0045))
+        disc(s, .052, -.020, "grip", tall=.040, segs=32)
+        disc(s, .0175, -.0225, "caliper")
+        for a, w in ((8, .016), (172, .016), (244, .012), (296, .012)):
+            u, v = np.array((math.cos(math.radians(a)), math.sin(math.radians(a)))), np.array((-math.sin(math.radians(a)), math.cos(math.radians(a))))
+            rows = []
+            for r, y, h in ((.044, -.008, 1.25), (.090, -.003, 1), (.135, .000, .9), (.174, .002, 1.2)):
+                p = u * r
+                rows.append([(p[0] + v[0] * w * h * q, y + dy, p[1] + v[1] * w * h * q) for q, dy in ((-1, -.004), (-.6, -.008), (.6, -.008), (1, -.004), (.8, .008), (-.8, .008))])
+            s.add(outward(nl.loft(rows, "steel_dark")), 34)
+    c.wheel(wheel, (.545, -.338), 21)
+    c.console([(.84, -.45), (.72, -.480), (.50, -.505), (.10, -.510), (-.5, -.505)], (.128, .108), "dash_soft", "carbon")
+    c.stick(-.006, .54, .125, "ball", "leather", plate="rim")
+    c.handbrake(.060, .24)
+    c.door("dash_soft", "carbon", "dash", "handle")
+    c.mirror(c.at(.005, .50, .082), (.112, .025), "oval")
+    c.wipers((-.56, .66), (.08, .55))
+    return c.finish()
+
+
+# ---------------------------------------------------------------- Sheridan: suede, bare carbon, and a wheel off the starting grid
+
+def sheridan(car):
+    c = Cabin(car, drop=.095, reach=.99, edge=14.8, wrap=(.05, .14), lift=.015)
+    c.shelf("grip", slit=False)
+    c.frame("grip")
+    c.sweep([(0, 0), (-.010, .001), (-.050, -.008), (-.078, -.024), (-.084, -.042), (-.074, -.050)], "grip")
+    seam(c, -.062, -.0135)
+    c.sweep([(-.074, -.050), (-.080, -.054), (-.082, -.112), (-.076, -.116)], "carbon", smoothed=False)
+    c.dash_light(-.0775, -.1185)
+    c.sweep([(-.074, -.121), (-.084, -.126), (-.092, -.160), (-.080, -.220), (-.02, -.36), (.04, -.52)], "grip")
+    x = c.e.x
+    # One wide curved display, bent round the driver like the reading above it.
+    c.hood(.172, .052, (.815, -.306), (.735, -.296), "grip", 3.0, low=.9, thick=.010, brow=.024)
+    v = lambda y: 1 - y / 320
+    bow = lambda t: c.at(x + .158 * t, .812 - .030 * t * t, -.306)
+    n = 14
+    pts = [bow(t) + Vector((0, dy, dz)) for dz, dy in ((-.0445, -.008), (.0445, .008)) for t in np.linspace(-1, 1, n + 1)]
+    c.add(face(nl.mesh(pts, [(i, i + 1, n + 2 + i, n + 1 + i) for i in range(n)], "screen_cluster", [q for i in range(n) for q in ((i / n, v(320)), ((i + 1) / n, v(320)), ((i + 1) / n, v(0)), (i / n, v(0)))]), c.e))
+    c.add(block((.180, .060, .010), c.bent(x, .060, .008), "piano", .004), nl.panel([c.bent(x, .060, .0) + Vector(q) for q in ((-.074, -.022, .0138), (.074, -.022, .0138), (.074, .022, .0138), (-.074, .022, .0138))], "ambient_strip"))
+    # A landscape screen in the carbon, a row of toggles, then two knurled rollers.
+    m = Matrix.Translation(c.at(.068, .800, -.350)) @ level(-12, -14)
+    housing(c, m, .142, .062, .05, "piano", .010, "steel_dark")
+    c.panel("screen_center", on(m, 0, .012, -.0008), (.262, .0819), WHOLE, case=None)
+    for k in range(6):
+        c.toggle(on(m, -.100 + k * .040, -.046, 0), k % 3 != 1, k == 5)
+    for q in (-c.half + .085, .33, .60):
+        c.vent(c.mount(q, -.082, -.083, -6), .052, .018, 3, "steel_dark", radius=.006, upright=2)
+
+    def wheel(s):
+        rim(s, circle(.176, flat=.112, p=2.2, squash=.92), .0160, .0180, (28, 152), (.0050, .0050), bands=((86, 94, "hazard_yellow"),))
+        out = rounded([(-.090, -.050), (-.052, -.072), (.052, -.072), (.090, -.050), (.100, .034), (.074, .062), (-.074, .062), (-.100, .034)], .014, 4)
+        plate(s, out, -.018, .012, "carbon", .003)
+        arm(s, [(.090, -.004, .004, .026), (.126, -.001, .010, .019), (.168, .002, .016, .022)], "carbon")
+        plate(s, [(-.040, -.066), (.040, -.066), (.052, -.112), (-.052, -.112)], -.006, .006, "carbon", .002)
+        # Ten lamps that fill towards the red.
+        plate(s, rounded([(-.076, .036), (.076, .036), (.076, .055), (-.076, .055)], .005, 3), -.0215, -.014, "piano", .001)
+        for k in range(10):
+            a = -.0630 + .0140 * k
+            s.add(lamp([(a - .0052, -.0222, .0410), (a + .0052, -.0222, .0410), (a + .0052, -.0222, .0500), (a - .0052, -.0222, .0500)], [(0, 1, 2, 3)], k / 10))
+        disc(s, .026, -.0215, "grip", (0, -.004), .006, 28)
+        disc(s, .0135, -.0235, "hazard_yellow", (0, -.004))
+        # Four dials, one in each corner of the plate, and the buttons between them.
+        for a, b, m2 in ((-.062, .014, "caliper"), (.062, .014, "lamp_blue"), (-.056, -.040, "rim"), (.056, -.040, "hazard_yellow")):
+            s.add(outward(nl.loft([[(a + r * math.cos(t), y, b + r * math.sin(t)) for t in np.arange(20) * 2 * math.pi / 20] for y, r in ((-.016, .0150), (-.020, .0145), (-.032, .0120), (-.0325, .0105), (-.0325, .0001))], "steel_dark", caps=False)), 34)
+            disc(s, .0060, -.0335, m2, (a, b), .001, 14)
+        for a, b, m2 in ((-.086, -.012, "lamp_green"), (.086, -.012, "caliper"), (-.024, -.050, "hazard_white"), (.024, -.050, "piano")):
+            disc(s, .0072, -.0205, m2, (a, b), .004, 16)
+        paddles(s, .050, "carbon")
+    c.wheel(wheel, (.560, -.330), 18)
+    c.console([(.80, -.45), (.68, -.475), (.46, -.495), (.10, -.500), (-.5, -.495)], (.122, .104), "grip", "carbon")
+    # A stub of a lever: the gearbox does the rest.
+    m = c.on_console(0, .50, .006)
+    turn = m.to_quaternion().to_matrix().to_4x4()
+    c.add(block((.052, .008, .086), m @ Vector((0, 0, 0)), "steel_dark", .004, turn), block((.030, .050, .034), m @ Vector((0, -.026, .006)), "rim", .008, turn), block((.024, .012, .026), m @ Vector((0, -.054, .006)), "grip", .005, turn))
+    for k in (-1, 1):
+        for j in range(2):
+            c.rocker(c.on_console(k * .062, .55 - .05 * j, .006), .026, .017, "piano", "ambient_strip" if j else None)
+    c.door("grip", "carbon", "grip", "strap", vent=False)
+    c.mirror(c.at(.005, .50, .080), (.110, .023), "oval")
+    c.wipers((-.56, .70), (.10, .56))
+    return c.finish()
+
+
 def self_path(c):
     return c.pillar[::max(1, len(c.pillar) // 8)]
 
 
-CABINS = {"gt90": gt90, "halsted": halsted, "kspec": kspec, "stateline": stateline, "interceptor": interceptor, "meridian": meridian, "zephyr": zephyr}
+CABINS = {fn.__name__: fn for fn in (gt90, halsted, cybertruck, kspec, calumet, stateline, kinzie, interceptor, cicero, meridian, sheridan, zephyr)}

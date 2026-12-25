@@ -20,7 +20,7 @@ ARCH_R = 0.388
 # Stills need no baked shading.
 QUICK = nl.args()[1] is not None
 # Materials the engine draws from their UVs.
-MAPPED = {"glass", "mirror", "plate", "plate_own", "ambient_strip", "screen_cluster", "screen_center"}
+MAPPED = {"glass", "mirror", "plate", "plate_own", "ambient_strip", "screen_cluster", "screen_center", "lamp_shift"}
 
 
 def smooth(a, b, x):
@@ -109,7 +109,10 @@ class Sheet:
         right = 2 * net[:, -1:] - net[:, -2:-1]
         self.net = np.concatenate([left, net, right], 1)
         self.flare = flare
-        k = 10
+        self._skin(10)
+
+    def _skin(self, k):
+        """Fine triangles for casting rays at."""
         us, vs = np.linspace(0, self.m, self.m * k + 1), np.linspace(0, self.n, self.n * k + 1)
         self.grid = np.stack(np.meshgrid(us, vs, indexing="ij"), -1).reshape(-1, 2)
         nv = len(vs)
@@ -143,6 +146,10 @@ class Sheet:
         n[uv[:, 1] < 1e-6, 0] = 0
         return n / (np.linalg.norm(n, axis=1, keepdims=True) + 1e-12)
 
+    def shading(self, uv, tris):
+        """Normals at the corners of each triangle."""
+        return self.normal(uv)[tris]
+
     def cast(self, origin, direction):
         """(u, v) where a ray meets the sheet, or None."""
         hit, _, idx, _ = self.bvh.ray_cast(Vector(origin), Vector(direction).normalized())
@@ -155,13 +162,53 @@ class Sheet:
         return ga + (gb - ga) * t[0] + (gc - ga) * t[1]
 
 
+class Facets(Sheet):
+    """Flat panels folded along straight lines. Trims like a Sheet, but passes through its net and stays sharp along it."""
+
+    def __init__(self, net):
+        self.net = np.asarray(net, float)
+        self.m, self.n, self.flare = self.net.shape[0] - 1, self.net.shape[1] - 1, None
+        self._skin(6)
+
+    def _cell(self, uv, within=None):
+        """Panel each point is on, how far across it the point is, and the panel's four corners."""
+        c = np.clip(np.floor(uv if within is None else within).astype(int), 0, (self.m - 1, self.n - 1))
+        i, j = c.T
+        return uv - c, self.net[i, j], self.net[i + 1, j], self.net[i, j + 1], self.net[i + 1, j + 1]
+
+    def at(self, uv):
+        uv = np.asarray(uv, float).reshape(-1, 2)
+        t, a, b, c, d = self._cell(uv)
+        s, t = t[:, :1], t[:, 1:]
+        return (a * (1 - s) + b * s) * (1 - t) + (c * (1 - s) + d * s) * t
+
+    def normal(self, uv, within=None):
+        uv = np.asarray(uv, float).reshape(-1, 2)
+        t, a, b, c, d = self._cell(uv, within)
+        s, t = t[:, :1], t[:, 1:]
+        n = np.cross((b - a) * (1 - t) + (d - c) * t, (c - a) * (1 - s) + (d - b) * s)
+        return n / (np.linalg.norm(n, axis=1, keepdims=True) + 1e-12)
+
+    def shading(self, uv, tris):
+        n = np.stack([self.normal(uv[tris[:, k]], uv[tris].mean(1)) for k in range(3)], 1)
+        # The two halves are one plate, so nothing folds along the centreline.
+        n[uv[tris][:, :, 1] < 1e-6, 0] = 0
+        return n / np.linalg.norm(n, axis=2, keepdims=True)
+
+    def folds(self):
+        """Corners of the net and the straight lines between them."""
+        m, n = self.m + 1, self.n + 1
+        at = [(i, j) for i in range(m) for j in range(n)]
+        return at, [(i * n + j, i * n + j + 1) for i in range(m) for j in range(n - 1)] + [(i * n + j, i * n + n + j) for i in range(m - 1) for j in range(n)]
+
+
 # ---------------------------------------------------------------- trimming the sheet
 
 class Trim:
     """Regions cut into a sheet. Later regions win; each may be sunk (or raised) and carry its own material."""
 
-    def __init__(self, sheet, front, rear):
-        self.sheet, self.front, self.rear, self.regions, self.guides = sheet, front, rear, [], []
+    def __init__(self, sheet, front, rear, hub=HUB_Z):
+        self.sheet, self.front, self.rear, self.hub, self.regions, self.guides = sheet, front, rear, hub, [], []
 
     def side(self, pts):
         """(y, z) seen from the right."""
@@ -241,9 +288,11 @@ class Trim:
 
     def opening(self, y, radius=ARCH_R):
         """Cut one wheel arch, with rows of points round it so the flare stays smooth."""
-        ring = self.side(arc(y, radius, -32, 212, 60))
+        ring = self.side(arc(y, radius, -32, 212, 60, self.hub))
         n = self.sheet.n
         self.area([(ring[0][0], n), *ring, (ring[-1][0], n)], "trim", drop=True)
+        if isinstance(self.sheet, Facets):
+            return
         for k, dr in enumerate((.010, .022, .040, .068, .105, .150, .200)):
             a = 1.6 * (k % 2)
             self.guides.append(self.side([q for q in arc(y, radius + dr, -24 + a, 204 + a, 56 - 4 * k) if q[1] < .74]))
@@ -292,6 +341,10 @@ class Trim:
             slot = np.cumsum(free) - 1 + len(verts) + keep.sum()
             links = [(int(slot[i]), int(slot[i + 1])) for i in range(len(extra) - 1) if free[i] and free[i + 1] and i + 1 not in first]
             g = np.concatenate([g[keep], extra[free]])
+        if isinstance(sh, Facets):
+            corners, folds = sh.folds()
+            links += [(len(verts) + len(g) + a, len(verts) + len(g) + b) for a, b in folds]
+            g = np.concatenate([g, corners])
         pts, _, tris, *_ = delaunay_2d_cdt([Vector(v) for v in verts + g.tolist()], edges + links, [], 0, 1e-6, True)
         uv = np.array([tuple(q) for q in pts])
         tris = np.array(tris)
@@ -309,9 +362,9 @@ class Trim:
             rise = np.where(across, p1[..., 1] - p0[..., 1], 1)
             hit = across & (q[..., 0] < p0[..., 0] + (q[..., 1] - p0[..., 1]) * (p1[..., 0] - p0[..., 0]) / rise)
             tag[near[hit.sum(1) % 2 == 1]] = r
-        P, N = sh.at(uv), sh.normal(uv)
-        facing = np.einsum("ij,ij->i", np.cross(P[tris[:, 1]] - P[tris[:, 0]], P[tris[:, 2]] - P[tris[:, 0]]), N[tris].sum(1))
-        tris[facing < 0] = tris[facing < 0][:, ::-1]
+        P, N, S = sh.at(uv), sh.normal(uv), sh.shading(uv, tris)
+        facing = np.einsum("ij,ij->i", np.cross(P[tris[:, 1]] - P[tris[:, 0]], P[tris[:, 2]] - P[tris[:, 0]]), S.sum(1))
+        tris[facing < 0], S[facing < 0] = tris[facing < 0][:, ::-1], S[facing < 0][:, ::-1]
 
         out = Skin()
 
@@ -322,13 +375,13 @@ class Trim:
             return P[i] + (np.array(push) if push is not None else -N[i] * depth)
 
         shared = {}
-        for t, r in zip(tris, tag):
+        for t, r, shade in zip(tris, tag, S):
             if r >= 0 and self.regions[r][4]:
                 r = -2
             for a, b in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0])):
                 shared.setdefault((min(a, b), max(a, b)), []).append((r, a, b))
             if r != -2:
-                out.tri([moved(i, r) for i in t], N[t], base if r < 0 else self.regions[r][1])
+                out.tri([moved(i, r) for i in t], shade, base if r < 0 else self.regions[r][1])
         for sides in shared.values():
             if len(sides) != 2 or sides[0][0] == sides[1][0] or -2 in (sides[0][0], sides[1][0]):
                 continue
@@ -513,8 +566,8 @@ def strip(path, profile, material, up=(0, 0, 1), scale=None):
     return outward(nl.loft(rings, material))
 
 
-def arc(y, r, a0, a1, n):
-    return [(y + r * math.cos(t), HUB_Z + r * math.sin(t)) for t in np.radians(np.linspace(a0, a1, n))]
+def arc(y, r, a0, a1, n, hub=HUB_Z):
+    return [(y + r * math.cos(t), hub + r * math.sin(t)) for t in np.radians(np.linspace(a0, a1, n))]
 
 
 def turned(ob, at, axis):
@@ -567,7 +620,7 @@ class Form:
 
     def __init__(self, plan_f, plan_r, face_f, face_r, crown_f, crown_r, nose, tail, stations, belt_x, belt_z, shoulder_x, shoulder_z,
                  waist, axles, sill=.15, crest=None, crown=.014, glass_bulge=.008, tuck=(-.004, .012, .018, .070), flare=(.026, .022),
-                 reach_f=(.60, .88, .90, 1.11), reach_r=(.97, .71, 1.13, .88), crisp=.12, hood=None, arch=ARCH_R):
+                 reach_f=(.60, .88, .90, 1.11), reach_r=(.97, .71, 1.13, .88), crisp=.12, hood=None, arch=ARCH_R, hub=HUB_Z):
         self.__dict__.update({k: v for k, v in locals().items() if k != "self"})
         self.front, self.rear = Plan(plan_f), Plan(plan_r)
 
@@ -627,7 +680,7 @@ class Form:
         p = p.copy()
         side = smooth(.60, .84, p[:, 0])
         for y, amount in zip(self.axles, self.flare):
-            d = np.hypot(p[:, 1] - y, p[:, 2] - HUB_Z)
+            d = np.hypot(p[:, 1] - y, p[:, 2] - self.hub)
             p[:, 0] += side * (amount * (1 - smooth(self.arch - .02, self.arch + .24, d)) + .010 * (1 - smooth(self.arch, self.arch + .035, d)))
         return p
 

@@ -419,7 +419,8 @@ class Cabin:
         self.add(face(grid(rows, material), self.at(0, 0, 1)))
         if inlay:
             self.add(face(grid([[self.at(x, y, z + .0045) for x in (-w[1] + .022, w[1] - .022)] for y, z in p[1:-1]], inlay), self.at(0, 0, 1)))
-        self.add(nl.mesh([self.at(-.9, -.8, -floor), self.at(.9, -.8, -floor), self.at(.9, 1.35, -floor), self.at(-.9, 1.35, -floor)], [(0, 1, 2, 3)], "cabin"))
+        side = self.half + .16
+        self.add(nl.mesh([self.at(-side, -.8, -floor), self.at(side, -.8, -floor), self.at(side, 1.35, -floor), self.at(-side, 1.35, -floor)], [(0, 1, 2, 3)], "cabin"))
         self.run = p
 
     def on_console(self, x, dy, lift=.005):

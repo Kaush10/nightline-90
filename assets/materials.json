@@ -84,6 +84,7 @@
   { "name": "liner",           "color": [0.046, 0.044, 0.047], "rough": 0.86, "metal": 0.0, "fx": "liner" },
   { "name": "grip",            "color": [0.036, 0.034, 0.036], "rough": 0.50, "metal": 0.0, "fx": "grip" },
   { "name": "stitch",          "color": [0.70, 0.70, 0.70], "rough": 0.60, "metal": 0.0, "fx": "stitch" },
+  { "name": "lamp_shift",       "color": [0.05, 0.05, 0.05], "rough": 0.3, "metal": 0.0, "fx": "shift" },
   { "name": "wood",            "color": [0.150, 0.050, 0.016], "rough": 0.24, "metal": 0.0, "fx": "wood" },
   { "name": "carbon",          "color": [0.040, 0.042, 0.047], "rough": 0.20, "metal": 0.3, "fx": "carbon" },
   { "name": "brushed",         "color": [0.40, 0.41, 0.43], "rough": 0.34, "metal": 0.45, "fx": "brushed" }
