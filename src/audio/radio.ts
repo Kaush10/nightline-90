@@ -1,4 +1,5 @@
-import { RATE, SCORES, type SynthId, type Tape } from './synth';
+import { SCORES, type SynthId } from './scores';
+import { RATE, type Tape } from './synth';
 
 /** One thing the station can play: a recording to stream, or a score to work out here. */
 export interface Track {
@@ -16,8 +17,8 @@ export interface Station { readonly name: string; readonly tracks: readonly Trac
 /** What the station plays when its manifest cannot be read. */
 const FALLBACK: Station = {
   name: '90.1 All Night Radio',
-  tracks: (['sodium-vapor', 'lower-wacker', 'toll-plaza', 'lake-effect'] as const).map((id) => ({
-    id, title: id.split('-').map((word) => word[0]!.toUpperCase() + word.slice(1)).join(' '), artist: 'Night Dispatch', source: { synth: id }, loops: 4,
+  tracks: (Object.keys(SCORES) as SynthId[]).map((id) => ({
+    id, title: id.split('-').map((word) => word[0]!.toUpperCase() + word.slice(1)).join(' '), artist: 'Night Dispatch', source: { synth: id }, loops: 3,
   })),
 };
 
@@ -33,7 +34,7 @@ export function parseStation(raw: unknown): Station {
     const { id, title, file, synth } = entry;
     const source = text(file) ? { file } : text(synth) && Object.hasOwn(SCORES, synth) ? { synth: synth as SynthId } : null;
     if (!source) continue;
-    const loops = Number.isInteger(entry.loops) && (entry.loops as number) > 0 ? entry.loops as number : 'synth' in source ? 4 : 1;
+    const loops = Number.isInteger(entry.loops) && (entry.loops as number) > 0 ? entry.loops as number : 'synth' in source ? 3 : 1;
     const trimDb = typeof entry.trimDb === 'number' && entry.trimDb < 0 ? entry.trimDb : undefined;
     tracks.push({ id, title, trimDb, artist: text(entry.artist) ? entry.artist : '', source, loops });
   }

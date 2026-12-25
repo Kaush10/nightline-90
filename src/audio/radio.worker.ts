@@ -1,4 +1,5 @@
-import { compose, type SynthId } from './synth';
+import type { SynthId } from './scores';
+import { compose } from './synth';
 
 onmessage = ({ data }: MessageEvent<SynthId>) => {
   const tape = compose(data);

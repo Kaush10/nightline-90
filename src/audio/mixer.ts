@@ -181,7 +181,7 @@ export class Mixer {
     this.setVolume(this.volume, this.music);
     void this.radio.connect(context, this.tone);
     // Leave 2 dB after the compressor for inter-sample peaks in impacts and crossfades.
-    this.master.connect(limiter).connect(new GainNode(context, { gain: .79 })).connect(context.destination);
+    this.master.connect(limiter).connect(new GainNode(context, { gain: .77 })).connect(context.destination);
     await Promise.all(NAMES.map(async (name) => {
       const bytes = await this.files.get(name)!;
       let buffer: AudioBuffer | null = null;

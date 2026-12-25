@@ -98,9 +98,12 @@ The station is `public/audio/radio/manifest.json`. To add songs, put the files i
 ```
 
 Tracks load one at a time as they are played and crossfade into each other. `loops` is how many times a track plays
-before the next one, and a file plays once unless it says otherwise. An entry with `synth` in place of `file` is
-composed in the browser by `src/audio/synth.ts`. A file that will not load is skipped. To turn down a louder
-recording, set `trimDb` to a negative number. For example, `-3` lowers that track by 3 dB.
+before the next one, and a file plays once unless it says otherwise. A file that will not load is skipped. To turn
+down a louder recording, set `trimDb` to a negative number. For example, `-3` lowers that track by 3 dB.
+
+An entry with `synth` in place of `file` is composed in the browser from a score in `src/audio/scores.ts`. There are
+six: outrun, noir bass, hardwave, darkwave, darksynth and late house, each about a minute round and levelled to
+-15 LUFS. A score is patterns of sixteen steps, so a new one is a page of text and needs no recording.
 
 ## Resolution
 
