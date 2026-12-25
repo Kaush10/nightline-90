@@ -142,11 +142,22 @@ async function checkUI(url, engine) {
   }
 
   await tap('#play');
-  await page.evaluate(() => {
+  const impact = await page.evaluate(() => {
     qa.step(.5);
+    qa.game.saved.best = null;
     qa.sim.player.damage = 1;
-    qa.step(1.3);
+    // A slow frame before impact must not consume the crash sequence.
+    qa.game.frame(1.4);
+    return {
+      score: Math.round(qa.sim.scoring.score),
+      saved: JSON.parse(localStorage.getItem('nightline90')).best.score,
+      results: !!document.querySelector('#results.on'),
+    };
   });
+  assert.equal(impact.saved, impact.score);
+  assert.equal(impact.results, false);
+  await page.evaluate(() => qa.step(1.3));
+  await shown('#results');
   await fits('#results .stats, #results button');
   await tap('#result-race');
   assert.equal(await page.evaluate(() => qa.game.phase === 'drive' && !!qa.stage.hero.replay), true);
