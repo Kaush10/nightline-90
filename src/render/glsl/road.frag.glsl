@@ -93,18 +93,19 @@ void main() {
   float split = abs(mid.g - .5 + (fine.r - .5) * .10 + (fine.a - .5) * .012);
   float crack = (1. - smoothstep(.009, .021, split)) * smoothstep(.62, .78, broad.b) * detail;
   float tar = max(crack, seal * detail);
-  float damp = mix(.35 + .65 * uStorm, .24 + .62 * smoothstep(.42, .70, broad.g) + .20 * rut, roof);
+  // Rain soaks everything. Under a roof only what the tyres carry in stays wet.
+  float damp = mix(.62 + .38 * uStorm, .42 + .46 * smoothstep(.36, .66, broad.g) + .22 * rut, roof);
   float basin = .44 * broad.r + .39 * mid.b + .17 * fine.r + .11 * rut + .19 * gutter - .085 * patchy;
   basin -= vDrainage * (.062 + .035 * gutter) * (1. - roof);
   float water = smoothstep(.55, .66, basin + (damp - 1.) * .4);
-  float film = .29 + .14 * strip + .27 * rut + .12 * tar + .2 * oil - .14 * patchy + (mid.r - .5) * .43;
+  float film = .50 + .12 * strip + .25 * rut + .10 * tar + .15 * oil - .15 * patchy + (mid.r - .5) * .46;
   float wet = clamp(mix(film * damp, .97, water), .01, 1.);
   float grain = (stone.b - .53) * detail * (1. - water);
   vec3 tone = mix(vec3(.036, .035, .036), vec3(.071, .068, .064), vShape.w);
   tone *= .72 + .42 * strip + .5 * (fine.a - .5) * detail + .58 * (mid.r - .5) + .89 * grain;
   tone *= (1. - .36 * rubber - .34 * patchy) * (1. - .46 * tar) * (1. - .53 * joint - .26 * seam);
   tone = mix(tone, vec3(.082, .074, .066), salt * .65);
-  tone *= (1. - .62 * wet) * (1. - .45 * oil);
+  tone *= (1. - .74 * wet) * (1. - .45 * oil);
 
   float grit = 0.;
   bool plaza = !paved && vShape.x > .4 && vShape.x < .8 && vShape.y < .5;
@@ -185,7 +186,7 @@ void main() {
   float facing = clamp(dot(N, V), .02, 1.);
   float ring = 0.;
   if (paved && dist < 26. && roof <= .5 && water > .04) ring = uStorm * ripples(q, uTime * 1.3) * (1. - dist / 26.) * (.25 + .95 * water);
-  float fresnel = .045 + .955 * sq(sq(1. - facing));
+  float fresnel = .055 + .945 * sq(sq(1. - facing));
   float rough = mix(.38 - .15 * rut + .10 * patchy - .16 * max(tar, oil) - .12 * wet, .06, water);
   vec2 bump = ((stone.rg - .5) * .38 + (fine.gb - .5) * .23) * rough * detail;
   vec2 ripple = bump * vec2(.5, 1.) + ring * vec2(.05, .04) * water;

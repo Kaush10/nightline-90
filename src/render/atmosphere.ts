@@ -14,7 +14,7 @@ type Rgb = readonly [number, number, number];
 
 /** Lamp colours match the luminaires: LED on the tollway and downtown, sodium everywhere else. */
 export const MOODS: Record<DistrictId | 'emerald', Mood> = {
-  addams: { fogLow: [.092, .092, .098], fogHigh: [.030, .037, .053], glow: [.120, .072, .038], density: .00128, lamp: [1.06, 1.08, 1.06] },
+  addams: { fogLow: [.092, .092, .098], fogHigh: [.030, .037, .053], glow: [.120, .072, .038], density: .00128, lamp: [.88, .90, .89] },
   ohare: { fogLow: [.080, .095, .112], fogHigh: [.027, .038, .056], glow: [.070, .066, .058], density: .00120, lamp: [1.00, 1.09, 1.16] },
   kennedy: { fogLow: [.122, .088, .072], fogHigh: [.044, .040, .051], glow: [.190, .100, .054], density: .00138, lamp: [1.42, .75, .28] },
   byrne: { fogLow: [.100, .094, .096], fogHigh: [.034, .040, .057], glow: [.190, .106, .066], density: .00110, lamp: [1.24, 1.08, .84] },

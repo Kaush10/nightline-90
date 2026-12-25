@@ -64,10 +64,13 @@ void main() {
   vec3 sum = vec3(0.);
   float total = 0.;
   for (int i = 0; i < 9; i++) {
-    float o = float(i) / 4. - 1., w = exp(-o * o * 2.1);
-    vec3 c = textureLod(uSoft, vec2(at.x, min(at.y + o * reach, .995)), 0.).rgb;
-    sum += min(c, vec3(5.)) * w;
+    float o = float(i) / 4. - 1.;
+    vec2 tap = vec2(at.x, min(at.y + o * reach, .995));
+    // The road must never mirror itself: last frame's reflections would feed the next and burn out.
+    float depth = depthAt(tap), clear = dot(vec3((tap * 2. - 1.) * uLens, -1.) * depth - p, n);
+    float w = exp(-o * o * 2.1) * smoothstep(.04, .30, clear - depth * .002);
+    sum += min(textureLod(uSoft, tap, 0.).rgb, vec3(5.)) * w;
     total += w;
   }
-  outColor = vec4(sum / total, found);
+  if (total > .01) outColor = vec4(sum / total, found * min(1., total * .6));
 }
