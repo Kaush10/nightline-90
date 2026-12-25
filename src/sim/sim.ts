@@ -5,7 +5,7 @@ import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
 import { FLEET, PLAYER_LENGTH, PLAYER_WIDTH } from './fleet';
 import { type Controls, Player } from './player';
 import { Recorder } from './replay';
-import { type ScoreEvent, Scoring } from './scoring';
+import { NEEDLE_ROOM, type ScoreEvent, Scoring } from './scoring';
 import { Storm, Windshield } from './storm';
 import { Move, Oncoming, Traffic } from './traffic';
 
@@ -263,8 +263,8 @@ export class Sim {
       const alongside = Math.abs(rel) < bodiesS;
       if (alongside) {
         if (clearance < closest) traffic.clearance[i] = clearance;
-      } else if (closest >= 0 && closest < PLAYER_WIDTH) {
-        traffic.clearance[i] = PLAYER_WIDTH;
+      } else if (closest >= 0 && closest < NEEDLE_ROOM) {
+        traffic.clearance[i] = NEEDLE_ROOM;
         if (!ahead) {
           const before = scoring.nearMisses;
           scoring.pass(closest, closing, side, heavy);

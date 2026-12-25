@@ -2,9 +2,10 @@ import { FORK, LANE } from '../world/corridor';
 import { branchMask, laneRank, lanesInReach, nearFork, splitAt } from '../world/fork';
 import { laneCentre, MAX_LANES, type LaneSchedule } from '../world/lanes';
 import { makeSection, sectionAt, type Track } from '../world/track';
-import { FLEET, PLAYER_LENGTH, PLAYER_WIDTH } from './fleet';
+import { FLEET, PLAYER_LENGTH } from './fleet';
 import { CHANGE_ROWS, ROWS, scanGaps, SLICE } from './gaps';
 import { rng } from './rng';
+import { NEEDLE_ROOM } from './scoring';
 
 export const MAX_TRAFFIC = 96;
 /** Vehicles per kilometre of open lane. */
@@ -505,7 +506,7 @@ export class Traffic {
     this.length[i] = length;
     this.width[i] = width;
     this.ahead[i] = at > 0 ? 1 : 0;
-    this.clearance[i] = PLAYER_WIDTH;
+    this.clearance[i] = NEEDLE_ROOM;
     this.nudge[i] = this.yielding[i] = this.rock[i] = this.rockV[i] = 0;
     this.patience[i] = this.random() * 6;
   }

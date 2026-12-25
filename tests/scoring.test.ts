@@ -52,6 +52,18 @@ describe('near-miss combo', () => {
     expect(s.bestCombo).toBe(6);
   });
 
+  it('judges the same opening fairly off centre and leaves wide pairs alone', () => {
+    const weave = (left: number, right: number) => {
+      const s = run(150);
+      s.pass(left, 40, -1, false);
+      s.pass(right, 40, 1, false);
+      return [s.needles, s.nearMisses];
+    };
+    expect(weave(1.78, 1.78)).toEqual([1, 0]);
+    expect(weave(1.23, 2.33)).toEqual([1, 1]);
+    expect(weave(1.23, 3.1)).toEqual([0, 1]);
+  });
+
   it('awards a needle for squeezing between two vehicles, not for two on one side', () => {
     const needle = (second: -1 | 1, wait: number) => {
       const s = run(100);

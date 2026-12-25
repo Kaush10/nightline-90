@@ -22,6 +22,8 @@ export type ScoreEvent =
 export const COMBO_TIME = 6;
 /** Seconds between passing something on one side and on the other for the pair to count as threading a gap. */
 const NEEDLE_WINDOW = 0.9;
+/** A three-wide squeeze leaves less than two car widths of free space in total. */
+export const NEEDLE_ROOM = 2 * PLAYER_WIDTH;
 const MIN_CLOSING = 6;
 /** Seconds before a tier already called out may be called out again. */
 const TIER_QUIET = 14;
@@ -51,6 +53,7 @@ export class Scoring {
   draft = 0;
   readonly events: ScoreEvent[] = [];
   private lastSide: -1 | 0 | 1 = 0;
+  private lastGap = 0;
   private sinceLast = 99;
   private draftHeld = 0;
   private calledTier = 0;
@@ -112,22 +115,22 @@ export class Scoring {
    */
   pass(clearance: number, closing: number, side: -1 | 1, heavy: boolean): void {
     if (closing < MIN_CLOSING || clearance < 0) return;
-    // A centred pass between two sedans leaves 1.78 m on each side.
-    // Count the pair when neither gap could fit another car.
-    if (clearance >= PLAYER_WIDTH) return;
+    if (clearance >= NEEDLE_ROOM) return;
     if (clearance < GRADES[2]!.under) {
       const found = GRADES[clearance < GRADES[0]!.under ? 0 : clearance < GRADES[1]!.under ? 1 : 2]!;
       this.nearMisses++;
       const points = this.award(found.points * (heavy ? 1.5 : 1));
       this.events.push({ kind: 'near-miss', grade: found.grade, side, points, combo: this.combo });
     }
-    if (this.lastSide === -side && this.sinceLast < NEEDLE_WINDOW) {
+    // Judge the whole opening. Moving off centre trades room on one side for room on the other.
+    if (this.lastSide === -side && this.sinceLast < NEEDLE_WINDOW && this.lastGap + clearance < NEEDLE_ROOM) {
       this.needles++;
       this.events.push({ kind: 'needle', points: this.award(600) });
       this.lastSide = 0;
       return;
     }
     this.lastSide = side;
+    this.lastGap = clearance;
     this.sinceLast = 0;
   }
 

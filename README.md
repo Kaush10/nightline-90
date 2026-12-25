@@ -61,8 +61,8 @@ The ghost keeps the recorded car’s shape, even when you race it in a different
 The browser saves up to the first hour of that drive. The score and distance keep counting after that.
 
 A near miss is under 1.72 m, a close call under 1.15 m and a razor under 0.65 m. The closest gap counts
-once your whole car clears the other vehicle. Pass on opposite sides within 0.9 seconds with less than a car’s
-width to spare on each side to thread the needle. For a slipstream, match traffic above 54 mph and stay 2–26 m
+once your whole car clears the other vehicle. Pass on opposite sides within 0.9 seconds with less than two car
+widths to spare in total to thread the needle. For a slipstream, match traffic above 54 mph and stay 2–26 m
 behind the vehicle ahead. Every three links in a chain raise the multiplier, and so does each speed tier from 120 mph.
 
 Clipping a car or a wall costs speed, half the chain and some of the chassis, and nothing else can hurt you for the
