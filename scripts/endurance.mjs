@@ -15,7 +15,6 @@ function start() {
   const { game, stage, sim, autopilot } = qa;
   game.saved.quality = stage.manual = 0;
   dispatchEvent(new Event('resize'));
-  stage.rig.handover = 1;
   sim.reset(0, 2, 60);
   stage.rig.cut(sim);
   game.driver = c => autopilot(sim, 78, c);
@@ -24,7 +23,7 @@ function start() {
     metres: 0, frames: 0, calls: 0, cycles: 0, switches: 0, cuts: 0, old: [],
     districts: [new Set(), new Set()], pixel: new Uint8Array(4),
     programs: renderer.info.programs.length, geometry: renderer.info.memory.geometries,
-    cars: ['gt90', 'kspec', 'interceptor'], cameras: ['close', 'far', 'cockpit', 'hood'],
+    cars: ['gt90', 'halsted', 'kspec', 'stateline', 'interceptor', 'meridian', 'zephyr'], cameras: ['close', 'far', 'cockpit', 'hood'],
   };
 }
 
@@ -36,7 +35,7 @@ function drive({ sync, count, width, height }) {
   let i = 0, last;
   function frame() {
     const from = sim.pose.s, phase = sim.storm.phase;
-    if (run.frames % 600 === 0) stage.setCar(run.cars[run.switches++ % run.cars.length]);
+    if (run.frames % 600 === 0) game.dress({ ...stage.style, car: run.cars[run.switches++ % run.cars.length], glow: 'spectrum' });
     if (run.frames % 80 === 0) stage.rig.mode = run.cameras[run.cuts++ % run.cameras.length];
     game.frame(.1);
     if (sync) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, run.pixel);
@@ -85,7 +84,7 @@ async function endurance(url, engine) {
   const sync = engine === 'webkit';
   const { browser, page, problems } = await openGame(url, { engine, uncapped: true, held: true });
   await page.click('#play');
-  await page.waitForFunction(() => qa.game.mixer.loops.size >= 9);
+  await page.waitForFunction(() => qa.game.mixer.loops.size >= 8);
   await page.evaluate(start);
   await page.evaluate(watchShaders);
   const cdp = sync ? null : await page.context().newCDPSession(page);
@@ -96,7 +95,7 @@ async function endurance(url, engine) {
     const textures = await page.evaluate(() => {
       const { stage } = qa, previous = stage.rig.mode;
       stage.rig.mode = 'cockpit';
-      stage.update(0, false);
+      stage.update(0);
       stage.render();
       stage.rig.mode = previous;
       return stage.renderer.info.memory.textures;
@@ -143,8 +142,8 @@ async function endurance(url, engine) {
     s.geometries === initial.geometries && s.textures === samples[0].textures && !s.retained);
   // Allow the first quarter for caches to warm. Keep the first census in the report.
   const growth = cdp ? samples.at(-1).heapBytes - samples[1].heapBytes : null;
-  const ok = stable && (growth === null || growth < 1024 ** 2) && state.calls <= 100 && state.metres >= state.length * 2 &&
-    state.districts.every(d => d.length === initial.districts) && state.cycles >= 2 && state.switches >= 3 && state.cuts >= 4 &&
+  const ok = stable && (growth === null || growth < 1024 ** 2) && state.calls <= 90 && state.metres >= state.length * 2 &&
+    state.districts.every(d => d.length === initial.districts) && state.cycles >= 2 && state.switches >= 7 && state.cuts >= 4 &&
     totals.fps >= 120 && totals.p95 <= 8.33 && !problems.length;
   const result = { engine, ok, ...totals, stable, growth, initial, samples, problems };
   writeFileSync(join(folder, engine + '.json'), JSON.stringify(result, null, 2));

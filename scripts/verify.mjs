@@ -10,7 +10,7 @@ import { build, preview } from 'vite';
 import { closeGames, openGame, watchShaders } from './browser.mjs';
 import { withSlot } from './gate.mjs';
 
-const BUDGET = { frameMs: 8.33, fps: 120, cpuMs: 3.5, calls: 100, distMb: 80 };
+const BUDGET = { frameMs: 8.33, fps: 120, cpuMs: 3.5, calls: 90, distMb: 80 };
 /** Where the timing run drives, and through which camera. */
 const DISTRICTS = [
   ['Jane Addams', 1900, 'close'], ["O'Hare", 7000, 'cockpit'], ['Kennedy', 11000, 'far'],
@@ -18,6 +18,25 @@ const DISTRICTS = [
   ['Lake Shore Drive', 24600, 'far'], ['Calumet Skyway', 32700, 'close'],
 ];
 const MODES = ['close', 'cockpit', 'far', 'hood'];
+const LOOPS = 8;
+
+/** A driver a few runs in, with nothing bought. Kept across reloads. */
+const SEED = () => {
+  localStorage.nightline90 ??= JSON.stringify({ career: { credits: 8450, rep: 9000, owned: [], stages: {}, stars: {} } });
+};
+/** Runs in the page: set off every effect over and over, so the timings are the worst the game can do. */
+const FIREWORKS = () => {
+  const { stage: { effects, hero, rig }, sim } = qa;
+  let side = 1;
+  setInterval(() => {
+    if (qa.game.paused) return;
+    side = -side;
+    effects.gust(side, 1);
+    effects.impact(sim, hero.body, side, 1, 1);
+    rig.kick(2);
+    hero.flash();
+  }, 220);
+};
 
 const out = process.argv[2] ?? '.audit/qa';
 mkdirSync(out, { recursive: true });
@@ -27,6 +46,7 @@ const check = (name, ok, detail = '') => {
   if (!ok) receipts.failures.push(name);
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail === '' ? '' : `: ${detail}`}`);
 };
+const checks = (engine) => (name, ...rest) => check(`${engine}: ${name}`, ...rest);
 const quantile = (list, q) => [...list].sort((a, b) => a - b)[Math.min(list.length - 1, Math.floor(list.length * q))];
 const ms = (x) => Number(x.toFixed(2));
 
@@ -84,6 +104,7 @@ async function measure(url, sizes) {
       waiting.push(q);
     };
   });
+  await page.evaluate(FIREWORKS);
   await page.evaluate(watchShaders);
   await browser.startTracing(page, { categories: ['devtools.timeline', 'blink.user_timing', 'v8'] });
   const legs = [];
@@ -167,7 +188,7 @@ async function measure(url, sizes) {
 async function measureWebKit(url) {
   const { browser, page, problems } = await openGame(url, { engine: 'webkit' });
   await page.click('#play');
-  await page.waitForFunction(() => qa.stage.rig.handover === 1);
+  await page.waitForFunction(() => qa.stage.rig.settled);
   await page.evaluate(() => {
     const { stage, sim, game, autopilot } = qa;
     game.saved.quality = stage.manual = 0;
@@ -175,6 +196,7 @@ async function measureWebKit(url) {
     game.driver = (c) => autopilot(sim, 72, c);
     qa.clear();
   });
+  await page.evaluate(FIREWORKS);
   await page.evaluate(watchShaders);
   await page.waitForTimeout(1200);
   const cadence = await page.evaluate(() => {
@@ -244,10 +266,10 @@ const PASS = async ({ clearance, heavy, stopShort }) => {
 
 /** The whole game as a player meets it, with keyboard input, then a fast-forwarded lap in every camera. */
 async function play(url, engine) {
-  console.log(engine, 'desktop');
+  const check = checks(engine);
   const folder = join(out, engine);
   mkdirSync(folder, { recursive: true });
-  const { browser, page, problems } = await openGame(url, { engine, width: 1920, height: 1080, scale: 2 });
+  const { browser, page, problems } = await openGame(url, { engine, width: 1920, height: 1080, scale: 2, prepare: (page) => page.addInitScript(SEED) });
   const shot = async (name) => {
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     await page.waitForTimeout(450);
@@ -262,44 +284,98 @@ async function play(url, engine) {
     sim.reset(s, lane, mph / 2.237);
     stage.knock(null);
     stage.rig.cut(sim);
+    stage.pipeline.fade.value = 1;
     game.driver = (c) => autopilot(sim, mph / 2.237, c);
     qa.step(seconds, 1 / 30);
   }, { s, lane, mph, mode, seconds });
+  /** Put chosen vehicles in front of the player on an empty road, then drive straight until something happens. */
+  const meet = async (mode, mph, off, cars, until, linger = 0) => {
+    await scene(3000, 2, mph, mode, 0);
+    return page.evaluate(({ off, cars, until, linger }) => {
+      const { game, sim } = qa, { traffic, player, scoring } = sim;
+      player.d += off;
+      player.boost = .2;
+      cars.forEach(([ahead, lane, v, width = 1.85], i) => {
+        const d = (lane + .5) * 3.7;
+        traffic.kind[i] = 0; traffic.length[i] = 4.8; traffic.width[i] = width; traffic.seed[i] = .04 + i * .21;
+        traffic.s[i] = traffic.prevS[i] = player.s + ahead; traffic.d[i] = traffic.prevD[i] = d;
+        traffic.lane[i] = traffic.target[i] = lane; traffic.v[i] = traffic.cruise[i] = v; traffic.ahead[i] = 1; traffic.move[i] = 0;
+      });
+      game.driver = (c) => Object.assign(c, { steer: 0, throttle: .6, brake: 0, boost: false, stabilise: false });
+      const go = (seconds, done) => {
+        for (let t = 0; t < seconds; t += 1 / 60) {
+          traffic.count = cars.length;
+          game.frame(1 / 60);
+          if (done?.()) return;
+        }
+      };
+      const reached = { miss: () => scoring.nearMisses, needle: () => scoring.needles, hit: () => scoring.hits, wreck: () => sim.wrecked }[until];
+      const before = { damage: player.damage, boost: player.boost };
+      go(until ? 3 : 0, reached);
+      const v = player.v;
+      go(linger);
+      return { before, v, misses: scoring.nearMisses, needles: scoring.needles, hits: scoring.hits, wrecked: sim.wrecked, damage: player.damage, boost: player.boost, chain: scoring.combo, called: document.querySelector('#callouts').textContent };
+    }, { off, cars, until, linger });
+  };
+  const dipped = () => page.waitForFunction(() => qa.stage.pipeline.fade.value === 1);
 
-  await page.waitForSelector('#title.on');
+  await page.waitForSelector('#hub.on');
   await page.evaluate(() => (qa.game.saved.quality = qa.stage.manual = 0, dispatchEvent(new Event('resize'))));
   await page.waitForTimeout(2200);
   const title = await page.evaluate(() => ({ phase: qa.game.phase, v: qa.sim.pose.v, s: qa.sim.pose.s }));
-  check('title is live and moving', title.phase === 'title' && title.v > 30 && title.s > 40, `${title.s.toFixed(0)} m driven`);
-  await shot('1-title');
-  await page.click('#title [data-open=settings]');
+  check('the hub is live and moving', title.phase === 'title' && title.v > 30 && title.s > 40, `${title.s.toFixed(0)} m driven`);
+  await shot('1-hub');
+  await page.click('#hub [data-open=settings]');
   const opened = await page.evaluate(() => qa.game.menu.inSettings);
+  await shot('1-settings');
   await page.keyboard.press('Escape');
-  check('settings open, and Escape goes back', opened && await page.locator('#title.on').isVisible());
+  check('settings open, and Escape goes back', opened && await page.locator('#hub.on').isVisible());
+  await page.click('[data-go=career]');
+  await page.waitForTimeout(1500);
+  await shot('1-career');
+  await page.keyboard.press('Escape');
+  await page.click('[data-go=garage]');
+  await page.waitForTimeout(1500);
   const cars = [];
-  for (const name of ['GT-90 Fastback', 'K-Spec Aero Saloon', 'Wangan Midwest Interceptor']) {
+  for (const id of await page.locator('#shelf [data-ware]').evaluateAll((nodes) => nodes.map((n) => n.dataset.ware))) {
     const from = await page.evaluate(() => ({ s: qa.sim.pose.s, programs: qa.stage.renderer.info.programs.length, geometries: qa.stage.renderer.info.memory.geometries }));
-    await page.click(`#cars label:has-text("${name}")`);
+    await page.click(`#shelf [data-ware=${id}]`);
     await page.waitForTimeout(300);
     cars.push(await page.evaluate((from) => {
       const { sim, stage, game } = qa, { info } = stage.renderer;
       return {
-        car: game.saved.car, power: sim.player.tune.power, accent: game.saved.accent, vertices: stage.hero.exterior[0].geometry.getAttribute('position').count,
+        car: stage.style.car, power: sim.player.tune.power, shape: stage.hero.exterior.map((m) => m.geometry.getAttribute('position').count).join(),
         live: game.phase === 'title' && sim.pose.s > from.s && sim.pose.s < from.s + 60, resident: info.programs.length === from.programs && info.memory.geometries === from.geometries,
       };
     }, from));
-    await shot(`1-title-${cars.at(-1).car}`);
+    await shot(`1-garage-${id}`);
   }
-  const all = (key) => new Set(cars.map((c) => c[key])).size === 3;
-  check('three cars, swapped live with nothing left to load', cars.every((c) => c.live && c.resident) && ['car', 'power', 'accent', 'vertices'].every(all), cars.map((c) => c.car).join(', '));
+  const all = (key) => new Set(cars.map((c) => c[key])).size === cars.length;
+  check('seven cars, swapped live with nothing left to load', cars.length === 7 && cars.every((c) => c.live && c.resident) && ['car', 'power', 'shape'].every(all), cars.map((c) => c.car).join(', '));
+  for (const tab of ['parts', 'paint', 'wheels', 'glow', 'accent']) {
+    await page.click(`[data-tab=${tab}]`);
+    await page.waitForTimeout(1500);
+    if (tab !== 'parts') await page.click('#shelf [data-ware]:last-child');
+    await shot(`1-garage-${tab}`);
+  }
+  await page.keyboard.press('Escape');
+  await page.click('[data-go=radio]');
+  await page.waitForTimeout(1500);
+  const tuned = await page.textContent('#track-title');
+  await page.keyboard.press('KeyN');
+  check('N changes the track', await page.textContent('#track-title') !== tuned, `from ${tuned}`);
+  await shot('1-radio');
+  await page.keyboard.press('Escape');
   const before = await page.evaluate(() => qa.sim.pose.s);
   await page.click('#play');
-  await page.waitForFunction(() => qa.stage.rig.handover === 1, null, { timeout: 8000 });
+  await page.waitForFunction(() => qa.stage.rig.settled, null, { timeout: 8000 });
   const drive = await page.evaluate(() => ({ phase: qa.game.phase, s: qa.sim.pose.s, audio: qa.game.mixer.running, missing: qa.game.mixer.missing.length }));
-  check('Drive hands over the moving car', drive.phase === 'drive' && drive.s > before && drive.s < before + 400, `${(drive.s - before).toFixed(0)} m on, no reset`);
+  check('Play hands over the moving car', drive.phase === 'drive' && drive.s > before && drive.s < before + 400, `${(drive.s - before).toFixed(0)} m on, no reset`);
   // The moving title can hand over in the middle of a lane change or behind a truck.
   // Use the normal restart gap to measure steering from a straight heading.
+  const ran = await page.evaluate(() => qa.sim.recording.ticks);
   await page.keyboard.press('KeyR');
+  await page.waitForFunction((ran) => qa.sim.recording.ticks < ran, ran);
   const startSpeed = await page.evaluate(() => qa.sim.player.v);
   await page.keyboard.down('KeyW');
   await page.keyboard.down('ShiftLeft');
@@ -337,7 +413,7 @@ async function play(url, engine) {
   await page.keyboard.press('Escape');
   check('changing the volume leaves the camera alone', kept[0] === modes[0] && kept[1] === 0.7, kept.join(', '));
   await page.keyboard.up('KeyW');
-  await page.waitForFunction(() => qa.game.mixer.running && qa.game.mixer.loops.size >= 9, null, { timeout: 15_000 });
+  await page.waitForFunction((LOOPS) => qa.game.mixer.running && qa.game.mixer.loops.size >= LOOPS, LOOPS, { timeout: 15_000 });
   const sound = await page.evaluate(() => ({ running: qa.game.mixer.running, missing: qa.game.mixer.missing }));
   check('every recorded sound loads and audio runs', sound.running && sound.missing.length === 0, `${sound.missing.length} stems missing`);
 
@@ -406,7 +482,7 @@ async function play(url, engine) {
     await page.evaluate(phase => {
       const { stage } = qa;
       qa.sim.storm.step((phase - qa.sim.storm.phase + 64) % 64, 1);
-      stage.update(0, false);
+      stage.update(0);
       stage.render();
     }, phase);
     await shot('9-' + name);
@@ -493,11 +569,47 @@ async function play(url, engine) {
     await scene(s, 1, 120, 'close', 1.5);
     chain = 0;
     for (const clearance of [0.4, 1.0, 0.7, 0.4]) if (await page.evaluate(PASS, { clearance })) chain++;
-    scored = await page.evaluate(() => ({ score: Math.round(qa.sim.scoring.score), combo: qa.sim.scoring.combo, hud: document.querySelector('#calls').textContent }));
+    scored = await page.evaluate(() => ({ score: Math.round(qa.sim.scoring.score), combo: qa.sim.scoring.combo, hud: document.querySelector('#callouts').textContent }));
     truck = chain === 4 && await page.evaluate(PASS, { clearance: 0.9, heavy: true, stopShort: 15 });
   }
   check('near misses score and chain', truck && scored.combo >= 3 && scored.score > 500, `${chain} passes, chain ${scored.combo}, ${scored.score} points, "${scored.hud}"`);
   await shot('6-near-miss-semi');
+
+  // Contact. A clip costs speed and chassis, clean driving earns them back, and only a dead-centre slam ends the run.
+  const near = await meet('close', 174, -2.35, [[34, 2, 38]], 'miss', .1);
+  await shot('6-near-miss');
+  await meet('cockpit', 174, -2.35, [[34, 2, 38]], 'miss', .08);
+  await shot('6-near-miss-cockpit');
+  const needle = await meet('close', 174, 0, [[34, 1, 38, 3.4], [35, 3, 38, 3.4]], 'needle', .12);
+  await shot('6-needle');
+  check('a close pass and a threaded gap are called out and fill the boost', near.misses === 1 && !near.hits && needle.needles === 1 && !needle.hits && needle.boost > needle.before.boost, `"${near.called}", "${needle.called}"`);
+  const clip = await meet('close', 174, -1.5, [[24, 2, 38]], 'hit', .05);
+  await shot('6-bump');
+  check('clipping a car at speed is a glance, not a wreck', clip.hits === 1 && !clip.wrecked && clip.damage > 0 && clip.damage < .4, `chassis ${Math.round(100 - 100 * clip.damage)}%`);
+  const mended = await page.evaluate(() => {
+    const { sim } = qa, hurt = sim.player.damage;
+    for (let i = 0; i < 4; i++) sim.scoring.pass(.4, 30, 1, false);
+    qa.step(.1);
+    return [hurt, sim.player.damage];
+  });
+  check('chained near misses mend the chassis', mended[1] < mended[0], mended.map((x) => x.toFixed(3)).join(' to '));
+  await meet('hood', 157, 0, [[16, 2, 70]], null, 1.6);
+  await shot('6-draft');
+  const slam = await meet('close', 188, 0, [[30, 2, 24]], 'wreck', .15);
+  await shot('6-wreck');
+  check('a dead-centre slam ends the run', slam.wrecked);
+
+  // A challenge, from its card to the road.
+  await page.evaluate(() => (qa.hold(false), qa.game.title(0, 'career')));
+  await page.click('#cards .slab');
+  await page.waitForFunction(() => qa.game.phase === 'drive' && qa.stage.rig.settled);
+  check('a challenge starts from its card, with its task on the display', await page.locator('#goal').isVisible(), await page.textContent('#goal-task'));
+  await shot('6-challenge');
+  await page.evaluate(() => qa.game.title(0));
+  await page.click('#play');
+  await dipped();
+  await scene(2300, 1, 120, 'close', 1.5);
+  for (const clearance of [0.4, 1.0, 0.7]) await page.evaluate(PASS, { clearance });
 
   // Wreck for real: chase down whatever is ahead and drive into the back of it.
   await page.evaluate(() => {
@@ -519,17 +631,24 @@ async function play(url, engine) {
   }, null, { timeout: 30_000 })).jsonValue();
   check('a crash saves the best run at once, before the results show', run.early && run.best > 500 && run.best === run.score, `best ${run.best}`);
   await page.waitForSelector('#results.on');
-  check('run telemetry shows time, average speed and near misses', await page.evaluate(() =>
-    ['#result-time', '#result-mean', '#result-misses'].every(id => document.querySelector(id).textContent.length)));
+  check('the tally shows score, pay and rep', await page.evaluate(() =>
+    ['#result-score output', '#result-lines li', '#result-pay output', '#result-rep span'].every(id => document.querySelector(id).textContent.length)));
+  await page.waitForTimeout(1500);
   await shot('8-results');
   const restarted = await page.evaluate(() => {
     qa.game.driver = null;
-    const t = performance.now();
+    qa.hold(true);
+    let ms = 0, frames = 0;
     dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyR' }));
-    qa.game.frame(1 / 60);
-    return { ms: performance.now() - t, phase: qa.game.phase, v: qa.sim.pose.v, score: qa.sim.scoring.score, menu: !!document.querySelector('.screen.on') };
+    for (; qa.game.phase !== 'drive' && frames < 60; frames++) {
+      const t = performance.now();
+      qa.game.frame(1 / 60);
+      ms = Math.max(ms, performance.now() - t);
+    }
+    qa.hold(false);
+    return { ms, frames, phase: qa.game.phase, v: qa.sim.pose.v, score: qa.sim.scoring.score, menu: !!document.querySelector('.screen.on') };
   });
-  check('R restarts at once', restarted.phase === 'drive' && restarted.v > 30 && restarted.score < 5 && !restarted.menu && restarted.ms < 100, `${restarted.ms.toFixed(0)} ms`);
+  check('R drives again within a sixth of a second', restarted.frames <= 10 && restarted.v > 30 && restarted.score < 5 && !restarted.menu && restarted.ms < 100, `${restarted.frames} frames, slowest ${restarted.ms.toFixed(0)} ms`);
 
   await page.evaluate(() => {
     qa.hold(true);
@@ -542,12 +661,13 @@ async function play(url, engine) {
     qa.game.driver = null;
   });
   await page.reload();
-  await page.waitForFunction(() => window.qa && document.querySelector('#title.on'));
+  await page.waitForFunction(() => window.qa && document.querySelector('#hub.on'));
   await page.evaluate(() => qa.hold(true));
   await page.evaluate(watchShaders);
   await page.click('#race');
   await page.keyboard.down('KeyS');
   const racing = await page.evaluate(() => {
+    qa.step(.3);
     qa.stage.rig.mode = 'far';
     qa.step(1.6, 1 / 30);
     const { game, stage } = qa, saved = JSON.parse(localStorage.getItem('nightline90'));
@@ -613,11 +733,20 @@ async function play(url, engine) {
 
 /** The same game on a phone: tap to start, steer by thumb. One sound is withheld to prove the stand-in works. */
 async function phone(url) {
-  const { browser, page, problems } = await openGame(url, { width: 390, height: 844, scale: 2, touch: true, prepare: (page) => page.route('**/audio/wiper.mp3', (r) => r.fulfill({ status: 204 })) });
+  const { browser, page, problems } = await openGame(url, { width: 390, height: 844, scale: 2, touch: true, prepare: async (page) => {
+    await page.addInitScript(SEED);
+    await page.route('**/audio/wiper.mp3', (r) => r.fulfill({ status: 204 }));
+  } });
   await page.waitForTimeout(1600);
-  await page.screenshot({ path: join(out, '7-phone-title.png') });
+  await page.screenshot({ path: join(out, '7-phone-hub.png') });
+  for (const screen of ['career', 'garage', 'radio']) {
+    await page.tap(`[data-go=${screen}]`);
+    await page.waitForTimeout(1700);
+    await page.screenshot({ path: join(out, `7-phone-${screen}.png`) });
+    await page.tap(`#${screen} .back`);
+  }
   await page.tap('#play');
-  await page.waitForFunction(() => qa.stage.rig.handover === 1, null, { timeout: 8000 });
+  await page.waitForFunction(() => qa.stage.rig.settled, null, { timeout: 8000 });
   const pad = await page.locator('#steer-pad').boundingBox(), from = await page.evaluate(() => qa.sim.player.d);
   const x = pad.x + pad.width / 2, y = pad.y + pad.height / 2;
   const touch = await page.context().newCDPSession(page);
@@ -627,7 +756,7 @@ async function phone(url) {
   const steered = await page.evaluate(() => ({ d: qa.sim.player.d, throttle: qa.sim.player.throttle }));
   await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   check('phone: thumb steers and the car drives itself forward', steered.d > from + 0.1 && steered.throttle > 0, `${(steered.d - from).toFixed(2)} m right`);
-  await page.waitForFunction(() => qa.game.mixer.loops.size >= 9, null, { timeout: 15_000 });
+  await page.waitForFunction((LOOPS) => qa.game.mixer.loops.size >= LOOPS, LOOPS, { timeout: 15_000 });
   const missing = await page.evaluate(() => qa.game.mixer.missing);
   check('phone: a missing sound is synthesised instead', missing.length === 1 && missing[0] === 'wiper', missing.join());
   await page.evaluate(() => {
@@ -658,6 +787,17 @@ async function phone(url) {
   await page.tap('#touch-pause');
   check('phone: brake, boost, flash, camera and pause', pedals.every(Boolean) &&
     await page.evaluate(previous => qa.game.paused && qa.stage.rig.mode !== previous, camera), pedals.join(', '));
+  await page.tap('#pause [data-title]');
+  await page.evaluate(() => qa.step(.3));
+  await page.tap('#play');
+  await page.evaluate(() => {
+    qa.hold(true);
+    qa.step(1);
+    qa.sim.player.damage = 1;
+    qa.step(3);
+  });
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: join(out, '7-phone-results.png') });
   check('phone: no page problems', problems.length === 0, problems.slice(0, 5).join(' | '));
   await browser.close();
 }
@@ -674,8 +814,8 @@ try {
   if (!process.env.VERIFY_1080_ONLY) sizes.push(['4K', 3840, 2160]);
   await withSlot(() => measure(url, sizes));
   await withSlot(() => measureWebKit(url));
-  for (const engine of ['chromium', 'webkit']) await withSlot(() => play(url, engine));
-  await withSlot(() => phone(url));
+  // Nothing past here is timed, so the rest share the machine.
+  await Promise.all([...['chromium', 'webkit'].map((engine) => withSlot(() => play(url, engine))), withSlot(() => phone(url))]);
 } catch (error) {
   check('the run completed', false, error.message);
 } finally {
