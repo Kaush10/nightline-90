@@ -1,7 +1,7 @@
 import type { CarId } from '../sim/cars';
 import type { Windshield } from '../sim/storm';
 import type { SimEvent } from '../sim/sim';
-import { chime, graze, stalkClick, tunnelEcho, whip } from './effects';
+import { chime, graze, slice, stalkClick, tunnelEcho, whip } from './effects';
 import { synthesise } from './fallback';
 import { doppler, ENGINES, makeLevels, mixLevels, passSound, type MixInput, type PassSound } from './levels';
 import { Radio } from './radio';
@@ -78,6 +78,7 @@ export class Mixer {
   private click!: AudioBuffer;
   private graze!: AudioBuffer;
   private whip!: AudioBuffer;
+  private slice!: AudioBuffer;
   private chime!: AudioBuffer;
   private readonly far = new Map<'train' | 'jet', { gain: GainNode; pan: StereoPannerNode }>();
   private volume = 0.8;
@@ -174,6 +175,7 @@ export class Mixer {
     this.click = stalkClick(context);
     this.graze = graze(context);
     this.whip = whip(context);
+    this.slice = slice(context);
     this.chime = chime(context);
     this.world.connect(this.master);
     this.tone.connect(this.duck).connect(this.musicBus).connect(this.master);
@@ -298,18 +300,34 @@ export class Mixer {
         if (e.force > .35) this.dip(.45);
         return;
       }
+      case 'crunch':
+        this.sound(this.graze, .16 + .26 * e.force, e.side * .6, .74, this.outside);
+        return this.play('bump', .3 + .6 * e.force, e.side * .5, .84 - .14 * e.force);
       case 'barrel': return this.play('bump', 0.7, 0, 1.35);
       case 'wreck': return this.play('wreck', 1, 0, 1);
       case 'near-miss': {
-        const tight = e.grade === 'razor' ? 1 : e.grade === 'close' ? .72 : .46;
-        this.sound(this.whip, .30 + .5 * tight, e.side * .85, .8 + .42 * tight, this.outside);
-        this.sound(this.chime, .045 + .05 * tight, e.side * .3, CLIMB[Math.min(this.links++, CLIMB.length - 1)]!, this.world);
-        return;
+        // Each grade adds a layer: air, then a blade of it, then a chord. The bell climbs with the chain.
+        const step = CLIMB[Math.min(this.links++, CLIMB.length - 1)]!, pan = e.side * .85;
+        if (e.grade === 'razor') {
+          this.sound(this.slice, .62, pan, 1, this.outside);
+          this.sound(this.whip, .5, pan, 1.34, this.outside);
+          this.sound(this.chime, .085, e.side * .3, step, this.world);
+          this.sound(this.chime, .06, e.side * .3, step * 1.5, this.world);
+          return this.dip(.62);
+        }
+        const close = e.grade === 'close';
+        this.sound(this.whip, close ? .62 : .48, pan, close ? 1.12 : .96, this.outside);
+        if (close) this.sound(this.slice, .24, pan, 1.3, this.outside);
+        return this.sound(this.chime, close ? .075 : .055, e.side * .3, step, this.world);
       }
       case 'thunder': return this.play('thunder', .6, 0, .95, this.thunder);
       case 'needle':
+        // Both doors at once, a hair apart.
+        this.sound(this.slice, .5, -.9, .92, this.outside);
+        this.sound(this.slice, .5, .9, 1.04, this.outside);
         this.play('surge', .46, 0, 1.65);
-        return this.peal([0, 4, 7], .1);
+        this.dip(.55);
+        return this.peal([0, 4, 7, 12], .1);
       case 'slipstream': return this.play('pass_car_a', .22, 0, 1.24);
       case 'tier': case 'flyover': case 'route': return;
       case 'flash': return this.sound(this.click, 0.5, 0, 1, this.world);

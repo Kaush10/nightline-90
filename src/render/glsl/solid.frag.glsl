@@ -24,6 +24,7 @@ uniform vec4 uLivery; // a negative pattern is painted over
 #if !defined(STATIC) && !defined(VEHICLE) && !defined(CABIN)
 #define HERO
 uniform float uShow;
+uniform vec4 uGlint; // as uGusts: the other car's lamps run down the flank it has just gone past
 #endif
 
 in vec3 vWorld;
@@ -718,6 +719,8 @@ void main() {
   }
 #endif
 #ifdef HERO
+  vec2 pass = vLocal.x < 0. ? uGlint.xy : uGlint.zw;
+  if (pass.x < .3) seen += vec3(1.5, 1.6, 1.8) * pass.y * pass.y * exp(-sq((vLocal.z + 2.6 - pass.x * 22.) * 1.5)) * smoothstep(.25, .8, dot(N, vBasis[0]) * sign(vLocal.x)) * 3.;
   if (uShow > 0.) seen += studio(R) * uShow;
 #endif
 #if !defined(STATIC) && !defined(CABIN)

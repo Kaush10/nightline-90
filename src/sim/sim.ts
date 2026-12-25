@@ -1,5 +1,5 @@
 import { type Branch, branchAt, lanesInReach, pavement, ROUTES, splitAt, tunnelAt } from '../world/fork';
-import { HAZARDS } from '../world/hazards';
+import { type Hazard, HAZARDS } from '../world/hazards';
 import { LaneSchedule, laneCentre, laneAt, MAX_LANES } from '../world/lanes';
 import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
 import { FLEET, PLAYER_LENGTH, PLAYER_WIDTH } from './fleet';
@@ -15,6 +15,12 @@ const MAX_CATCH_UP = 0.1;
 const CORE = 0.9;
 /** Closing speed at which a nose-to-tail hit ends the run, m/s. */
 const SLAM = 24;
+/** A wreck slides on all four tyres: one fixed force against the way it is going, m/s2. */
+const SCRUB = 12.5;
+/** How hard a car is to spin, m2, how much of a knock comes back, and how much a heavy vehicle or a car gives next to one like the player's. */
+const GYRATION = 2.1, BOUNCE = 0.24, HEAVY_GIVES = 0.1, CAR_GIVES = 0.9;
+/** Closing speed that is worth hearing once the car is already a wreck, m/s, and the seconds between two of them. */
+const CRUNCH = 2.4, CRUNCH_EVERY = 0.16;
 /** Most two bodies part in one step, metres. Over a few frames it reads as a shove. */
 const PART = 0.14;
 
@@ -29,7 +35,10 @@ export type SimEvent =
   | { readonly kind: 'flash'; readonly answered: boolean }
   /** Past the nose of the fork, on one road or the other. */
   | { readonly kind: 'route'; readonly branch: Branch }
-  | { readonly kind: 'wreck' };
+  /** The run is over. `side` and `along` place the last blow on the car. */
+  | { readonly kind: 'wreck'; readonly side: -1 | 0 | 1; readonly along: number }
+  /** The wreck has run into something else on its way to a stop. */
+  | { readonly kind: 'crunch'; readonly force: number; readonly side: -1 | 0 | 1; readonly along: number };
 
 /** Overdrive charge and chassis repair each kind of score is worth, before the chain adds to it. */
 const REWARD = {
@@ -58,8 +67,9 @@ export class Sim {
   alpha = 0;
   time = 0;
   wrecked = false;
-  /** Yaw rate and sideways speed of the spin after a wreck. */
+  /** Yaw rate after a wreck, and seconds since the wreck last hit something. */
   private spin = 0;
+  private sinceCrunch = 0;
   private readonly before: Pose = { ...this.pose };
   private readonly hitBarrels = new Set<number>();
   private nextHazard = 0;
@@ -166,7 +176,7 @@ export class Sim {
     this.windshield.step(STEP, this.storm.intensity * open, player.v, this.wake);
     if (this.wrecked) return;
     this.meetHazards();
-    if (player.damage >= 1) this.wreck();
+    if (player.damage >= 1) this.wreck(0, PLAYER_LENGTH / 2);
     if (this.wrecked) return;
     scoring.step(STEP, player.v, tucked);
     this.recording.step(player);
@@ -181,61 +191,155 @@ export class Sim {
     scoring.events.length = 0;
   }
 
-  /** Tell everyone about a knock the chassis has already taken. */
+  /** Tell everyone about a knock the chassis has already taken, or that it was one too many. */
   private bump(against: 'car' | 'wall' | 'solid', force: number, side: -1 | 0 | 1, along: number): void {
     this.scoring.graze();
+    if (this.player.damage >= 1) return this.wreck(side, along);
     this.events.push({ kind: 'bump', against, force, side, along });
   }
 
-  private wreck(): void {
+  /** End the run. `turn` is the way the blow swings the car, when it is not plain from where it landed. */
+  private wreck(side: -1 | 0 | 1, along: number, turn = side * -Math.sign(along)): void {
     if (this.wrecked) return;
+    const p = this.player;
     this.wrecked = true;
-    this.spin = (this.player.psi + this.player.slip * 0.05 >= 0 ? 1 : -1) * (1.6 + Math.min(3.4, this.player.v * 0.035));
-    this.events.push({ kind: 'wreck' });
+    this.spin = (turn || Math.sign(p.psi + p.slip * 0.05) || 1) * (1.5 + Math.min(2.4, p.v * 0.027));
+    this.sinceCrunch = 0;
+    p.spill();
+    p.jar(1, side);
+    this.events.push({ kind: 'wreck', side, along });
   }
 
-  /** Spin down to a stop, bouncing between the walls. */
+  /** The wreck is a loose body on a wet road. Its tyres scrub off speed and spin together, and whatever it meets knocks it on. */
   private tumble(): void {
-    const p = this.player;
-    const drop = 11 * STEP;
-    p.psi += this.spin * STEP;
-    this.spin *= 1 - 0.75 * STEP;
-    p.v = Math.max(0, p.v - drop);
+    const p = this.player, speed = Math.hypot(p.v, p.slip), kept = Math.max(0, 1 - (SCRUB * STEP) / Math.max(speed, 1e-6));
+    const cos = Math.cos(p.psi), sin = Math.sin(p.psi), felt = speed > 0.2 ? SCRUB / speed : 0;
+    p.ax = -felt * (p.v * cos + p.slip * sin);
+    p.ay = -felt * (p.slip * cos - p.v * sin);
+    p.v *= kept;
+    p.slip *= kept;
+    // Sliding fast, the tyres have little left to stop the car turning. Once it slows they hold it still.
+    this.spin -= Math.sign(this.spin) * Math.min(Math.abs(this.spin), (1.35 + 4 * (1 - Math.min(1, speed / 17))) * STEP);
+    this.sinceCrunch += STEP;
     p.s = this.track.wrap(p.s + p.v * STEP);
     p.d += p.slip * STEP;
-    p.slip *= 1 - 0.8 * STEP;
-    this.pushClear();
-    const { left: l, right: r } = pavement(p.s, p.d, sectionAt(p.s, this.section), this.edges), room = PLAYER_WIDTH / 2 + 0.12;
-    const left = l + room, right = r - room;
-    if (p.d < left || p.d > right) p.slip = -p.slip * 0.5;
-    p.d = Math.max(left, Math.min(right, p.d));
-    p.roll = Math.sin(this.time * 9) * 0.05 * Math.min(1, p.v / 30);
-    p.throttle = 0;
-    p.braking = 1;
-    p.boosting = false;
-    p.slide = Math.min(1, p.v / 12);
+    p.psi += this.spin * STEP;
+    this.strikeTraffic(this.strikeWall());
+    this.meetHazards();
+    p.slide = Math.min(1, speed / 12);
     p.rpm += (0.14 - p.rpm) * STEP * 3;
+    p.spring(STEP);
   }
 
-  /** Keep the spinning car out of the vehicles around it, whichever way it is pointing. */
-  private pushClear(): void {
-    const { player: p, traffic, track } = this;
-    const split = splitAt(p.s);
-    const cos = Math.abs(Math.cos(p.psi)), sin = Math.abs(Math.sin(p.psi));
-    const halfS = (cos * PLAYER_LENGTH + sin * PLAYER_WIDTH) / 2, halfD = (sin * PLAYER_LENGTH + cos * PLAYER_WIDTH) / 2;
+  /** Keep every corner of the wreck on the road. Returns the wall it is against. */
+  private strikeWall(): -1 | 0 | 1 {
+    const p = this.player, cos = Math.cos(p.psi), sin = Math.sin(p.psi);
+    const across = (Math.abs(sin) * PLAYER_LENGTH + Math.abs(cos) * PLAYER_WIDTH) / 2;
+    p.sprawl = across - PLAYER_WIDTH / 2;
+    const { left, right } = pavement(p.s, p.d, sectionAt(p.s, this.section), this.edges), room = across + 0.08;
+    const side = p.d < left + room ? -1 : p.d > right - room ? 1 : 0;
+    if (!side) return 0;
+    p.d = side < 0 ? left + room : right - room;
+    // The corner that reaches furthest is the one that hits. Square on, the whole flank does.
+    const nose = Math.max(-1, Math.min(1, side * sin * 5)), flank = Math.max(-1, Math.min(1, side * cos * 5));
+    this.knock((nose * PLAYER_LENGTH * cos - flank * PLAYER_WIDTH * sin) / 2, side * across, 0, side, 0, 0);
+    return side;
+  }
+
+  /** Push the wreck and the vehicles around it apart, whichever way it is pointing. `pinned` is a wall it cannot give way towards. */
+  private strikeTraffic(pinned: -1 | 0 | 1): void {
+    const { player: p, traffic, track } = this, split = splitAt(p.s);
     for (let i = 0; i < traffic.count; i++) {
       if (split && (traffic.d[i]! > split.divider) !== (p.d > split.divider)) continue;
-      const rel = track.delta(p.s, traffic.s[i]!), across = traffic.d[i]! - p.d;
-      const overS = halfS + traffic.length[i]! / 2 - Math.abs(rel), overD = halfD + traffic.width[i]! / 2 - Math.abs(across);
-      if (overS <= 0 || overD <= 0) continue;
-      if (overD < overS) {
-        p.d -= Math.sign(across) * overD;
-        p.slip = -Math.sign(across) * Math.abs(p.slip) * 0.5;
-      } else {
-        p.s = track.wrap(p.s - Math.sign(rel) * overS);
-        p.v = rel > 0 ? Math.min(p.v, traffic.v[i]!) : Math.max(p.v, traffic.v[i]!);
-      }
+      const along = track.delta(p.s, traffic.s[i]!), length = traffic.length[i]! / 2;
+      if (Math.abs(along) > length + PLAYER_LENGTH) continue;
+      const across = traffic.d[i]! - p.d, gives = FLEET[traffic.kind[i]!]!.heavy ? HEAVY_GIVES : CAR_GIVES;
+      const { depth, s, d } = this.part(along, across, length, traffic.width[i]! / 2);
+      if (depth <= 0) continue;
+      const share = pinned && pinned === -Math.sign(d) ? 1 : gives / (1 + gives);
+      p.s = track.wrap(p.s - s * depth * (1 - share));
+      p.d -= d * depth * (1 - share);
+      traffic.s[i] = track.wrap(traffic.s[i]! + s * depth * share);
+      traffic.d[i]! += d * depth * share;
+      const blow = this.knock(this.touch.s, this.touch.d, s, d, traffic.v[i]!, gives);
+      if (!blow) continue;
+      traffic.v[i] = Math.max(0, traffic.v[i]! + blow * s * gives);
+      traffic.shove(i, d < 0 ? -1 : 1, Math.min(2.6, blow * gives * (0.12 + 0.3 * Math.abs(d))));
+      traffic.stop(i);
     }
+  }
+
+  /** What stands in the road stops a wreck too, except the barrels, which it takes with it. */
+  private strikeHazard(h: Hazard, index: number, along: number): void {
+    const { player: p } = this, { depth, s, d } = this.part(along, h.d - p.d, h.halfLength, h.halfWidth);
+    if (depth <= 0) return;
+    if (h.kind === 'barrel') {
+      this.hitBarrels.add(index);
+      p.v *= 0.94;
+      this.events.push({ kind: 'barrel', index });
+      return;
+    }
+    p.s = this.track.wrap(p.s - s * depth);
+    p.d -= d * depth;
+    this.knock(this.touch.s, this.touch.d, s, d, 0, 0);
+  }
+
+  private readonly gap = { depth: 0, s: 0, d: 0 };
+  /** Where the last two bodies met, in metres along and across the road from the middle of the wreck. */
+  private readonly touch = { s: 0, d: 0 };
+
+  /** How deep the wreck is in a body lined up with the road, and the shortest way out: a direction pointing at that body. */
+  private part(along: number, across: number, length: number, width: number): Sim['gap'] {
+    const { gap, touch } = this, { psi } = this.player, cos = Math.cos(psi), sin = Math.sin(psi);
+    const c = Math.abs(cos), n = Math.abs(sin), half = PLAYER_LENGTH / 2, flank = PLAYER_WIDTH / 2;
+    const reachS = c * half + n * flank, reachD = n * half + c * flank, fwd = along * cos + across * sin, right = across * cos - along * sin;
+    gap.depth = length + reachS - Math.abs(along);
+    gap.s = Math.sign(along) || 1;
+    gap.d = 0;
+    const other = width + reachD - Math.abs(across);
+    if (other < gap.depth) {
+      gap.depth = other;
+      gap.s = 0;
+      gap.d = Math.sign(across) || 1;
+    }
+    const ahead = half + c * length + n * width - Math.abs(fwd), beside = flank + n * length + c * width - Math.abs(right), own = Math.min(ahead, beside) < gap.depth;
+    if (own) {
+      const nose = ahead < beside, way = Math.sign(nose ? fwd : right) || 1;
+      gap.depth = Math.min(ahead, beside);
+      gap.s = way * (nose ? cos : -sin);
+      gap.d = way * (nose ? sin : cos);
+    }
+    // At an angle one corner meets the other body's face. Square on, the edge they share meets in its middle.
+    const angled = Math.min(1, 8 * c * n), front = Math.sign(gap.s * cos + gap.d * sin) * half, outer = Math.sign(gap.d * cos - gap.s * sin) * flank;
+    const square = Math.abs(gap.s) > Math.abs(gap.d);
+    const flatS = square ? Math.sign(gap.s) * reachS : mid(along, reachS, length), flatD = square ? mid(across, reachD, width) : Math.sign(gap.d) * reachD;
+    const cornerS = own ? along - Math.sign(gap.s) * length : front * cos - outer * sin, cornerD = own ? across - Math.sign(gap.d) * width : front * sin + outer * cos;
+    touch.s = flatS + (cornerS - flatS) * angled;
+    touch.d = flatD + (cornerD - flatD) * angled;
+    return gap;
+  }
+
+  /**
+   * One blow to the wreck at a point `s`, `d` from its middle, from a body in direction `ns`, `nd` doing `pace` along the road.
+   * `gives` is how easily that body moves: 0 for a wall. Returns the size of the blow, 0 when the two are already parting.
+   */
+  private knock(s: number, d: number, ns: number, nd: number, pace: number, gives: number): number {
+    const p = this.player, vs = p.v - this.spin * d - pace, vd = p.slip + this.spin * s, into = vs * ns + vd * nd;
+    if (into <= 0) return 0;
+    const arm = s * nd - d * ns, blow = ((1 + BOUNCE) * into) / (1 + gives + (arm * arm) / GYRATION);
+    // Metal drags along metal too, a wall harder than a bumper.
+    const drag = s * ns + d * nd, bite = (gives ? 0.03 : 0.3) * blow;
+    const rub = Math.max(-bite, Math.min(bite, (vd * ns - vs * nd) / (1 + gives + (drag * drag) / GYRATION)));
+    p.v = Math.max(0, p.v - blow * ns + rub * nd);
+    p.slip -= blow * nd + rub * ns;
+    this.spin = Math.max(-4.4, Math.min(4.4, this.spin - (arm * blow + drag * rub) / GYRATION));
+    if (into > CRUNCH && this.sinceCrunch > CRUNCH_EVERY) {
+      this.sinceCrunch = 0;
+      const cos = Math.cos(p.psi), sin = Math.sin(p.psi), right = d * cos - s * sin, force = Math.min(1, into / 15), side = Math.abs(right) < 0.5 ? 0 : right < 0 ? -1 : 1;
+      p.jar(force, side);
+      this.events.push({ kind: 'crunch', force, side, along: s * cos + d * sin });
+    }
+    return blow;
   }
 
   private wake = 0;
@@ -268,7 +372,10 @@ export class Sim {
         if (!ahead) {
           const before = scoring.nearMisses;
           scoring.pass(closest, closing, side, heavy);
-          if (scoring.nearMisses > before) traffic.shove(i, side, 1 - closest * .42);
+          if (scoring.nearMisses > before) {
+            traffic.shove(i, side, 1 - closest * .42);
+            traffic.startled[i] = Math.max(0, .55 - closest * .5);
+          }
         }
       }
       const gapS = rel - bodiesS;
@@ -286,10 +393,7 @@ export class Sim {
   private collide(i: number, side: -1 | 1, rel: number, overlapD: number, overlapS: number, closing: number): void {
     const { traffic, player } = this, bodies = (traffic.width[i]! + PLAYER_WIDTH) / 2;
     if (bodies - overlapD < CORE) {
-      if (rel > 0 && closing > SLAM && !player.grace) {
-        traffic.v[i]! += closing * 0.35;
-        return this.wreck();
-      }
+      if (rel > 0 && closing > SLAM && !player.grace) return this.wreck(0, PLAYER_LENGTH / 2, side);
       return this.shunt('car', rel > 0 ? 1 : -1, overlapS, closing, traffic.v[i]!);
     }
     const half = traffic.length[i]! / 2, nose = PLAYER_LENGTH / 2;
@@ -338,9 +442,14 @@ export class Sim {
         continue;
       }
       if (rel > 12) return;
+      if (this.hitBarrels.has(index)) continue;
+      if (this.wrecked) {
+        this.strikeHazard(h, index, rel);
+        continue;
+      }
       const across = h.d - player.d, bodies = h.halfWidth + PLAYER_WIDTH / 2;
       const overlapS = h.halfLength + PLAYER_LENGTH / 2 - Math.abs(rel), overlapD = bodies - Math.abs(across);
-      if (overlapS <= 0 || overlapD <= 0 || this.hitBarrels.has(index)) continue;
+      if (overlapS <= 0 || overlapD <= 0) continue;
       if (h.kind === 'barrel') {
         this.hitBarrels.add(index);
         player.v *= 0.96;
@@ -354,7 +463,7 @@ export class Sim {
       }
       const side = across < 0 ? -1 : 1;
       if (Math.abs(across) < CORE) {
-        if (rel > 0 && player.v > SLAM && !player.grace) return this.wreck();
+        if (rel > 0 && player.v > SLAM && !player.grace) return this.wreck(0, PLAYER_LENGTH / 2, side);
         // Nothing gives, so work round to the open side of it.
         player.d -= side * 0.03;
         this.shunt('solid', rel > 0 ? 1 : -1, overlapS, player.v, 4);
@@ -362,6 +471,9 @@ export class Sim {
     }
   }
 }
+
+/** The middle of the stretch two bodies share, for one `reach` either side of 0 and one `size` either side of `at`. */
+const mid = (at: number, reach: number, size: number) => (Math.max(-reach, at - size) + Math.min(reach, at + size)) / 2;
 
 function gapSpeed(gap: number, decel: number): number {
   return Math.sqrt(2 * decel * Math.max(0, gap - 12));

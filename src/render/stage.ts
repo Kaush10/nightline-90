@@ -107,7 +107,7 @@ export class Stage {
     this.rain = new Rain(track);
     this.surf = breakers(track);
     this.skyways = new SkywayTraffic(track);
-    this.effects = new Effects(track, this.strip, this.hero.wheels);
+    this.effects = new Effects(track, this.hero);
     this.pipeline.reflections.add(this.lights.pillars);
     const pavement = { vert: 'road', defines: routeDefines, doubleSided: true, uniforms: { uStreaks: this.pipeline.roadLight, uMirror: this.pipeline.roadMirror, uHistory: this.pipeline.history } };
     const ramp = shader({ ...pavement, onTop: true });
@@ -185,11 +185,11 @@ export class Stage {
     this.scenery.knock(hazard, this.windowS ?? this.sim.pose.s);
   }
 
-  /** Bring the picture up to date with the simulation. `dt` is game time. */
-  update(dt: number): void {
+  /** Bring the picture up to date with the simulation. `dt` is game time, and `gap` the time on the clock when the two part company. */
+  update(dt: number, gap = dt): void {
     const { sim, track, hero, rig, camera } = this, { pose } = sim;
     hero.place(sim, dt);
-    rig.update(sim, hero, dt);
+    rig.update(sim, hero, gap);
     hero.pose(sim, camera.position);
     hero.trace(sim, camera.position);
 

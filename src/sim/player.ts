@@ -73,6 +73,8 @@ export class Player {
   grace = 0;
   /** Extra acceleration from drafting, set by the scoring engine's slipstream. */
   draft = 0;
+  /** How much further than its own width a spun car reaches across the road, metres each way. */
+  sprawl = 0;
   tune: Tune = CARS[0].tune;
   readonly contact: Contact = { wall: 0, side: 0, hit: 0 };
 
@@ -92,7 +94,7 @@ export class Player {
     this.v = v;
     this.psi = this.slip = this.yawRate = this.steer = this.pitch = this.roll = this.heave = 0;
     this.pitchV = this.rollV = this.heaveV = this.shiftT = this.slide = this.ay = this.ax = 0;
-    this.damage = this.grace = this.draft = this.throttle = this.braking = 0;
+    this.damage = this.grace = this.draft = this.throttle = this.braking = this.sprawl = 0;
     this.boost = 1;
     this.boosting = false;
     this.gear = 1;
@@ -108,6 +110,24 @@ export class Player {
     this.grace = GRACE;
     this.damage += amount;
     return true;
+  }
+
+  /** The run is over. The speed left is motion along and across the road, and nothing the driver was doing goes on. */
+  spill(): void {
+    const across = this.lateral;
+    this.v = Math.max(0, this.v * Math.cos(this.psi) - this.slip * Math.sin(this.psi));
+    this.slip = across;
+    this.yawRate = this.draft = this.throttle = this.standing = 0;
+    this.braking = 1;
+    this.boosting = false;
+    this.contact.wall = this.contact.hit = this.contact.side = 0;
+  }
+
+  /** Throw the body about on its springs. */
+  jar(force: number, side: -1 | 0 | 1): void {
+    this.pitchV -= 1.25 * force;
+    this.rollV += side * 1.1 * force;
+    this.heaveV += 1.3 * force;
   }
 
   mend(amount: number): void {
@@ -192,7 +212,7 @@ export class Player {
     this.touchWalls(dt, edges.left + HALF_WIDTH + 0.12, edges.right - HALF_WIDTH - 0.12);
 
     this.shiftGears(dt);
-    this.moveBody(dt);
+    this.spring(dt);
   }
 
   private touchWalls(dt: number, min: number, max: number): void {
@@ -236,7 +256,7 @@ export class Player {
   }
 
   /** Critically-ish damped springs carry the weight transfer the camera and the body show. */
-  private moveBody(dt: number): void {
+  spring(dt: number): void {
     const pitchGoal = clamp(this.ax, -13, 10) * .0039;
     this.pitchV += ((pitchGoal - this.pitch) * 110 - this.pitchV * 13) * dt;
     this.pitch += this.pitchV * dt;

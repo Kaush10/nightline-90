@@ -50,10 +50,16 @@ export class Hero {
   private readonly strength = { value: 0 };
   readonly interior: Mesh<BufferGeometry, RawShaderMaterial>[] = [];
   readonly body: CarBody = { position: new Vector3(), right: new Vector3(1, 0, 0), up: new Vector3(0, 1, 0), fwd: new Vector3(0, 0, -1) };
+  /** The driver's eye and the hood camera, from the middle of the car: right, up, and back. */
   readonly eye: Vector3;
+  readonly bonnet = new Vector3(0, 1.05, -1.02);
   readonly windshield: Windshield;
   /** Colour, then the finish in the whole part and how dirty it is in the fraction. */
-  private readonly paint = new Vector4(0.05, 0.055, 0.065, 0.3);
+  readonly paint = new Vector4(0.05, 0.055, 0.065, 0.3);
+  /** Seconds since something last went past close on the left, and how close, then the same on the right. */
+  readonly glint = { value: new Vector4(9, 0, 9, 0) };
+  /** Where the last blow landed, side and metres ahead, and how much of the bodywork has folded so far. */
+  private readonly crush = { value: new Vector4() };
   /** Studio lamps over the car while it is on show, 0 to 1. */
   readonly show = { value: 0 };
   private readonly livery = new Vector4();
@@ -83,7 +89,7 @@ export class Hero {
     const finish = (inside: boolean, pane = false) => shader({
       vert: 'solid', defines: inside ? { ...materialDefines, CABIN: 1 } : pane ? { ...materialDefines, GLAZING: 1 } : materialDefines,
       doubleSided: !pane, blend: pane ? 'over' : 'opaque',
-      uniforms: { ...materialUniforms, ...uniforms, uState: { value: this.state }, uTint: { value: this.paint }, uLivery: { value: this.livery }, uShow: this.show, uLamp: { value: inside ? this.cabinLamp : this.lamp } },
+      uniforms: { ...materialUniforms, ...uniforms, uState: { value: this.state }, uTint: { value: this.paint }, uLivery: { value: this.livery }, uShow: this.show, uGlint: this.glint, uCrush: this.crush, uLamp: { value: inside ? this.cabinLamp : this.lamp } },
     });
     const body = finish(false), trim = finish(true), glass = finish(false, true);
     const add = (list: Hero['exterior'], name: string, geometry: BufferGeometry, rest: Matrix4, material: RawShaderMaterial) => {
@@ -190,6 +196,21 @@ export class Hero {
     }
   }
 
+  /** Fold the bodywork in where it was hit, or knock it all straight again. */
+  crumple(side: number, along: number): void {
+    this.crush.value.set(side, along, 1e-3, 0);
+  }
+
+  mend(): void {
+    this.crush.value.set(0, 0, 0, 0);
+  }
+
+  /** What is left of the headlights after a wreck: one lamp, on a bad connection, and then nothing. */
+  private get dying(): number {
+    const t = this.crush.value.w;
+    return Math.max(0, 1 - t / 5.5) * (Math.sin(t * 47) + Math.sin(t * 19.3) + Math.sin(t * 7.1) > -.4 ? 1 : .06);
+  }
+
   /** Flash the high beams twice. */
   flash(): void {
     this.flashT = 0;
@@ -221,7 +242,13 @@ export class Hero {
     this.flashT += dt;
     const on = this.flashT < PULL || (this.flashT > PULL * 1.8 && this.flashT < PULL * 2.8);
     this.beams = on ? 1 : this.beams * Math.exp(-dt * 22);
-    shared.uHeadPower.value = sim.wrecked ? 0 : 1.25 + FLASH * this.beams;
+    const { value: crush } = this.crush;
+    if (crush.z) {
+      // It goes in within a tenth of a second.
+      crush.z = Math.min(1, crush.z + dt * 14);
+      crush.w += dt;
+    }
+    shared.uHeadPower.value = sim.wrecked ? .8 * this.dying : 1.25 + FLASH * this.beams;
     this.field.overhead(f, this.lamp);
     this.cabinLamp.set(this.lamp);
     this.cabinLamp[3]! *= 0.55;
@@ -260,8 +287,10 @@ export class Hero {
     const heading = Math.atan2(fwd.x, -fwd.z);
     const { tails } = this.look;
     for (let i = 0; i < tails.length; i++) this.lampAt(lights, slot++, tails[i]!, .86, -2.3, LIGHT_LOOKS.tail!, 1.32 + this.state.x * 2.1, .35, heading + Math.PI, .3);
-    if (!sim.wrecked) for (let side = -1; side <= 1; side += 2) {
-      this.lampAt(lights, slot++, side * .72, .62, 2.25, LIGHT_LOOKS.head!, 1 + 3 * this.beams, .12 + .2 * this.beams, heading);
+    for (let side = -1; side <= 1; side += 2) {
+      // The lamp on the side that took the blow is gone.
+      const power = !sim.wrecked ? 1 + 3 * this.beams : side === (this.crush.value.x || 1) ? 0 : this.dying;
+      if (power) this.lampAt(lights, slot++, side * .72, .62, 2.25, LIGHT_LOOKS.head!, power, .12 + .2 * this.beams, heading);
     }
     return slot;
   }

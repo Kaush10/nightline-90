@@ -5,6 +5,7 @@ import { settle, stagesOf } from './career/career';
 import { type Challenge, type ChallengeId, judge, type Reading, type Verdict } from './career/challenges';
 import type { Style } from './career/shop';
 import { CAMERA_MODES, CAMERA_NAMES, type CameraMode } from './render/cameraRig';
+import { CLOSE } from './render/effects';
 import type { Stage } from './render/stage';
 import { type Controls, makeControls, MPH } from './sim/player';
 import { autopilot, type Sim, STEP } from './sim/sim';
@@ -28,8 +29,10 @@ const MILE = 1609.344;
 const RESULTS_AFTER = 1.15;
 /** Seconds between looks at how a challenge stands. */
 const JUDGE_EVERY = 1 / 20;
+/** The moment of a wreck: time all but stops, runs slow while the pieces fly, then picks up again. Speeds, and seconds after the blow. */
+const CRUNCH = { hit: .1, hold: .14, slow: .36, back: .95 } as const;
 /** How far the view opens for each kind of near miss, degrees. */
-const KICK = { near: 1.1, close: 1.9, razor: 3 } as const;
+const KICK = { near: 1, close: 2.2, razor: 4.2 } as const;
 
 /** Runs the show: turns input into simulation steps, and simulation events into picture and sound. */
 export class Game {
@@ -180,10 +183,7 @@ export class Game {
   }
 
   setCamera(mode: CameraMode): void {
-    const { rig } = this.stage, before = rig.inCar;
-    rig.mode = mode;
-    // In or out through the roof. Seat to hood is a step, not a journey.
-    if (!(before && rig.inCar)) rig.go('drive', .5);
+    this.stage.rig.view(mode);
     this.saved.camera = mode;
     store(this.saved);
   }
@@ -261,15 +261,21 @@ export class Game {
       return;
     }
     const over = this.phase === 'wrecked' || this.phase === 'finish';
-    const goal = this.phase === 'wrecked' && this.overT < 0.9 ? 0.28 : 1;
-    this.tempo += (goal - this.tempo) * Math.min(1, gap * 7);
+    if (this.phase === 'wrecked') {
+      const { hit, hold, slow, back } = CRUNCH, since = this.overT;
+      this.tempo = since < hold ? hit : since < back ? slow : Math.min(1, slow + (since - back) * 1.6);
+    }
     const dt = Math.min(gap, 0.1) * this.tempo;
     // The elapsed interval belongs to the previous frame. A collision
     // detected below starts its results delay at this frame's timestamp.
     if (over) {
       const before = this.overT;
       this.overT += gap;
-      if (before < RESULTS_AFTER && this.overT >= RESULTS_AFTER) this.menu.results(this.outcome!);
+      if (before < RESULTS_AFTER && this.overT >= RESULTS_AFTER) {
+        this.menu.results(this.outcome!);
+        // The radio comes back up from under the wreckage.
+        this.mixer.setScene('menu');
+      }
     }
     // Stop on the finish tick. A long display frame must not cost a sprint star
     // or buy extra time in a timed challenge.
@@ -292,10 +298,10 @@ export class Game {
     }
     shock.value *= Math.exp(-gap * 3.2);
     impact.value.z *= Math.exp(-gap * 5.5);
-    rush.value = Math.pow(Math.min(1.1, sim.pose.v / 92), 2.2) + .16 * sim.player.draft + (sim.player.boosting ? 0.45 : 0);
+    rush.value = Math.pow(Math.min(1.1, sim.pose.v / 92), 2.2) + .16 * sim.player.draft + (sim.player.boosting ? 0.45 : 0) + (stage.rig.calm ? 0 : .5 * stage.effects.thrill ** 2);
     const show = this.phase === 'title' ? 1 : this.phase === 'finish' ? .7 : 0;
     stage.hero.show.value += (show - stage.hero.show.value) * Math.min(1, gap * 2.4);
-    stage.update(dt);
+    stage.update(dt, Math.min(gap, .1));
     stage.render();
     if (this.phase === 'drive') this.hud.update(sim, gap, stage.rig.seated, stage.hero.lead);
     this.listen(gap);
@@ -306,6 +312,8 @@ export class Game {
     const { sim, stage } = this;
     sim.reset(s, lane, v);
     stage.knock(null);
+    stage.effects.clear();
+    stage.hero.mend();
     stage.pipeline.fade.value = 0;
     stage.pipeline.shock.value = stage.pipeline.impact.value.z = 0;
     this.tempo = 1;
@@ -338,18 +346,20 @@ export class Game {
     const { sim, stage, hud, mixer } = this, { rig, effects, pipeline, hero } = stage, { events } = sim;
     for (const e of events) {
       // Behind the menus the road goes on, but nobody is keeping score.
-      if (this.phase !== 'drive' && e.kind !== 'pass' && e.kind !== 'thunder' && e.kind !== 'barrel') continue;
+      if (this.phase !== 'drive' && e.kind !== 'pass' && e.kind !== 'thunder' && e.kind !== 'barrel' && e.kind !== 'crunch') continue;
       mixer.event(e);
       switch (e.kind) {
         case 'near-miss':
-          rig.shake(e.grade === 'razor' ? .19 : e.grade === 'close' ? .12 : .065);
+          rig.shake(.05 + .15 * CLOSE[e.grade]);
           rig.kick(KICK[e.grade]);
-          effects.gust(sim, hero.body, e.side, e.grade === 'razor' ? 1 : e.grade === 'close' ? .8 : .58);
+          // The air packed between the two cars shoulders this one over.
+          rig.knock(-e.side, .045 * CLOSE[e.grade] ** 2);
+          effects.gust(sim, hero.body, e.side, CLOSE[e.grade]);
           hud.event(e);
           break;
         case 'needle':
           rig.shake(.21);
-          rig.kick(2.2);
+          rig.kick(5);
           effects.gust(sim, hero.body, -1, 1);
           effects.gust(sim, hero.body, 1, 1);
           if (!rig.calm) pipeline.shock.value = Math.max(pipeline.shock.value, .45);
@@ -371,11 +381,19 @@ export class Game {
           break;
         case 'wreck':
           this.over('wrecked', null);
+          rig.go('wreck', 1.6);
           rig.shake(1);
-          rig.go('wreck', 2.4);
+          rig.kick(-4);
+          if (!rig.calm) pipeline.impact.value.set(-e.side, e.side ? 0 : -1, 1);
           pipeline.shock.value = 1;
-          effects.impact(sim, hero.body, 0, 2.1, 1.5);
+          effects.shatter(sim, hero.body, e.side, e.along);
+          hero.crumple(e.side, e.along);
           mixer.setScene('wreck');
+          break;
+        case 'crunch':
+          rig.shake(.2 + .5 * e.force);
+          effects.impact(sim, hero.body, e.side, e.along, e.force);
+          effects.break(sim, hero.body, e.side, e.along, Math.round(18 * e.force), e.force);
           break;
         case 'flash':
           hero.flash();
@@ -440,7 +458,7 @@ export class Game {
     mix.slide = player.slide;
     mix.boosting = player.boosting;
     mix.scraping = player.contact.side !== 0 && pose.v > 4;
-    mix.cabin = rig.seated ? 1 : 0;
+    mix.cabin = rig.cabin;
     mix.open = upperDeck(pose.s, pose.d) ? 1 : stage.field.open(pose.s, pose.d);
     mix.crossing = stage.field.crossing(pose.s);
     mix.tunnel = tunnelAt(pose.s, pose.d);

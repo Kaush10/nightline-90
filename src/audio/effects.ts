@@ -61,6 +61,19 @@ export function whip(context: BaseAudioContext): AudioBuffer {
   });
 }
 
+/** A blade of air: the slot between two cars shuts, the pitch falls straight through it, and the pressure thumps the door. */
+export function slice(context: BaseAudioContext): AudioBuffer {
+  let low = 0, band = 0, phase = 0;
+  return tone(context, .46, (t, noise) => {
+    const open = Math.exp(-(((t - .045) / .035) ** 2)), f = .06 + .84 * Math.exp(-t * 17);
+    low += f * band;
+    band += f * (noise - low - .32 * band);
+    phase += (46 + 110 * Math.exp(-t * 26)) / context.sampleRate;
+    const thump = Math.sin(phase * Math.PI * 2) * Math.exp(-t * 11) * Math.min(1, t * 160);
+    return Math.tanh(band * (open + .5 * Math.exp(-t * 13)) * Math.min(1, t * 220) * .8 + thump * .72) * .72;
+  });
+}
+
 /** A struck bell with a short tail. Played faster it climbs the scale. */
 export const chime = (context: BaseAudioContext): AudioBuffer => tone(context, .7, (t) =>
   (Math.sin(t * 587.33 * Math.PI * 2) + .45 * Math.sin(t * 587.33 * 2.004 * Math.PI * 2) * Math.exp(-t * 9) + .16 * Math.sin(t * 587.33 * 5.4 * Math.PI * 2) * Math.exp(-t * 26))
