@@ -27,10 +27,15 @@ Credits buy it. Leaving a run part way still pays. Progress is saved in the brow
 | --- | --- | --- | --- | --- |
 | GT-90 Fastback | 1 | Yours | 201 mph | Balanced, digital cockpit |
 | Halsted Hot Hatch | 2 | 2,500 | 184 mph | First across a lane, tucks in when you lift |
+| Tesla Cybertruck | 3 | 4,000 | 184 mph | Two motors, one gear, three tons. Gone before the V8s find second |
 | K-Spec Aero Saloon | 4 | 6,000 | 189 mph | Eight quick gears, most grip in rain |
+| Calumet 454 | 5 | 7,500 | 195 mph | A 1970s big block with four long gears, squats and slides |
 | Stateline V8 | 6 | 9,500 | 209 mph | Five long gears, steers with the throttle, leans |
+| Kinzie R9 | 7 | 12,000 | 198 mph | A 1990s coupe that revs to 9,000 and turns in at once |
 | Wangan Midwest Interceptor | 8 | 15,000 | 223 mph | Waits for its turbo, then runs, with a loose tail |
+| Cicero | 9 | 20,000 | 221 mph | The 1980s wedge off the poster, low, loud and tail-happy |
 | Meridian Wedge | 11 | 26,000 | 229 mph | Low, stiff and mid-engined, speed on the glass |
+| Sheridan RS | 13 | 36,000 | 228 mph | Wings that press it into the road, G-force on the glass |
 | Zephyr LM | 15 | 48,000 | 237 mph | An endurance prototype that grips harder the faster it goes |
 
 Each car takes three stages of turbo, wet tires, brakes, aero and boost tank. Paint, wheels, underglow and the
@@ -70,7 +75,7 @@ widths to spare in total to thread the needle. For a slipstream, match traffic a
 behind the vehicle ahead. Every three links in a chain raise the multiplier, and so does each speed tier from 120 mph.
 
 Clipping a car or a wall costs speed, half the chain and some of the chassis, and nothing else can hurt you for the
-next 1.2 seconds. A run ends when the chassis is gone, or on a square hit at high speed. Near misses put boost back
+next 1.2 seconds. The heavier your car, the less a clip slows it. A run ends when the chassis is gone, or on a square hit at high speed. Near misses put boost back
 in the tank and mend the chassis, more with every link in the chain.
 
 Follow the overhead arrows and choose a side before the divider. The bonus on the left multiplies
@@ -91,7 +96,7 @@ water takes away. When **Hydroplaning** lights up, ease off and let the wheel un
 The rev scale turns red where the chosen car's engine runs out, and the gear turns red with it.
 The chassis and boost bars sit opposite. Against a ghost, the score also shows the gap in seconds.
 Before a split, a gantry shows both roads and lights the one your lane leads to. In the cockpit, the car's own
-cluster takes over from the speed and rev readouts.
+dials or windshield display take over from the speed and rev readouts.
 
 ## Radio
 

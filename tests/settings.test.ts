@@ -59,6 +59,32 @@ describe('saved settings', () => {
     expect(back.career.stages.gt90?.tyres).toBe(1);
   });
 
+  it('loses nothing from a garage saved when it held seven cars', () => {
+    const fitted = { turbo: 3, tyres: 2, brakes: 1, aero: 3, tank: 0 };
+    const m11 = {
+      quality: 1, native4K: false, camera: 'hood', car: 'zephyr', paint: 'blackout', wheels: 'factory', glow: 'none', accent: 'ice',
+      volume: .7, music: .45, metric: true, track: null,
+      best: { score: 48210, combo: 31, topMph: 237, miles: 12.4, replay: { car: 'meridian', speed: 44, path: [100, 925, 0, 540, 925, 0] } },
+      career: {
+        credits: 18250, rep: 61400,
+        owned: ['car:halsted', 'car:kspec', 'car:stateline', 'car:interceptor', 'car:meridian', 'car:zephyr', 'paint:blackout', 'accent:ice'],
+        stages: { gt90: fitted, kspec: fitted, zephyr: fitted }, stars: { 'first-shift': 3, 'toll-tow': 2, 'clean-sprint': 1 },
+      },
+    };
+    const marks = { 'first-shift': 18, 'clean-sprint': 47.3 };
+    // The first of these came before the gas pedal and the best marks.
+    for (const { before, autoGas, held } of [{ before: m11, autoGas: true, held: {} }, { before: { ...m11, autoGas: false, career: { ...m11.career, marks } }, autoGas: false, held: marks }]) {
+      let disk = JSON.stringify(before);
+      vi.stubGlobal('localStorage', { getItem: () => disk, setItem: (_: string, text: string) => { disk = text; } });
+      const saved = loadSaved(5);
+      expect(saved).toEqual({ ...before, autoGas, career: { ...before.career, marks: held } });
+      // The new cars are for sale beside the old ones, and buying one takes nothing else away.
+      expect(buy(saved.career, 'car', 'cybertruck')).toBe(true);
+      store(saved);
+      expect(loadSaved(5).career).toEqual({ ...before.career, marks: held, credits: 14250, owned: [...before.career.owned, 'car:cybertruck'] });
+    }
+  });
+
   it('throws out what a hand-edited career could not hold', () => {
     stored(JSON.stringify({ career: { credits: -5, rep: 1.5, owned: ['car:zephyr', 'car:zephyr', 'car:tank', 'toString:x', 9], stages: { gt90: { turbo: 2, tyres: 40 }, tank: { turbo: 1 } }, stars: { 'first-shift': 3, 'loop-trap': 12, nowhere: 3 }, marks: { 'first-shift': 18, 'loop-trap': 'fast', runway: -4, nowhere: 9 } } }));
     expect(loadSaved(5).career).toEqual({
