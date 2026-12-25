@@ -5,10 +5,6 @@ uniform vec4 uMatEmit[MATERIALS];
 uniform int uMatFx[MATERIALS];
 
 in float aMat;
-#ifdef CABIN
-in float aCabin;
-flat out float vCabin;
-#endif
 
 out vec3 vWorld;
 out vec3 vNormal;
@@ -122,9 +118,6 @@ void main() {
 #endif
   vec3 rel = (modelMatrix * vec4(local, 1.)).xyz;
   vNormal = mat3(modelMatrix) * bent;
-#ifdef CABIN
-  vCabin = aCabin;
-#endif
   vLight = uLamp.w;
   vState = uState;
   vTint = uTint;

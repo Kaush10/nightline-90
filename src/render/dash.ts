@@ -1,20 +1,62 @@
-import { CanvasTexture, Color, LinearMipmapLinearFilter, SRGBColorSpace, Vector4 } from 'three';
+import { CanvasTexture, Color, LinearMipmapLinearFilter, SRGBColorSpace, Vector2, Vector3, Vector4 } from 'three';
+import type { CarId } from '../sim/cars';
 import { FLEET } from '../sim/fleet';
 import { MPH } from '../sim/player';
 import { routeDistrict, splitAt, tunnelAt } from '../world/fork';
 import type { Sim } from '../sim/sim';
 import { type District, LANE } from '../world/corridor';
 import { makeFrame, type Track } from '../world/track';
-import type { Look } from './garage';
+import { type Look, LOOKS } from './garage';
+import { shared } from './shaders';
 import { wetGlass } from './weather';
 
 /** Layout units, and canvas pixels per unit. */
 const W = 1024, H = 640, HALF = H / 2, DENSITY = 1;
 const FONT = 'Archivo, Arial, sans-serif';
-const INK = '#eef4f8', DIM = '#dce7ee', UNLIT = '#151b21';
+const DIM = '#dce7ee', UNLIT = '#151b21';
 const BARS = 44;
 /** Top left corner of the route map. */
 const MAP_X = 44, MAP_Y = HALF + 44;
+/** Dial faces on the sheet: centre and radius. The kit's gauges look at these places. */
+const SPEEDO = [170, 160, 150], REVS = [500, 160, 150];
+const SMALL = [[740, 84, 70], [900, 84, 70], [740, 236, 70], [900, 236, 70]] as const;
+/** Where a dial starts, and how far round it runs, radians clockwise. */
+const SWEEP_FROM = Math.PI * .75, SWEEP = Math.PI * 1.5;
+/** The last number on the speedometer. */
+const TOP = { mph: 240, kph: 360 };
+
+/** A place for live digits: middle, baseline, and size against the ones on the sheet. Nothing shows at size zero. */
+type Readout = readonly [x: number, y: number, size: number];
+
+/** What each car gives its driver to read. */
+interface Panel {
+  /** Mechanical dials, a vacuum-fluorescent panel, or a screen. */
+  readonly kind: 'dials' | 'tubes' | 'screen';
+  readonly ink: string;
+  readonly needle?: string;
+  readonly speed: Readout;
+  readonly gear: Readout;
+  /** Rev bars: height of the first, how the rest climb, width, and the line they stand on. */
+  readonly tach?: { readonly foot: number; readonly top: number; readonly bend: number; readonly wide: number; readonly base: number };
+  /** A route map in the middle of the dash, or a radio of the car's own age. */
+  readonly centre: 'map' | 'tuner' | 'deck';
+  /** Readings thrown on the windshield: right of and above straight ahead as tangents, size, and brightness. */
+  readonly glass?: readonly [right: number, up: number, size: number, gain: number];
+}
+
+const OFF: Readout = [0, 0, 0];
+const PANELS: Record<CarId, Panel> = {
+  gt90: { kind: 'screen', ink: '#f3efe6', speed: [512, 226, 1], gear: [268, 226, .72], tach: { foot: 22, top: 46, bend: 1, wide: 12, base: 306 }, centre: 'map' },
+  halsted: { kind: 'tubes', ink: '#54ffc4', speed: [452, 268, 1.05], gear: [850, 262, .82], tach: { foot: 22, top: 96, bend: 1.7, wide: 15, base: 122 }, centre: 'deck' },
+  kspec: { kind: 'screen', ink: '#f4f8ff', speed: [512, 226, 1], gear: [268, 226, .72], tach: { foot: 46, top: 46, bend: 1, wide: 17, base: 306 }, centre: 'map' },
+  stateline: { kind: 'dials', ink: '#c9f2dc', needle: '#ff5a1c', speed: OFF, gear: OFF, centre: 'tuner' },
+  interceptor: { kind: 'dials', ink: '#ff9b3a', needle: '#ff2c1a', speed: OFF, gear: OFF, centre: 'deck' },
+  meridian: { kind: 'screen', ink: '#ffc27a', speed: OFF, gear: [512, 248, .82], tach: { foot: 30, top: 30, bend: 1, wide: 14, base: 306 }, centre: 'map', glass: [0, -.150, .00042, 1.5] },
+  zephyr: { kind: 'screen', ink: '#9fe4ff', speed: [812, 196, .8], gear: [512, 226, 1.15], tach: { foot: 34, top: 34, bend: 1, wide: 11, base: 306 }, centre: 'map', glass: [0, -.150, .00042, 1.5] },
+};
+
+/** Which bars of a seven-segment digit are lit: top, upper right, lower right, bottom, lower left, upper left, middle. */
+const SEGMENTS = [0b0111111, 0b0000110, 0b1011011, 0b1001111, 0b1100110, 0b1101101, 0b1111101, 0b0000111, 0b1111111, 0b1101111];
 
 /** Two screens, with two rows of digits underneath for the speed and gear readouts. */
 function sheet(): CanvasRenderingContext2D {
@@ -27,17 +69,24 @@ function sheet(): CanvasRenderingContext2D {
   return c;
 }
 
-/** The two screens in the cockpit, one canvas: instrument cluster on top, map and radio below. */
+/** Everything the driver reads, on one canvas: instruments on top, the middle of the dash below, then loose digits. */
 export class Dash {
   readonly texture: CanvasTexture;
   private readonly c = sheet();
   readonly uniforms = {
     uRear: { value: new Vector4() }, uTurn: { value: 0 },
     uBehind: { value: Array.from({ length: 6 }, () => new Vector4()) },
-    uGauges: { value: new Vector4() }, uRadio: { value: new Vector4() }, uAccent: { value: new Color() },
+    uRadio: { value: new Vector4() }, uAccent: { value: new Color() },
+    uNeedles: { value: new Vector2() }, uNeedle: { value: new Color() },
+    uSpeedAt: { value: new Vector3() }, uGearAt: { value: new Vector3() }, uTurnAt: { value: new Vector3() },
+    uBars: { value: new Vector2() }, uBand: { value: new Vector2() },
   };
+  /** Read by the windshield as well. Speed, gear, lit bars, and boost, negative while it burns. */
+  private readonly gauges = new Vector4();
+  private readonly ink = new Color();
+  private readonly glass = new Vector4();
   private district?: District;
-  private look?: Look;
+  private car?: CarId;
   private accent = '';
   private metric = false;
   private readonly route = new Path2D();
@@ -50,6 +99,7 @@ export class Dash {
     this.texture.generateMipmaps = true;
     this.texture.flipY = false;
     this.texture.minFilter = LinearMipmapLinearFilter;
+    Object.assign(shared, { uCluster: { value: this.texture }, uGauges: { value: this.gauges }, uInk: { value: this.ink }, uHud: { value: this.glass } });
     const points = Array.from({ length: 220 }, (_, i) => track.sample((i / 220) * track.length, makeFrame()));
     const xs = points.map((p) => p.px), zs = points.map((p) => p.pz);
     const x = Math.min(...xs), z = Math.min(...zs), k = Math.min(380 / (Math.max(...xs) - x), 236 / (Math.max(...zs) - z));
@@ -58,25 +108,44 @@ export class Dash {
     this.route.closePath();
   }
 
-  update(sim: Sim, look: Look, accent: string, metric: boolean): void {
+  update(sim: Sim, car: CarId, accent: string, metric: boolean): void {
     wetGlass(sim.windshield);
     this.reflect(sim);
-    const { player, pose, scoring } = sim, district = routeDistrict(pose.s, pose.d);
-    if (district !== this.district || look !== this.look || accent !== this.accent || metric !== this.metric) {
+    const { player, pose, scoring } = sim, district = routeDistrict(pose.s, pose.d), panel = PANELS[car], { uniforms } = this;
+    if (district !== this.district || car !== this.car || accent !== this.accent || metric !== this.metric) {
       this.district = district;
-      this.look = look;
+      this.car = car;
       this.accent = accent;
       this.metric = metric;
-      this.drawStill(district, look, accent, metric);
-      this.uniforms.uAccent.value.set(accent);
+      this.lay(panel);
+      this.drawInstruments(panel, LOOKS[car]);
+      this.drawCentre(panel, district);
+      this.drawDigits(panel);
       this.texture.needsUpdate = true;
     }
     const split = splitAt(pose.s, 1150);
-    this.uniforms.uTurn.value = split && pose.s < split.from ? (pose.d > split.divider ? 1 : -1) : 0;
-    const at = this.track.sample(pose.s, this.here), { x, z, k } = this.bounds;
-    this.uniforms.uGauges.value.set(Math.round(pose.v * (metric ? 3.6 : MPH)), player.gear,
+    uniforms.uTurn.value = split && pose.s < split.from ? (pose.d > split.divider ? 1 : -1) : 0;
+    const at = this.track.sample(pose.s, this.here), { x, z, k } = this.bounds, speed = pose.v * (metric ? 3.6 : MPH);
+    this.gauges.set(Math.round(speed), player.gear,
       Math.floor(Math.min(1, player.rpm) * (BARS - 1)), player.boosting ? -player.boost : player.boost);
-    this.uniforms.uRadio.value.set(MAP_X + (at.px - x) * k, MAP_Y + (at.pz - z) * k, sim.time, scoring.combo);
+    uniforms.uNeedles.value.set(speed / (metric ? TOP.kph : TOP.mph), player.rpm * .94);
+    uniforms.uRadio.value.set(panel.centre === 'map' ? MAP_X + (at.px - x) * k : -99, MAP_Y + (at.pz - z) * k, sim.time, scoring.combo);
+  }
+
+  /** Tell the shader where this car's live readings go. */
+  private lay({ kind, ink, needle = ink, speed, gear, tach, centre, glass }: Panel): void {
+    const { uAccent, uNeedle, uSpeedAt, uGearAt, uTurnAt, uBars, uBand } = this.uniforms;
+    this.ink.set(ink);
+    uNeedle.value.set(needle);
+    uAccent.value.set(centre === 'map' ? this.accent : ink);
+    uSpeedAt.value.fromArray(speed);
+    uGearAt.value.fromArray(gear);
+    if (kind === 'dials') uTurnAt.value.set(REVS[0]!, 262, .62);
+    else uTurnAt.value.set(867, 57, kind === 'tubes' ? .8 : 1);
+    uBars.value.set(tach ? tach.base - tach.top - 4 : 0, tach ? tach.base + 4 : 0);
+    uBand.value.set(480, HALF + (centre === 'map' ? 292 : centre === 'deck' ? 132 : -99));
+    if (glass) this.glass.fromArray(glass);
+    else this.glass.set(0, 0, 1, 0);
   }
 
   /** Three nearest following vehicles and three receding across the median.
@@ -106,33 +175,159 @@ export class Dash {
     }
   }
 
-  private drawStill(district: District, { badge, tach }: Look, accent: string, metric: boolean): void {
+  private text(text: string, x: number, y: number, size: number, align: CanvasTextAlign = 'left', color = DIM, weight = 600): void {
     const { c } = this;
-    const label = (text: string, x: number, y: number, size: number, align: CanvasTextAlign = 'left', color = DIM, weight = 600) => {
-      c.textAlign = align;
-      c.fillStyle = color;
-      c.font = `${weight} ${size}px ${FONT}`;
-      c.fillText(text, x, y, 500);
-    };
-    c.fillStyle = '#030507';
-    c.fillRect(0, 0, W, W);
-    for (let i = 0; i < 10; i++) label(String(i), (i % 5 + 0.5) * 200, H + 160 + Math.floor(i / 5) * 192, 186, 'center', INK, 800);
-    label(metric ? 'km/h' : 'mph', W / 2, HALF * 0.79, 42, 'center');
-    label('Gear', 112, HALF * 0.71, 42, 'center');
-    label(badge, W / 2, 50, 33, 'center', INK, 700);
-    label('Boost', W - 62, HALF * 0.71, 42, 'right');
-    label('rpm', 45, 271, 29);
-    c.fillStyle = UNLIT;
-    c.fillRect(W - 250, HALF * 0.40, 188, 26);
-    for (let i = 0; i < BARS; i++) {
-      const x = i / (BARS - 1), h = tach.foot + (48 - tach.foot) * x ** tach.bend;
-      c.fillStyle = x > tach.red ? '#ff4038' : x > tach.red - 0.14 ? '#ffb347' : accent;
-      c.fillRect(44 + x * (W - 100), HALF - 14 - h, tach.wide, h);
-    }
+    c.textAlign = align;
+    c.fillStyle = color;
+    c.font = `${weight} ${size}px ${FONT}`;
+    c.fillText(text, x, y, 500);
+  }
 
-    /* Centre screen: the loop, where the car is on it, and what is playing. */
+  private drawInstruments({ kind, ink, tach, speed, gear }: Panel, { badge, red }: Look): void {
+    const { c, metric } = this;
+    c.fillStyle = '#030507';
+    c.fillRect(0, 0, W, HALF);
+    if (kind === 'dials') {
+      const top = metric ? TOP.kph : TOP.mph, step = metric ? 60 : 40;
+      this.drawDial(SPEEDO, ink, top / step, 4, (i) => String(i * step), metric ? 'km/h' : 'mph', 2);
+      this.drawDial(REVS, ink, 8, 4, String, 'rpm x1000', red * .94);
+      this.text(badge, SPEEDO[0]!, 262, 19, 'center', ink, 700);
+      ['Boost', 'Temp', 'Oil', 'Volts'].forEach((name, i) => this.drawDial(SMALL[i]!, ink, 4, 2, (j) => ['E', '', '', '', 'F'][j]!, name, 2));
+      return;
+    }
+    if (tach) for (let i = 0; i < BARS; i++) {
+      const { foot, top, bend, wide, base } = tach, x = i / (BARS - 1), h = foot + (top - foot) * x ** bend;
+      c.fillStyle = x > red ? '#ff4038' : x > red - .14 ? '#ffb347' : kind === 'tubes' ? ink : this.accent;
+      c.fillRect(44 + x * (W - 100), base - h, wide, h);
+    }
+    const unit = metric ? 'km/h' : 'mph';
+    if (kind === 'tubes') {
+      // One sheet of phosphor: every segment shows, faint, whether it is lit or not.
+      for (let i = 0; i < 3; i++) this.segments(8, speed[0] + (i - 1) * 108 * speed[2], speed[1], speed[2], '#08211a');
+      this.segments(8, gear[0], gear[1], gear[2], '#08211a');
+      this.text(unit, 640, 262, 40, 'left', ink, 700);
+      this.text('GEAR', 850, 300, 26, 'center', '#ffb347', 700);
+      this.text('rpm x100', 48, 158, 24, 'left', '#ffb347', 700);
+      ['FUEL', 'TEMP'].forEach((name, k) => {
+        this.text(name, 48, 214 + k * 56, 24, 'left', '#ffb347', 700);
+        for (let i = 0; i < 10; i++) {
+          c.fillStyle = i < 7 - 2 * k ? ink : '#08211a';
+          c.fillRect(120 + i * 13, 194 + k * 56, 9, 22);
+        }
+      });
+      return;
+    }
+    const wide = speed[2] === 1;
+    if (wide) {
+      // The rim of the wheel crops the corners, so everything gathers round the speed.
+      this.text('Gear', gear[0], 108, 34, 'center');
+      this.text(unit, 706, 130, 44, 'left', ink, 700);
+      this.text('Boost', 706, 184, 34);
+      c.fillStyle = UNLIT;
+      c.fillRect(706, 200, 188, 24);
+    } else if (speed[2]) {
+      this.text(unit, speed[0], 240, 34, 'center');
+      this.text(badge, 90, 70, 34, 'left', ink, 700);
+      this.text('LAP', 90, 140, 28, 'left');
+      this.text('90', 90, 210, 74, 'left', ink, 800);
+    }
+  }
+
+  /** A printed face. `majors` numbered marks with `minors` between, red from `red` of the way round. */
+  private drawDial([x, y, r]: readonly number[], ink: string, majors: number, minors: number, name: (i: number) => string, title: string, red: number): void {
+    const { c } = this, cx = x!, cy = y!, k = r! / 150;
+    const face = c.createRadialGradient(cx, cy, r! * .1, cx, cy, r!);
+    face.addColorStop(0, '#14130f');
+    face.addColorStop(1, '#050505');
+    c.fillStyle = face;
+    c.beginPath();
+    c.arc(cx, cy, r!, 0, Math.PI * 2);
+    c.fill();
+    c.lineWidth = 7 * k;
+    c.strokeStyle = '#e02a1c';
+    if (red < 1) {
+      c.beginPath();
+      c.arc(cx, cy, 134 * k, SWEEP_FROM + SWEEP * red, SWEEP_FROM + SWEEP);
+      c.stroke();
+    }
+    for (let i = 0; i <= majors * minors; i++) {
+      const t = i / (majors * minors), a = SWEEP_FROM + SWEEP * t, major = i % minors === 0, long = major ? 22 : 11;
+      c.strokeStyle = t >= red ? '#ff5a48' : ink;
+      c.lineWidth = (major ? 5 : 2.4) * k;
+      c.beginPath();
+      c.moveTo(cx + Math.cos(a) * 141 * k, cy + Math.sin(a) * 141 * k);
+      c.lineTo(cx + Math.cos(a) * (141 - long) * k, cy + Math.sin(a) * (141 - long) * k);
+      c.stroke();
+      if (major) this.text(name(i / minors), cx + Math.cos(a) * 98 * k, cy + Math.sin(a) * 98 * k + 10 * k, r! > 100 ? 28 : 21, 'center', ink, 700);
+    }
+    this.text(title, cx, cy + (r! > 100 ? 62 : 58), r! > 100 ? 20 : 16, 'center', ink, 600);
+  }
+
+  /** Slanted seven-segment digit, centred on `x` and standing on `y`, in the units of the loose digits. */
+  private segments(digit: number, x: number, y: number, size: number, color: string): void {
+    const { c } = this, w = 34, h = 64, t = 9;
+    c.save();
+    c.transform(size, 0, -.09 * size, size, x, y);
+    c.fillStyle = color;
+    // Middle of each bar, and whether it lies flat.
+    ([[0, 2 * h, 1], [w, 1.5 * h, 0], [w, .5 * h, 0], [0, 0, 1], [-w, .5 * h, 0], [-w, 1.5 * h, 0], [0, h, 1]] as const).forEach(([sx, sy, flat], i) => {
+      if (!(SEGMENTS[digit]! >> i & 1)) return;
+      const long = (flat ? w : h / 2) - 3;
+      c.beginPath();
+      for (const [a, b] of [[-long, 0], [-long + t, t], [long - t, t], [long, 0], [long - t, -t], [-long + t, -t]] as const) c.lineTo(sx + (flat ? a : b), -sy - t + (flat ? b : a));
+      c.fill();
+    });
+    c.restore();
+  }
+
+  /** Loose digits, 200 apart in two rows of five. The shader picks from them as we drive. */
+  private drawDigits({ kind }: Panel): void {
+    this.c.fillStyle = '#000';
+    this.c.fillRect(0, H, W, W - H);
+    for (let i = 0; i < 10; i++) {
+      const x = (i % 5 + .5) * 200, y = H + 160 + Math.floor(i / 5) * 192;
+      if (kind === 'tubes') this.segments(i, x, y, 1, '#fff');
+      else this.text(String(i), x, y, 186, 'center', '#fff', 800);
+    }
+  }
+
+  private drawCentre({ centre, ink }: Panel, { name, detail }: District): void {
+    const { c, accent } = this;
     c.fillStyle = '#05090d';
     c.fillRect(0, HALF, W, HALF);
+    if (centre === 'tuner') {
+      // A lit glass scale with the pointer parked on the only station that matters.
+      const glow = c.createLinearGradient(0, HALF + 40, 0, HALF + 285);
+      glow.addColorStop(0, '#0c2019');
+      glow.addColorStop(1, '#1d4434');
+      c.fillStyle = glow;
+      c.fillRect(0, HALF + 40, W, 245);
+      const at = (mhz: number) => 80 + (mhz - 87) / 21 * 864;
+      c.fillStyle = ink;
+      for (let mhz = 88; mhz <= 108; mhz++) c.fillRect(at(mhz) - 2.5, HALF + 175, 5, mhz % 4 ? 26 : 50);
+      for (let mhz = 88; mhz <= 108; mhz += 4) this.text(String(mhz), at(mhz), HALF + 150, 66, 'center', ink, 700);
+      this.text('FM  All Night Radio', 80, HALF + 262, 32, 'left', ink, 700);
+      c.fillStyle = '#ff4a1c';
+      c.fillRect(at(90.1) - 5, HALF + 52, 10, 220);
+      return;
+    }
+    if (centre === 'deck') {
+      c.fillStyle = '#050403';
+      c.fillRect(0, HALF, W, HALF);
+      this.segments(9, 110, HALF + 218, 1.25, ink);
+      this.segments(0, 226, HALF + 218, 1.25, ink);
+      this.segments(1, 356, HALF + 218, 1.25, ink);
+      c.fillStyle = ink;
+      c.fillRect(282, HALF + 202, 18, 18);
+      this.text('FM  STEREO', 60, HALF + 286, 38, 'left', '#ffb347', 700);
+      this.segments(2, 590, HALF + 282, .62, ink);
+      this.segments(4, 700, HALF + 282, .62, ink);
+      this.segments(7, 770, HALF + 282, .62, ink);
+      c.fillRect(638, HALF + 224, 11, 11);
+      c.fillRect(636, HALF + 256, 11, 11);
+      return;
+    }
+    // Map: the loop, where the car is on it, and what is playing.
     c.lineJoin = 'round';
     c.lineWidth = 15;
     c.strokeStyle = '#16232d';
@@ -140,10 +335,10 @@ export class Dash {
     c.lineWidth = 5;
     c.strokeStyle = accent;
     c.stroke(this.route);
-    label(district.name, 480, HALF + 92, 42, 'left', INK, 700);
-    label(district.detail, 480, HALF + 141, 34);
+    this.text(name, 480, HALF + 92, 42, 'left', ink, 700);
+    this.text(detail, 480, HALF + 141, 34);
     c.fillStyle = accent;
     c.fillRect(480, HALF + 176, 480, 3);
-    label('90.1 All Night Radio', 480, HALF + 226, 34, 'left', INK);
+    this.text('90.1 All Night Radio', 480, HALF + 226, 34, 'left', ink);
   }
 }

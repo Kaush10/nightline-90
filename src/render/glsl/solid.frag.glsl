@@ -6,20 +6,29 @@ uniform sampler2D uSigns;
 uniform vec4 uSignRects[SIGNS];
 uniform vec3 uStrip;
 #ifdef CABIN
-uniform sampler2D uCluster;
+#include digits
 uniform float uTurn;
-uniform vec4 uGauges; /* speed, gear, lit bars, signed boost */
 uniform vec4 uRadio;  /* map position, clock, combo */
 uniform vec3 uAccent;
 uniform vec4 uRear; // road position, lane, heading, cover
 uniform vec4 uBehind[6]; // lateral offset, range, signed width, height
-flat in float vCabin;
+uniform vec2 uNeedles; // speed and revs, as shares of their dials
+uniform vec3 uNeedle;
+uniform vec3 uSpeedAt; // middle, baseline and size of each live reading on the sheet
+uniform vec3 uGearAt;
+uniform vec3 uTurnAt;
+uniform vec2 uBars; // top and bottom of the rev bars
+uniform vec2 uBand; // left and foot of the spectrum
+uniform vec3 uDials;
 #endif
 #ifdef STATIC
 const float TUBES[4] = float[4](TUBE_LIST);
 #endif
 #if !defined(STATIC) && !defined(VEHICLE)
-uniform vec4 uLivery; // a negative pattern is painted over
+uniform vec4 uLivery;
+uniform vec3 uTrim;
+uniform vec3 uStitch;
+uniform float uHeat;
 #endif
 #if !defined(STATIC) && !defined(VEHICLE) && !defined(CABIN)
 #define HERO
@@ -282,36 +291,50 @@ vec3 rearView() {
   return col * vec3(.80, .92, .98) * (1. - .62 * edge) + vec3(.004, .006, .008);
 }
 
-/* The screen layout and digits live on a 1024-unit sheet. Only uniforms change as we drive. */
-vec3 digit(float n, vec2 p, vec2 footprint) {
-  vec2 origin = vec2((mod(n, 5.) + .5) * 200., 800. + floor(n / 5.) * 192.);
-  return textureLod(uCluster, (origin + p) / 1024., log2(max(1., max(footprint.x, footprint.y))) - .45).rgb;
+/* A tapered needle on a dark hub. `t` runs from the first mark to the last, three quarters of the way round. */
+void needle(vec2 p, vec2 centre, float r, float t, inout vec3 c) {
+  vec2 d = p - centre;
+  if (dot(d, d) > r * r) return;
+  float a = 2.356 + 4.712 * t, k = r / 150., aa = fwidth(d.x) + fwidth(d.y);
+  vec2 way = vec2(cos(a), sin(a));
+  float along = dot(d, way), across = abs(d.x * way.y - d.y * way.x);
+  float half_ = mix(5.2, 1.7, clamp(along / (125. * k), 0., 1.)) * k;
+  c *= 1. - .6 * (1. - smoothstep(half_, half_ + 9. * k, across)) * step(0., along) * step(along, 125. * k);
+  float blade = (1. - smoothstep(half_ - aa * .4, half_ + aa * .4, across)) * smoothstep(-34. * k, -32. * k, along) * (1. - smoothstep(122. * k, 126. * k, along));
+  c = mix(c, uNeedle * 1.7, blade);
+  float hub = length(d) / k;
+  c = mix(c, mix(vec3(.012), vec3(.05), smoothstep(20., 13., hub)), 1. - smoothstep(20., 22., hub));
 }
 
 vec3 cluster(vec2 p) {
   vec2 footprint = fwidth(p);
   if (uTurn != 0.) {
-    vec2 delta = (p - vec2(867., 57.)) * vec2(uTurn, 1.);
+    vec2 delta = (p - uTurnAt.xy) / uTurnAt.z * vec2(uTurn, 1.);
     float arrow = abs(delta.x + abs(delta.y) - 16.);
     float edge = max(abs(delta.y) - 32., arrow - 12.);
     if (edge < 5.) return vec3(2.1, 1.09, .18) * (1. - smoothstep(-4., 5., edge));
   }
-  float speed = uGauges.x;
-  float count = 1. + step(10., speed) + step(100., speed);
-  vec2 q = p - vec2(512., 211.);
-  float column = q.x / 108. + count * .5;
-  if (column >= 0. && column < count && q.y > -146. && q.y < 18.) {
-    float place = count - 1. - floor(column);
-    float scale = place > 1.5 ? 100. : place > .5 ? 10. : 1.;
-    return digit(mod(floor(speed / scale), 10.), vec2((fract(column) - .5) * 108., q.y), footprint);
+  if (uSpeedAt.z > 0.) {
+    vec4 speed = number(uGauges.x, (p - uSpeedAt.xy) / uSpeedAt.z, footprint / uSpeedAt.z);
+    if (speed.a > 0. && max(speed.r, max(speed.g, speed.b)) > .02) return speed.rgb;
   }
-  vec2 gear = (p - vec2(112., 166.)) * (186. / 130.);
-  if (abs(gear.x) < 62. && gear.y > -155. && gear.y < 18.) return digit(uGauges.y, gear, footprint * (186. / 130.));
+  vec2 gear = (p - uGearAt.xy) / max(uGearAt.z, .01);
+  if (uGearAt.z > 0. && abs(gear.x) < 62. && gear.y > -155. && gear.y < 18.) {
+    vec3 lit = digit(uGauges.y, gear, footprint / uGearAt.z);
+    if (max(lit.r, max(lit.g, lit.b)) > .02) return lit;
+  }
   vec3 c = textureLod(uCluster, p / 1024., log2(max(1., max(footprint.x, footprint.y))) - .55).rgb;
-  if (p.y > 257. && p.x > 50. + (uGauges.z + .5) * (924. / 43.)) {
+  if (p.y > uBars.x && p.y < uBars.y && p.x > 50. + (uGauges.z + .5) * (924. / 43.))
     c = mix(vec3(.001, .0015, .002), vec3(.0075, .011, .015), smoothstep(.01, .8, max(c.r, max(c.g, c.b))));
-  }
-  if (p.x >= 774. && p.x < 774. + 188. * abs(uGauges.w) && p.y >= 128. && p.y < 154.)
+  if (uGearAt.z == 0.) {
+    float revs = uNeedles.y;
+    needle(p, vec2(170., 160.), 150., clamp(uNeedles.x, 0., 1.02), c);
+    needle(p, vec2(500., 160.), 150., revs, c);
+    needle(p, vec2(740., 84.), 70., abs(uGauges.w), c);
+    needle(p, vec2(900., 84.), 70., .52, c);
+    needle(p, vec2(740., 236.), 70., .24 + .5 * revs, c);
+    needle(p, vec2(900., 236.), 70., .60 + .05 * revs, c);
+  } else if (uSpeedAt.z == 1. && p.x >= 706. && p.x < 706. + 188. * abs(uGauges.w) && p.y >= 200. && p.y < 224.)
     c = uGauges.w < 0. ? vec3(1.) : uAccent;
   return c;
 }
@@ -320,10 +343,11 @@ vec3 radio(vec2 p) {
   vec3 c = texture(uCluster, p / 1024., -.55).rgb;
   float d = length(p - uRadio.xy);
   c = mix(c, vec3(1.), 1. - smoothstep(10., 12., d));
-  if (p.x >= 480. && p.x < 960. && p.y > 570. && p.y < 612.) {
-    float i = floor((p.x - 480.) / 15.);
+  vec2 at = p - uBand;
+  if (at.x >= 0. && at.x < 480. && at.y > -42. && at.y < 0.) {
+    float i = floor(at.x / 15.);
     float h = 6. + 34. * abs(sin(uRadio.z * (2.1 + mod(i, 5.) * .4) + i * 1.3) * sin(i * .7 + uRadio.z));
-    if (mod(p.x, 15.) < 9. && p.y >= 612. - h) c = i * 12. < uRadio.w * 32. ? vec3(1.) : uAccent;
+    if (mod(at.x, 15.) < 9. && at.y >= -h) c = i * 12. < uRadio.w * 32. ? vec3(1.) : uAccent;
   }
   return c;
 }
@@ -331,7 +355,7 @@ vec3 radio(vec2 p) {
 
 void main() {
 #ifdef CABIN
-  if (vCabin == 1.) {
+  if (vFx == FX_MIRROR) {
     outColor = vec4(rearView(), 0.);
     return;
   }
@@ -386,27 +410,55 @@ void main() {
       break;
     case FX_GLOSS: gloss = 1.; break;
 #if !defined(STATIC) && !defined(VEHICLE)
-    case FX_UPHOLSTERY: {
+    case FX_UPHOLSTERY: case FX_GRIP: case FX_LINER: case FX_PLASTIC: {
       vec3 facet = abs(transpose(vBasis) * N);
-      vec2 leather = facet.y > .6 ? vLocal.xz : facet.x > .6 ? vLocal.zy : vLocal.xy;
-      float pebble = texture(uNoise, leather * 19.).a;
-      float weave = sin(leather.x * 740.) * sin(leather.y * 780.) * exp(-dist * 1.1);
-      float cut = abs(uLivery.w);
-      vec3 trim = cut < .5 ? vec3(.97, .96, 1.1) : cut < 1.5 ? vec3(.55, .97, 1.28) : vec3(1.64, 1.2, .77);
-      base *= trim * (.62 + .62 * pebble + .16 * weave);
-      rough = cut < .5 ? .64 : cut < 1.5 ? .88 : .42;
-#ifdef CABIN
-      base *= .85;
-#else
-      glow = base * .27;
-#endif
+      vec2 hide = facet.y > .6 ? vLocal.xz : facet.x > .6 ? vLocal.zy : vLocal.xy;
+      float pebble = texture(uNoise, hide * 19.).a;
+      if (vFx == FX_LINER) {
+        base *= .75 + .5 * texture(uNoise, hide * 23.).a;
+        break;
+      }
+      if (vFx == FX_PLASTIC) {
+        base *= .72 + .56 * texture(uNoise, hide * 31.).a;
+        break;
+      }
+      base *= uTrim * (.62 + .76 * pebble);
+      rough = .5 + .3 * pebble;
       break;
     }
+    case FX_STITCH: base = uStitch; break;
+    case FX_WOOD: {
+      // Rings cut lengthwise under lacquer.
+      vec2 p = vec2(vLocal.x + .3 * vLocal.z, vLocal.y * 5. + vLocal.z);
+      float drift = texture(uNoise, p * vec2(.7, .35)).r;
+      float ring = fract(p.y * 7. + drift * 5.), pore = texture(uNoise, vec2(p.x * 1.6, p.y * 9.)).a;
+      base *= (.55 + .9 * smoothstep(0., .8, ring) * (1. - smoothstep(.86, 1., ring))) * (.7 + .6 * pore);
+      gloss = .7;
+      break;
+    }
+    case FX_CARBON: {
+      // Two-by-two twill under lacquer. Each tow catches the light on its own side.
+      vec3 facet = abs(transpose(vBasis) * N);
+      vec2 p = (facet.y > .6 ? vLocal.xz : facet.x > .6 ? vLocal.zy : vLocal.xy) * 220.;
+      vec2 tow = floor(p), f = fract(p) - .5;
+      float over = step(1.5, mod(tow.x + tow.y, 4.)), near2 = 1. - smoothstep(.35, 1.1, fwidth(p.x) + fwidth(p.y));
+      float shine = mix(1., (over > .5 ? 1.55 - 2.6 * f.x * f.x : .52 + 1.2 * f.y * f.y), near2);
+      base *= shine * .85;
+      gloss = .7;
+      break;
+    }
+    case FX_BRUSHED: {
+      float grain2 = texture(uNoise, vec2(vLocal.x * .6 + vLocal.z * .6, vLocal.y * 34. + vLocal.z * 7.)).a;
+      base *= .62 + .7 * grain2;
+      rough = .26 + .3 * grain2;
+      break;
+    }
+    case FX_MIRROR: gloss = 1.; break;
 #endif
     case FX_TURN_L: glow = vEmit.rgb * vState.y; break;
     case FX_TURN_R: glow = vEmit.rgb * vState.z; break;
 #ifdef CABIN
-    case FX_STRIP: glow = uStrip * .11; break;
+    case FX_STRIP: glow = uStrip * .085; break;
     case FX_SCREEN_CLUSTER: glow = cluster(vec2(vUv.x * 1024., 320. - vUv.y * 320.)) * 1.4; gloss = .25; break;
     case FX_SCREEN_CENTER: glow = radio(vec2(vUv.x * 1024., 640. - vUv.y * 320.)) * .95; gloss = .25; break;
 #else
@@ -425,7 +477,9 @@ void main() {
       float r = length(vLocal.yz), a = atan(vLocal.z, vLocal.y);
       float perforation = length(vec2(fract(a * 5.73 + floor(r * 64.) * .18) - .5, fract(r * 64.) - .5));
       base *= (.81 + .17 * sin(r * 2100.)) * smoothstep(.09, .21, perforation);
-      glow = base * .15;
+      // Iron comes up through dull red to orange, hottest where the pads sweep.
+      float band = smoothstep(.112, .14, r) * smoothstep(.217, .20, r);
+      glow = base * .15 + vec3(3.6, .52, .05) * uHeat * uHeat * uHeat * band * (.8 + .4 * perforation);
       break;
     }
 #endif
@@ -650,22 +704,30 @@ void main() {
   vec3 lampDir = normalize(vBasis * vec3(vLamp.x, vLamp.y, vLamp.z));
   lit += uLampColor * vLight * (.10 + .90 * max(dot(N, lampDir), 0.));
 #endif
+#if !defined(STATIC) && !defined(VEHICLE)
+  // How buried a point is comes baked with the mesh. Parts whose texture coordinates mean something else are never buried.
+  bool mapped = vFx == FX_GLOSS && metal == 0. || vFx == FX_PLATE || vFx == FX_MIRROR || vFx == FX_STRIP || vFx == FX_SCREEN_CLUSTER || vFx == FX_SCREEN_CENTER;
+  float open = mapped ? 1. : 1. - vUv.x;
+  lit *= open * (.35 + .65 * open);
+#endif
 #ifdef CABIN
-  /* The ambient strip runs along both doors and round the dash. Everything near it takes its colour. */
-  float k = min(abs(vLocal.x) / .8, 1.);
-  float dash = length(vec2(vLocal.y - .72, vLocal.z + .69 - .05 * k * k - .15 * pow(k, 3.4)));
-  float door = length(vec2(vLocal.y - .73, abs(vLocal.x) - .80)) + max(-.47 - vLocal.z, 0.);
-  float gap = min(dash, door);
-  lit += uStrip * (.17 / (1. + sq(gap / .030)) + .008 / (1. + sq(gap / .22)));
-  // Most of the light in here falls through the windscreen, onto whatever faces up and forward.
-  float skyward = smoothstep(-.1, .9, dot(N, vBasis[1] * .8 + vBasis[2] * .6));
-  if (vCabin == 3.) lit = lit * (1.4 + 2.6 * skyward) + vec3(.22, .25, .28) * smoothstep(.1, .9, dot(N, vBasis[2] * .75 + vBasis[1] * .5));
-  else {
-    lit *= .55 + 2.1 * skyward * smoothstep(.55, -.75, vLocal.z);
-    // The instruments light the top of the dash around them.
-    vec3 screen = vLocal - vec3(-.36, .79, -.46);
-    lit += vec3(.62, .70, .78) * .0022 / (dot(screen, screen) + .012);
-  }
+  // Most of the light in here falls through the windshield, onto whatever faces up and forward.
+  // The steering wheel turns in a frame of its own, so place everything in the car's.
+  vec3 up = cross(uHeadRight, uHeadDir), from = vWorld - uHeadPos;
+  vec3 at = vec3(dot(from, uHeadRight), dot(from, up) + .66, -dot(from, uHeadDir) - 2.15);
+  float skyward = smoothstep(-.2, .9, dot(N, up * .8 + uHeadDir * .6));
+  lit *= 1.1 + 3.2 * skyward * smoothstep(.55, -.75, at.z);
+  // Eyes used to the dark: enough off the glass and the liner to make out every surface.
+  lit += (uFogLow * 1.8 + vec3(.044, .049, .060)) * (.55 + .45 * dot(N, up * .5 - uHeadDir * .85)) * open;
+  // Very little of it reaches the footwells.
+  lit *= .22 + .78 * smoothstep(.18, .62, at.y);
+  // The instruments light whatever faces them, and the driver's side of the wheel picks up the most.
+  vec3 screen = uDials - at;
+  float spread = dot(screen, screen);
+  lit += uInk * .0075 / (spread + .018) * open;
+  if (vFx == FX_GRIP) lit += .16 * smoothstep(.1, .9, dot(N, up * .5 - uHeadDir * .75));
+  // What the ambient strips throw on everything near them was baked with the mesh.
+  if (!mapped) lit += uStrip * .17 * vUv.y;
 #endif
 #ifdef HERO
   // Light falls from above on show, so panels darken as they turn under.
@@ -690,20 +752,11 @@ void main() {
   vec3 R = reflect(-V, N);
   float coat = mix(rough, .06, gloss * .8);
 #ifdef CABIN
-  // Interior trim stays close to the probe. Sample the coat
-  // directly and reuse the reflection for the folded windscreen pillar.
+  // Interior trim stays close to the probe, so sample the coat directly.
   vec3 reflected = uFogLow * (.18 + .82 * sky);
-  if (vCabin == 2. || gloss > .1 || metal > .2) reflected = textureLod(uDistrict, R, 4. * coat).rgb;
-  vec3 seen = reflected * .14;
-  if (vCabin == 2.) {
-    // The folded seam runs parallel to the windscreen pillar.
-    float along = vLocal.y + 1.8 * vLocal.z;
-    float edge = abs(vLocal.x) - .60 + .22 * vLocal.z;
-    float seam = 1. - smoothstep(.0008, .0022, abs(edge - .014));
-    float cloth = texture(uNoise, vec2(edge, along) * 23.).a;
-    color += (.004 + .012 * cloth) * (uFogLow * 3. + uLampColor * (.10 + vLight)) + reflected * (.018 + .10 * sq(1. - facing));
-    color *= 1. - .7 * seam;
-  }
+  if (gloss > .1 || metal > .2) reflected = textureLod(uDistrict, R, 4. * coat).rgb;
+  vec3 seen = reflected * (.14 + .40 * metal) * open;
+  if (vFx == FX_LINER) color += .010 * (uFogLow * 3. + uLampColor * (.10 + vLight)) * open + reflected * .10 * sq(1. - facing) * open;
 #else
   vec3 skyImage = skyColor(R);
   vec3 seen = mix(uFogLow * .18, skyImage, smoothstep(-.16, .05, R.y));

@@ -1,5 +1,5 @@
 import {
-  BufferAttribute, BufferGeometry, DepthTexture, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, OrthographicCamera, type PerspectiveCamera, RGBFormat, type RawShaderMaterial, Scene, UnsignedInt101111Type, Vector2, Vector3,
+  BufferAttribute, BufferGeometry, DepthTexture, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Matrix3, Matrix4, Mesh, OrthographicCamera, type PerspectiveCamera, RGBFormat, type RawShaderMaterial, Scene, UnsignedInt101111Type, Vector2, Vector3,
   Vector4, WebGLRenderTarget, type WebGLRenderer,
 } from 'three';
 import type { Hero } from './hero';
@@ -53,7 +53,7 @@ export class Pipeline {
   private readonly glass = {
     uDepth: this.depth, uBlur: { value: this.picture.texture },
     uUnproject: { value: new Matrix4() }, uGlassOrigin: { value: new Vector3() }, uGlassX: { value: new Vector3() }, uGlassY: { value: new Vector3() },
-    uWiperA: { value: new Vector4() }, uWiperB: { value: new Vector4() }, uFlow: { value: 0 },
+    uWiperA: { value: new Vector4() }, uWiperB: { value: new Vector4() }, uFlow: { value: 0 }, uAhead: { value: new Matrix3() },
   };
 
   constructor(private readonly renderer: WebGLRenderer) {
@@ -154,6 +154,8 @@ export class Pipeline {
     turn(body, w.origin, glass.uGlassOrigin.value).add(body.position);
     turn(body, w.x, glass.uGlassX.value);
     turn(body, w.y, glass.uGlassY.value);
+    const { right: r, up: u, fwd: f } = body;
+    glass.uAhead.value.set(r.x, u.x, f.x, r.y, u.y, f.y, r.z, u.z, f.z);
     glass.uWiperA.value.copy(w.wipers[0]);
     glass.uWiperB.value.copy(w.wipers[1]);
     glass.uUnproject.value.copy(unproject);

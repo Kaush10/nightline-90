@@ -22,8 +22,13 @@ the engine shades each face by its material name, so a mesh carries no colours o
 
 | Asset | Content |
 | --- | --- |
-| `gt90` | Hero fastback exterior, 4.72 x 1.98 x 1.24 m, wheelbase 2.78. Nodes `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr` with origins at the hubs. |
-| `cockpit` | Interior seen from `eye`, same origin as `gt90`. Nodes `steering` (origin at the hub, local Y along the column away from the driver), `wiper_l`, `wiper_r` (origin at the pivot, local Z along the outward glass normal, blade parked along local +X, extras `sweep` in radians). Marks `eye`, `glass_bl`, `glass_br`, `glass_tl`, `glass_tr`. |
+| `gt90`, `halsted`, `kspec`, `stateline`, `interceptor`, `meridian`, `zephyr` | Exterior of one car without its wheels, about 4.72 x 1.98 m. Marks `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr` at the hubs and `bonnet` for the hood camera, and `emit_*` lamps. |
+| `<car>_cabin` | The same car's interior, same origin. Nodes `steering` (origin at the hub, local Y along the column away from the driver), `wiper_l`, `wiper_r` (origin at the pivot, local Z along the outward glass normal, blade parked along local +X, extras `sweep` in radians). Marks `eye`, `dials`, `glass_bl`, `glass_br`, `glass_tl`, `glass_tr`. |
+
+The kit is split by job. `coach.py` skins a body and cuts trim lines into it, `fittings.py` holds lamps, grilles,
+wings and exhausts, `gt90.py` and `bodies.py` are the seven bodies, `interior.py` holds dash, door, wheel and console
+parts, and `cabins.py` is the seven interiors. On unmapped materials, uv.x is baked occlusion and uv.y light from the
+cabin's own strip.
 
 ## `kit_traffic.py` -> `traffic.glb`
 

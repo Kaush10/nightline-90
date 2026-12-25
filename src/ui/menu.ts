@@ -132,7 +132,7 @@ export class Menu {
     document.body.classList.toggle('driving', screen === null);
     if (screen === null) {
       this.under.length = 0;
-      dial(LOOKS[this.saved.car].tach.red);
+      dial(LOOKS[this.saved.car].red);
       (document.activeElement as HTMLElement | null)?.blur();
       return;
     }

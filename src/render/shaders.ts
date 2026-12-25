@@ -150,10 +150,9 @@ function release(this: BufferAttribute | InterleavedBuffer): void {
   this.array = empty;
 }
 
-export function handOver(geometry: BufferGeometry): void {
-  geometry.index?.onUpload(release);
-  for (const a of Object.values(geometry.attributes)) {
-    const data = 'data' in a ? a.data : a;
-    if (data.usage === StaticDrawUsage) data.onUpload(release);
+function handOver({ index, attributes }: BufferGeometry): void {
+  for (const a of [index, ...Object.values(attributes)]) {
+    const data = a && 'data' in a ? a.data : a;
+    if (data?.usage === StaticDrawUsage) data.onUpload(release);
   }
 }

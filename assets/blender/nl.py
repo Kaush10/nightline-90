@@ -278,10 +278,10 @@ def asset(name, lod0, lod1=None, emitters=(), length=None, nodes=(), **extras):
     return root
 
 
-def export(file):
+def export(file, bits=18):
     # Blender keeps 12 bits per position by default: 2 mm on a car, 19 mm on a 48 m segment, which opens the seams.
     from io_scene_gltf2.io.exp import meshopt
-    meshopt.EXP_FILTER_BITS = 18
+    meshopt.EXP_FILTER_BITS = bits
     # A builder that runs once per level of detail makes its lamp markers twice. Only parented ones belong to an asset.
     for o in [o for o in bpy.context.scene.objects if o.type == "EMPTY" and not o.parent and not o.children]:
         bpy.data.objects.remove(o)
@@ -350,13 +350,17 @@ def preview(root, folder, views=((-0.75, -1.0, 0.45), (0.9, 1.0, 0.35), (1.0, 0.
         o.hide_render = False
 
 
-def build(file, builders):
-    """Run the selected builders. A full run writes the .glb; --only runs just preview."""
+def build(file, builders, bits=18):
+    """Run the selected builders. A full run writes the .glb; --only runs just preview.
+
+    A builder returns one asset or a tuple of them. `bits` is the position precision; big assets need the most.
+    """
     only, folder = args()
     reset()
     roots = [fn() for name, fn in builders.items() if not only or name in only]
     if folder:
-        for root in roots:
-            preview(root, folder)
+        for made in roots:
+            for root in made if isinstance(made, tuple) else (made,):
+                preview(root, folder)
     if not only:
-        export(file)
+        export(file, bits)
