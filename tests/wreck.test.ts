@@ -48,14 +48,17 @@ describe('a wreck', () => {
       for (let i = 0; i < 240; i++) sim.advance(STEP * 1.0001, autopilot(sim, 66, controls));
       player.damage = 1;
       player.psi = (k - 1.5) * .12;
+      // Every vehicle on every step, asserted once: an assertion costs more than the step it checks.
+      let deepest = 0;
       for (let i = 0; i < 1080; i++) {
         sim.advance(STEP * 1.0001, controls);
         const { left, right } = pavement(player.s, player.d, sectionAt(player.s, section), edges);
         const reach = Math.abs(Math.sin(player.psi)) * HALF + Math.abs(Math.cos(player.psi)) * FLANK;
         expect(player.d - reach).toBeGreaterThan(left);
         expect(player.d + reach).toBeLessThan(right);
-        for (let j = 0; j < sim.traffic.count; j++) expect(overlap(sim, j)).toBeLessThan(.15);
+        for (let j = 0; j < sim.traffic.count; j++) deepest = Math.max(deepest, overlap(sim, j));
       }
+      expect(deepest).toBeLessThan(.15);
       const { psi, s } = player;
       for (let i = 0; i < 60; i++) sim.advance(STEP * 1.0001, controls);
       expect(player.v).toBeLessThan(.5);
