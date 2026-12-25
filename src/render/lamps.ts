@@ -11,12 +11,14 @@ const CELL = 10;
 export class LampField {
   private readonly nearestIndex: Int16Array;
   private readonly lamps: readonly Lamp[];
+  private readonly covers: Layout['covers'];
   private readonly coverStart: Uint16Array;
   private readonly crossings: Float32Array;
   private readonly first: Int32Array;
 
-  constructor(private readonly track: Track, private readonly layout: Layout) {
+  constructor(private readonly track: Track, layout: Layout) {
     this.lamps = layout.lamps;
+    this.covers = layout.covers;
     const crossings = layout.covers.filter(c => !c.span || Math.abs(c.span[0].d - 9) < 12).map(c => c.from);
     for (const p of layout.placements) {
       if (p.asset.startsWith('gantry_') || p.asset === 'toll_arch') crossings.push(p.s);
@@ -61,7 +63,7 @@ export class LampField {
   /** Sky-side occlusion: 1 in the open, falling to 0 under a bridge deck. */
   open(s: number, d = 9): number {
     let light = 1;
-    const covers = this.layout.covers;
+    const covers = this.covers;
     for (let i = this.coverStart[Math.floor(s / CELL)]!; i < covers.length; i++) {
       const { from, to, span } = covers[i]!;
       if (from >= s + 7) break;
