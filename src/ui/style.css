@@ -717,7 +717,7 @@ input[type=range]::-moz-range-thumb { width: 9px; height: 22px; border: 0; borde
   #callouts .near b { font-size: 21px; }
   #callouts .close b { font-size: 25px; }
   #callouts .razor b { font-size: 30px; }
-  #callouts .needle b { font-size: min(31px, 6.2vw); }
+  #callouts .needle b { font-size: min(31px, 5.6vw); }
   #callouts span { font-size: 20px; }
   #callouts i { font-size: 16px; }
   #cards > .sign { display: none; }

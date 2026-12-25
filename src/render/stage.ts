@@ -225,7 +225,7 @@ export class Stage {
     this.decals.end(hero);
     this.spray.end();
     this.lights.end(slot);
-    this.effects.update(sim, hero.body, dt);
+    this.effects.update(sim, hero.body, dt, rig.driving);
     this.strip.value.fromArray(ACCENTS[this.style.accent].glow).multiplyScalar(1 + 1.5 * this.effects.thrill);
 
     shared.uFlash.value = sim.storm.flash;

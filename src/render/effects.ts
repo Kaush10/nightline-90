@@ -237,7 +237,7 @@ export class Effects {
     this.dirty = true;
   }
 
-  update(sim: Sim, body: CarBody, dt: number): void {
+  update(sim: Sim, body: CarBody, dt: number, driving: boolean): void {
     const { pose, player, scoring } = sim, { gusts, lead, glow } = this, now = sim.time % 3600;
     this.car.copy(body.position);
     this.fwd.copy(body.fwd);
@@ -251,7 +251,7 @@ export class Effects {
     this.scraped = player.contact.side && pose.v > 8 && !sim.wrecked ? this.scraped + dt * 90 : 0;
     for (; this.scraped >= 1; this.scraped--) this.shower(sim, body, player.contact.side, 1.7 - 3 * this.random(), 1, 4);
 
-    lead.w = scoring.draft > .06 && !sim.wrecked ? scoring.draft : 0;
+    lead.w = driving && scoring.draft > .06 && !sim.wrecked ? scoring.draft : 0;
     if (lead.w) this.tail(sim);
     this.air.visible = lead.w > 0 || gusts.x < GUST || gusts.z < GUST;
     this.beam.visible = shared.uHeadPower.value > 1.6;
@@ -266,7 +266,7 @@ export class Effects {
     this.dirty = false;
   }
 
-  /** Find the bumper the ribbons stream from: the nearest vehicle dead ahead. */
+  /** Find the tail the lines run back from: the nearest vehicle dead ahead. */
   private tail({ traffic, pose, alpha }: Sim): void {
     let nearest = 34, best = -1;
     for (let i = 0; i < traffic.count; i++) {

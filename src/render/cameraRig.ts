@@ -128,9 +128,14 @@ export class CameraRig {
     return !this.photo.active && this.bolt > .5;
   }
 
+  /** Following the player, not showing the car off. */
+  get driving(): boolean {
+    return this.shot === 'drive';
+  }
+
   /** In the player's view with no swing left to finish. */
   get settled(): boolean {
-    return this.shot === 'drive' && this.swing === 1;
+    return this.driving && this.swing === 1;
   }
 
   /** Inside the cabin, looking out through the glass. */
