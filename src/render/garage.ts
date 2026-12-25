@@ -273,9 +273,11 @@ function undertray(f: Forge, id: CarId, rear: number): void {
     for (const x of aero ? [.65] : gt ? [.56, .69] : [.58, .73]) {
       const pipe = (r: number) => Array.from({ length: 18 }, (_, i) => [x * k + Math.cos(i * Math.PI / 9) * r, .27 + Math.sin(i * Math.PI / 9) * r * (aero ? .64 : 1)] as const);
       const r = aero ? .10 : .055;
-      f.use('steel_dark').skin(pipe(r), rear - .34, pipe(r), rear + .026);
-      f.use('chrome').skin(pipe(r), rear + .026, pipe(r - .007), rear + .026);
-      f.use('trim').cap(pipe(r - .007), rear + .016, -1);
+      // A rolled lip, then a bore deep enough to go dark.
+      f.use('steel_dark').skin(pipe(r), rear - .34, pipe(r), rear + .016);
+      f.use('chrome').skin(pipe(r), rear + .016, pipe(r - .005), rear + .027);
+      f.use('steel_dark').skin(pipe(r - .005), rear + .027, pipe(r - .013), rear + .021).skin(pipe(r - .013), rear + .021, pipe(r - .016), rear - .10);
+      f.use('trim').cap(pipe(r - .016), rear - .10, -1);
     }
   }
 }

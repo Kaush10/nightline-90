@@ -117,7 +117,7 @@ export class Dash {
     c.fillStyle = '#030507';
     c.fillRect(0, 0, W, W);
     for (let i = 0; i < 10; i++) label(String(i), (i % 5 + 0.5) * 200, H + 160 + Math.floor(i / 5) * 192, 186, 'center', INK, 800);
-    label(metric ? 'km/h' : 'mph', W / 2, HALF * 0.80, 40, 'center');
+    label(metric ? 'km/h' : 'mph', W / 2, HALF * 0.775, 34, 'center');
     label('Gear', 112, HALF * 0.69, 34, 'center');
     label(badge, W / 2, 50, 33, 'center', INK, 700);
     label('Boost', W - 62, HALF * 0.69, 34, 'right');

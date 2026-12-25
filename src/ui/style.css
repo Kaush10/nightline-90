@@ -272,11 +272,9 @@ input[type=range]::-moz-range-thumb { width: 5px; height: 20px; border: 0; borde
 .boost.low .bar i { background: #9aa4ab; }
 .boost.hot .bar i { background: #fff; }
 @media (min-width: 761px) and (min-height: 561px) and (pointer: fine) {
-  /* The car's own instruments do this job in the cockpit. The rim hides their digits, so those stay. */
-  .seated .drive { width: auto; }
-  .seated :is(.tach, .boost) { display: none; }
-  .seated #speed { font-size: 4.4rem; margin-left: 1.4rem; }
-  .seated #gear { font-size: 2.6rem; }
+  /* In the cockpit the car's own cluster does this job. Only the warnings stay. */
+  .seated .drive { bottom: calc(var(--bottom) - .6rem); }
+  .seated .drive::before, .seated .drive > :not(.tells) { display: none; }
 }
 
 /* Road signs keep the highway typeface. */
