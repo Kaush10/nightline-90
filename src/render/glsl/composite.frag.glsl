@@ -73,9 +73,10 @@ void main() {
     c = (texture(uScene, uv - spread * .25).rgb + texture(uScene, uv - spread * .75).rgb) * .5;
   } else c = resolve(uv - spread * .5, uInvSize);
   if (uImpact.z > .004) {
-    vec2 split = (uImpact.xy * .55 + fromCentre) * uImpact.z * .0055;
-    vec2 fringe = vec2(texture(uScene, uv + split).r, texture(uScene, uv - split).b);
-    c.rb = mix(c.rb, fringe, min(1., uImpact.z * 5.));
+    // Red and blue part from where the smear left them, or speed would pull them further still.
+    vec2 at = uv - spread * .5, split = (uImpact.xy * .55 + fromCentre) * uImpact.z * .008;
+    vec2 fringe = vec2(texture(uScene, at + split).r, texture(uScene, at - split).b) - texture(uScene, at).rb;
+    c.rb = max(c.rb + fringe, 0.);
   }
   c += texture(uBloom, uv).rgb * uBloomGain;
 #ifdef WINDSHIELD
