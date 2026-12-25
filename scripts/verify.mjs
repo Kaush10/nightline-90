@@ -747,7 +747,7 @@ async function play(url, engine) {
   await browser.close();
 }
 
-/** The same game on a phone: tap to start, steer by thumb. One sound is withheld to prove the stand-in works. */
+/** The same game on a phone: tap to start, drive with two thumbs. One sound is withheld to prove the stand-in works. */
 async function phone(url) {
   const { browser, page, problems } = await openGame(url, { width: 390, height: 844, scale: 2, touch: true, prepare: async (page) => {
     await page.addInitScript(SEED);
@@ -765,13 +765,20 @@ async function phone(url) {
   await page.waitForFunction(() => qa.stage.rig.settled, null, { timeout: 8000 });
   const pad = await page.locator('#steer-pad').boundingBox(), from = await page.evaluate(() => qa.sim.player.d);
   const x = pad.x + pad.width / 2, y = pad.y + pad.height / 2;
+  const foot = await page.locator('#touch-gas').boundingBox(), gas = { x: foot.x + foot.width / 2, y: foot.y + foot.height / 2, id: 2 };
   const touch = await page.context().newCDPSession(page);
-  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-  await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 40, y }] });
+  const throttle = () => page.evaluate(() => qa.sim.player.throttle);
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1 }] });
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 40, y, id: 1 }] });
   await page.waitForTimeout(500);
-  const steered = await page.evaluate(() => ({ d: qa.sim.player.d, throttle: qa.sim.player.throttle }));
+  const steered = await page.evaluate(() => qa.sim.player.d), pull = [await throttle()];
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x + 40, y, id: 1 }, gas] });
+  await page.waitForTimeout(150);
+  pull.push(await throttle());
   await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  check('phone: thumb steers and the car drives itself forward', steered.d > from + 0.1 && steered.throttle > 0, `${(steered.d - from).toFixed(2)} m right`);
+  await page.waitForTimeout(150);
+  pull.push(await throttle());
+  check('phone: one thumb steers and the car pulls only while the other holds the gas', steered > from + 0.1 && pull.join() === '0,1,0', `${(steered - from).toFixed(2)} m right, throttle ${pull.join(', ')}`);
   await page.waitForFunction((LOOPS) => qa.game.mixer.loops.size >= LOOPS, LOOPS, { timeout: 15_000 });
   const missing = await page.evaluate(() => qa.game.mixer.missing);
   check('phone: a missing sound is synthesised instead', missing.length === 1 && missing[0] === 'wiper', missing.join());

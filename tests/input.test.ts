@@ -1,0 +1,62 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { makeControls, Player } from '../src/sim/player';
+import { STEP } from '../src/sim/sim';
+import { Input } from '../src/ui/input';
+import { laneCentre } from '../src/world/lanes';
+import { Track } from '../src/world/track';
+
+/** The window, as far as the controls know it. */
+const window = new EventTarget();
+let input: Input;
+
+beforeEach(() => {
+  vi.stubGlobal('addEventListener', window.addEventListener.bind(window));
+  input = new Input(() => {}, () => true);
+});
+afterEach(() => vi.unstubAllGlobals());
+
+const key = (type: string, code: string) => window.dispatchEvent(Object.assign(new Event(type), { code }));
+/** Speed after three seconds on the controls as they are, from a steady 30 m/s. */
+const drive = () => {
+  const player = new Player(new Track()), controls = makeControls();
+  player.reset(250, laneCentre(2), 30);
+  for (let t = 0; t < 3; t += STEP) player.step(STEP, input.read(controls));
+  return player.v;
+};
+
+describe('touch controls', () => {
+  it('leaves the gas to the driver: steering coasts, the pedal pulls', () => {
+    input.touch.used = true;
+    input.touch.steer = .02;
+    expect(drive()).toBeLessThan(30);
+    input.touch.gas = true;
+    expect(drive()).toBeGreaterThan(40);
+  });
+
+  it('coasts at the same rate as the keyboard and pulls just as hard', () => {
+    input.touch.used = true;
+    const coast = drive();
+    input.touch.gas = true;
+    const pull = drive();
+    input.touch.used = input.touch.gas = false;
+    expect(drive()).toBe(coast);
+    key('keydown', 'KeyW');
+    expect(drive()).toBe(pull);
+  });
+
+  it('holds its own gas only when asked to, and never against the brake', () => {
+    input.touch.autoGas = input.touch.used = true;
+    expect(input.read(makeControls())).toMatchObject({ throttle: 1, brake: 0 });
+    input.touch.brake = true;
+    expect(input.read(makeControls())).toMatchObject({ throttle: 0, brake: 1 });
+  });
+
+  it('drops every key and thumb when the window loses the driver', () => {
+    input.letGo = vi.fn();
+    for (const code of ['KeyW', 'KeyA', 'ShiftLeft']) key('keydown', code);
+    expect(input.read(makeControls())).toMatchObject({ steer: -1, throttle: 1, boost: true });
+    window.dispatchEvent(new Event('blur'));
+    expect(input.read(makeControls())).toMatchObject({ steer: 0, throttle: 0, boost: false });
+    expect(input.letGo).toHaveBeenCalledOnce();
+  });
+});

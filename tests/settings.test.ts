@@ -9,7 +9,7 @@ describe('saved settings', () => {
   it('keeps the good fields of a damaged save and drops the rest', () => {
     stored(JSON.stringify({ quality: 9, camera: 'cockpit', car: 'kspec', accent: 'plaid', volume: 4, music: 0.2, metric: true, autoGas: 'no', track: 7, best: { score: 'lots' }, career: { owned: ['car:kspec'] } }));
     expect(loadSaved(5)).toEqual({
-      quality: null, native4K: false, camera: 'cockpit', car: 'kspec', accent: 'magenta', paint: 'factory', wheels: 'factory', glow: 'none', volume: 0.8, music: 0.2, metric: true, autoGas: true, track: null, best: null,
+      version: 2, quality: null, native4K: false, camera: 'cockpit', car: 'kspec', accent: 'magenta', paint: 'factory', wheels: 'factory', glow: 'none', volume: 0.8, music: 0.2, metric: true, autoGas: false, track: null, best: null,
       career: { credits: 0, rep: 0, owned: ['car:kspec'], stages: {}, stars: {}, marks: {} },
     });
   });
@@ -73,15 +73,38 @@ describe('saved settings', () => {
     };
     const marks = { 'first-shift': 18, 'clean-sprint': 47.3 };
     // The first of these came before the gas pedal and the best marks.
-    for (const { before, autoGas, held } of [{ before: m11, autoGas: true, held: {} }, { before: { ...m11, autoGas: false, career: { ...m11.career, marks } }, autoGas: false, held: marks }]) {
+    for (const { before, held } of [{ before: m11, held: {} }, { before: { ...m11, autoGas: false, career: { ...m11.career, marks } }, held: marks }]) {
       let disk = JSON.stringify(before);
       vi.stubGlobal('localStorage', { getItem: () => disk, setItem: (_: string, text: string) => { disk = text; } });
       const saved = loadSaved(5);
-      expect(saved).toEqual({ ...before, autoGas, career: { ...before.career, marks: held } });
+      expect(saved).toEqual({ ...before, version: 2, autoGas: false, career: { ...before.career, marks: held } });
       // The new cars are for sale beside the old ones, and buying one takes nothing else away.
       expect(buy(saved.career, 'car', 'cybertruck')).toBe(true);
       store(saved);
       expect(loadSaved(5).career).toEqual({ ...before.career, marks: held, credits: 14250, owned: [...before.career.owned, 'car:cybertruck'] });
+    }
+  });
+
+  it('gives every older save the gas pedal and changes nothing else in it', () => {
+    const career = {
+      credits: 31400, rep: 88000, owned: ['car:cybertruck', 'car:calumet', 'paint:ember', 'wheels:turbine', 'glow:violet'],
+      stages: { cybertruck: { turbo: 2, tyres: 3, brakes: 1, aero: 0, tank: 3 } }, stars: { 'first-shift': 3, runway: 2 }, marks: { 'first-shift': 21, runway: 188.4 },
+    };
+    const garage = {
+      quality: 2, native4K: false, camera: 'far', car: 'cybertruck', paint: 'ember', wheels: 'turbine', glow: 'violet', accent: 'magenta',
+      volume: .5, music: .25, metric: false, track: 'i90-eastbound',
+      best: { score: 91200, combo: 44, topMph: 201, miles: 21.7, replay: { car: 'cybertruck', speed: 44, path: [100, 925, 0, 540, 925, 0] } }, career,
+    };
+    // These versions wrote the default down with everything else, so `true` in them says nothing about the driver.
+    for (const autoGas of [true, false, undefined]) {
+      let disk = JSON.stringify({ ...garage, autoGas });
+      vi.stubGlobal('localStorage', { getItem: () => disk, setItem: (_: string, text: string) => { disk = text; } });
+      const saved = loadSaved(5);
+      expect(saved).toEqual({ ...garage, version: 2, autoGas: false });
+      // Asked for since, it stays on.
+      saved.autoGas = true;
+      store(saved);
+      expect(loadSaved(5)).toEqual({ ...garage, version: 2, autoGas: true });
     }
   });
 
