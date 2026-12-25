@@ -4,7 +4,7 @@ import { LOOKS } from '../render/garage';
 import { ACCENTS, PAINTS } from '../render/stage';
 import { CARS, carOf, topSpeed } from '../sim/cars';
 import { MPH } from '../sim/player';
-import { DISTRICTS } from '../world/corridor';
+import { DISTRICTS, LOOP_LENGTH } from '../world/corridor';
 import { profile } from './showroom';
 import { dial } from './hud';
 import { type BestRun, type Saved, store } from './settings';
@@ -79,7 +79,7 @@ export class Menu {
     DISTRICTS.forEach(({ name, short, start }, i) => {
       const { input, label } = choice('#route', 'route', String(start), short);
       // The strip is drawn to scale: each stop owns its stretch of the loop.
-      label.style.setProperty('--length', String((DISTRICTS[i + 1]?.start ?? 40000) - start));
+      label.style.setProperty('--length', String((DISTRICTS[i + 1]?.start ?? LOOP_LENGTH) - start));
       input.checked = i === 0;
       input.ariaLabel = name;
       input.addEventListener('change', () => {

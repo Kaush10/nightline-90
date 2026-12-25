@@ -1,7 +1,7 @@
 import { BOOST_READY, MPH } from '../sim/player';
 import { COMBO_TIME, type ScoreEvent, TIERS } from '../sim/scoring';
 import type { Sim, SimEvent } from '../sim/sim';
-import { type District, DISTRICTS, districtAt, LEGS } from '../world/corridor';
+import { type District, DISTRICTS, districtAt, LOOP_LENGTH } from '../world/corridor';
 import { routeDistrict, ROUTES, type Split, splitAt } from '../world/fork';
 import type { Input } from './input';
 
@@ -10,8 +10,6 @@ const CALLS = 4;
 /** The fork is announced this far ahead of its nose, metres. */
 const FORK_NOTICE = 1150;
 const MILE = 1609.344;
-/** One lap, metres. */
-const LOOP = LEGS.reduce((sum, leg) => sum + leg.len, 0);
 const metres = Array.from({ length: Math.ceil(FORK_NOTICE / 100) + 1 }, (_, i) => `${i * 100} m`);
 const feet = Array.from({ length: Math.ceil(5280 / 4 / 100) + 1 }, (_, i) => `${i * 100} ft`);
 const miles = Array.from({ length: Math.ceil(FORK_NOTICE / MILE * 10) + 1 }, (_, i) => `${i / 10} mi`);
@@ -127,11 +125,12 @@ export class Hud {
   private readonly choosing = flag('#fork');
   private readonly rightward = flag('#fork', 'right');
   private readonly forkSides = this.fork.querySelectorAll('div');
+  private readonly yours = [flag('#fork > :first-child', 'yours'), flag('#fork > :nth-child(2)', 'yours')] as const;
   private upcoming?: Split;
   private readonly forkDistance = new Readout(element('#fork-distance'));
   private readonly legs = DISTRICTS.map(({ start }, i) => {
     const leg = document.createElement('i');
-    leg.style.flexGrow = String((DISTRICTS[i + 1]?.start ?? LOOP) - start);
+    leg.style.flexGrow = String((DISTRICTS[i + 1]?.start ?? LOOP_LENGTH) - start);
     return leg;
   });
   private readonly here = motion(element('#route-here'));
@@ -237,8 +236,8 @@ export class Hud {
     }
     const right = d > split.divider;
     this.rightward(right);
-    this.forkSides[0]!.classList.toggle('yours', !right);
-    this.forkSides[1]!.classList.toggle('yours', right);
+    this.yours[0](!right);
+    this.yours[1](right);
     // Rounded the way road signs are, so it changes a few times on the way in and not every frame.
     this.forkDistance.set(this.metric ? metres[Math.ceil(toFork / 100)]!
       : toFork > MILE / 4 ? miles[Math.ceil(toFork / MILE * 10)]! : feet[Math.ceil(toFork * 3.281 / 100)]!);
@@ -246,14 +245,14 @@ export class Hud {
 
   /** Position on the loop, distance to the next district, run time and the gap to the ghost. */
   private follow({ pose, recording }: Sim, dt: number, lead: number | null): void {
-    this.here(slides[1000 + Math.round(pose.s / LOOP * 1000)]!);
+    this.here(slides[1000 + Math.round(pose.s / LOOP_LENGTH * 1000)]!);
     this.runTime.set(Math.floor(recording.ticks / 120));
     const leg = DISTRICTS.indexOf(districtAt(pose.s)), next = DISTRICTS[(leg + 1) % DISTRICTS.length]!;
     if (leg !== this.leg) {
       this.legs[this.leg]?.classList.remove('on');
       this.legs[leg]!.classList.add('on');
     }
-    const tenths = Math.ceil(((next.start || LOOP) - pose.s) / (this.metric ? 100 : MILE / 10));
+    const tenths = Math.ceil(((next.start || LOOP_LENGTH) - pose.s) / (this.metric ? 100 : MILE / 10));
     if (leg !== this.leg || tenths !== this.tenths) this.routeNext.set(`${(tenths / 10).toFixed(1)} ${this.metric ? 'km' : 'mi'} to ${next.short}`);
     this.leg = leg;
     this.tenths = tenths;

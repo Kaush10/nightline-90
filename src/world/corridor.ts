@@ -31,6 +31,8 @@ const SKYWAY = [leg(1080, 90), leg(3409), leg(1300, 90), leg(1720), leg(1710, -1
 export const LEGS: readonly Leg[] = [...ADDAMS, ...OHARE, ...KENNEDY, ...BYRNE, ...LOOP, ...WACKER, ...LAKE, ...SKYWAY];
 
 const total = (legs: readonly Leg[]) => legs.reduce((sum, l) => sum + l.len, 0);
+/** One lap, metres. */
+export const LOOP_LENGTH = total(LEGS);
 const OHARE_START = total(ADDAMS);
 const KENNEDY_START = OHARE_START + total(OHARE);
 const BYRNE_START = KENNEDY_START + total(KENNEDY);
