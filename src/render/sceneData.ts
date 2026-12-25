@@ -10,6 +10,7 @@ export interface RibbonData {
 
 export interface ProbeData {
   vertices: Float32Array;
+  indices: Uint32Array;
   starts: Uint32Array;
   waterfront: Uint32Array;
 }

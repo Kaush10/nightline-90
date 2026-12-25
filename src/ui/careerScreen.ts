@@ -1,23 +1,25 @@
 import { type Career, isOpen, MOST_STARS, starPay, starsOf } from '../career/career';
 import { type Challenge, CHALLENGES, type ChallengeId, gateOf } from '../career/challenges';
 import { type District, DISTRICTS } from '../world/corridor';
-import { element, h, icon, price, speedText, starRow } from './dom';
+import { distanceText, element, h, icon, price, speedText, starRow } from './dom';
 import type { Saved } from './settings';
 
 /** A target in the words of its challenge. */
 export function goalText({ goal }: Challenge, value: number, metric: boolean): string {
   const { measure } = goal;
   switch (measure) {
-    case 'sprint': return `${value.toFixed(value % 1 ? 1 : 0)} s`;
+    case 'sprint': case 'drafted': return `${value.toFixed(value % 1 ? 1 : 0)} s`;
     case 'mph': return speedText(value, metric);
-    case 'metres': return metric ? `${(value / 1000).toFixed(1)} km` : `${(value / 1609.344).toFixed(1)} mi`;
-    case 'drafted': return `${value.toFixed(value % 1 ? 1 : 0)} s`;
+    case 'metres': return distanceText(value, metric);
     case 'score': return Math.round(value).toLocaleString('en-US');
     case 'misses': case 'needles': case 'chain': return String(value);
   }
   const _exhaustive: never = measure;
   return _exhaustive;
 }
+
+export const taskText = ({ goal, task }: Challenge, metric: boolean): string =>
+  goal.measure === 'sprint' ? `Sprint ${distanceText(goal.metres, metric)}. ${task}` : task;
 
 const pair = (id: District['id']) => CHALLENGES.filter((c) => c.district === id);
 const held = (career: Career, id: District['id']) => pair(id).reduce((sum, c) => sum + (career.stars[c.id] ?? 0), 0);
@@ -75,7 +77,7 @@ export class CareerScreen {
       h('b', { text: goalText(challenge, target, metric) }),
       k < stars ? h('span', { class: 'tag quiet', text: 'Won' }) : price(starPay(challenge, k + 1))));
     return h('article', { class: open ? '' : 'shut' },
-      h('h3', { text: challenge.name }), h('p', { text: `${challenge.task}.` }), h('ul', {}, ...rows),
+      h('h3', { text: challenge.name }), h('p', { text: `${taskText(challenge, metric)}.` }), h('ul', {}, ...rows),
       open ? h('button', { class: 'slab small', data: { challenge: challenge.id }, onclick: () => this.start(challenge) }, h('span', { text: stars === 3 ? 'Run it again' : 'Start' }))
         : h('p', { class: 'gate' }, icon('lock'), `Win ${missing} more ${missing === 1 ? 'star' : 'stars'} to open`));
   }

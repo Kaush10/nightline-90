@@ -400,8 +400,8 @@ void main() {
       break;
     }
 #endif
-    case FX_TURN_L: glow = vEmit.rgb * vState.y * step(.5, fract(uTime * 1.55 + vTint.w)); break;
-    case FX_TURN_R: glow = vEmit.rgb * vState.z * step(.5, fract(uTime * 1.55 + vTint.w)); break;
+    case FX_TURN_L: glow = vEmit.rgb * vState.y; break;
+    case FX_TURN_R: glow = vEmit.rgb * vState.z; break;
 #ifdef CABIN
     case FX_STRIP: glow = uStrip * .11; break;
     case FX_SCREEN_CLUSTER: glow = cluster(vec2(vUv.x * 1024., 320. - vUv.y * 320.)) * 1.4; gloss = .25; break;

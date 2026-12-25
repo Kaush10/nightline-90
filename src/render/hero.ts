@@ -216,7 +216,8 @@ export class Hero {
 
     this.spin = (this.spin + (pose.v / WHEEL_RADIUS) * dt) % (Math.PI * 2);
     this.flow += pose.v * dt * .0024;
-    this.state.set(player.braking > 0.05 || sim.wrecked ? 1 : 0, sim.wrecked ? 1 : 0, sim.wrecked ? 1 : 0, 1);
+    const hazards = sim.wrecked && (sim.time * 1.55) % 1 < .5 ? 1 : 0;
+    this.state.set(player.braking > 0.05 || sim.wrecked ? 1 : 0, hazards, hazards, 1);
     this.flashT += dt;
     const on = this.flashT < PULL || (this.flashT > PULL * 1.8 && this.flashT < PULL * 2.8);
     this.beams = on ? 1 : this.beams * Math.exp(-dt * 22);

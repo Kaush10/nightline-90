@@ -7,8 +7,9 @@ import type { Style } from './career/shop';
 import { CAMERA_MODES, CAMERA_NAMES, type CameraMode } from './render/cameraRig';
 import type { Stage } from './render/stage';
 import { type Controls, makeControls, MPH } from './sim/player';
-import { autopilot, type Sim } from './sim/sim';
+import { autopilot, type Sim, STEP } from './sim/sim';
 import { DISTRICTS, districtAt, LANE } from './world/corridor';
+import { taskText } from './ui/careerScreen';
 import type { Hud } from './ui/hud';
 import type { Action, Input } from './ui/input';
 import { bindPhoto, savePhoto } from './ui/photo';
@@ -167,7 +168,7 @@ export class Game {
     }
     this.paused = paused;
     this.input.release();
-    if (paused) this.menu.pause(this.challenge ? `${this.challenge.name}. ${this.challenge.task}.` : `${Math.round(this.sim.scoring.score).toLocaleString('en-US')} points so far`);
+    if (paused) this.menu.pause(this.challenge ? `${this.challenge.name}. ${taskText(this.challenge, this.saved.metric)}.` : `${Math.round(this.sim.scoring.score).toLocaleString('en-US')} points so far`);
     else this.menu.show(null);
     this.mixer.setScene(paused ? 'paused' : 'drive');
     if (!paused) void this.mixer.unlock();
@@ -264,11 +265,19 @@ export class Game {
       this.overT += gap;
       if (before < RESULTS_AFTER && this.overT >= RESULTS_AFTER) this.menu.results(this.outcome!);
     }
-    sim.advance(dt, this.controls(gap));
+    // Stop on the finish tick. A long display frame must not cost a sprint star
+    // or buy extra time in a timed challenge.
+    const target = this.phase === 'drive' ? this.challenge?.goal : undefined;
+    const remaining = target && target.measure !== 'sprint' ? target.seconds - (sim.recording.ticks + sim.alpha) * STEP : dt;
+    sim.advance(Math.min(dt, remaining), this.controls(gap), target?.measure === 'sprint' ? target.metres : undefined);
     this.drainEvents();
-    if (this.phase === 'drive' && this.challenge && (this.judgeT += gap) >= JUDGE_EVERY) {
-      this.judgeT = 0;
-      this.referee(this.challenge);
+    if (this.phase === 'drive' && this.challenge) {
+      const { goal } = this.challenge;
+      const finished = goal.measure === 'sprint' ? sim.scoring.distance >= goal.metres : sim.recording.ticks * STEP >= goal.seconds;
+      if (finished || (this.judgeT += gap) >= JUDGE_EVERY) {
+        this.judgeT = 0;
+        this.referee(this.challenge);
+      }
     }
     shock.value *= Math.exp(-gap * 3.2);
     impact.value.z *= Math.exp(-gap * 5.5);
@@ -349,7 +358,7 @@ export class Game {
           effects.impact(sim, hero.body, 0, 2.2, .1);
           break;
         case 'wreck':
-          this.over('wrecked', this.challenge ? judge(this.challenge, this.reading()) : null);
+          this.over('wrecked', null);
           rig.shake(1);
           rig.go('wreck', 2.4);
           pipeline.shock.value = 1;
@@ -404,7 +413,9 @@ export class Game {
     const run: BestRun = { score: Math.round(scoring.score), combo: scoring.bestCombo, topMph: Math.round(scoring.topSpeed * MPH), miles: scoring.distance / MILE };
     const best = saved.best, record = !challenge && run.score > (best?.score ?? 0);
     if (record) saved.best = { ...run, replay: this.sim.recording.save(saved.car) };
-    const settlement = settle(saved.career, this.reading(), this.runFrom, challenge ?? undefined, verdict?.stars ?? 0);
+    const reading = this.reading();
+    if (challenge && !verdict) verdict = judge(challenge, reading);
+    const settlement = settle(saved.career, reading, this.runFrom, challenge ?? undefined, verdict?.stars ?? 0);
     store(saved);
     return { run, best, record, wrecked, looped: scoring.distance >= this.sim.track.length, settlement, attempt: challenge && verdict ? { challenge, verdict } : undefined };
   }

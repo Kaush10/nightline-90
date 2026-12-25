@@ -72,7 +72,6 @@ describe('the fork at the Jane Byrne', () => {
 
   it.each([[LEFT, 'expressway'], [RIGHT, 'flyover']] as const)('keeps a line open at 185 mph from lane %i, and calls out the %s', (lane, branch) => {
     let walls = 0, samples = 0;
-    // Four seeds swing between .08 and .21 on their own. It takes this many to see the traffic rather than the dice.
     for (let seed = 1; seed <= 24; seed++) {
       const drive = run(lane, 83, seed);
       expect(drive.sim.wrecked).toBe(false);
@@ -81,7 +80,7 @@ describe('the fork at the Jane Byrne', () => {
       walls += drive.walls;
       samples += drive.samples;
     }
-    expect(walls / samples).toBeLessThan(0.2);
+    expect(walls / samples).toBeLessThan(0.15);
   });
 
   it('ends the run of anyone who drives into the nose', () => {

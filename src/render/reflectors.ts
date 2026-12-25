@@ -4,7 +4,7 @@ import type { Track } from '../world/track';
 import type { Model } from './assets';
 import { PROBE_RADIUS as RADIUS, PROBE_STRIDE as STRIDE, type ProbeData } from './sceneData';
 
-type Slice = { s: number; vertices: Float32Array };
+type Slice = { s: number; vertices: Float32Array; indices: number[] };
 
 /** Keep the actual lit faces and the large surfaces that can hide them. Small trim
  * and sub-pixel features would cost six vertex transforms each in the cube. */
@@ -32,16 +32,21 @@ export class ProbeGeometry {
     if (!/^(lamp_|halogen|tower_|slab_|podium_|gantry_|sign_large|signal_head|billboard|blade_|skyway_|skybridge|sky_truss|overpass|bridge_|toll_|tunnel_|wall_|lake_|rail_viaduct|campus_|loft_|midrise)/.test(model.name)) return;
     const faces = reflectingFaces(model);
     if (!faces.length) return;
+    // All instances share the same topology. Transform each referenced vertex once,
+    // keeping hard edges and UV seams exactly as they are in the original mesh.
+    const used = [...new Set(faces)], local = new Uint32Array(model.lod0.getAttribute('position').count);
+    used.forEach((j, i) => local[j] = i);
+    const indices = faces.map(j => local[j]!);
     const p = model.lod0.getAttribute('position'), mat = model.lod0.getAttribute('aMat'), uv = model.lod0.getAttribute('uv');
     const a = new Vector3(), b = new Vector3(), forward = new Vector3(), right = new Vector3(), end = new Vector3(), up = new Vector3(), point = new Vector3();
     for (const { s, values } of records) {
-      const vertices = new Float32Array(faces.length * STRIDE);
+      const vertices = new Float32Array(used.length * STRIDE);
       a.fromArray(values);
       b.fromArray(values, 4);
       end.fromArray(values, 12);
       forward.subVectors(b, a);
       let i = 0;
-      for (const j of faces) {
+      for (const j of used) {
         const t = -p.getZ(j) / model.length;
         right.fromArray(values, 8).lerp(end, Math.min(1, Math.max(t, 0)));
         up.crossVectors(right, forward).normalize();
@@ -58,35 +63,36 @@ export class ProbeGeometry {
         vertices[i + 6] = values[7]!;
         i += STRIDE;
       }
-      this.slices.push({ s, vertices });
+      this.slices.push({ s, vertices, indices });
     }
   }
 
   build(track: Track, lights: readonly { s: number; values: Float32Array; bulb?: number }[]): ProbeData {
     const list = this.slices.sort((a, b) => a.s - b.s);
-    const seam = list.filter(({ s }) => s < RADIUS * 2).map(({ s, vertices }) => ({ s: s + track.length, vertices }));
+    const seam = list.filter(({ s }) => s < RADIUS * 2).map(slice => ({ ...slice, s: slice.s + track.length }));
     list.push(...seam);
     const lamps = lights.filter(({ s, bulb }) => s >= 23000 && s <= 30500 && bulb !== undefined);
     const buffer = new Float32Array(list.reduce((n, item) => n + item.vertices.length, lamps.length * 4 * STRIDE));
+    const indices = new Uint32Array(list.reduce((n, item) => n + item.indices.length, 0));
     const starts = new Uint32Array(Math.ceil(track.length + 2 * RADIUS) + 1);
     const waterfront: number[] = [];
-    let cursor = 0, metre = 0;
-    for (const { s, vertices } of list) {
-      // Index just the shoreline facades into the same vertex store.
-      // These blocks remain visible in the water beyond the local light field.
+    let cursor = 0, count = 0, metre = 0;
+    for (const { s, vertices, indices: local } of list) {
+      while (metre <= s) starts[metre++] = count;
+      const base = cursor / STRIDE;
+      for (let i = 0; i < local.length; i++) indices[count + i] = base + local[i]!;
+      // Shoreline facades remain visible across the water beyond the local light field.
       if (s >= 23000 && s <= 30500) {
-        for (let i = 0; i < vertices.length; i += 3 * STRIDE) {
-          const fx = registry[vertices[i + 5]!]!.fx;
-          if (!fx?.startsWith('facade_')) continue;
-          const j = (cursor + i) / STRIDE;
-          waterfront.push(j, j + 1, j + 2);
+        for (let i = 0; i < local.length; i += 3) {
+          const fx = registry[vertices[local[i]! * STRIDE + 5]!]!.fx;
+          if (fx?.startsWith('facade_')) waterfront.push(indices[count + i]!, indices[count + i + 1]!, indices[count + i + 2]!);
         }
       }
       buffer.set(vertices, cursor);
-      while (metre <= s) starts[metre++] = cursor / STRIDE;
       cursor += vertices.length;
+      count += local.length;
     }
-    starts.fill(cursor / STRIDE, metre);
+    starts.fill(count, metre);
     // Keep subpixel luminaires visible across the bay. Only the shore index
     // reaches these quads, after the last local draw range.
     for (const { values, bulb } of lamps) {
@@ -97,6 +103,6 @@ export class ProbeGeometry {
         cursor += STRIDE;
       }
     }
-    return { vertices: buffer, starts, waterfront: Uint32Array.from(waterfront) };
+    return { vertices: buffer, indices, starts, waterfront: Uint32Array.from(waterfront) };
   }
 }

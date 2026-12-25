@@ -98,6 +98,13 @@ export function loadSaved(levels: number): Saved {
   if (typeof raw.track === 'string') saved.track = raw.track;
   saved.best = parseBest(raw.best);
   saved.career = parseCareer(raw.career);
+  // Before the garage, these finishes and cars were free. Keep exactly what
+  // was fitted on that last drive, once, without granting any newer stock.
+  if (!('career' in raw)) {
+    if (raw.car === 'kspec' || raw.car === 'interceptor') saved.career.owned.push(`car:${raw.car}`);
+    if (raw.paint === 'lake' || raw.paint === 'ember' || raw.paint === 'pearl') saved.career.owned.push(`paint:${raw.paint}`);
+    if (raw.accent === 'amber' || raw.accent === 'cyan' || raw.accent === 'ice') saved.career.owned.push(`accent:${raw.accent}`);
+  }
   // Only what the driver owns can be on the car.
   const worn = <S extends Shelf>(shelf: S, id: unknown) => {
     if (isShelfItem(shelf, id) && owns(saved.career, shelf, id)) (saved as Style)[shelf] = id;

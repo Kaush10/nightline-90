@@ -135,7 +135,7 @@ export class Vehicles {
 
   /** Interpolate directly into each carriageway's batches, without passing a pose per vehicle. */
   private write(sim: Sim, lights: Float32Array, slot: number, decals: Decals, spray: Spray, reach: number, behind: number, way: 1 | -1): number {
-    const { traffic, oncoming, alpha, pose, time, track } = sim;
+    const { traffic, oncoming, alpha, pose, track } = sim;
     const cars = way > 0 ? traffic : oncoming, countCars = way > 0 ? traffic.count : MAX_ONCOMING;
     for (let car = 0; car < countCars; car++) {
       const prev = cars.prevS[car]!, s = track.wrap(prev + track.delta(prev, cars.s[car]!) * alpha);
@@ -148,7 +148,10 @@ export class Vehicles {
         d = traffic.prevD[car]! + delta * alpha;
         drift = delta * 120 / Math.max(v, 6);
         brake = traffic.accel[car]! < -1.1 ? 1 : 0;
-        if (traffic.move[car] !== Move.Cruise) turn = Math.sign(traffic.target[car]! - traffic.lane[car]!);
+        // Light the first blink immediately, including a quick answer to high beams.
+        if (traffic.move[car] !== Move.Cruise && (traffic.moveT[car]! * 1.55) % 1 < .5) {
+          turn = Math.sign(traffic.target[car]! - traffic.lane[car]!);
+        }
         rock = traffic.rock[car]!;
         yields = traffic.yielding[car]! > 0 ? 1 : 0;
       }
@@ -200,7 +203,6 @@ export class Vehicles {
       }
 
       const { data, n: count } = this.lamps[kind]!;
-      const blink = ((time * 1.55 + seed) % 1) >= 0.5;
       /* Only one side of a vehicle faces the camera, so half its lamps never need a light. */
       const rearVisible = (this.view.eye.x - x) * fx + (this.view.eye.z - z) * fz < 0;
       const heading = Math.atan2(fx, -fz) + (rearVisible ? Math.PI : 0);
@@ -208,8 +210,8 @@ export class Vehicles {
       for (let i = 0; i < count; i++) {
         const k = i * L.Stride, lampKind = data[k + L.Kind]!;
         if (lampKind === 0 ? rearVisible : !rearVisible && lampKind !== 4) continue;
-        if (lampKind === 2 && !(turn < 0 && blink)) continue;
-        if (lampKind === 3 && !(turn > 0 && blink)) continue;
+        if (lampKind === 2 && turn >= 0) continue;
+        if (lampKind === 3 && turn <= 0) continue;
         if (lampKind === 4 && Math.abs(rel) > 420) continue;
         const right = data[k]!, up = data[k + L.Up]!, fwd = data[k + L.Fwd]!;
         const lx = x + rx * right + fx * fwd, ly = y + ry * right + fy * fwd, lz = z + rz * right + fz * fwd;

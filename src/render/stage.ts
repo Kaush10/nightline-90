@@ -156,6 +156,7 @@ export class Stage {
     this.width = width;
     this.height = height;
     this.renderer.setSize(width, height, false);
+    this.rig.panel = cssHeight <= 560 ? Math.min(350 / cssWidth, .45) : 0;
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
   }
@@ -218,7 +219,7 @@ export class Stage {
     this.spray.begin();
     const forward = !rig.photo.active && rig.settled;
     slot = this.vehicles.update(sim, data, slot, this.decals, this.spray, this.level.reach, this.view,
-      sim.wrecked || rig.photo.active ? hero.body.position : camera.position, forward);
+      forward ? camera.position : hero.body.position, forward);
     slot = this.movers.update(pose.s, pose.v, camera.position, dt, data, slot, forward);
     slot = this.skyways.write(pose.s, sim.time, camera.position, data, slot);
     if (!rig.rigid) slot = hero.writeLights(data, slot, sim);

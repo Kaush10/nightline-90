@@ -125,9 +125,14 @@ export class Mixer {
   /** Start audio. Safe to call again: later calls only resume a suspended context. */
   async unlock(): Promise<void> {
     if (this.context) {
-      this.radio.hold(false);
-      // Always asked for: a suspend still in flight reports itself as running.
-      await this.context.resume();
+      // A suspend still in flight reports itself as running. A browser can
+      // also refuse a resume until the next gesture.
+      try {
+        await this.context.resume();
+        this.radio.hold(false);
+      } catch {
+        this.radio.hold(true);
+      }
       return;
     }
     let context: AudioContext;
@@ -175,7 +180,8 @@ export class Mixer {
     this.setScene(this.scene);
     this.setVolume(this.volume, this.music);
     void this.radio.connect(context, this.tone);
-    this.master.connect(limiter).connect(context.destination);
+    // Leave 2 dB after the compressor for inter-sample peaks in impacts and crossfades.
+    this.master.connect(limiter).connect(new GainNode(context, { gain: .79 })).connect(context.destination);
     await Promise.all(NAMES.map(async (name) => {
       const bytes = await this.files.get(name)!;
       let buffer: AudioBuffer | null = null;

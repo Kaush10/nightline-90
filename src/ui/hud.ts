@@ -181,7 +181,7 @@ export class Hud {
   judge({ value, stars, clock, progress, over }: Verdict): boolean {
     const challenge = this.challenge!, sprint = challenge.goal.measure === 'sprint', tenths = Math.floor(clock * 10) / 10;
     // A sprint counts its own clock up, and its value is the road left to cover.
-    this.goalValue.set(sprint ? `${Math.round(progress * 100)}%` : goalText(challenge, Math.floor(value), this.metric));
+    this.goalValue.set(sprint ? `${Math.floor(progress * 100)}%` : goalText(challenge, Math.floor(value), this.metric));
     this.goalClock.set(`${Math.floor(tenths / 60)}:${(tenths % 60).toFixed(1).padStart(4, '0')}`);
     this.hurry(!sprint && clock < 10);
     this.goalFill(progress);

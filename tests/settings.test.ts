@@ -27,6 +27,20 @@ describe('saved settings', () => {
     }
   });
 
+  it('keeps the equipped car, finish, cabin and best drive from before the garage on the next visit', () => {
+    const old = {
+      quality: 2, native4K: true, camera: 'cockpit', car: 'interceptor', paint: 'pearl', accent: 'ice',
+      volume: .55, music: .3, metric: true,
+      best: { score: 4800, combo: 8, topMph: 175, miles: 4, replay: { car: 'kspec', speed: 44, path: [100, 925, 0, 540, 925, 0] } },
+    };
+    let disk = JSON.stringify(old);
+    vi.stubGlobal('localStorage', { getItem: () => disk, setItem: (_: string, text: string) => { disk = text; } });
+    store(loadSaved(5));
+    expect(loadSaved(5)).toMatchObject({ ...old, career: { owned: ['car:interceptor', 'paint:pearl', 'accent:ice'] } });
+    stored(JSON.stringify({ ...old, career: { owned: [] } }));
+    expect(loadSaved(5)).toMatchObject({ car: 'gt90', paint: 'factory', accent: 'magenta' });
+  });
+
   it('brings a career back exactly as it was left', () => {
     let disk: string | null = null;
     vi.stubGlobal('localStorage', { getItem: () => disk, setItem: (_: string, text: string) => { disk = text; } });

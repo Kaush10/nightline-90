@@ -47,7 +47,7 @@ const SPECS: readonly { readonly name: string; read(t: Tune): number; readonly f
   { name: 'Grip', read: (t) => t.grip, from: 11, to: 21.5, text: (x) => `${(x / 9.81).toFixed(2)} g` },
   { name: 'In the wet', read: (t) => 1 - t.wetLoss, from: .6, to: .92, text: (x) => `${Math.round(x * 100)}%` },
   { name: 'Brakes', read: (t) => t.brakes, from: 8, to: 17.5, text: (x) => `${(x / 9.81).toFixed(2)} g` },
-  { name: 'Boost', read: (t) => t.overdrive * t.tank, from: 8, to: 50, text: (x) => `${Math.round(x * MPH)} mph` },
+  { name: 'Boost', read: (t) => t.overdrive * t.tank, from: 8, to: 50, text: (x, metric) => speedText(x * MPH, metric) },
 ];
 
 /** The garage: six shelves down the left, the car itself on the road beside them wearing whatever is picked. */
@@ -68,8 +68,6 @@ export class GarageScreen {
   }
 
   open(): void {
-    const { car, paint, wheels, glow, accent } = this.saved;
-    this.style = { car, paint, wheels, glow, accent };
     this.turn('car');
   }
 
@@ -85,7 +83,8 @@ export class GarageScreen {
     this.try({ car, paint, wheels, glow, accent });
     this.actions.frame(TABS.find((t) => t.id === tab)!.shot);
     for (const node of element('#shelves').children) node.ariaSelected = String((node as HTMLElement).dataset.tab === tab);
-    this.shelf.scrollTop = 0;
+    const selected = this.shelf.querySelector<HTMLElement>('[aria-pressed=true]');
+    this.shelf.scrollTop = selected ? selected.offsetTop - (this.shelf.clientHeight - selected.offsetHeight) / 2 : 0;
   }
 
   private try(style: Style): void {

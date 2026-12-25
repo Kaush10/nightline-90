@@ -3,9 +3,9 @@ import { HAZARDS } from '../world/hazards';
 import { LaneSchedule, laneCentre, laneAt, MAX_LANES } from '../world/lanes';
 import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
 import { FLEET, PLAYER_LENGTH, PLAYER_WIDTH } from './fleet';
-import { type Controls, GRACE, Player } from './player';
+import { type Controls, Player } from './player';
 import { Recorder } from './replay';
-import { type ScoreEvent, Scoring } from './scoring';
+import { NEEDLE_ROOM, type ScoreEvent, Scoring } from './scoring';
 import { Storm, Windshield } from './storm';
 import { Move, Oncoming, Traffic } from './traffic';
 
@@ -98,7 +98,7 @@ export class Sim {
     this.player.boost = 1;
   }
 
-  advance(elapsed: number, controls: Controls): void {
+  advance(elapsed: number, controls: Controls, finishMetres?: number): void {
     // Work in ticks. Snap roundoff at a tick boundary so 144 Hz cannot fall a step behind.
     const ticks = this.alpha + Math.min(elapsed, MAX_CATCH_UP) / STEP;
     const steps = Math.floor(ticks + 1e-10);
@@ -106,6 +106,7 @@ export class Sim {
     for (let i = 0; i < steps; i++) {
       this.remember();
       this.step(controls);
+      if (finishMetres !== undefined && this.scoring.distance >= finishMetres) break;
     }
     this.blend();
   }
@@ -256,12 +257,18 @@ export class Sim {
       const clearance = Math.abs(across) - bodiesD;
       const closing = player.v - traffic.v[i]!;
       const heavy = FLEET[traffic.kind[i]!]!.heavy;
-      if (crossed) {
-        if (clearance < 5) this.events.push({ kind: 'pass', side, clearance, closing, heavy });
-        if (!ahead && !traffic.struck[i]) {
+      if (crossed && clearance < 5) this.events.push({ kind: 'pass', side, clearance, closing, heavy });
+      // Sound the pass at the cab, but only pay it once the rear quarter is clear.
+      const closest = traffic.clearance[i]!;
+      const alongside = Math.abs(rel) < bodiesS;
+      if (alongside) {
+        if (clearance < closest) traffic.clearance[i] = clearance;
+      } else if (closest >= 0 && closest < NEEDLE_ROOM) {
+        traffic.clearance[i] = NEEDLE_ROOM;
+        if (!ahead) {
           const before = scoring.nearMisses;
-          scoring.pass(clearance, closing, side, heavy);
-          if (scoring.nearMisses > before) traffic.shove(i, side, 1 - clearance * 0.42);
+          scoring.pass(closest, closing, side, heavy);
+          if (scoring.nearMisses > before) traffic.shove(i, side, 1 - closest * .42);
         }
       }
       const gapS = rel - bodiesS;
@@ -269,8 +276,8 @@ export class Sim {
         const plume = Math.min(1, traffic.v[i]! / 28) * (1 - Math.max(0, clearance) / 3);
         this.wake = Math.max(this.wake, plume * (1 - Math.max(0, gapS) / 18));
       }
-      if (gapS > 2 && gapS < 26 && Math.abs(across) < 1.1 && player.v > 38) tucked = true;
-      if (clearance < 0 && Math.abs(rel) < bodiesS) this.collide(i, side, rel, -clearance, bodiesS - Math.abs(rel), closing);
+      if (gapS > 2 && gapS < 26 && Math.abs(across) < 1.1 && player.v > 24) tucked = true;
+      if (clearance < 0 && alongside) this.collide(i, side, rel, -clearance, bodiesS - Math.abs(rel), closing);
       if (this.wrecked) return false;
     }
     return tucked;
@@ -278,7 +285,6 @@ export class Sim {
 
   private collide(i: number, side: -1 | 1, rel: number, overlapD: number, overlapS: number, closing: number): void {
     const { traffic, player } = this, bodies = (traffic.width[i]! + PLAYER_WIDTH) / 2;
-    traffic.struck[i] = 1;
     if (bodies - overlapD < CORE) {
       if (rel > 0 && closing > SLAM && !player.grace) {
         traffic.v[i]! += closing * 0.35;
@@ -288,8 +294,9 @@ export class Sim {
     }
     const half = traffic.length[i]! / 2, nose = PLAYER_LENGTH / 2;
     const along = (Math.max(-nose, rel - half) + Math.min(nose, rel + half)) / 2;
+    const protectedHit = player.grace > 0;
     traffic.d[i]! += side * this.glance('car', side, along, overlapD, overlapD / bodies, closing);
-    if (player.grace === GRACE) {
+    if (!protectedHit) {
       traffic.v[i]! += closing * 0.06;
       traffic.shove(i, side, 1.6);
     }

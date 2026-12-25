@@ -5,7 +5,7 @@ import { element, h, icon } from './dom';
 export class RadioScreen {
   private readonly list = element('#tracks');
   private readonly pill = element('#pill');
-  private count = 0;
+  private station?: Radio['station'];
 
   constructor(private readonly radio: Radio, press: () => void, remember: (track: string) => void) {
     const does = (selector: string, act: () => void) => element(selector).addEventListener('click', () => {
@@ -24,8 +24,8 @@ export class RadioScreen {
 
   private draw(): void {
     const { radio, list } = this, { station, track, on } = radio;
-    if (this.count !== station.tracks.length) {
-      this.count = station.tracks.length;
+    if (this.station !== station) {
+      this.station = station;
       list.replaceChildren(...station.tracks.map(({ title, artist }, i) =>
         h('li', {}, h('button', { onclick: () => void radio.play(i) }, h('b', { text: title }), h('span', { text: artist })))));
     }
