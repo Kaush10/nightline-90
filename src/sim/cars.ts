@@ -34,7 +34,7 @@ export const CARS = [
     tune: { power: 500, traction: 11.2, drag: 7.8e-4, brakes: 13.35, wetLoss: .17, grip: 18.6, bite: 9.6, turnIn: 23, overdrive: 3.2 },
   },
   {
-    id: 'interceptor', name: 'Wangan Midwest Interceptor', line: 'Strong overdrive with a loose rear end.',
+    id: 'interceptor', name: 'Wangan Midwest Interceptor', line: 'Strongest boost with a loose rear end.',
     tune: { power: 590, traction: 8.6, drag: 5.9e-4, brakes: 11.9, wetLoss: .25, grip: 14.8, bite: 5.6, turnIn: 16.5, overdrive: 4 },
   },
 ] as const satisfies readonly Car[];

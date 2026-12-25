@@ -44,6 +44,8 @@ export class Hero {
   readonly ghost: (Mesh<BufferGeometry, RawShaderMaterial> | LineSegments<BufferGeometry, RawShaderMaterial>)[] = [];
   private readonly outlines: Record<CarId, EdgesGeometry>;
   replay?: Replay;
+  /** Metres ahead of the ghost, or null with none on the road. */
+  lead: number | null = null;
   private readonly ghostPose = { s: 0, d: 0, psi: 0 };
   private readonly strength = { value: 0 };
   readonly interior: Mesh<BufferGeometry, RawShaderMaterial>[] = [];
@@ -150,8 +152,10 @@ export class Hero {
   trace(sim: Sim, camera: Vector3): void {
     const { replay, ghostPose: pose, track } = this;
     if (!replay && !this.ghost[0]!.visible) return;
+    this.lead = null;
     const visible = replay && !sim.wrecked && replayAt(track, replay.path, Math.max(0, sim.recording.ticks - 1 + sim.alpha), pose);
     const gap = track.delta(sim.pose.s, pose.s);
+    if (visible) this.lead = -gap;
     const separation = Math.hypot(gap, pose.d - sim.pose.d);
     this.strength.value = visible ? Math.min(1, (separation - 1.6) / 3, (350 - separation) / 90) : 0;
     for (const part of this.ghost) part.visible = this.strength.value > 0;

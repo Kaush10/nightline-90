@@ -15,6 +15,7 @@
     "endurance": "node scripts/endurance.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/archivo": "^5.3.1",
     "@fontsource/overpass": "^5.3.1",
     "three": "^0.188.0"
   },

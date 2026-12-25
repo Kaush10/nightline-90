@@ -130,7 +130,10 @@ export class Game {
   act(action: Action): void {
     if (this.stage.rig.photo.active) {
       if (action === 'photo' || action === 'pause') this.setPaused(false);
-      if (action === 'confirm') savePhoto(this.stage);
+      if (action === 'confirm') {
+        savePhoto(this.stage);
+        this.menu.toast('Saved 3840 × 2160 PNG');
+      }
       if (action === 'flash') document.body.classList.toggle('clean');
       return;
     }
@@ -203,7 +206,7 @@ export class Game {
     stage.pipeline.fade.value = Math.min(1, stage.pipeline.fade.value + gap * 4.5);
     stage.update(dt, this.phase !== 'title');
     stage.render();
-    if (this.phase === 'drive') this.hud.update(sim, gap, stage.rig.seated);
+    if (this.phase === 'drive') this.hud.update(sim, gap, stage.rig.seated, stage.hero.lead);
     this.listen(gap);
     this.cpu = performance.now() - begun;
   }

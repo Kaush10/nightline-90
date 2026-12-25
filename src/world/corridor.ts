@@ -43,18 +43,20 @@ export type DistrictId = 'addams' | 'ohare' | 'kennedy' | 'byrne' | 'loop' | 'wa
 export interface District {
   readonly id: DistrictId;
   readonly name: string;
+  /** On a route strip, where space is short. */
+  readonly short: string;
   readonly detail: string;
   readonly start: number;
 }
 export const DISTRICTS: readonly District[] = [
-  { id: 'addams', name: 'Jane Addams Tollway', detail: 'I-90, Schaumburg', start: 0 },
-  { id: 'ohare', name: "O'Hare Approach", detail: 'I-90 and I-190', start: OHARE_START },
-  { id: 'kennedy', name: 'Kennedy Expressway', detail: 'I-90 and I-94', start: KENNEDY_START },
-  { id: 'byrne', name: 'Jane Byrne Interchange', detail: 'I-90/94 and I-290', start: BYRNE_START },
-  { id: 'loop', name: 'The Loop', detail: 'Downtown Chicago', start: LOOP_START },
-  { id: 'wacker', name: 'Lower Wacker Drive', detail: 'Clearance 13 ft 6 in', start: WACKER_START },
-  { id: 'lake', name: 'Lake Shore Drive', detail: 'DuSable • Stormfront Causeway', start: LAKE_START },
-  { id: 'skyway', name: 'Calumet Skyway', detail: 'I-90 • Industrial Horizon', start: LAKE_START - 220 + total(LAKE) },
+  { id: 'addams', name: 'Jane Addams Tollway', short: 'Jane Addams', detail: 'I-90, Schaumburg', start: 0 },
+  { id: 'ohare', name: "O'Hare Approach", short: 'O’Hare', detail: 'I-90 and I-190', start: OHARE_START },
+  { id: 'kennedy', name: 'Kennedy Expressway', short: 'Kennedy', detail: 'I-90 and I-94', start: KENNEDY_START },
+  { id: 'byrne', name: 'Jane Byrne Interchange', short: 'Jane Byrne', detail: 'I-90/94 and I-290', start: BYRNE_START },
+  { id: 'loop', name: 'The Loop', short: 'The Loop', detail: 'Downtown Chicago', start: LOOP_START },
+  { id: 'wacker', name: 'Lower Wacker Drive', short: 'Lower Wacker', detail: 'Clearance 13 ft 6 in', start: WACKER_START },
+  { id: 'lake', name: 'Lake Shore Drive', short: 'Lake Shore', detail: 'DuSable • Stormfront Causeway', start: LAKE_START },
+  { id: 'skyway', name: 'Calumet Skyway', short: 'Calumet Skyway', detail: 'I-90 • Industrial Horizon', start: LAKE_START - 220 + total(LAKE) },
 ];
 
 /** Where the tall lighting outside the tunnel gives way to the tollway's. */

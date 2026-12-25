@@ -24,8 +24,8 @@ export interface Look {
 
 export const LOOKS: Record<CarId, Look> = {
   gt90: { badge: 'GT-90', paint: 'graphite', accent: 'magenta', livery: [0, 0, 0, 0], tach: { foot: 26, bend: 1, wide: 12, red: 0.88 }, tails: [-0.66, 0, 0.66], track: 0 },
-  kspec: { badge: 'K-SPEC', paint: 'pearl', accent: 'cyan', livery: [0.01, 0.30, 0.42, 1], tach: { foot: 48, bend: 1, wide: 17, red: 0.92 }, tails: [-0.6, 0.6], track: 0.025 },
-  interceptor: { badge: 'INTERCEPTOR', paint: 'lake', accent: 'amber', livery: [0.62, 0.55, 0.42, 2], tach: { foot: 16, bend: 2, wide: 9, red: 0.82 }, tails: [-0.56, 0.56], track: 0.045 },
+  kspec: { badge: 'K-Spec', paint: 'pearl', accent: 'cyan', livery: [0.01, 0.30, 0.42, 1], tach: { foot: 48, bend: 1, wide: 17, red: 0.92 }, tails: [-0.6, 0.6], track: 0.025 },
+  interceptor: { badge: 'Interceptor', paint: 'lake', accent: 'amber', livery: [0.62, 0.55, 0.42, 2], tach: { foot: 16, bend: 2, wide: 9, red: 0.82 }, tails: [-0.56, 0.56], track: 0.045 },
 };
 
 /** Body, four wheels, then the separate glazing pass. */

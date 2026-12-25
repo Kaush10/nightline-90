@@ -279,9 +279,9 @@ function square(c: CanvasRenderingContext2D, art: Extract<SignArt, { kind: 'squa
   });
 }
 
-/** Paint every sign once at boot into a single texture. Waits for the font so no sign falls back. */
+/** Paint every sign once at boot into a single texture. Waits for the fonts so nothing drawn on a canvas falls back. */
 export async function signAtlas(unit: number, anisotropy: number): Promise<{ texture: CanvasTexture; rects: Float32Array }> {
-  await Promise.all([600, 700, 800, 900].map((weight) => document.fonts.load(`${weight} 40px Overpass`)));
+  await Promise.all(['600 40px Overpass', '700 40px Overpass', '800 40px Overpass', '900 40px Overpass', '700 40px Archivo'].map((font) => document.fonts.load(font)));
   const { cells, width, height } = arrange();
   const canvas = document.createElement('canvas');
   canvas.width = width * unit;

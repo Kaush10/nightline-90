@@ -1,7 +1,7 @@
 import { BOOST_READY, MPH } from '../sim/player';
 import { COMBO_TIME, type ScoreEvent, TIERS } from '../sim/scoring';
 import type { Sim, SimEvent } from '../sim/sim';
-import type { District } from '../world/corridor';
+import { type District, DISTRICTS, districtAt, LEGS } from '../world/corridor';
 import { routeDistrict, ROUTES, type Split, splitAt } from '../world/fork';
 import type { Input } from './input';
 
@@ -10,6 +10,8 @@ const CALLS = 4;
 /** The fork is announced this far ahead of its nose, metres. */
 const FORK_NOTICE = 1150;
 const MILE = 1609.344;
+/** One lap, metres. */
+const LOOP = LEGS.reduce((sum, leg) => sum + leg.len, 0);
 const metres = Array.from({ length: Math.ceil(FORK_NOTICE / 100) + 1 }, (_, i) => `${i * 100} m`);
 const feet = Array.from({ length: Math.ceil(5280 / 4 / 100) + 1 }, (_, i) => `${i * 100} ft`);
 const miles = Array.from({ length: Math.ceil(FORK_NOTICE / MILE * 10) + 1 }, (_, i) => `${i / 10} mi`);
@@ -56,23 +58,22 @@ class Score {
 }
 
 const scales = Array.from({ length: 1001 }, (_, i) => `scaleX(${i / 1000})`);
-const rotations = Array.from({ length: 361 }, (_, i) => `rotate(${i - 180}deg)`);
+/** From one width to the left to one width to the right. */
+const slides = Array.from({ length: 2001 }, (_, i) => `translateX(${i / 10 - 100}%)`);
 
-// The simulation supplies engine speed as a fraction of the limiter.
-const SWEEP = 250;
-export function dial(redline: number): void {
-  const face = element<SVGSVGElement>('.ticks');
-  if (face.dataset.redline === String(redline)) return;
-  face.dataset.redline = String(redline);
+const TICKS = 64, LIMITER = 8;
+let redline = 0;
+/** Draw the rev counter. Ticks grow towards the limiter and turn red where this car's engine runs out. */
+export function dial(red: number): void {
+  if (red === redline) return;
+  redline = red;
   const marks = [];
-  for (let i = 0; i <= 50; i++) {
-    const ratio = i / 50, angle = SWEEP * (ratio - .5), rad = angle * Math.PI / 180;
-    const major = i % 5 === 0;
-    const ink = ratio >= redline ? 'var(--ruby)' : ratio >= redline - .14 ? 'var(--amber)' : 'currentColor';
-    marks.push(`<path transform="rotate(${angle})" d="M0 -111v${major ? 14 : 7}" stroke="${ink}" stroke-width="${major ? 3 : 1.4}"/>`);
-    if (i % 10 === 0) marks.push(`<text x="${83 * Math.sin(rad)}" y="${4 - 83 * Math.cos(rad)}">${i * 2}${i === 50 ? '%' : ''}</text>`);
+  for (let i = 0; i <= TICKS; i++) {
+    const ratio = i / TICKS, x = 2 + 296 * ratio, major = i % (TICKS / LIMITER) === 0;
+    marks.push(`<path d="M${x} 27v${-(8 + 15 * ratio * ratio + (major ? 4 : 0))}" stroke="${ratio >= red ? 'var(--ruby)' : 'currentColor'}" stroke-width="${major ? 2.6 : 1.7}"/>`);
+    if (major && i) marks.push(`<text x="${Math.min(x, 296)}" y="39">${i / TICKS * LIMITER}</text>`);
   }
-  face.innerHTML = marks.join('');
+  for (const face of document.querySelectorAll('.ticks')) face.innerHTML = marks.join('');
 }
 
 function motion(node: HTMLElement) {
@@ -85,39 +86,63 @@ const bar = (selector: string) => {
   const set = motion(element(selector));
   return (value: number) => set(scales[Math.round(value * 1000)]!);
 };
-const pointer = (node: HTMLElement) => {
-  const set = motion(node);
-  return (degrees: number) => set(rotations[degrees + 180]!);
+const flag = (selector: string, name = 'on') => {
+  const node = element(selector);
+  let last = false;
+  return (on: boolean) => {
+    if (on !== last) node.classList.toggle(name, last = on);
+  };
 };
 
-/** The in-race display: speed, boost, score, chain and short call-outs. */
+/** The in-race display: speed, revs, boost, score, chain, route and short call-outs. */
 export class Hud {
   metric = false;
   private readonly root = element<HTMLElement>('#hud');
+  private readonly seated = flag('#hud', 'seated');
   private readonly speed = new Readout(element('#speed'));
   private readonly unit = new Readout(element('#unit'));
   private readonly gear = new Readout(element('#gear'));
   private readonly score = new Score(element('#score'));
   private readonly multiplier = new Readout(element('#multiplier'), (factor) => `×${factor}`);
   private readonly chain = new Readout(element('#chain'), (n) => `Chain ${n}`);
-  private readonly compact = matchMedia('(min-width: 761px) and (pointer: fine)');
-  private readonly needle = pointer(element('#needle'));
+  private readonly comboBox = element<HTMLElement>('#combo');
+  private readonly chained = flag('#combo');
+  private readonly comboTime = bar('#combo-time');
+  /** A window slides over the lit copy of the scale while the scale inside stays put. */
+  private readonly revs = [motion(element('#revs')), motion(element('#revs svg'))] as const;
+  private readonly redlining = flag('.figures', 'red');
   private readonly charge = new Readout(element('#charge'), (n) => `${n}%`);
   private readonly boost = bar('#boost-fill');
-  private readonly tank = element('.boost');
-  private readonly comboBox = element<HTMLElement>('#combo');
-  private readonly arcs = Array.from(document.querySelectorAll<HTMLElement>('.ring i'), pointer);
-  private readonly draft = element<HTMLElement>('#draft');
-  private readonly wake = bar('#draft i');
+  private readonly boosting = flag('.boost', 'hot');
+  private readonly spent = flag('.boost', 'low');
+  private readonly draft = flag('#draft');
+  private readonly wake = bar('#draft-fill');
+  private readonly wash = flag('#wash');
   private readonly damage = bar('#damage-fill');
-  private readonly chassis = element<HTMLElement>('.damage');
+  private readonly damaged = flag('.damage');
   private readonly sign = element<HTMLElement>('#district');
   private readonly signName = new Readout(element('#district-name'));
   private readonly signDetail = new Readout(element('#district-detail'));
   private readonly fork = element<HTMLElement>('#fork');
+  private readonly choosing = flag('#fork');
+  private readonly rightward = flag('#fork', 'right');
   private readonly forkSides = this.fork.querySelectorAll('div');
   private upcoming?: Split;
   private readonly forkDistance = new Readout(element('#fork-distance'));
+  private readonly legs = DISTRICTS.map(({ start }, i) => {
+    const leg = document.createElement('i');
+    leg.style.flexGrow = String((DISTRICTS[i + 1]?.start ?? LOOP) - start);
+    return leg;
+  });
+  private readonly here = motion(element('#route-here'));
+  private readonly routeName = new Readout(element('#route-name'));
+  private readonly routeNext = new Readout(element('#route-next'));
+  private readonly runTime = new Readout(element('#run-time'), (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
+  private readonly gap = new Readout(element('#ghost-gap'));
+  private readonly behind = flag('#ghost-gap', 'behind');
+  private gapT = 0;
+  private leg = -1;
+  private tenths = -1;
   private readonly calls: { node: HTMLElement; label: Readout; points: Readout }[] = [];
   private nextCall = 0;
   private shown = 0;
@@ -137,6 +162,7 @@ export class Hud {
       list.append(node);
       this.calls.push({ node, label: new Readout(label), points: new Readout(points) });
     }
+    element('.strip').prepend(...this.legs);
   }
 
   show(on: boolean): void {
@@ -145,71 +171,98 @@ export class Hud {
   }
 
   reset(): void {
-    this.shown = this.combo = 0;
+    this.shown = this.combo = this.gapT = 0;
     for (const { node } of this.calls) node.className = 'call';
     this.district = null;
+    this.gap.set('');
   }
 
-  /** Keep a small repeater in the cockpit when the wheel crosses the instruments. */
-  update(sim: Sim, dt: number, seated: boolean): void {
+  /** `lead` is how far ahead of the ghost the car runs, metres. */
+  update(sim: Sim, dt: number, seated: boolean, lead: number | null = null): void {
     const { player, scoring, pose } = sim;
-    this.root.classList.toggle('seated', seated);
+    this.seated(seated);
     this.speed.set(numbers[Math.round(pose.v * (this.metric ? 3.6 : MPH))]!);
     this.unit.set(this.metric ? 'km/h' : 'mph');
     this.gear.set(numbers[player.gear]!);
-    if (!seated || !this.compact.matches) {
-      this.charge.set(Math.round(player.boost * 100));
-      this.needle(Math.round((Math.min(1, player.rpm) - .5) * SWEEP));
-      this.boost(player.boost);
-      this.tank.classList.toggle('hot', player.boosting);
-      this.tank.classList.toggle('low', !player.boosting && player.boost < BOOST_READY);
-    }
+    const rpm = Math.min(1, player.rpm), shift = Math.round(rpm * 250) * 4;
+    this.revs[0](slides[shift]!);
+    this.revs[1](slides[2000 - shift]!);
+    this.redlining(rpm >= redline);
+    this.charge.set(Math.round(player.boost * 100));
+    this.boost(player.boost);
+    this.boosting(player.boosting);
+    this.spent(!player.boosting && player.boost < BOOST_READY);
     this.shown += (scoring.score - this.shown) * Math.min(1, dt * 9);
     this.score.set(Math.round(this.shown));
     if (player.damage > .02) this.damage(1 - Math.min(1, player.damage));
-    this.chassis.classList.toggle('on', player.damage > 0.02);
-    this.draft.classList.toggle('on', scoring.draft > .18);
+    this.damaged(player.damage > .02);
+    this.draft(scoring.draft > .18);
     if (scoring.draft > .18) this.wake(scoring.draft);
+    this.wash(player.standing > .7);
     const { combo } = scoring;
-    this.comboBox.classList.toggle('on', combo > 0);
+    this.chained(combo > 0);
     if (combo > 0) {
       this.multiplier.set(TIERS[scoring.tier]!.factor * scoring.multiplier);
       this.chain.set(combo);
-      // Two masked semicircles drain clockwise without repainting a gradient.
-      const angle = Math.round(scoring.comboT / COMBO_TIME * 360);
-      this.arcs[0]!(Math.min(180, angle) - 180);
-      this.arcs[1]!(Math.max(180, angle) - 360);
+      this.comboTime(Math.min(1, scoring.comboT / COMBO_TIME));
       if (combo > this.combo) replay(this.comboBox, 'bump');
     }
     this.combo = combo;
-    const split = splitAt(pose.s, FORK_NOTICE);
-    const toFork = split ? split.from - pose.s : 0, choosing = toFork > 0;
-    this.fork.classList.toggle('on', choosing);
-    if (this.sign.hidden !== choosing) this.sign.hidden = choosing;
-    if (choosing && split) {
-      if (split !== this.upcoming) {
-        this.upcoming = split;
-        for (let i = 0; i < 2; i++) {
-          const node = this.forkSides[i]!, route = ROUTES[i ? split.right : split.left];
-          node.querySelector('b')!.textContent = route.name;
-          node.querySelector('span')!.textContent = route.detail;
-        }
-      }
-      const right = pose.d > split.divider;
-      this.forkSides[0]!.classList.toggle('yours', !right);
-      this.forkSides[1]!.classList.toggle('yours', right);
-      // Rounded the way road signs are, so it changes a few times on the way in and not every frame.
-      this.forkDistance.set(this.metric ? metres[Math.ceil(toFork / 100)]!
-        : toFork > MILE / 4 ? miles[Math.ceil(toFork / MILE * 10)]! : feet[Math.ceil(toFork * 3.281 / 100)]!);
-    }
+    this.preview(pose.s, pose.d);
+    this.follow(sim, dt, lead);
     const district = routeDistrict(pose.s, pose.d);
     if (district !== this.district) {
       this.district = district;
       this.sign.dataset.district = district.id;
       this.signName.set(district.name);
       this.signDetail.set(district.detail);
+      this.routeName.set(district.name);
       replay(this.sign, 'show');
     }
+  }
+
+  /** The gantry over the next fork. The lit panel is the road the car will take from this lane. */
+  private preview(s: number, d: number): void {
+    const split = splitAt(s, FORK_NOTICE), toFork = split ? split.from - s : 0, choosing = toFork > 0;
+    this.choosing(choosing);
+    if (this.sign.hidden !== choosing) this.sign.hidden = choosing;
+    if (!choosing || !split) return;
+    if (split !== this.upcoming) {
+      this.upcoming = split;
+      for (let i = 0; i < 2; i++) {
+        const node = this.forkSides[i]!, route = ROUTES[i ? split.right : split.left];
+        node.querySelector('b')!.textContent = route.name;
+        node.querySelector('span')!.textContent = route.detail;
+      }
+    }
+    const right = d > split.divider;
+    this.rightward(right);
+    this.forkSides[0]!.classList.toggle('yours', !right);
+    this.forkSides[1]!.classList.toggle('yours', right);
+    // Rounded the way road signs are, so it changes a few times on the way in and not every frame.
+    this.forkDistance.set(this.metric ? metres[Math.ceil(toFork / 100)]!
+      : toFork > MILE / 4 ? miles[Math.ceil(toFork / MILE * 10)]! : feet[Math.ceil(toFork * 3.281 / 100)]!);
+  }
+
+  /** Position on the loop, distance to the next district, run time and the gap to the ghost. */
+  private follow({ pose, recording }: Sim, dt: number, lead: number | null): void {
+    this.here(slides[1000 + Math.round(pose.s / LOOP * 1000)]!);
+    this.runTime.set(Math.floor(recording.ticks / 120));
+    const leg = DISTRICTS.indexOf(districtAt(pose.s)), next = DISTRICTS[(leg + 1) % DISTRICTS.length]!;
+    if (leg !== this.leg) {
+      this.legs[this.leg]?.classList.remove('on');
+      this.legs[leg]!.classList.add('on');
+    }
+    const tenths = Math.ceil(((next.start || LOOP) - pose.s) / (this.metric ? 100 : MILE / 10));
+    if (leg !== this.leg || tenths !== this.tenths) this.routeNext.set(`${(tenths / 10).toFixed(1)} ${this.metric ? 'km' : 'mi'} to ${next.short}`);
+    this.leg = leg;
+    this.tenths = tenths;
+    // Four readings a second are as many as anyone can use.
+    if (lead === null || (this.gapT += dt) < .25) return;
+    this.gapT = 0;
+    const seconds = lead / Math.max(20, pose.v);
+    this.behind(seconds < 0);
+    this.gap.set(`Best run ${seconds < 0 ? '+' : '−'}${Math.abs(seconds).toFixed(1)} s`);
   }
 
   event(e: ScoreEvent | Extract<SimEvent, { kind: 'route' }>): void {

@@ -76,9 +76,10 @@ export class Menu {
     }
     for (const node of document.querySelectorAll('[data-back]')) node.addEventListener('click', () => this.closeSettings());
 
-    const stops = ['Jane Addams', 'O’Hare', 'Kennedy', 'Jane Byrne', 'Loop', 'Lower Wacker', 'Lake Shore', 'Calumet Skyway'];
-    DISTRICTS.forEach(({ name, start }, i) => {
-      const { input, label } = choice('#route', 'route', String(start), stops[i]!);
+    DISTRICTS.forEach(({ name, short, start }, i) => {
+      const { input, label } = choice('#route', 'route', String(start), short);
+      // The strip is drawn to scale: each stop owns its stretch of the loop.
+      label.style.setProperty('--length', String((DISTRICTS[i + 1]?.start ?? 40000) - start));
       input.checked = i === 0;
       input.ariaLabel = name;
       input.addEventListener('change', () => {

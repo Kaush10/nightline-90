@@ -1,4 +1,3 @@
-import '@fontsource/overpass/latin-500.css';
 import '@fontsource/overpass/latin-600.css';
 import '@fontsource/overpass/latin-700.css';
 import '@fontsource/overpass/latin-800.css';
