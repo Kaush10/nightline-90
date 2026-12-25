@@ -445,7 +445,7 @@ void main() {
     case FX_FLARE: {
       float turbulence = texture(uNoise, vLocal.xy * .095 - vec2(.08,.17) * uTime + seed).g;
       float core = smoothstep(94., 110., vLocal.y + (turbulence - .55) * 9.);
-      glow = mix(vec3(21., 8.3, 1.54), vec3(3.1, .28, .016), core) * (.35 + 1.23 * turbulence);
+      glow = mix(vec3(21., 8.3, 1.54), vec3(3.1, .28, .016), core) * (.35 + 1.23 * turbulence) * (.22 + .78 * abs(dot(N, V)));
       break;
     }
     case FX_ON: {

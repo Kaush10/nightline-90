@@ -1,7 +1,7 @@
 #include common
 in vec3 vEntry;
 flat in vec3 vEye;
-flat in vec2 vPlume;
+flat in vec3 vPlume;
 layout(location = 0) out vec4 outColor;
 
 void main() {
@@ -17,7 +17,7 @@ void main() {
   for (int i = 0; i < 10; i++, p += ray * stride) {
     float t = clamp(p.y / 75., 0., 1.);
     vec2 centre = vec2(71., 19.) * t * (.44 + .56 * t);
-    float radius = 6. + 21. * t;
+    float radius = mix(9., 5., vPlume.z) + 21. * t;
     vec2 r = (p.xz - centre) / radius;
     float core = 1. - dot(r, r);
     if (core <= 0.) continue;
@@ -25,9 +25,10 @@ void main() {
     float curl = textureLod(uNoise, q.xz + q.y * .37, 0.).r
                + .52 * textureLod(uNoise, q.yz * 1.57 - q.x * .31, 0.).g;
     float density = smoothstep(.36, .96, curl) * core * smoothstep(-2., 6., p.y) * sq(1. - t);
-    float a = (1. - exp(-density * stride * .102)) * (1. - haze);
-    vec3 fire = vec3(3.85, .82, .16) * exp(-t * 6.7) * curl;
-    color += a * (uFogLow * (.24 + .45 * t) + fire);
+    float a = (1. - exp(-density * stride * mix(.30, .14, vPlume.z))) * (1. - haze);
+    // Lit by the flare inside, the works below and the cloud above.
+    vec3 fire = vec3(3.85, .82, .16) * exp(-t * 6.7) * curl * vPlume.z;
+    color += a * (uFogLow * (.75 + 1.3 * t) + vec3(.21, .11, .045) * (1. - t) * (.4 + curl) + fire);
     haze += a;
   }
   outColor = vec4(color, haze) * vPlume.y;

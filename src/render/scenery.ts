@@ -66,7 +66,7 @@ interface Layer {
   readonly to: number;
 }
 
-interface BakedLight { s: number; values: Float32Array; flare?: boolean; bulb?: number }
+interface BakedLight { s: number; values: Float32Array; plume?: 'flare' | 'steam'; bulb?: number }
 
 /** All fixed scenery: one draw per model and level of detail, refilled as the window slides forward. */
 export class Scenery {
@@ -145,13 +145,13 @@ export class Scenery {
     this.probe = reflectors.build(track, uniforms, lights);
     this.lights = new Ribbon(track, LIGHT_STRIDE, lights);
     const stacks = new InstancedBufferGeometry();
-    // One bounded volume per flare. Only the entry faces are rasterized.
+    // One bounded volume per flare or steaming chimney. Only the entry faces are rasterized.
     const box = new BoxGeometry();
     stacks.setAttribute('position', box.getAttribute('position'));
     stacks.setIndex(box.index);
-    const origins = new Float32Array(lights.filter(l => l.flare).flatMap(({ values }) => [values[0]!, values[1]!, values[2]!]));
-    stacks.setAttribute('iStack', new InstancedBufferAttribute(origins, 3));
-    stacks.instanceCount = origins.length / 3;
+    const origins = new Float32Array(lights.flatMap(({ plume, values }) => plume ? [values[0]!, values[1]!, values[2]!, plume === 'flare' ? 1 : 0] : []));
+    stacks.setAttribute('iStack', new InstancedBufferAttribute(origins, 4));
+    stacks.instanceCount = origins.length / 4;
     this.stacks = origins;
     this.smoke = plainMesh(stacks, shader({ vert: 'smoke', blend: 'over' }), 64);
     this.meshes.push(this.smoke);
@@ -166,7 +166,7 @@ export class Scenery {
     this.view.forward.copy(view.forward);
     for (const layer of this.layers) this.fill(layer, s);
     this.smoke.visible = false;
-    for (let i = 0; i < this.stacks.length; i += 3) {
+    for (let i = 0; i < this.stacks.length; i += 4) {
       const dx = this.stacks[i]! - view.eye.x, dz = this.stacks[i + 2]! - view.eye.z;
       if (dx * dx + dz * dz < 1310 ** 2) {
         this.smoke.visible = true;
@@ -249,7 +249,6 @@ export class Scenery {
     const y = v(1) + (v(5) - v(1)) * t + v(9) * e.right + e.up * p.tall;
     const footY = road.py + road.ry * p.d - 0.02;
     const heading = Math.atan2(v(4) - v(0), v(2) - v(6));
-    const facing = e.facing ? heading + Math.atan2(e.facing.right, e.facing.fwd) : null;
     // Street lamps share one casting. Variant 1 has been refitted with LED.
     const kind = e.kind === 'sodium' && p.variant === 1 ? 'led' : e.kind;
     let look = LIGHT_LOOKS[kind], halo: number | undefined;
@@ -262,11 +261,13 @@ export class Scenery {
       look = { ...LIGHT_LOOKS['palette' in art ? art.palette : 'warm']!, halo: 0, width: 1.5 };
     } else if (e.kind === 'arrow') look = { color: [6, 2.5, 0.12], halo: 2.2, width: 0.9 };
     if (!look) throw new Error(`Asset ${p.asset} has an unknown light "${e.kind}"`);
+    // Anything hung over a road glows all round.
+    const facing = e.facing && !look.cone ? heading + Math.atan2(e.facing.right, e.facing.fwd) : null;
     halo = look.halo * (look.cone ? -1 : 1) * (e.count > 3 ? 1.9 : 1);
     const boost = Math.min(2.6, Math.sqrt(e.count));
     const values = new Float32Array(LIGHT_STRIDE);
     writeLight(values, 0, x, y, z, x, footY, z, look.width * (e.count > 3 ? 1.7 : 1), look.color[0] * boost, look.color[1] * boost, look.color[2] * boost, halo, facing);
     const bulb = kind === 'led' || kind === 'sodium' ? materialIndex.get(`lamp_${kind}`) : undefined;
-    lights.push({ s: p.s, values, flare: e.kind === 'flare', bulb });
+    lights.push({ s: p.s, values, plume: e.kind === 'flare' || e.kind === 'steam' ? e.kind : undefined, bulb });
   }
 }

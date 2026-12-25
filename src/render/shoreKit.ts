@@ -151,6 +151,7 @@ function refinery(): Model {
         .beam([x, top, z * .55], [x, 15, z * .55], .85);
       f.use('accent_warm').prism(round(3, 9, x, z), top - 2, top - 1.6);
     }
+    f.lamp('steam', 0, 60 + z * .35, -z);
   }
   f.use('stack_steel').loft(round(2.15, 12), 0, round(1.53, 12), 92);
   for (const x of [-3, 3]) {
@@ -166,12 +167,10 @@ function refinery(): Model {
       f.use('lamp_sodium').box(x - .4, y + 1.35, -.4, x + .4, y + 1.8, .4).lamp('warm', x, y + 1.6, 0);
     }
   }
-  // Several tapered tongues peel off the stack in the wind.
-  for (const z of [-1.5, -.7, 0, .65, 1.45]) {
-    const height = z === 0 ? 110 : 104 + z * 2;
-    const middle = round(2.2, 6, 1.6, z);
-    f.use('flare').loft(round(.95, 6, 0, z), 92, middle, 98)
-      .loft(middle, 98, round(.12, 6, 6 + z, z * 2), height);
+  // Tongues swell off the tip, then thin out as they lean into the wind.
+  for (const [z, reach, lean] of [[-.6, 13, 5], [.1, 18, 8], [.7, 10, 3]] as const) {
+    const ring = (t: number) => round(.12 + 6.1 * t ** .55 * (1 - t) ** 1.25, 10, lean * t * t, z + z * 2.4 * t);
+    for (let i = 0; i < 6; i++) f.use('flare').loft(ring(i / 6), 91.5 + reach * i / 6, ring((i + 1) / 6), 91.5 + reach * (i + 1) / 6);
   }
   return f.lamp('flare', 1, 98, 0).model('refinery');
 }
