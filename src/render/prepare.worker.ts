@@ -3,10 +3,11 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Track } from '../world/track';
 import { mapValues, need, type KitData, type MeshData } from './assets';
 import { scenery } from './bake';
-import { cityKit, skyline } from './cityKit';
+import { cityKit } from './cityKit';
 import { fleetKit, trailerTrim } from './fleetKit';
 import { garage } from './garage';
 import { loadKit } from './glb';
+import { horizon } from './horizon';
 import { aggregateTexture, drops, noiseTexture } from './noise';
 import { RoadMesh } from './roadMesh';
 import { shoreKit } from './shoreKit';
@@ -36,7 +37,7 @@ async function prepare(base: string): Promise<KitData> {
   const { scene, field } = scenery(track, all);
   const road = new RoadMesh(track, field);
   return {
-    track: track.table, wheels, scene, skyline: mesh(skyline(track)), road: mesh(road.geometry), ramp: mesh(road.ramp), upper: mesh(road.upper),
+    track: track.table, wheels, scene, skyline: mesh(horizon(track)), road: mesh(road.geometry), ramp: mesh(road.ramp), upper: mesh(road.upper),
     noise: noiseTexture(), aggregate: aggregateTexture(), drops: drops(),
     models: [...all.values()].map(({ name, length, emitters, lod0, lod1, parts }) => ({
       name, length, emitters, lod0: mesh(lod0), lod1: lod1 && mesh(lod1),

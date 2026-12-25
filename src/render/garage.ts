@@ -1,5 +1,6 @@
 import { BufferAttribute, BufferGeometry } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { Finish } from '../career/shop';
 import type { CarId } from '../sim/cars';
 import { mapValues, need, type Model } from './assets';
 import { Forge, type Outline } from './forge';
@@ -13,7 +14,7 @@ export type RimId = (typeof RIMS)[number];
 export interface Look {
   /** Short name on the instrument cluster. */
   readonly badge: string;
-  readonly body: { readonly css: string; readonly color: readonly [r: number, g: number, b: number] };
+  readonly body: { readonly css: string; readonly color: readonly [r: number, g: number, b: number]; readonly finish: Finish };
   readonly rim: RimId;
   /** Second colour of the paintwork, then the pattern: 0 none, 1 roof and slashes, 2 twin stripes. */
   readonly livery: readonly [r: number, g: number, b: number, pattern: number];
@@ -26,13 +27,13 @@ export interface Look {
 }
 
 export const LOOKS: Record<CarId, Look> = {
-  gt90: { badge: 'GT-90', body: { css: '#3a3f46', color: [0.034, 0.039, 0.048] }, rim: 'split', livery: [0, 0, 0, 0], tach: { foot: 26, bend: 1, wide: 12, red: 0.88 }, tails: [-0.66, 0, 0.66], track: 0 },
-  halsted: { badge: 'Halsted', body: { css: '#e8b21c', color: [0.72, 0.36, 0.018] }, rim: 'sixer', livery: [0.012, 0.013, 0.016, 1], tach: { foot: 40, bend: 1, wide: 14, red: 0.93 }, tails: [-0.7, 0.7], track: 0.02 },
-  kspec: { badge: 'K-Spec', body: { css: '#d9dde0', color: [0.66, 0.68, 0.70] }, rim: 'sixer', livery: [0.01, 0.30, 0.42, 1], tach: { foot: 48, bend: 1, wide: 17, red: 0.92 }, tails: [-0.6, 0.6], track: 0.025 },
-  stateline: { badge: 'Stateline', body: { css: '#8e1712', color: [0.34, 0.014, 0.011] }, rim: 'split', livery: [0.012, 0.012, 0.014, 2], tach: { foot: 20, bend: 2, wide: 15, red: 0.78 }, tails: [-0.7, -0.4, 0.4, 0.7], track: 0.04 },
-  interceptor: { badge: 'Interceptor', body: { css: '#1d4d7a', color: [0.018, 0.075, 0.17] }, rim: 'turbine', livery: [0.62, 0.55, 0.42, 2], tach: { foot: 16, bend: 2, wide: 9, red: 0.82 }, tails: [-0.56, 0.56], track: 0.045 },
-  meridian: { badge: 'Meridian', body: { css: '#c9400f', color: [0.62, 0.085, 0.008] }, rim: 'mesh', livery: [0, 0, 0, 0], tach: { foot: 12, bend: 1, wide: 10, red: 0.9 }, tails: [-0.7, 0, 0.7], track: 0.05 },
-  zephyr: { badge: 'Zephyr LM', body: { css: '#e7ebee', color: [0.74, 0.76, 0.78] }, rim: 'disc', livery: [0.012, 0.055, 0.32, 2], tach: { foot: 8, bend: 1, wide: 8, red: 0.94 }, tails: [-0.84, 0.84], track: 0.055 },
+  gt90: { badge: 'GT-90', body: { css: '#3a3f46', color: [0.034, 0.039, 0.048], finish: 'flake' }, rim: 'split', livery: [0, 0, 0, 0], tach: { foot: 26, bend: 1, wide: 12, red: 0.88 }, tails: [-0.66, 0, 0.66], track: 0 },
+  halsted: { badge: 'Halsted', body: { css: '#e8b21c', color: [0.72, 0.36, 0.018], finish: 'gloss' }, rim: 'sixer', livery: [0.012, 0.013, 0.016, 1], tach: { foot: 40, bend: 1, wide: 14, red: 0.93 }, tails: [-0.7, 0.7], track: 0.02 },
+  kspec: { badge: 'K-Spec', body: { css: '#d9dde0', color: [0.66, 0.68, 0.70], finish: 'pearl' }, rim: 'sixer', livery: [0.01, 0.30, 0.42, 1], tach: { foot: 48, bend: 1, wide: 17, red: 0.92 }, tails: [-0.6, 0.6], track: 0.025 },
+  stateline: { badge: 'Stateline', body: { css: '#8e1712', color: [0.34, 0.014, 0.011], finish: 'candy' }, rim: 'split', livery: [0.012, 0.012, 0.014, 2], tach: { foot: 20, bend: 2, wide: 15, red: 0.78 }, tails: [-0.7, -0.4, 0.4, 0.7], track: 0.04 },
+  interceptor: { badge: 'Interceptor', body: { css: '#1d4d7a', color: [0.018, 0.075, 0.17], finish: 'flake' }, rim: 'turbine', livery: [0.62, 0.55, 0.42, 2], tach: { foot: 16, bend: 2, wide: 9, red: 0.82 }, tails: [-0.56, 0.56], track: 0.045 },
+  meridian: { badge: 'Meridian', body: { css: '#c9400f', color: [0.62, 0.085, 0.008], finish: 'candy' }, rim: 'mesh', livery: [0, 0, 0, 0], tach: { foot: 12, bend: 1, wide: 10, red: 0.9 }, tails: [-0.7, 0, 0.7], track: 0.05 },
+  zephyr: { badge: 'Zephyr LM', body: { css: '#e7ebee', color: [0.74, 0.76, 0.78], finish: 'gloss' }, rim: 'disc', livery: [0.012, 0.055, 0.32, 2], tach: { foot: 8, bend: 1, wide: 8, red: 0.94 }, tails: [-0.84, 0.84], track: 0.055 },
 };
 
 /** Body and its separate glazing pass. */

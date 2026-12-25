@@ -61,6 +61,19 @@ def frame(at, u, v):
     return m
 
 
+def strokes():
+    left, right, stem = (-0.32, -0.13, -0.5, 0.5), (0.13, 0.32, -0.5, 0.5), (-0.095, 0.095, -0.5, 0.31)
+    top, mid, foot = (-0.13, 0.32, 0.31, 0.5), (-0.13, 0.26, -0.09, 0.1), (-0.13, 0.32, -0.5, -0.31)
+    return {
+        "E": [left, top, mid, foot], "F": [left, top, mid], "H": [left, right, (-0.13, 0.13, -0.09, 0.1)], "L": [left, foot],
+        "O": [left, right, (-0.13, 0.13, 0.31, 0.5), (-0.13, 0.13, -0.5, -0.31)], "T": [stem, (-0.32, 0.32, 0.31, 0.5)],
+        "S": [(-0.32, 0.32, 0.31, 0.5), (-0.32, -0.13, 0.1, 0.31), (-0.32, 0.32, -0.09, 0.1), (0.13, 0.32, -0.31, -0.09), (-0.32, 0.32, -0.5, -0.31)],
+    }
+
+
+LETTERS = strokes()
+
+
 def west(x, y, z=0):
     return frame((x, y, z), (0, -1, 0), (0, 0, 1))
 
@@ -370,6 +383,13 @@ class Kit:
             for i, w in enumerate((1.0, 0.62, 0.84)):
                 y = 0.32 - i * 0.36
                 flat([(-0.5, y - 0.1), (-0.5 + w, y - 0.1), (-0.5 + w + 0.1, y + 0.1), (-0.4, y + 0.1)])
+
+    def word(self, text, s, mat):
+        """Block capitals in the local XY plane, s tall and centred on the origin."""
+        for i, c in enumerate(text):
+            x = (i - (len(text) - 1) / 2) * 0.86
+            for x0, x1, y0, y1 in LETTERS[c]:
+                self.poly(mat, [(px * s, py * s, 0) for px, py in ((x + x0, y0), (x + x1, y0), (x + x1, y1), (x + x0, y1))])
 
     def tank(self, x, y, z, s=1.0):
         """Timber rooftop water tank on a braced steel stand."""
@@ -1540,7 +1560,7 @@ def fire_escape(k, x, y, floors, z0, h, w=6.0):
     k.beam("steel_dark", (x - 1.0, y - w * 0.3, z0), (x - 1.0, y - w * 0.3, z0 - 2.4), 0.4, 0.06)
 
 
-def roof_sign(k, x, y, z, w, h, style, mat, kind):
+def roof_sign(k, x, y, z, w, h, text, mat, kind):
     """Rooftop sign on an angle-iron frame facing -X."""
     n = 5 if k.hi else 1
     for i in range(n + 1):
@@ -1551,12 +1571,10 @@ def roof_sign(k, x, y, z, w, h, style, mat, kind):
             k.beam("steel_rust", (x, yy, z + 1.4), (x, yy + w / n, z + h), 0.1, sides=3)
     for f in (0.3, 0.98) if not k.hi else (0.3, 0.64, 0.98):
         k.beam("steel_rust", (x, y - w / 2, z + h * f), (x, y + w / 2, z + h * f), 0.16, sides=3)
-    s = h * 0.62
-    for i, st in enumerate(style):
-        yy = y + (len(style) - 1) * s * 0.65 - i * s * 1.3
-        with k.at(west(x - 0.2, yy, z + h * 0.64)):
-            k.mark(st, s, mat)
-    k.lamp(kind, (x - 0.4, y, z + h * 0.64), len(style) * s, (-1, 0, 0))
+    s = min(h * 0.62, w / (len(text) * 0.86))
+    with k.at(west(x - 0.2, y, z + h * 0.64)):
+        k.word(text, s, mat)
+    k.lamp(kind, (x - 0.4, y, z + h * 0.64), len(text) * s * 0.6, (-1, 0, 0))
 
 
 def loft_block(k):
@@ -1586,7 +1604,7 @@ def loft_block(k):
     k.tank(3, 9, h + 0.7, 0.95)
     fire_escape(k, x0 - 0.45, 3, 5, 5.6, 3.8)
     fire_escape(k, x0 - 0.45, -21, 5, 5.6, 3.8, 5.0)
-    roof_sign(k, -8.6, -12, h + 0.7, 19, 6.4, ("ring", "bars", "gate"), "accent_warm", "warm")
+    roof_sign(k, -8.6, -12, h + 0.7, 19, 6.4, "LOFTS", "accent_warm", "warm")
     # loading canopy and wall lamps
     for y in (-9, 15):
         k.box("steel_dark", x0 - 3, x0 - 0.4, y - 4, y + 4, 4.3, 4.55)
@@ -1641,7 +1659,7 @@ def loft_corner(k):
         k.box("brick", 9.8, 11.4, -15, -13.4, h + 0.7, h + 7, "b")
         k.box("concrete", 9.6, 11.6, -15.2, -13.2, h + 7, h + 7.4)
         k.chiller(3, -9, h + 0.8, 0.7)
-    roof_sign(k, -10.5, 1.5, h + 0.7, 12, 5.6, ("corner", "bars"), "accent_magenta", "magenta")
+    roof_sign(k, -10.5, 1.5, h + 0.7, 14, 5.6, "HOTEL", "accent_magenta", "magenta")
     k.beacon(3, 14, h + 9.2 + 11.6, 0.4)
 
 

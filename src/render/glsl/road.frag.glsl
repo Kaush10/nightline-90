@@ -95,7 +95,7 @@ void main() {
   float crack = (1. - smoothstep(.009, .021, split)) * smoothstep(.62, .78, broad.b) * detail;
   float tar = max(crack, seal * detail);
   // Rain soaks everything. Under a roof only what the tyres carry in stays wet.
-  float damp = mix(.62 + .38 * uStorm, .42 + .46 * smoothstep(.36, .66, broad.g) + .22 * rut, roof);
+  float damp = mix(.80 + .20 * uStorm, .72 + .28 * smoothstep(.36, .66, broad.g) + .16 * rut, roof);
   float basin = .44 * broad.r + .39 * mid.b + .17 * fine.r + .11 * rut + .19 * gutter - .085 * patchy;
   basin -= vDrainage * (.062 + .035 * gutter) * (1. - roof);
   float water = smoothstep(.55, .66, basin + (damp - 1.) * .4);
@@ -106,7 +106,7 @@ void main() {
   tone *= .72 + .42 * strip + .5 * (fine.a - .5) * detail + .58 * (mid.r - .5) + .89 * grain;
   tone *= (1. - .36 * rubber - .34 * patchy) * (1. - .46 * tar) * (1. - .53 * joint - .26 * seam);
   tone = mix(tone, vec3(.082, .074, .066), salt * .65);
-  tone *= (1. - .74 * wet) * (1. - .45 * oil);
+  tone *= (1. - .84 * wet) * (1. - .45 * oil);
 
   float grit = 0.;
   bool plaza = !paved && vShape.x > .4 && vShape.x < .8 && vShape.y < .5;
@@ -121,9 +121,10 @@ void main() {
     vec3 grass = mix(vec3(.018, .019, .012), vec3(.040, .034, .021), mid.r) * (.6 + .9 * fine.g);
     vec3 ballast = vec3(.040, .038, .037) * (.45 + 1.1 * fine.a);
     tone = mix(grass, ballast, step(.5, vShape.y));
-    wet = .05 + .30 * smoothstep(.66, .8, broad.r) * (1. - vShape.y);
-    water = 0.;
-    grit = 1.;
+    // Low ground floods first, and lies there reflecting the sky.
+    water = smoothstep(.57, .62, .7 * texture(uNoise, vWorld.xz / 190.).r + .3 * texture(uNoise, vWorld.xz / 37.).b) * (1. - vShape.y) * openSky;
+    wet = mix(.05, .55, water);
+    grit = 1. - water;
   }
 
   /* Lane paint, worn and half under water. */
@@ -181,7 +182,7 @@ void main() {
 
   /* High beams reach much further, and light up the spray hanging over the road. */
   float high = max(uHeadPower - 1.25, 0.);
-  if (high > 0.) color += vec3(.92, .97, 1.05) * high * exp(-sq(across / (1.6 + reach * .085))) * smoothstep(1., 9., reach) * exp(-reach * .013) * .045;
+  if (high > 0.) color += vec3(.92, .97, 1.05) * high * exp(-sq(across / (1.6 + reach * .085))) * smoothstep(1., 9., reach) * exp(-reach * .008) * (.05 + 1.1 * tone);
 
   /* The film mirrors the scene, stronger towards grazing angles. Standing water is nearly a black mirror. */
   float facing = clamp(dot(N, V), .02, 1.);
@@ -193,13 +194,13 @@ void main() {
   vec2 ripple = bump * vec2(.5, 1.) + ring * vec2(.05, .04) * water;
   bump = vec2(vSide.y, -vSide.x) * bump.x + vSide.xy * bump.y;
   vec3 R = reflect(-V, normalize(N + vec3(bump.x + ring * .09, 0., bump.y + ring * .07)));
-  float mirror = wet * (1. - .78 * clamp(paint, 0., 1.)) * (1. - grit * .7) * (plaza ? .55 : 1.);
+  float mirror = wet * mix(.74, 1.24, water) * (1. - .78 * clamp(paint, 0., 1.)) * (1. - grit * .7) * (plaza ? .55 : 1.);
   vec2 screen = gl_FragCoord.xy * uInvSize;
   vec3 horizon = skyColor(R);
   vec3 seen = horizon * (.15 + .85 * openSky);
-  vec4 image = grit == 0. ? textureLod(uMirror, screen + ripple * vec2(.10, .34), 2.6 * rough * (1. - .4 * water)) : vec4(0.);
+  vec4 image = paved || plaza ? textureLod(uMirror, screen + ripple * vec2(.10, .34), 2.6 * rough * (1. - .4 * water)) : vec4(0.);
   image *= uHistory;
-  if (image.a < .97 && dist < 94. && grit == 0.) {
+  if (image.a < .97 && dist < 94. && (paved || plaza)) {
     seen = mix(environment(vWorld, R, rough, horizon), seen, smoothstep(55., 94., dist));
   }
   // Bright sources outrun the display by far more than the scene stores. Give their images that headroom back.
@@ -212,6 +213,8 @@ void main() {
   }
   color += seen * fresnel * mirror * 1.5;
   color += (vLight / (1. + vLight * .42)) * mirror * fresnel * .13 + vLight * ring * .05 * mirror;
+  // Soaked stones in a pool of lamplight each catch the lamp for themselves.
+  if (paved) color += vLight * smoothstep(.60, .93, stone.b) * (1. - water) * wet * detail * (.055 + .16 * fresnel);
   color *= .55 + .45 * max(openSky, roof);
 
   /* Splash glints picked out by the beams. */

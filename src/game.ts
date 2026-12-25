@@ -333,14 +333,15 @@ export class Game {
         case 'near-miss':
           rig.shake(e.grade === 'razor' ? .19 : e.grade === 'close' ? .12 : .065);
           rig.kick(KICK[e.grade]);
-          effects.gust(e.side, e.grade === 'razor' ? 1 : e.grade === 'close' ? .8 : .58);
+          effects.gust(sim, hero.body, e.side, e.grade === 'razor' ? 1 : e.grade === 'close' ? .8 : .58);
           hud.event(e);
           break;
         case 'needle':
           rig.shake(.21);
           rig.kick(2.2);
-          effects.gust(-1, 1);
-          effects.gust(1, 1);
+          effects.gust(sim, hero.body, -1, 1);
+          effects.gust(sim, hero.body, 1, 1);
+          if (!rig.calm) pipeline.shock.value = Math.max(pipeline.shock.value, .45);
           hud.event(e);
           break;
         case 'slipstream': case 'tier': case 'flyover': case 'route':

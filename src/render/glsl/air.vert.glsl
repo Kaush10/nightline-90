@@ -12,7 +12,7 @@ centroid out vec3 vColor;
 
 /* A gust curls round a line beside the car, coming in off the bumper and leaving past the tail. */
 vec3 torn(float z, float side, vec3 up) {
-  float turn = iSeed.x * 6.283 + z * .55, r = .22 + .85 * iSeed.y;
+  float turn = iSeed.x * 12.57 + z * .31, r = .26 + .92 * iSeed.y;
   return uCarFwd * z + uCarRight * side * (1.5 + r * cos(turn)) + up * (.86 + r * sin(turn) * .72);
 }
 
@@ -32,17 +32,18 @@ void main() {
   float gain, width, y = position.y;
   if (iSeed.w < 1.5) {
     float side = iSeed.w * 2. - 1., age = iSeed.w < .5 ? uGusts.x : uGusts.z, strength = iSeed.w < .5 ? uGusts.y : uGusts.w;
-    float late = age - iSeed.z * .14, z = 5.5 - late * 34., reach = 1.8 + 3. * iSeed.y;
-    gain = strength * smoothstep(0., .04, late) * smoothstep(.42, .20, late) * 1.15;
+    float late = age - iSeed.z * .16, z = 6.5 - late * 36., reach = 3. + 4.6 * iSeed.y;
+    // A hair's breadth tears off more of them than a wide pass does.
+    gain = strength * step(iSeed.x, .18 + .34 * strength) * smoothstep(0., .04, late) * smoothstep(.46, .22, late) * 1.05;
     a = torn(z - y * reach, side, up);
     b = torn(z - (y + .05) * reach, side, up);
-    width = .011 + .019 * iSeed.x;
+    width = .012 + .019 * iSeed.z * iSeed.z;
   } else {
     float head = fract(uTime * (.55 + .3 * iSeed.y) + iSeed.z) * 2., t = clamp(head - y * .34, 0., 1.6);
-    gain = uLead.w * .95 * smoothstep(0., .3, t) * smoothstep(1.6, 1.1, t);
+    gain = uLead.w * 1.35 * smoothstep(0., .3, t) * smoothstep(1.6, 1.1, t);
     a = drawn(t, up);
     b = drawn(t + .012, up);
-    width = .012 + .014 * iSeed.y;
+    width = .014 + .019 * iSeed.y;
   }
   if (gain <= .001) {
     gl_Position = vec4(2., 2., 2., 1.);
@@ -51,8 +52,8 @@ void main() {
   vec3 at = uCar + a - uCam, side = normalize(cross(b - a, at) + vec3(1e-5));
   float far = length(at);
   // Fade what would cross the lens itself.
-  gain *= smoothstep(.6, iSeed.w < 1.5 ? 2.2 : 3.6, far);
+  gain *= smoothstep(iSeed.w < 1.5 ? 1.3 : .6, iSeed.w < 1.5 ? 4.2 : 3.6, far);
   vUv = vec2(position.x, y);
-  vColor = (iSeed.w < 1.5 ? mix(vec3(.80, .92, 1.1), uStrip * .3, .35 * iSeed.y) : vec3(.34, .72, 1.05)) * gain;
+  vColor = (iSeed.w < 1.5 ? mix(vec3(.80, .92, 1.1), uStrip * .3, (iSeed.w < .5 ? uGusts.y : uGusts.w) * step(.45, iSeed.y)) : vec3(.34, .72, 1.05)) * gain;
   gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * (at + side * position.x * clamp(width, far * uPixel * .8, far * .005)), 1.);
 }

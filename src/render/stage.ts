@@ -134,7 +134,6 @@ export class Stage {
     this.hero.wear(style);
     this.sim.player.tune = fitted(carOf(style.car).tune, stages);
     this.effects.setGlow(GLOWS[style.glow].color, style.glow === 'spectrum');
-    this.strip.value.fromArray(ACCENTS[style.accent].glow);
   }
 
   get level() {
@@ -229,6 +228,7 @@ export class Stage {
     this.spray.end();
     this.lights.end(slot);
     this.effects.update(sim, hero.body, dt);
+    this.strip.value.fromArray(ACCENTS[this.style.accent].glow).multiplyScalar(1 + 1.5 * this.effects.thrill);
 
     shared.uFlash.value = sim.storm.flash;
     const { wind, bearing } = sim.storm, gust = shared.uGust.value;

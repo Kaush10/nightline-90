@@ -26,7 +26,7 @@ uniform vec4 uFrame[12];
 uniform sampler2D uNoise;
 
 /* Light from the tunnel's tubes before and after they turn from sodium to emerald. */
-const vec3 SODIUM = vec3(1.45, .74, .24), EMERALD = vec3(.16, 1.30, .56);
+const vec3 SODIUM = vec3(1.45, .74, .24), EMERALD = vec3(.24, 1.22, .72);
 
 float sq(float x) { return x * x; }
 

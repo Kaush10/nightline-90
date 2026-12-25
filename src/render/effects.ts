@@ -56,11 +56,13 @@ class Pool {
 
 const RIBBONS = 72;
 /** Seconds a gust from a near miss takes to blow past. */
-const GUST = 0.5;
+const GUST = 0.62;
 
 /** Everything thrown up by driving close: sparks, smoke, torn air, slipstream ribbons, high beams in the rain and light under the sills. */
 export class Effects {
   readonly meshes: readonly Mesh[];
+  /** How recently something went past close, 1 falling to 0. The neon in and under the car swells with it. */
+  thrill = 0;
   private readonly sparks = new Pool(256, 1.4, 'spark', 'add', 80);
   private readonly smoke = new Pool(56, 1.5, 'puff', 'over', 72);
   private readonly air: Mesh;
@@ -106,10 +108,18 @@ export class Effects {
     this.spectrum = spectrum;
   }
 
-  /** Something went past close on one side. */
-  gust(side: -1 | 1, strength: number): void {
+  /** Something went past close on one side: the air tears, and the water between the two cars comes with it. */
+  gust(sim: Sim, { position: p, right, fwd }: CarBody, side: -1 | 1, strength: number): void {
     if (side < 0) this.gusts.set(0, strength, this.gusts.z, this.gusts.w);
     else this.gusts.set(this.gusts.x, this.gusts.y, 0, strength);
+    this.thrill = Math.max(this.thrill, strength);
+    const r = this.random, now = sim.time % 3600, v = sim.pose.v;
+    for (let k = 0; k < 1 + 3 * strength; k++) {
+      const along = 1.9 - 3.4 * r(), out = side * (1.12 + .35 * r()), drift = side * (.6 + 1.4 * r());
+      this.smoke.throw(now, p.x + right.x * out + fwd.x * along, p.y + .25 + .3 * r(), p.z + right.z * out + fwd.z * along,
+        fwd.x * v * .72 + right.x * drift, .5 + 1.1 * r(), fwd.z * v * .72 + right.z * drift, .09 + .10 * r(), .17, .20, .24, .30 + .25 * r());
+    }
+    this.dirty = true;
   }
 
   /** Metal on metal. `side` and `along` are where on the car it touched, `force` 0 to 1. */
@@ -146,6 +156,8 @@ export class Effects {
     this.right.copy(body.right);
     gusts.x += dt;
     gusts.z += dt;
+    this.thrill *= Math.exp(-dt * 3.6);
+    glow.w = 1 + 1.3 * this.thrill;
     // Grinding along a wall sheds a steady stream.
     this.scraped = player.contact.side && pose.v > 8 && !sim.wrecked ? this.scraped + dt * 90 : 0;
     for (; this.scraped >= 1; this.scraped--) this.shower(sim, body, player.contact.side, 1.7 - 3 * this.random(), 1, 4);
@@ -156,7 +168,7 @@ export class Effects {
     this.beam.visible = shared.uHeadPower.value > 1.6;
     if (this.spectrum) {
       const t = now * .55;
-      glow.set(.5 + .5 * Math.cos(t), .5 + .5 * Math.cos(t - 2.09), .5 + .5 * Math.cos(t + 2.09), 1);
+      glow.set(.5 + .5 * Math.cos(t), .5 + .5 * Math.cos(t - 2.09), .5 + .5 * Math.cos(t + 2.09), glow.w);
     }
     this.aura.visible = glow.x + glow.y + glow.z > 0;
     this.sparks.flush(now, this.dirty);

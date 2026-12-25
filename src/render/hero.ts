@@ -141,11 +141,11 @@ export class Hero {
 
   /** Change cars where they stand. The meshes, and so the draw calls, stay the same. */
   wear({ car, paint, wheels }: Style): void {
-    const look = LOOKS[car], { color, finish } = PAINTS[paint], factory = paint === 'factory';
+    const look = LOOKS[car], factory = paint === 'factory', { color, finish } = factory ? look.body : PAINTS[paint];
     this.dress(this.exterior, car, wheels === 'factory' ? look.rim : wheels);
     this.exterior.at(-1)!.geometry = this.garage.shells[car][1];
     for (const { name, rest } of this.parts) if (name.startsWith('wheel_')) rest.elements[12]! += (look.track - this.look.track) * Math.sign(rest.elements[12]!);
-    const [r, g, b] = factory ? look.body.color : color;
+    const [r, g, b] = color;
     this.paint.set(r, g, b, FINISHES.indexOf(finish) + .3);
     this.livery.fromArray(look.livery);
     // A respray covers the stripes. The cabin keeps its trim.

@@ -23,8 +23,8 @@ void main() {
   vec3 beam = position - uHeadPos;
   vBeam = vec3(dot(beam, uHeadRight), dot(beam, cross(uHeadRight, uHeadDir)), dot(beam, uHeadDir));
   vNormal = normal;
-  vLight = aLight.rgb;
-  vDrainage = aLight.w;
+  vLight = aLight.rgb * 16.;
+  vDrainage = aLight.w * 16.;
   vRoad = aRoad;
   vShape = aShape;
   vSide = aSide;

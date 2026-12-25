@@ -83,7 +83,9 @@ vec3 studio(vec3 R) {
   float tubes = smoothstep(.46, .30, abs(abs(q.x) - 1.55)) * smoothstep(4.6, 3.6, abs(q.y)) * step(.02, r.y);
   vec2 k = vec2(p.y, p.z) + r.yz * (4.2 - abs(p.x)) / max(abs(r.x), .02);
   float card = smoothstep(.20, .10, abs(k.x - 1.05)) * smoothstep(4.4, 1.2, abs(k.y)) * step(.02, abs(r.x));
-  return vec3(1.02, 1.05, 1.12) * tubes * 2.4 + (r.x < 0. ? uStrip * .42 : vec3(.56, .72, .95)) * card;
+  // The far edge of the floor: a thin bright line along the flanks, black below it.
+  float skyline = exp(-abs(r.y - .07) * 26.) + .16 * exp(-abs(r.y - .16) * 7.);
+  return vec3(1.02, 1.05, 1.12) * tubes * 3.4 + (r.x < 0. ? uStrip * .42 : vec3(.56, .72, .95)) * card + vec3(.62, .60, .66) * skyline;
 }
 #endif
 
@@ -374,7 +376,7 @@ void main() {
 #if !defined(STATIC) && !defined(VEHICLE)
       if (uLivery.w > .5) base = livery(base, N);
       // Pigment laid in films: teal head on, through violet, to copper at the edge.
-      if (vTint.w >= 4.) {
+      if (int(vTint.w) == 4) {
         float turn = clamp(dot(N, V), 0., 1.) + .10 * (texture(uNoise, vLocal.zy * .13).r - .5);
         base = mix(mix(vec3(.52, .20, .03), vec3(.30, .03, .42), smoothstep(.16, .48, turn)), vec3(.01, .30, .36), smoothstep(.50, .92, turn));
       }
@@ -665,7 +667,8 @@ void main() {
   }
 #endif
 #ifdef HERO
-  lit += uShow * (vec3(.62, .68, .78) * (.30 + .70 * max(N.y, 0.)) + uStrip * .05 * max(dot(N, -uHeadRight), 0.));
+  // Light falls from above on show, so panels darken as they turn under.
+  lit += uShow * (vec3(.86, .92, 1.02) * (.13 + .87 * sq(max(.18 + .82 * N.y, 0.))) + uStrip * .05 * max(dot(N, -uHeadRight), 0.));
 #endif
   vec3 color = diffuse * lit;
 
@@ -722,6 +725,12 @@ void main() {
     // A broad tinted metallic layer below a narrow, neutral dielectric coat.
     vec3 flake = dist < 68. ? textureLod(uDistrict, R, 3.65).rgb : seen;
     float coatF = .18 + .80 * sq(sq(1. - facing)) * (1. - facing);
+#ifdef HERO
+    // Lit signs and windows outrun what the probe stores. The coat gives them back their edge.
+    seen *= 1. + 1.5 * smoothstep(.10, .9, max(seen.r, max(seen.g, seen.b)));
+    // City glow catches the shoulders and roof from behind and lifts the car off a black road.
+    seen += (uFogLow * 1.1 + uLampColor * .10 * min(vLight, 1.)) * sq(1. - facing) * smoothstep(-.25, .55, N.y) * (1. - uShow);
+#endif
     float sparkle = texture(uNoise, (vLocal.xy + vLocal.z * vec2(.81, .51)) * 3.9).a;
     color += flake * (base * .68 + .055) * (1. + .65 * (sparkle - .5));
     // Resolve the nearest luminaire below the probe's angular resolution.
@@ -745,11 +754,22 @@ void main() {
     }
 #ifdef HERO
     int finish = int(vTint.w);
-    if (finish == 1 || finish == 4) {
+    if (finish == 5) {
+      // Pearl: white that turns cool, then rose, as the panel rolls away.
+      vec3 flop = mix(vec3(.42, .62, 1.), vec3(1., .52, .74), smoothstep(.25, .75, 1. - facing + .25 * N.y));
+      color = mix(color, color * flop * 1.25, .55 * smoothstep(.95, .35, facing));
+      color += flake * flop * .22;
+    } else if (finish == 6) {
+      // Candy: clear colour over silver. Deep where the light crosses more of it, burning where it faces you.
+      vec3 hue = base / max(.001, max(base.r, max(base.g, base.b)));
+      // The silver is under the colour, so its shine comes back tinted. Only the coat's own highlights stay white.
+      color = color * mix(hue, vec3(1.), .25 * smoothstep(.1, .9, facing)) + (flake * 1.6 + uShow * .07) * base * (1. + 2.2 * sq(facing));
+      coatF -= .09;
+    } else if (finish == 1 || finish == 4) {
       // Coarse flakes, each a small mirror that catches one lamp at a time.
-      vec2 chip = (abs(N.y) > .6 ? vLocal.xz : vLocal.zy) * 260.;
+      vec2 chip = (abs(N.y) > .6 ? vLocal.xz : vLocal.zy) * 340.;
       float glint = hash(floor(chip)), near2 = 1. - smoothstep(.25, .8, fwidth(chip.x));
-      color += (seen + flake + uLampColor * vLight * .4) * (base + .04) * near2 * 9. * step(.93, glint) * sq(facing);
+      color += (min(seen, 1.) + flake + uLampColor * vLight * .4) * (base + .012) * near2 * 7. * smoothstep(.90, 1., glint) * sq(facing);
       color += flake * base * 1.4;
     } else if (finish == 2) {
       // Matte: the coat scatters, so nothing in it has an edge.

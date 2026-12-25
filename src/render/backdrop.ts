@@ -6,8 +6,8 @@ import { materialDefines, materialUniforms, plainMesh, shader } from './shaders'
 /** Metres of tunnel at each end from which some sky still shows. */
 const GLIMPSE = 80, SHAFTS = 320;
 
-/** The distant blocks stay at fixed route coordinates. Only the
- * cloud glow and inverse projection depend on the eye. */
+/** The horizon stays at fixed route coordinates. Only the cloud glow and
+ * inverse projection depend on the eye. */
 export class Backdrop {
   readonly sky: Mesh;
   readonly skyline: Mesh;
@@ -36,7 +36,7 @@ export class Backdrop {
       camera.updateMatrixWorld();
     }
     glow.subVectors(this.centre, camera.position).setY(0).normalize();
-    this.skyline.visible = (upper || indoors(s) < 1) && camera.position.distanceToSquared(this.centre) < 8500 ** 2;
+    this.skyline.visible = upper || indoors(s) < 1;
     this.sky.visible = upper || s < TUNNEL.from + GLIMPSE || s > TUNNEL.emerald - SHAFTS;
     this.view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.unproject.value.copy(this.view).invert();

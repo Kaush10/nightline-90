@@ -65,10 +65,11 @@ void main() {
   vec2 pixels = spread / uInvSize;
   float span2 = dot(pixels, pixels);
   if (span2 > 25.) {
-    /* Radial smear towards the screen edge as speed builds. */
+    /* Radial smear towards the screen edge as speed builds. Ordered steps, so the taps blend instead of sparkling. */
+    float step4 = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
     c = vec3(0.);
-    for (int i = 0; i < 3; i++) c += texture(uScene, uv - spread * ((float(i) + grain) / 3.)).rgb;
-    c *= 1. / 3.;
+    for (int i = 0; i < 4; i++) c += texture(uScene, uv - spread * ((float(i) + step4) * .25)).rgb;
+    c *= .25;
   } else if (span2 > 1.) {
     c = (texture(uScene, uv - spread * .25).rgb + texture(uScene, uv - spread * .75).rgb) * .5;
   } else c = resolve(uv - spread * .5, uInvSize);
