@@ -57,7 +57,7 @@ async function checkUI(url, engine) {
   await tap('[data-ware=ember]');
   await tap('#garage .back');
   assert.deepEqual(await page.evaluate(() => [qa.stage.style.car, qa.stage.style.paint]), ['halsted', 'factory'], 'Paint that was only tried on comes off at the door');
-  assert.deepEqual((await saved()).career, { credits: 400, rep: 9000, owned: ['car:halsted'], stages: { halsted: { turbo: 0, tyres: 1, brakes: 0, aero: 0, tank: 0 } }, stars: {} });
+  assert.deepEqual((await saved()).career, { credits: 400, rep: 9000, owned: ['car:halsted'], stages: { halsted: { turbo: 0, tyres: 1, brakes: 0, aero: 0, tank: 0 } }, stars: {}, marks: {} });
 
   // Career: the line shows what is open, and a stop that is not says what it takes.
   await tap('[data-go=career]');
@@ -238,13 +238,15 @@ async function checkUI(url, engine) {
   await tap('[data-challenge=first-shift]');
   await dip();
   await shown('#goal');
-  assert.equal(await text('#goal-task'), 'First Shift');
+  assert.equal(await text('#goal-task'), 'Near misses');
   const before = (await saved()).career;
   await page.evaluate(() => {
     for (let i = 0; i < 11; i++) qa.sim.scoring.pass(.4, 30, 1, false);
     qa.step(.1);
   });
   assert.equal(await page.locator('#goal-stars .lit').count(), 2);
+  assert.deepEqual([await text('#goal-value'), await text('#goal-next')], ['11', '16'], 'The count so far and what the next star takes');
+  await fits('#goal, #goal > :not(:empty)');
   await shown('#callouts .on');
   await page.evaluate(() => {
     for (let i = 0; i < 6; i++) qa.sim.scoring.pass(.4, 30, 1, false);
@@ -255,13 +257,23 @@ async function checkUI(url, engine) {
   assert.equal(await page.locator('#result-stars .lit').count(), 3);
   const after = (await saved()).career;
   assert.ok(after.stars['first-shift'] === 3 && after.credits > before.credits + 2000 && after.rep > before.rep);
-  await tap('#result-back');
+  assert.equal(after.marks['first-shift'], 17);
+  // With every star won, the lit button goes straight into the next challenge.
+  assert.equal(await text('#result-next'), 'Next: Free Ride');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'result-next');
+  const held = page.viewportSize();
+  for (const { width, height } of [{ width: 1280, height: 720 }, { width: 390, height: 844 }, held]) {
+    await page.setViewportSize({ width, height });
+    assert.ok(await page.evaluate(() => {
+      const sheet = document.querySelector('#results');
+      document.querySelector('#result-next span').textContent = 'Next: Lake Shore Storm Survival';
+      return sheet.scrollWidth <= sheet.clientWidth;
+    }), `The longest challenge name leaves room for every button at ${width}×${height}`);
+  }
+  await tap('#result-next');
   await dip();
-  await shown('#career');
-  assert.match(await text('#line'), /3\/6/);
+  assert.equal(await text('#goal-task'), 'In a slipstream');
   // A run banked from pause keeps the stars already earned.
-  await tap('[data-challenge=toll-tow]');
-  await dip();
   await page.evaluate(() => {
     qa.sim.scoring.drafted = 7;
     qa.step(.1);
@@ -281,9 +293,21 @@ async function checkUI(url, engine) {
 
   // Crossing the line on the last qualifying tick still counts on a slow frame.
   await tap('[data-go=career]');
+  await tap('#line button:nth-child(1)');
+  assert.match(await text('#line'), /5\/6/);
+  assert.match(await text('#cards'), /Best 17/);
   await tap('#line button:nth-child(3)');
   await tap('[data-challenge=express-lanes]');
   await dip();
+  // Half way in twenty seconds is eleven up on the pace for the first star.
+  await page.evaluate(() => {
+    qa.sim.recording.ticks = 20 * 120;
+    qa.sim.scoring.distance = 1500;
+    qa.step(.1);
+  });
+  assert.match(await text('#goal-value'), /^−1[01]\.\d$/);
+  await shown('#goal-value.ahead');
+  assert.deepEqual([await text('#goal-next'), await page.locator('#goal-stars .held').count()], ['62 s', 3]);
   await page.evaluate(() => {
     qa.sim.recording.ticks = 46 * 120 - 1;
     qa.sim.scoring.distance = 2999.9;
@@ -298,6 +322,11 @@ async function checkUI(url, engine) {
   await tap('#race');
   await dip();
   assert.equal(await page.evaluate(() => qa.game.phase === 'drive' && !!qa.stage.hero.replay), true);
+  await page.evaluate(() => {
+    qa.sim.scoring.score = qa.game.saved.best.score + 50;
+    qa.step(.1);
+  });
+  assert.equal(await text('#callouts .on b'), 'New best');
   // At 2× density these viewports exercise UHD and native 1080p in one session.
   await key('Escape');
   await tap('#pause [data-open=settings]');

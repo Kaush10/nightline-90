@@ -63,14 +63,20 @@ export interface Verdict {
   readonly clock: number;
   /** 0 to 1 towards the next star, or along the road in a sprint. */
   readonly progress: number;
+  /** What the star being driven for takes, or null with none left to win. */
+  readonly target: number | null;
+  /** Sprints only: stars the clock has not run past yet, and seconds behind the even pace `target` needs. Ahead is negative. */
+  readonly reach: number;
+  readonly split: number;
 }
 
-/** Where a run stands against a challenge. A sprint that never finished earns nothing. */
-export function judge({ goal, stars }: Challenge, run: Reading): Verdict {
+/** Where a run stands against a challenge. A sprint that never finished earns nothing, and aims one star past the `held` ones. */
+export function judge({ goal, stars }: Challenge, run: Reading, held = 0): Verdict {
   if (goal.measure === 'sprint') {
     const value = run.seconds + run.hits * PENALTY, over = run.metres >= goal.metres;
-    const earned = !over ? 0 : value <= stars[2] ? 3 : value <= stars[1] ? 2 : value <= stars[0] ? 1 : 0;
-    return { value, over, stars: earned, clock: value, progress: Math.min(1, run.metres / goal.metres) };
+    const reach = value <= stars[2] ? 3 : value <= stars[1] ? 2 : value <= stars[0] ? 1 : 0, progress = Math.min(1, run.metres / goal.metres);
+    const target = stars[Math.min(reach, held + 1) - 1] ?? null;
+    return { value, over, stars: over ? reach : 0, clock: value, progress, target, reach, split: target === null ? 0 : value - target * progress };
   }
   const value = run[goal.measure], earned = value >= stars[2] ? 3 : value >= stars[1] ? 2 : value >= stars[0] ? 1 : 0;
   const from = earned ? stars[earned - 1]! : 0, to = stars[Math.min(earned, 2)]!;
@@ -79,5 +85,6 @@ export function judge({ goal, stars }: Challenge, run: Reading): Verdict {
     // Nothing is left to prove at three stars, except how far the storm lets you get.
     over: run.seconds >= goal.seconds || (earned === 3 && goal.measure !== 'metres'),
     progress: earned === 3 ? 1 : Math.max(0, (value - from) / (to - from)),
+    target: earned === 3 ? null : stars[earned], reach: earned, split: 0,
   };
 }

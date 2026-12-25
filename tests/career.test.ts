@@ -68,15 +68,36 @@ describe('banking a run', () => {
 
   it('pays each star once, and only the better result counts', () => {
     const career = newCareer(), challenge = challengeOf('first-shift');
-    expect(settle(career, run(), 0, challenge, 2).newStars).toBe(2);
+    const go = (misses: number) => settle(career, run({ misses }), 0, { challenge, verdict: judge(challenge, run({ misses })) });
+    expect(go(10).newStars).toBe(2);
     expect(career.stars['first-shift']).toBe(2);
     const { credits } = career;
-    const again = settle(career, run(), 0, challenge, 1);
+    const again = go(5);
     expect(again.newStars).toBe(0);
     expect(career.stars['first-shift']).toBe(2);
     expect(career.credits - credits).toBe(again.lines.reduce((sum, l) => sum + l.pay, 0));
-    expect(settle(career, run(), 0, challenge, 3).newStars).toBe(1);
+    expect(go(16).newStars).toBe(1);
     expect(starsOf(career)).toBe(3);
+  });
+
+  it('keeps the best figure at a challenge and says when a run beats it', () => {
+    const career = newCareer(), challenge = challengeOf('first-shift');
+    const go = (misses: number) => settle(career, run({ misses }), 0, { challenge, verdict: judge(challenge, run({ misses })) });
+    expect(go(7)).toMatchObject({ mark: undefined, beaten: true });
+    expect(go(4)).toMatchObject({ mark: 7, beaten: false });
+    expect(go(9)).toMatchObject({ mark: 7, beaten: true });
+    expect(career.marks).toEqual({ 'first-shift': 9 });
+  });
+
+  it('keeps the quickest sprint, and only from a sprint that was finished', () => {
+    const career = newCareer(), challenge = challengeOf('clean-sprint');
+    const go = (seconds: number, metres = 2500) => settle(career, run({ seconds, metres }), 0, { challenge, verdict: judge(challenge, run({ seconds, metres })) });
+    expect(go(12, 800).beaten).toBe(false);
+    expect(career.marks).toEqual({});
+    expect(go(52).beaten).toBe(true);
+    expect(go(55)).toMatchObject({ mark: 52, beaten: false });
+    expect(go(48.5)).toMatchObject({ mark: 52, beaten: true });
+    expect(career.marks).toEqual({ 'clean-sprint': 48.5 });
   });
 
   it('counts the district lines a run crosses, right round the loop', () => {
@@ -119,5 +140,23 @@ describe('challenges', () => {
     expect(judge(challenge, run({ seconds: 39, metres: 2500 }))).toMatchObject({ stars: 3, over: true });
     expect(judge(challenge, run({ seconds: 39, metres: 2500, hits: 2 }))).toMatchObject({ stars: 2, value: 45 });
     expect(judge(challenge, run({ seconds: 20, metres: 1250 }))).toMatchObject({ stars: 0, over: false, progress: 0.5 });
+  });
+
+  it('names what the next star takes until there are none left', () => {
+    const challenge = challengeOf('first-shift');
+    expect(judge(challenge, run({ seconds: 5, misses: 0 })).target).toBe(5);
+    expect(judge(challenge, run({ seconds: 20, misses: 7 })).target).toBe(10);
+    expect(judge(challenge, run({ seconds: 20, misses: 16 })).target).toBeNull();
+  });
+
+  it('paces a sprint against the next star the driver has not won, then the best one still in time', () => {
+    const challenge = challengeOf('clean-sprint'), half = { metres: 1250 };
+    // One star takes 54 seconds, two take 46, three take 40.
+    expect(judge(challenge, run({ ...half, seconds: 25 }))).toMatchObject({ target: 54, split: -2, reach: 3 });
+    expect(judge(challenge, run({ ...half, seconds: 25 }), 1)).toMatchObject({ target: 46, split: 2 });
+    expect(judge(challenge, run({ ...half, seconds: 25 }), 3)).toMatchObject({ target: 40, split: 5 });
+    // The three-star time has gone by, so the pace drops back to two.
+    expect(judge(challenge, run({ ...half, seconds: 41 }), 3)).toMatchObject({ target: 46, reach: 2 });
+    expect(judge(challenge, run({ ...half, seconds: 38, hits: 6 }), 3)).toMatchObject({ target: null, reach: 0 });
   });
 });

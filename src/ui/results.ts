@@ -1,5 +1,4 @@
-import { type Settlement, levelOf, repFor } from '../career/career';
-import type { Challenge, Verdict } from '../career/challenges';
+import { type Attempt, type Settlement, levelOf, repFor } from '../career/career';
 import { type Shelf, SHELVES, type Ware } from '../career/shop';
 import { goalText } from './careerScreen';
 import { countUp, distanceText, element, figures, h, icon, speedText, starRow } from './dom';
@@ -13,7 +12,7 @@ export interface Outcome {
   readonly looped: boolean;
   readonly wrecked: boolean;
   readonly settlement: Settlement;
-  readonly attempt?: { readonly challenge: Challenge; readonly verdict: Verdict };
+  readonly attempt?: Attempt;
 }
 
 /** What a new level puts on sale, dearest first. */
@@ -34,9 +33,11 @@ export function showResults({ run, best, record, looped, wrecked, settlement, at
   const figure = element('#result-score output'), note = element('#result-score span');
   element('#result-score').classList.toggle('record', record && !attempt);
   if (attempt) {
-    const { challenge, verdict } = attempt, next = challenge.stars[verdict.stars];
+    const { challenge, verdict } = attempt, next = challenge.stars[verdict.stars], { mark, beaten } = settlement;
     figure.textContent = challenge.goal.measure === 'sprint' && !verdict.over ? 'Not finished' : goalText(challenge, verdict.value, metric);
-    note.textContent = next === undefined ? 'Nothing left to prove' : `${goalText(challenge, next, metric)} for ${verdict.stars ? 'the next star' : 'a star'}`;
+    // Where this leaves the driver's own best, then what is still out there.
+    note.replaceChildren(...mark === undefined ? [] : [h('b', { class: beaten ? 'beaten' : '', text: beaten ? 'New best' : `Best ${goalText(challenge, mark, metric)}` })],
+      next === undefined ? 'Nothing left to prove' : `${goalText(challenge, next, metric)} for ${verdict.stars ? 'the next star' : 'a star'}`);
   } else {
     countUp(figure, run.score);
     note.textContent = record ? 'New best' : best ? `Best ${figures(best.score)}` : '';
@@ -62,7 +63,7 @@ export function showResults({ run, best, record, looped, wrecked, settlement, at
 
   const news = element('#result-news'), names = level > before.level ? opened(before.level, level) : [];
   news.hidden = !names.length;
-  news.replaceChildren(icon('garage-icon'), h('span', { text: `Now in the garage: ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}` }));
+  news.replaceChildren(icon('garage-icon'), h('span', { text: `New in the garage: ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}` }));
   if (settlement.newStars) sound('star');
   if (level > before.level) setTimeout(() => sound('level'), 700);
 }

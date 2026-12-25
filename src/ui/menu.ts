@@ -31,6 +31,8 @@ export interface MenuActions {
   /** Something in the settings changed. */
   settings(): void;
   dress(style: Style): void;
+  /** Light the car up for a moment, to mark something new on it. */
+  flare(): void;
   frame(shot: Shot): void;
   sound(name: 'press' | 'buy' | 'star' | 'level' | 'deny'): void;
 }
@@ -53,8 +55,11 @@ export class Menu {
   private from = 0;
   /** The last run was a challenge. */
   private raced = false;
+  /** Where the results send the driver from here. */
+  private next?: Challenge;
   private readonly career: CareerScreen;
   private readonly garage: GarageScreen;
+  private readonly jukebox: RadioScreen;
 
   constructor(private readonly saved: Saved, private readonly actions: MenuActions, radio: Radio) {
     const on = (selector: string, act: () => void) => {
@@ -67,6 +72,7 @@ export class Menu {
     on('#race', () => actions.raceBest());
     on('#resume', () => actions.resume());
     on('[data-restart]', () => actions.restart());
+    on('#result-next', () => actions.challenge(this.next!));
     on('[data-title]', () => actions.title(this.start, this.current === 'results' && this.raced ? 'career' : 'hub'));
     on('[data-hub]', () => this.back());
     on('[data-back]', () => this.back());
@@ -85,12 +91,13 @@ export class Menu {
     });
     if (matchMedia('(pointer: coarse)').matches) element<HTMLInputElement>('[name=device][value=touch]').checked = true;
 
+    const click = () => actions.sound('press');
     this.career = new CareerScreen(saved, (challenge) => {
-      actions.sound('press');
+      click();
       actions.challenge(challenge);
-    });
+    }, click);
     this.garage = new GarageScreen(saved, {
-      frame: actions.frame, preview: actions.dress,
+      frame: actions.frame, preview: actions.dress, press: click,
       buy: (shelf, id) => this.pay(buy(saved.career, shelf, id)),
       upgrade: (car, part) => this.pay(upgrade(saved.career, car, part)),
       wear: ({ car, paint, wheels, glow, accent }) => {
@@ -99,7 +106,7 @@ export class Menu {
         actions.dress(saved);
       },
     });
-    new RadioScreen(radio, () => actions.sound('press'), (track) => {
+    this.jukebox = new RadioScreen(radio, click, (track) => {
       saved.track = track;
       store(saved);
     });
@@ -139,6 +146,7 @@ export class Menu {
       const volume = element<HTMLInputElement>('#radio-volume');
       volume.value = String(this.saved.music);
       this.level(volume);
+      this.jukebox.reveal();
     }
     // The main button takes the keyboard, so Enter works the moment a screen opens.
     this.screens.get(screen)!.querySelector<HTMLElement>(screen === 'hub' ? '#play' : '.slab:enabled, .go')?.focus({ preventScroll: true });
@@ -185,6 +193,14 @@ export class Menu {
   results(outcome: Outcome): void {
     this.raced = !!outcome.attempt;
     element('#result-back').textContent = this.raced ? 'Career' : 'Hub';
+    // With every star won here, the lit button moves the career on. Until then it runs this again.
+    const again = element('#result-again'), onward = element('#result-next'), up = nextUp(this.saved.career);
+    this.next = up === outcome.attempt?.challenge ? undefined : up;
+    const lead = this.next && outcome.attempt?.verdict.stars === 3 ? onward : again;
+    onward.hidden = !this.next;
+    onward.firstElementChild!.textContent = this.next ? `Next: ${this.next.name}` : '';
+    for (const button of [again, onward]) button.classList.toggle('slab', button === lead);
+    lead.parentElement!.prepend(lead);
     showResults(outcome, this.saved, (name) => this.actions.sound(name));
     this.show('results');
   }
@@ -206,6 +222,7 @@ export class Menu {
       store(this.saved);
       this.wallet();
       this.actions.dress(this.saved);
+      this.actions.flare();
     }
     return done;
   }

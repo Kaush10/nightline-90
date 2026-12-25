@@ -75,6 +75,10 @@ function parseCareer(x: unknown): Career {
     const stars = x.stars[id];
     if (isCount(stars, 3) && stars) career.stars[id] = stars;
   }
+  if (isRecord(x.marks)) for (const { id } of CHALLENGES) {
+    const mark = x.marks[id];
+    if (typeof mark === 'number' && mark > 0) career.marks[id] = mark;
+  }
   return career;
 }
 

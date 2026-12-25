@@ -4,7 +4,7 @@ import type { Sim, SimEvent } from '../sim/sim';
 import type { Challenge, Verdict } from '../career/challenges';
 import type { District } from '../world/corridor';
 import { routeDistrict, ROUTES, type Split, splitAt } from '../world/fork';
-import { goalText } from './careerScreen';
+import { COUNTS, goalText } from './careerScreen';
 import { element, starRow } from './dom';
 import type { Input } from './input';
 
@@ -115,8 +115,12 @@ export class Hud {
   private readonly goalClock = new Readout(element('#goal-clock'));
   private readonly hurry = flag('#goal-clock', 'hurry');
   private readonly goalFill = bar('#goal-fill');
+  private readonly goalNext = new Readout(element('#goal-next'));
+  private readonly ahead = flag('#goal-value', 'ahead');
+  private readonly late = flag('#goal-value', 'late');
   private readonly goalStars = element('#goal-stars');
   private won = 0;
+  private reach = 0;
   private challenge: Challenge | null = null;
   /** Two big callouts take turns, so a new one never waits for the last to leave. */
   private readonly shouts: { readonly node: HTMLElement; readonly label: Readout; readonly points: Readout }[] = [];
@@ -172,16 +176,27 @@ export class Hud {
     this.goalBox(!!challenge);
     this.root.classList.toggle('trial', !!challenge);
     if (!challenge) return;
-    this.goalTask.set(challenge.name);
+    this.goalTask.set(COUNTS[challenge.goal.measure]);
     this.goalStars.replaceChildren(...starRow(0));
-    this.won = 0;
+    this.won = this.reach = 0;
+    this.ahead(false);
+    this.late(false);
   }
 
   /** Where the challenge stands. True when another star has just been won. */
-  judge({ value, stars, clock, progress, over }: Verdict): boolean {
+  judge({ value, stars, clock, progress, target, reach, split, over }: Verdict): boolean {
     const challenge = this.challenge!, sprint = challenge.goal.measure === 'sprint', tenths = Math.floor(clock * 10) / 10;
-    // A sprint counts its own clock up, and its value is the road left to cover.
-    this.goalValue.set(sprint ? `${Math.floor(progress * 100)}%` : goalText(challenge, Math.floor(value), this.metric));
+    // A sprint counts its own clock up and leads with the gap to the star's pace, the way a split board does.
+    if (sprint) {
+      const gap = Math.round(split * 10) / 10;
+      this.goalValue.set(target === null ? 'Too late' : `${gap > 0 ? '+' : '−'}${Math.abs(gap).toFixed(1)}`);
+      this.ahead(target !== null && gap <= 0);
+      this.late(target === null || gap > 0);
+      // The stars start in hand and go out as the clock runs past each one.
+      if (reach !== this.reach) [...this.goalStars.children].forEach((star, i) => star.classList.toggle('held', i < reach));
+      this.reach = reach;
+    } else this.goalValue.set(goalText(challenge, Math.floor(value), this.metric));
+    this.goalNext.set(target === null ? '' : goalText(challenge, target, this.metric));
     this.goalClock.set(`${Math.floor(tenths / 60)}:${(tenths % 60).toFixed(1).padStart(4, '0')}`);
     this.hurry(!sprint && clock < 10);
     this.goalFill(progress);
@@ -292,13 +307,13 @@ export class Hud {
   }
 
   /** Big, brief and in the middle of the road, thrown in from the side it happened on. */
-  private shout(label: string, points: number, tone: string): void {
+  shout(label: string, points: number, tone: string): void {
     const last = this.shouts[this.nextShout]!;
     this.nextShout ^= 1;
     const slot = this.shouts[this.nextShout]!;
     last.node.className = '';
     slot.label.set(label);
-    slot.points.set(`+${points.toLocaleString('en-US')}`);
+    slot.points.set(points ? `+${points.toLocaleString('en-US')}` : '');
     slot.node.className = tone;
     replay(slot.node, 'on');
   }

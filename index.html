@@ -182,9 +182,10 @@
     <ul id="result-lines"></ul>
     <p id="result-pay"><span>Night Credits</span><b><svg><use href="#coin"/></svg><output></output></b></p>
     <div id="result-rep"><i class="shield"><svg><use href="#shield"/></svg><b></b></i><i class="bar"><i></i></i><span></span></div>
-    <p id="result-news" hidden></p>
+    <button id="result-news" data-go="garage" hidden></button>
     <div class="row">
-      <button class="slab small" data-restart><span>Drive again</span></button>
+      <button id="result-again" class="slab small" data-restart><span>Drive again</span></button>
+      <button id="result-next" class="small"><span></span></button>
       <button data-go="garage">Garage</button>
       <button id="result-back" data-title>Hub</button>
     </div>
@@ -198,7 +199,7 @@
 
 <div id="hud" aria-hidden="true">
   <div class="tally">
-    <div id="goal"><span id="goal-task"></span><b id="goal-value"></b><i class="stars" id="goal-stars"></i><output id="goal-clock"></output><i class="bar"><i id="goal-fill"></i></i></div>
+    <div id="goal"><span id="goal-task"></span><b id="goal-value"></b><i class="stars" id="goal-stars"></i><output id="goal-clock"></output><i class="bar"><i id="goal-fill"></i></i><span id="goal-next"></span></div>
     <output id="score">0</output>
     <div id="combo"><b id="multiplier"></b><span id="chain"></span><i class="bar"><i id="combo-time"></i></i></div>
     <span id="ghost-gap"></span>

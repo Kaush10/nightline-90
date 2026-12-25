@@ -15,6 +15,8 @@ const TABS: readonly { readonly id: Tab; readonly name: string; readonly shot: S
 
 export interface GarageActions {
   frame(shot: Shot): void;
+  /** The click under anything picked up or put down. */
+  press(): void;
   /** Dress the car on the road for a look, without buying anything. */
   preview(style: Style): void;
   buy<S extends Shelf>(shelf: S, id: Style[S]): boolean;
@@ -60,7 +62,10 @@ export class GarageScreen {
 
   constructor(private readonly saved: Saved, private readonly actions: GarageActions) {
     for (const { id, name } of TABS) {
-      const button = h('button', { text: name, data: { tab: id }, onclick: () => this.turn(id) });
+      const button = h('button', { text: name, data: { tab: id }, onclick: () => {
+        actions.press();
+        this.turn(id);
+      } });
       button.role = 'tab';
       element('#shelves').append(button);
     }
@@ -109,7 +114,10 @@ export class GarageScreen {
       const on = this.style[shelf] === id, worn = this.saved[shelf] === id;
       const tag = worn ? h('span', { class: 'tag', text: 'On' }) : state === 'owned' ? h('span', { class: 'tag quiet', text: 'Owned' })
         : state === 'level' ? h('span', { class: 'tag quiet' }, icon('lock'), `Level ${level}`) : price(wareOf(shelf, key).price);
-      const node = h('button', { data: { ware: id }, onclick: () => this.try({ ...this.style, [shelf]: id }) }, ...this.face(shelf, id), h('b', { text: name }), tag);
+      const node = h('button', { data: { ware: id }, onclick: () => {
+        this.actions.press();
+        this.try({ ...this.style, [shelf]: id });
+      } }, ...this.face(shelf, id), h('b', { text: name }), tag);
       node.ariaPressed = String(on);
       node.classList.toggle('locked', state === 'level');
       return node;
@@ -130,7 +138,10 @@ export class GarageScreen {
     const pips = h('i', { class: 'pips', label: `Stage ${at} of ${STAGES}` }, ...Array.from({ length: STAGES }, (_, i) => h('i', { class: i < at ? 'lit' : '' })));
     const button = cost === null ? h('span', { class: 'tag', text: 'Best there is' })
       : h('button', { data: { ware: id }, label: `Fit ${name} stage ${at + 1}`, disabled: career.credits < cost, onclick: () => {
-        if (this.actions.upgrade(car, id)) this.draw();
+        if (!this.actions.upgrade(car, id)) return;
+        this.draw();
+        // Only the stage just fitted lights up.
+        this.shelf.children[PARTS.findIndex((p) => p.id === id)]!.querySelector(`.pips :nth-child(${at + 1})`)!.classList.add('fresh');
       } }, price(cost));
     return h('div', {}, h('b', { text: name }), h('small', { text: line }), pips, button);
   }
@@ -165,7 +176,8 @@ export class GarageScreen {
   private agree(): void {
     const { tab, style, saved } = this;
     if (tab === 'parts') return;
-    if (offer(saved.career, tab, style[tab]) !== 'owned' && !this.actions.buy(tab, style[tab])) return;
+    if (offer(saved.career, tab, style[tab]) === 'owned') this.actions.press();
+    else if (!this.actions.buy(tab, style[tab])) return;
     this.actions.wear(style);
     this.draw();
   }

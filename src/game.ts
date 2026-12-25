@@ -2,7 +2,7 @@ import { tunnelAt, upperDeck } from './world/fork';
 import type { Mixer } from './audio/mixer';
 import type { MixInput } from './audio/levels';
 import { settle, stagesOf } from './career/career';
-import { type Challenge, judge, type Reading, type Verdict } from './career/challenges';
+import { type Challenge, type ChallengeId, judge, type Reading, type Verdict } from './career/challenges';
 import type { Style } from './career/shop';
 import { CAMERA_MODES, CAMERA_NAMES, type CameraMode } from './render/cameraRig';
 import type { Stage } from './render/stage';
@@ -40,6 +40,9 @@ export class Game {
   /** Set by the verification harness to drive the car itself. */
   driver: ((controls: Controls) => void) | null = null;
   challenge: Challenge | null = null;
+  /** Stars already won at this challenge, and the score a quick run has to pass to be the best yet. */
+  private held = 0;
+  private toBeat = Infinity;
   private startS = 0;
   /** Where on the loop the run being scored began. */
   private runFrom = 0;
@@ -133,6 +136,8 @@ export class Game {
     this.phase = 'drive';
     this.runFrom = this.sim.pose.s;
     this.judgeT = 0;
+    this.held = this.challenge ? this.saved.career.stars[this.challenge.id as ChallengeId] ?? 0 : 0;
+    this.toBeat = this.challenge ? Infinity : this.saved.best?.score ?? Infinity;
     this.input.release();
     this.hud.reset();
     this.hud.setGoal(this.challenge);
@@ -225,6 +230,7 @@ export class Game {
       case 'confirm':
         if (this.paused) this.setPaused(false);
         else if (this.phase === 'title') this.menu.confirm();
+        else if (this.phase !== 'drive' && this.overT >= RESULTS_AFTER) this.menu.confirm();
         else if (this.phase !== 'drive') this.dip(() => this.restart());
         return;
     }
@@ -278,6 +284,11 @@ export class Game {
         this.judgeT = 0;
         this.referee(this.challenge);
       }
+    }
+    if (this.phase === 'drive' && sim.scoring.score > this.toBeat) {
+      this.toBeat = Infinity;
+      this.hud.shout('New best', 0, 'needle');
+      this.mixer.ui('star');
     }
     shock.value *= Math.exp(-gap * 3.2);
     impact.value.z *= Math.exp(-gap * 5.5);
@@ -383,7 +394,7 @@ export class Game {
 
   /** See how the challenge stands, and end it when there is nothing left to win or no time to win it in. */
   private referee(challenge: Challenge): void {
-    const verdict = judge(challenge, this.reading());
+    const verdict = judge(challenge, this.reading(), this.held);
     if (this.hud.judge(verdict)) this.mixer.ui('star');
     if (!verdict.over) return;
     this.over('finish', verdict);
@@ -414,11 +425,10 @@ export class Game {
     const run: BestRun = { score: Math.round(scoring.score), combo: scoring.bestCombo, topMph: Math.round(scoring.topSpeed * MPH), miles: scoring.distance / MILE };
     const best = saved.best, record = !challenge && run.score > (best?.score ?? 0);
     if (record) saved.best = { ...run, replay: this.sim.recording.save(saved.car) };
-    const reading = this.reading();
-    if (challenge && !verdict) verdict = judge(challenge, reading);
-    const settlement = settle(saved.career, reading, this.runFrom, challenge ?? undefined, verdict?.stars ?? 0);
+    const reading = this.reading(), attempt = challenge ? { challenge, verdict: verdict ?? judge(challenge, reading) } : undefined;
+    const settlement = settle(saved.career, reading, this.runFrom, attempt);
     store(saved);
-    return { run, best, record, wrecked, looped: scoring.distance >= this.sim.track.length, settlement, attempt: challenge && verdict ? { challenge, verdict } : undefined };
+    return { run, best, record, wrecked, looped: scoring.distance >= this.sim.track.length, settlement, attempt };
   }
 
   /** Point the microphones: where trains and jets are relative to the camera, and what is overhead. */

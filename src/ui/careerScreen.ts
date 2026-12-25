@@ -18,6 +18,11 @@ export function goalText({ goal }: Challenge, value: number, metric: boolean): s
   return _exhaustive;
 }
 
+/** What a challenge counts, short enough for the corner of the windshield. */
+export const COUNTS: Record<Challenge['goal']['measure'], string> = {
+  misses: 'Near misses', needles: 'Gaps threaded', chain: 'Best chain', drafted: 'In a slipstream', score: 'Points', mph: 'Top speed', metres: 'Distance', sprint: 'Sprint',
+};
+
 export const taskText = ({ goal, task }: Challenge, metric: boolean): string =>
   goal.measure === 'sprint' ? `Sprint ${distanceText(goal.metres, metric)}. ${task}` : task;
 
@@ -34,16 +39,16 @@ export class CareerScreen {
   private readonly line = element('#line');
   private readonly cards = element('#cards');
 
-  constructor(private readonly saved: Saved, private readonly start: (challenge: Challenge) => void) {
+  constructor(private readonly saved: Saved, private readonly start: (challenge: Challenge) => void, private readonly press: () => void) {
     DISTRICTS.forEach((district, i) => {
-      const stop = h('button', { onclick: () => this.visit(i) }, h('i'), h('b', { text: district.short }), h('span'));
+      const stop = h('button', { onclick: () => this.pick(i) }, h('i'), h('b', { text: district.short }), h('span'));
       stop.role = 'tab';
       this.line.append(stop);
     });
     this.line.addEventListener('keydown', (e) => {
       const way = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
       if (!way) return;
-      this.visit(Math.max(0, Math.min(DISTRICTS.length - 1, this.at + way)));
+      this.pick(Math.max(0, Math.min(DISTRICTS.length - 1, this.at + way)));
       (this.line.children[this.at] as HTMLElement).focus();
     });
   }
@@ -51,6 +56,11 @@ export class CareerScreen {
   open(): void {
     const next = nextUp(this.saved.career);
     this.visit(next ? DISTRICTS.findIndex((d) => d.id === next.district) : 0);
+  }
+
+  private pick(i: number): void {
+    if (i !== this.at) this.press();
+    this.visit(i);
   }
 
   private visit(i: number): void {
@@ -71,14 +81,15 @@ export class CareerScreen {
   }
 
   private card(challenge: Challenge & { readonly id: ChallengeId }, total: number): HTMLElement {
-    const { career, metric } = this.saved, stars = career.stars[challenge.id] ?? 0, open = isOpen(career, challenge), missing = gateOf(challenge.district) - total;
+    const { career, metric } = this.saved, stars = career.stars[challenge.id] ?? 0, mark = career.marks[challenge.id], open = isOpen(career, challenge), missing = gateOf(challenge.district) - total;
     const rows = challenge.stars.map((target, k) => h('li', { class: k < stars ? 'won' : '' },
       h('i', { class: 'stars', label: `${k + 1} ${k ? 'stars' : 'star'}` }, ...starRow(k + 1)),
       h('b', { text: goalText(challenge, target, metric) }),
       k < stars ? h('span', { class: 'tag quiet', text: 'Won' }) : price(starPay(challenge, k + 1))));
     return h('article', { class: open ? '' : 'shut' },
       h('h3', { text: challenge.name }), h('p', { text: `${taskText(challenge, metric)}.` }), h('ul', {}, ...rows),
-      open ? h('button', { class: 'slab small', data: { challenge: challenge.id }, onclick: () => this.start(challenge) }, h('span', { text: stars === 3 ? 'Run it again' : 'Start' }))
+      open ? h('div', {}, h('button', { class: 'slab small', data: { challenge: challenge.id }, onclick: () => this.start(challenge) }, h('span', { text: stars === 3 ? 'Run it again' : 'Start' })),
+        ...mark === undefined ? [] : [h('span', { text: `Best ${goalText(challenge, mark, metric)}` })])
         : h('p', { class: 'gate' }, icon('lock'), `Win ${missing} more ${missing === 1 ? 'star' : 'stars'} to open`));
   }
 }
