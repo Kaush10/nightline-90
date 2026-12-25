@@ -111,7 +111,7 @@ async function checkUI(url, engine) {
   assert.deepEqual([volume, metric], [.79, true]);
   assert.equal(await page.evaluate(() => localStorage.length), 1);
 
-  for (const [width, height] of [[390, 844], [844, 390], [375, 667], [667, 375]]) {
+  for (const [width, height] of [[390, 844], [844, 390], [375, 667], [667, 375], [820, 1180]]) {
     await page.setViewportSize({ width, height });
     await fits('#hub button, #hub .wallet');
     for (const screen of ['career', 'garage', 'radio']) {
@@ -145,6 +145,10 @@ async function checkUI(url, engine) {
     assert.equal(await page.textContent('#unit'), 'km/h');
     await fits('#touch button, .corner button, #steer-pad, .drive, .gauge, #pill');
     await apart('#touch button, .corner button, #steer-pad, .drive, .gauge, #score');
+    assert.equal(await page.evaluate(() => {
+      const box = document.querySelector('.figures');
+      return box.scrollWidth <= box.clientWidth;
+    }), true, 'The speed fits its corner');
     const pad = await page.locator('#steer-pad').boundingBox();
     const x = pad.x + pad.width / 2, y = pad.y + pad.height / 2;
     await page.mouse.move(x, y);
