@@ -133,7 +133,7 @@ export class Hero {
     slots.rims.fill(wheels === 'factory' ? look.rim : wheels);
     for (const { name, rest } of this.parts) {
       const wheel = (WHEELS as readonly string[]).indexOf(name);
-      if (wheel >= 0) rest.makeTranslation(...fit.hubs[wheel]!);
+      if (wheel >= 0) rest.makeTranslation(this.scratch.fromArray(fit.hubs[wheel]!));
       else if (name === 'steering') rest.fromArray(fit.steering);
       else if (name.startsWith('wiper')) rest.fromArray(fit.wipers[Number(name === 'wiper_r')]!.matrix);
     }
@@ -165,7 +165,7 @@ export class Hero {
     if (!replay) return;
     this.ghostSlots.body.fill(replay.car);
     this.ghostSlots.rims.fill(LOOKS[replay.car].rim);
-    this.ghostHubs.forEach((rest, i) => rest.makeTranslation(...this.cars.fittings[replay.car].hubs[i]!));
+    this.ghostHubs.forEach((rest, i) => rest.makeTranslation(this.scratch.fromArray(this.cars.fittings[replay.car].hubs[i]!)));
   }
 
   /** A non-colliding replay on the original road, including the elevated fork and lap seam. */

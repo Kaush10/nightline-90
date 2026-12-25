@@ -199,12 +199,12 @@ export function garage(kit: ReadonlyMap<string, Model>): CarData {
       wheel_fl: wheel(id, -1, .1275), wheel_fr: wheel(id, 1, .1275), wheel_rl: wheel(id, -1, .1425), wheel_rr: wheel(id, 1, .1425),
     }))),
     fittings: mapValues(cabins, ({ parts }, id) => {
-      const body = need(kit, id), at = (name: string) => (parts.get(name) ?? body.parts.get(name))!.matrix.elements;
-      const point = (name: string) => at(name).slice(12, 15) as [number, number, number];
+      const body = need(kit, id), at = (name: string) => Float64Array.from((parts.get(name) ?? body.parts.get(name))!.matrix.elements);
+      const point = (name: string) => at(name).slice(12, 15);
       const wiper = (name: string) => {
-        const { geometry, matrix, extras } = parts.get(name)!;
+        const { geometry, extras } = parts.get(name)!;
         geometry!.computeBoundingBox();
-        return { matrix: matrix.elements, reach: geometry!.boundingBox!.max.x, sweep: extras.sweep as number };
+        return { matrix: at(name), reach: geometry!.boundingBox!.max.x, sweep: extras.sweep as number };
       };
       return {
         hubs: WHEELS.map(point), lamps: body.emitters, steering: at('steering'), wipers: [wiper('wiper_l'), wiper('wiper_r')],

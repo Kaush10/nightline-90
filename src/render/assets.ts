@@ -53,20 +53,21 @@ interface PackedPart {
   extras: Part['extras'];
 }
 
-type Vec = readonly [x: number, y: number, z: number];
-
-/** What the engine has to know about one car besides its shape, in the car's own frame. */
+/**
+ * What the engine has to know about one car besides its shape, in the car's own frame. Measurements are typed arrays
+ * because a plain array comes out of the worker boxed, and reading one where matrices are read boxes every matrix too.
+ */
 export interface Fittings {
   /** Wheel centres, in the order of `WHEELS`. */
-  readonly hubs: readonly Vec[];
+  readonly hubs: readonly Float64Array[];
   readonly lamps: readonly Emitter[];
-  readonly steering: readonly number[];
-  readonly wipers: readonly { readonly matrix: readonly number[]; readonly reach: number; readonly sweep: number }[];
+  readonly steering: Float64Array;
+  readonly wipers: readonly { readonly matrix: Float64Array; readonly reach: number; readonly sweep: number }[];
   /** The driver's eye, the hood camera, the middle of the instruments, and the glass: bottom left, bottom right, top left. */
-  readonly eye: Vec;
-  readonly bonnet: Vec;
-  readonly dials: Vec;
-  readonly glass: readonly [Vec, Vec, Vec];
+  readonly eye: Float64Array;
+  readonly bonnet: Float64Array;
+  readonly dials: Float64Array;
+  readonly glass: readonly [Float64Array, Float64Array, Float64Array];
 }
 
 export interface CarData {
