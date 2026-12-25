@@ -744,8 +744,8 @@ input[type=range]::-moz-range-thumb { width: 9px; height: 22px; border: 0; borde
   #offer { margin-top: 4px; padding-top: 6px; }
   #ware { font-size: 17px; }
   #ware-line { display: none; }
-  #specs { grid-template-columns: repeat(3, 1fr); gap: 3px 12px; margin: 4px 0 8px; }
-  #specs div { font-size: 10.5px; }
+  #specs { grid-template-columns: 1.2fr 1fr .9fr; gap: 3px 8px; margin: 4px 0 8px; }
+  #specs div { column-gap: 4px; font-size: 10.5px; }
   .brief { display: flex; align-items: center; justify-content: space-between; }
   .brief #deal { margin: 0; }
   #station { display: none; }
