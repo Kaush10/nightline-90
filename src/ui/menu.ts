@@ -149,7 +149,8 @@ export class Menu {
       this.jukebox.reveal();
     }
     // The main button takes the keyboard, so Enter works the moment a screen opens.
-    this.screens.get(screen)!.querySelector<HTMLElement>(screen === 'hub' ? '#play' : '.slab:enabled, .go')?.focus({ preventScroll: true });
+    const sheet = this.screens.get(screen)!;
+    (sheet.querySelector<HTMLElement>('.slab:enabled') ?? sheet.querySelector<HTMLElement>('.back'))?.focus({ preventScroll: true });
   }
 
   /** Open one of the screens off the hub, from the hub or from the results. */
@@ -199,14 +200,18 @@ export class Menu {
     const lead = this.next && outcome.attempt?.verdict.stars === 3 ? onward : again;
     onward.hidden = !this.next;
     onward.firstElementChild!.textContent = this.next ? `Next: ${this.next.name}` : '';
-    for (const button of [again, onward]) button.classList.toggle('slab', button === lead);
+    for (const button of [again, onward]) {
+      button.classList.toggle('slab', button === lead);
+      button.classList.toggle('card', button !== lead);
+    }
     lead.parentElement!.prepend(lead);
     showResults(outcome, this.saved, (name) => this.actions.sound(name));
     this.show('results');
   }
 
-  pause(note: string): void {
+  pause(note: string, run: readonly (readonly [name: string, figure: string])[]): void {
     element('#pause-note').textContent = note;
+    element('#pause-run').replaceChildren(...run.map(([name, figure]) => h('div', {}, h('dt', { text: name }), h('dd', { text: figure }))));
     this.show('pause');
   }
 
@@ -271,7 +276,7 @@ export class Menu {
     this.field('quality').value = saved.quality === null ? 'auto' : String(saved.quality);
     this.field('renderSize').value = saved.native4K ? 'native' : 'reconstructed';
     this.field('camera').value = saved.camera;
-    this.field('gas').value = saved.autoGas ? 'auto' : 'pedal';
+    this.field('autoGas').value = saved.autoGas ? 'on' : 'off';
     this.field('units').value = saved.metric ? 'kmh' : 'mph';
     this.field('volume').value = String(saved.volume);
     this.field('music').value = String(saved.music);
@@ -292,8 +297,8 @@ export class Menu {
     for (const mode of CAMERA_MODES) choice('#cameras', 'camera', mode, CAMERA_NAMES[mode]);
     choice('#render-size', 'renderSize', 'reconstructed', 'Reconstructed');
     choice('#render-size', 'renderSize', 'native', 'Native');
-    choice('#gas', 'gas', 'auto', 'Automatic');
-    choice('#gas', 'gas', 'pedal', 'Pedal');
+    choice('#auto-gas', 'autoGas', 'off', 'Off');
+    choice('#auto-gas', 'autoGas', 'on', 'On');
     choice('#units', 'units', 'mph', 'mph');
     choice('#units', 'units', 'kmh', 'km/h');
     form.addEventListener('submit', (e) => e.preventDefault());
@@ -303,7 +308,7 @@ export class Menu {
       saved.quality = quality === 'auto' ? null : Number(quality);
       saved.native4K = data.get('renderSize') === 'native';
       saved.camera = CAMERA_MODES.find((m) => m === data.get('camera'))!;
-      saved.autoGas = data.get('gas') === 'auto';
+      saved.autoGas = data.get('autoGas') === 'on';
       saved.metric = data.get('units') === 'kmh';
       saved.volume = Number(data.get('volume'));
       saved.music = Number(data.get('music'));

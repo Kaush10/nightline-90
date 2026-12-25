@@ -40,6 +40,7 @@ export class RadioScreen {
     });
     this.reveal();
     element('#station').textContent = station.name;
+    element('#tuner').style.setProperty('--at', String((radio.index + .5) / station.tracks.length));
     element('#track-title').textContent = track.title;
     element('#track-artist').textContent = on ? track.artist : 'Off';
     element('#radio').classList.toggle('silent', !on);

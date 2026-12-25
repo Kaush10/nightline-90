@@ -38,7 +38,8 @@ function text(c: CanvasRenderingContext2D, value: string, x: number, y: number, 
   c.font = `${weight} ${size}px ${FONT}`;
   c.textAlign = align;
   c.textBaseline = 'middle';
-  c.fillText(value, x, y, max);
+  // The interface's cut of Overpass rides a tenth of an em lower on its line than the lettering the signs were laid out in.
+  c.fillText(value, x, y - size * .1, max);
 }
 
 function shield(c: CanvasRenderingContext2D, x: number, y: number, size: number, route: string): void {
@@ -281,7 +282,7 @@ function square(c: CanvasRenderingContext2D, art: Extract<SignArt, { kind: 'squa
 
 /** Paint every sign once at boot into a single texture. Waits for the fonts so nothing drawn on a canvas falls back. */
 export async function signAtlas(unit: number, anisotropy: number): Promise<{ texture: CanvasTexture; rects: Float32Array }> {
-  await Promise.all(['600 40px Overpass', '700 40px Overpass', '800 40px Overpass', '900 40px Overpass', '700 40px Archivo'].map((font) => document.fonts.load(font)));
+  await document.fonts.load('700 40px Overpass');
   const { cells, width, height } = arrange();
   const canvas = document.createElement('canvas');
   canvas.width = width * unit;

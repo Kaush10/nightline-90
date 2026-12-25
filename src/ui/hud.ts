@@ -7,7 +7,6 @@ import type { District } from '../world/corridor';
 import { routeDistrict, ROUTES, type Split, splitAt } from '../world/fork';
 import { COUNTS, goalText } from './careerScreen';
 import { element, h, icon, starRow } from './dom';
-import type { Action, Input } from './input';
 
 const CALLS = 3;
 /** The fork is announced this far ahead of its nose, metres. */
@@ -140,11 +139,11 @@ export class Hud {
 
   constructor() {
     for (let i = 0; i < 2; i++) {
-      const node = document.createElement('div'), label = document.createElement('b'), points = document.createElement('span'), room = document.createElement('i');
+      const node = h('div'), label = h('em'), points = h('span'), room = h('i');
       node.addEventListener('animationend', (event) => {
         if (event.target === node) node.className = '';
       });
-      node.append(label, points, room);
+      node.append(h('b', {}, label), points, room);
       element('#callouts').append(node);
       this.shouts.push({ node, label: new Readout(label), points: new Readout(points), room: new Readout(room) });
     }
@@ -366,56 +365,4 @@ export function bindViews(pick: (mode: CameraMode) => void): void {
     button.addEventListener('pointerdown', (e) => e.preventDefault());
     return button;
   })), h('kbd', { text: 'C' }));
-}
-
-/** Widest a thumb slides from where it lands to full lock, and the clear space round the knob, px. */
-const SLIDE = 74, KNOB = 36;
-
-/** Thumb steering on the left, pedals and switches under the right thumb. */
-export function bindTouch(input: Input, act: (action: Action) => void): void {
-  const pad = element('#steer-pad'), rail = element('#steer-rail'), knob = element('#steer-knob');
-  let left = 0, origin = 0, reach = 0;
-  const move = (x: number) => {
-    const t = Math.max(-1, Math.min(1, (x - origin) / reach));
-    input.touch.steer = Math.sign(t) * Math.pow(Math.abs(t), 1.3);
-    knob.style.transform = `translateX(${t * reach}px)`;
-  };
-  pad.addEventListener('pointerdown', (e) => {
-    pad.setPointerCapture(e.pointerId);
-    const width = pad.clientWidth;
-    left = pad.getBoundingClientRect().left;
-    reach = Math.min(SLIDE, width / 2 - KNOB);
-    // The rail comes to the thumb, so nobody has to look for it.
-    origin = Math.max(left + reach + KNOB, Math.min(left + width - reach - KNOB, e.clientX));
-    rail.style.transform = `translateX(${origin - left - width / 2}px)`;
-    pad.classList.add('held');
-    input.touch.used = true;
-    move(e.clientX);
-  });
-  pad.addEventListener('pointermove', (e) => {
-    if (pad.hasPointerCapture(e.pointerId)) move(e.clientX);
-  });
-  pad.addEventListener('lostpointercapture', () => {
-    input.touch.steer = 0;
-    pad.classList.remove('held');
-    knob.style.transform = rail.style.transform = '';
-  });
-  for (const key of ['brake', 'boost', 'gas'] as const) {
-    const button = element(`#touch-${key}`);
-    const set = (on: boolean) => {
-      input.touch[key] = on;
-      button.classList.toggle('held', on);
-      if (on) input.touch.used = true;
-    };
-    button.addEventListener('pointerdown', (e) => {
-      button.setPointerCapture(e.pointerId);
-      set(true);
-    });
-    button.addEventListener('lostpointercapture', () => set(false));
-  }
-  // Switches answer the thumb landing. The two that stop the game wait for it to lift, so a brush does nothing.
-  element('#touch-flash').addEventListener('pointerdown', () => act('flash'));
-  element('#touch-camera').addEventListener('pointerdown', () => act('camera'));
-  element('#touch-skip').addEventListener('click', () => act('track'));
-  element('#touch-pause').addEventListener('click', () => act('pause'));
 }

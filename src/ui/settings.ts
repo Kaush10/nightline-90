@@ -6,11 +6,14 @@ import { CARS, PARTS, STAGES, STOCK, type Stages } from '../sim/cars';
 import { CAPACITY, type Replay } from '../sim/replay';
 
 const KEY = 'nightline90';
+/** Before version 2 a touch screen held the gas by itself unless told otherwise, so `autoGas` in those saves was never a choice. */
+const VERSION = 2;
 
 export interface BestRun { readonly score: number; readonly combo: number; readonly topMph: number; readonly miles: number; readonly replay?: Replay }
 
 /** Everything the browser remembers between visits, including what the car on the road is wearing. */
 export interface Saved extends Style {
+  version: typeof VERSION;
   /** Quality level index, or null for Auto. */
   quality: number | null;
   native4K: boolean;
@@ -18,7 +21,7 @@ export interface Saved extends Style {
   volume: number;
   music: number;
   metric: boolean;
-  /** On a touch screen the car holds its own gas, or there is a pedal for it. */
+  /** On a touch screen the car holds its own gas, in place of the pedal. */
   autoGas: boolean;
   /** Track the radio was left on. */
   track: string | null;
@@ -27,8 +30,8 @@ export interface Saved extends Style {
 }
 
 const fallback = (): Saved => ({
-  quality: null, native4K: false, camera: 'close', car: 'gt90', paint: 'factory', wheels: 'factory', glow: 'none', accent: 'magenta',
-  volume: 0.8, music: 0.6, metric: false, autoGas: true, track: null, best: null, career: newCareer(),
+  version: VERSION, quality: null, native4K: false, camera: 'close', car: 'gt90', paint: 'factory', wheels: 'factory', glow: 'none', accent: 'magenta',
+  volume: 0.8, music: 0.6, metric: false, autoGas: false, track: null, best: null, career: newCareer(),
 });
 
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null;
@@ -101,7 +104,7 @@ export function loadSaved(levels: number): Saved {
   if (isShare(raw.volume)) saved.volume = raw.volume;
   if (isShare(raw.music)) saved.music = raw.music;
   if (typeof raw.metric === 'boolean') saved.metric = raw.metric;
-  if (typeof raw.autoGas === 'boolean') saved.autoGas = raw.autoGas;
+  if (raw.version === VERSION) saved.autoGas = raw.autoGas === true;
   if (typeof raw.track === 'string') saved.track = raw.track;
   saved.best = parseBest(raw.best);
   saved.career = parseCareer(raw.career);

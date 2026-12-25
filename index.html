@@ -11,6 +11,13 @@
 <body>
 <canvas id="view" aria-label="Nightline 90 driving view"></canvas>
 <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="wordmark" viewBox="0 0 388 54">
+    <g fill="currentColor" stroke="none" transform="translate(12 2) skewX(-13)">
+      <path id="n" d="M0 50V0h15l19 29V0h13v50H33L13 20v30Z"/>
+      <path d="M53 0h14v50H53zm26 0h40v11H86v28h20v-9H95V20h24v23l-7 7H72V8ZM125 0h14v19h19V0h14v50h-14V30h-19v20h-14zm51 0h46v12h-16v38h-14V12h-16zm50 0h14v38h24v12h-38zm42 0h14v50h-14z"/>
+      <use href="#n" x="288"/><path d="M341 0h34v11h-21v9h20v10h-20v9h21v11h-34Z"/>
+    </g>
+  </symbol>
   <symbol id="fork-arrow" viewBox="0 0 32 32"><path fill="currentColor" stroke="none" d="M3 3h21l-7.6 7.6 9.7 9.7V30h-6v-7.2L12 14.7l-9 9Z"/></symbol>
   <symbol id="camera" viewBox="0 0 24 24"><path d="M2 7h5l2-3h6l2 3h5v13H2z"/><circle cx="12" cy="13" r="4"/></symbol>
   <symbol id="gear-icon" viewBox="0 0 24 24"><path d="M10.1 5.1L10.3 2.3L13.7 2.3L13.9 5.1L15.5 5.7L17.7 4.0L20.0 6.3L18.3 8.5L18.9 10.1L21.7 10.3L21.7 13.7L18.9 13.9L18.3 15.5L20.0 17.7L17.7 20.0L15.5 18.3L13.9 18.9L13.7 21.7L10.3 21.7L10.1 18.9L8.5 18.3L6.3 20.0L4.0 17.7L5.7 15.5L5.1 13.9L2.3 13.7L2.3 10.3L5.1 10.1L5.7 8.5L4.0 6.3L6.3 4.0L8.5 5.7Z"/><circle cx="12" cy="12" r="3.1"/></symbol>
@@ -26,25 +33,21 @@
   <symbol id="lock" viewBox="0 0 24 24"><path d="M5 11h14v10H5zM8 11V7.5a4 4 0 0 1 8 0V11"/></symbol>
   <symbol id="view-icon" viewBox="0 0 24 24"><path d="M2 12s3.8-6.6 10-6.6S22 12 22 12s-3.8 6.6-10 6.6S2 12 2 12Z"/><circle cx="12" cy="12" r="3.1"/></symbol>
   <symbol id="check" viewBox="0 0 24 24"><path d="m5 12.5 4.6 4.7L19 7.4" stroke-width="3"/></symbol>
+  <symbol id="boost-icon" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7M5 20l7-7 7 7" stroke-width="3.4" stroke-linejoin="miter" stroke-linecap="butt"/></symbol>
   <symbol id="shield" viewBox="0 0 40 40"><path stroke="none" fill="#f6f8f9" d="M7.5 3.5q6 3 12.5 0 6.5 3 12.5 0 6.5 7 5 16.5Q35 32 20 38 5 32 2.5 20 1 10.5 7.5 3.5Z"/><path stroke="none" fill="#0b4ea2" d="M3.9 14.5h32.2q.4 2.6 0 5.3Q34 30.5 20 36.3 6 30.5 3.9 19.8q-.4-2.7 0-5.3Z"/><path stroke="none" fill="#c8202f" d="M8 5.2q6 2.6 12 0 6 2.6 12 0 2.9 3.5 3.8 7.8H4.2Q5.1 8.7 8 5.2Z"/></symbol>
 </svg>
 
 <main id="menu">
   <section id="loading" class="screen on" role="status">
-    <img src="%BASE_URL%icon.svg" alt="I-90">
-    <strong>Nightline 90</strong><span>Loading the expressway</span><i></i>
+    <img src="%BASE_URL%icon.svg" alt="">
+    <svg class="wordmark" role="img" aria-label="Nightline 90"><use href="#wordmark"/></svg>
+    <span>Loading the expressway</span><i></i>
   </section>
 
   <section id="hub" class="screen" aria-label="Nightline 90">
     <header class="bar-top">
       <h1 aria-label="Nightline 90">
-          <svg viewBox="0 0 388 54" aria-hidden="true">
-            <g fill="currentColor" transform="translate(12 2) skewX(-13)">
-              <path id="n" d="M0 50V0h15l19 29V0h13v50H33L13 20v30Z"/>
-              <path d="M53 0h14v50H53zm26 0h40v11H86v28h20v-9H95V20h24v23l-7 7H72V8ZM125 0h14v19h19V0h14v50h-14V30h-19v20h-14zm51 0h46v12h-16v38h-14V12h-16zm50 0h14v38h24v12h-38zm42 0h14v50h-14z"/>
-              <use href="#n" x="288"/><path d="M341 0h34v11h-21v9h20v10h-20v9h21v11h-34Z"/>
-            </g>
-          </svg>
+          <svg class="wordmark" aria-hidden="true"><use href="#wordmark"/></svg>
           <img src="%BASE_URL%icon.svg" alt="">
       </h1>
       <div class="wallet"></div>
@@ -105,12 +108,13 @@
     <div class="panel">
       <div id="deck" class="card">
       <p id="station"></p>
+      <div id="tuner"><i></i></div>
       <div id="playing"><i class="eq"><i></i><i></i><i></i><i></i></i><h3 id="track-title"></h3><p id="track-artist"></p></div>
       <div class="transport">
         <button id="track-prev" aria-label="Previous track"><svg><use href="#next-icon"/></svg></button>
         <button id="track-power" aria-label="Turn the radio off"><svg><use href="#stop-icon"/></svg></button>
         <button id="track-next" aria-label="Next track"><svg><use href="#next-icon"/></svg></button>
-        <label class="fader"><span>Music</span><input type="range" id="radio-volume" min="0" max="1" step=".01"></label>
+        <label class="fader"><span>Music</span><input type="range" id="radio-volume" aria-label="Music" min="0" max="1" step=".01"></label>
       </div>
       </div>
       <ol id="tracks"></ol>
@@ -118,31 +122,43 @@
   </section>
 
   <section id="settings" class="screen drawer" role="dialog" aria-labelledby="settings-head">
-    <h2 id="settings-head">Settings</h2>
+    <header class="bar-top">
+      <button class="back" data-back aria-label="Back"><svg><use href="#back-icon"/></svg></button>
+      <h2 id="settings-head">Settings</h2>
+    </header>
     <form>
-      <div class="field fader"><label for="volume">Sound</label><input type="range" name="volume" id="volume" min="0" max="1" step=".01"><output for="volume"></output></div>
-      <div class="field fader"><label for="music">Music</label><input type="range" name="music" id="music" min="0" max="1" step=".01"><output for="music"></output></div>
-      <div class="field"><span id="camera-label">Camera</span><div class="segments" id="cameras" role="radiogroup" aria-labelledby="camera-label"></div></div>
-      <div class="field for-touch"><span id="gas-label">Gas</span><div class="segments" id="gas" role="radiogroup" aria-labelledby="gas-label"></div></div>
-      <div class="field"><span id="units-label">Speed</span><div class="segments" id="units" role="radiogroup" aria-labelledby="units-label"></div></div>
-      <div class="field"><span id="quality-label">Graphics</span><div class="segments" id="quality" role="radiogroup" aria-labelledby="quality-label"></div></div>
-      <div class="field" id="output" hidden>
-        <span id="output-label">4K driving</span>
-        <div class="segments" id="render-size" role="radiogroup" aria-labelledby="output-label" aria-describedby="source-size"></div>
-        <small id="source-size"></small>
+      <div class="card">
+        <div class="field fader"><label for="volume">Sound</label><input type="range" name="volume" id="volume" min="0" max="1" step=".01"><output for="volume"></output></div>
+        <div class="field fader"><label for="music">Music</label><input type="range" name="music" id="music" min="0" max="1" step=".01"><output for="music"></output></div>
       </div>
+      <div class="card">
+        <div class="field"><span id="camera-label">Camera</span><div class="segments" id="cameras" role="radiogroup" aria-labelledby="camera-label"></div></div>
+        <div class="field for-touch"><span id="gas-label">Auto-gas</span><div class="segments" id="auto-gas" role="radiogroup" aria-labelledby="gas-label"></div></div>
+        <div class="field"><span id="units-label">Speed</span><div class="segments" id="units" role="radiogroup" aria-labelledby="units-label"></div></div>
+      </div>
+      <div class="card">
+        <div class="field"><span id="quality-label">Graphics</span><div class="segments" id="quality" role="radiogroup" aria-labelledby="quality-label"></div></div>
+        <div class="field" id="output" hidden>
+          <span id="output-label">4K driving</span>
+          <div class="segments" id="render-size" role="radiogroup" aria-labelledby="output-label" aria-describedby="source-size"></div>
+          <small id="source-size"></small>
+        </div>
+      </div>
+      <button type="button" class="card onward" data-open="controls">Controls</button>
     </form>
-    <div class="row"><button class="go" data-back>Done</button><button data-open="controls">Controls</button></div>
   </section>
 
   <section id="controls" class="screen drawer" role="dialog" aria-labelledby="controls-head">
-    <h2 id="controls-head">Controls</h2>
+    <header class="bar-top">
+      <button class="back" data-back aria-label="Back"><svg><use href="#back-icon"/></svg></button>
+      <h2 id="controls-head">Controls</h2>
+    </header>
     <div class="segments" role="radiogroup" aria-label="Input">
       <label><input type="radio" name="device" value="keys" checked>Keyboard</label>
       <label><input type="radio" name="device" value="pad">Controller</label>
       <label><input type="radio" name="device" value="touch">Touch</label>
     </div>
-    <div class="bindings keyboard">
+    <div class="bindings card keyboard">
       <p>Steer <span><kbd>A</kbd><kbd>D</kbd></span></p><p>Accelerate <kbd>W</kbd></p>
       <p>Brake <kbd>S</kbd></p><p>Steady <kbd>Space</kbd></p>
       <p>Boost <kbd>Shift</kbd></p><p>Flash lights <kbd>H</kbd></p>
@@ -151,7 +167,7 @@
       <p>Next track <kbd>N</kbd></p>
     </div>
     <p class="hint keyboard">You can also drive with the arrow keys.</p>
-    <div class="bindings gamepad">
+    <div class="bindings card gamepad">
       <p>Steer <kbd>Left stick</kbd></p><p>Accelerate <kbd>RT</kbd></p>
       <p>Brake <kbd>LT</kbd></p><p>Steady <kbd>B</kbd></p>
       <p>Boost <kbd>A</kbd></p><p>Flash lights <kbd>X</kbd></p>
@@ -159,18 +175,19 @@
       <p>Restart <kbd>View</kbd></p><p>Pause <kbd>Menu</kbd></p>
       <p>Next track <kbd>RB</kbd></p>
     </div>
-    <div class="touch-help">
-      <p><b>Steer</b>Put your left thumb down anywhere in the steering area and slide. The gas stays on by itself. For a gas pedal, change Gas in Settings.</p>
-      <p><b>Brake and boost</b>Hold the pedals under your right thumb. Boost fills up as you pass close.</p>
-      <p><b>Lights and view</b>Above the pedals. Lights ask the driver ahead to move over. View goes round the four cameras.</p>
+    <div class="touch-help card">
+      <p><b>Steer</b>Put your left thumb down in the steering area and slide.</p>
+      <p><b>Gas and brake</b>Hold Gas under your right thumb. Lift off to coast, or slide left to brake.</p>
+      <p><b>Boost</b>Slide up from Gas, or tap it. The gas stays on. Passing close fills the tank.</p>
+      <p><b>Lights and view</b>Lights ask the driver ahead to move over. View goes round the four cameras.</p>
       <p><b>Photo mode</b>Tap the camera at the top and drag to orbit. Tap the road to restore hidden controls.</p>
     </div>
-    <div class="row"><button class="go" data-back>Done</button></div>
   </section>
 
   <section id="pause" class="screen sheet" aria-label="Paused">
     <h2>Paused</h2>
     <p id="pause-note"></p>
+    <dl id="pause-run"></dl>
     <div class="menu">
       <button id="resume" class="slab small"><span>Resume</span></button>
       <button class="card" data-restart>Restart <kbd>R</kbd></button>
@@ -189,18 +206,18 @@
     <p id="result-pay"><span>Night Credits</span><b><svg><use href="#coin"/></svg><output></output></b></p>
     <div id="result-rep"><i class="shield"><svg><use href="#shield"/></svg><b></b></i><i class="bar"><i></i></i><span></span></div>
     </div>
-    <button id="result-news" class="card" data-go="garage" hidden></button>
+    <button id="result-news" class="card onward" data-go="garage" hidden></button>
     <div class="row">
       <button id="result-again" class="slab small" data-restart><span>Drive again</span></button>
-      <button id="result-next" class="small"><span></span></button>
-      <button data-go="garage">Garage</button>
-      <button id="result-back" data-title>Hub</button>
+      <button id="result-next" class="card small"><span></span></button>
+      <button class="card" data-go="garage">Garage</button>
+      <button class="card" id="result-back" data-title>Hub</button>
     </div>
   </section>
 
   <section id="failure" class="screen sheet" role="alert">
     <h2 id="failure-head"></h2><p id="failure-text"></p>
-    <button class="go" onclick="location.reload()">Try again</button>
+    <button class="slab small" onclick="location.reload()"><span>Try again</span></button>
   </section>
 </main>
 
@@ -235,9 +252,9 @@
 <div id="touch">
   <div id="steer-pad"><div id="steer-rail"><i id="steer-knob"></i></div></div>
   <div class="pedals">
-    <button id="touch-flash" aria-label="Flash headlights"><svg viewBox="0 0 24 24"><path d="M10 5Q26 5 21 16Q19 19 10 19Q7 12 10 5ZM2 7h4m-5 5h5m-4 5h4"/></svg><span>Lights</span></button>
     <button id="touch-camera" aria-label="Switch camera"><svg><use href="#view-icon"/></svg><span></span></button>
-    <button id="touch-boost"><i id="touch-boost-fill"></i><span>Boost</span></button>
+    <button id="touch-flash" aria-label="Flash headlights"><svg viewBox="0 0 24 24"><path d="M10 5Q26 5 21 16Q19 19 10 19Q7 12 10 5ZM2 7h4m-5 5h5m-4 5h4"/></svg><span>Lights</span></button>
+    <button id="touch-boost"><i class="tank"><i id="touch-boost-fill"></i></i><svg><use href="#boost-icon"/></svg><span>Boost</span></button>
     <button id="touch-brake"><span>Brake</span></button>
     <button id="touch-gas"><span>Gas</span></button>
   </div>
@@ -256,11 +273,13 @@
     <label>Lens <output for="photo-mm">26 mm</output><input id="photo-mm" type="range" min="16" max="90" value="26"></label>
     <label>Exposure <output for="photo-ev">0.0 EV</output><input id="photo-ev" type="range" min="-2" max="2" step=".1" value="0"></label>
   </div>
-  <button id="photo-freeze" aria-pressed="true">Freeze rain</button>
-  <button id="photo-grid" aria-pressed="false">Thirds</button>
-  <button id="photo-hide">Hide <kbd>H</kbd></button>
-  <button id="photo-exit">Resume <kbd>P</kbd></button>
-  <button id="photo-save" class="go">Save 4K <kbd>Enter</kbd></button>
+  <div class="row">
+    <button id="photo-freeze" class="card" aria-pressed="true">Freeze rain</button>
+    <button id="photo-grid" class="card" aria-pressed="false">Thirds</button>
+    <button id="photo-hide" class="card">Hide <kbd>H</kbd></button>
+    <button id="photo-exit" class="card">Resume <kbd>P</kbd></button>
+  </div>
+  <button id="photo-save" class="slab small"><span>Save 4K</span> <kbd>Enter</kbd></button>
 </div>
 <div id="thirds"></div>
 <script type="module" src="/src/main.ts"></script>

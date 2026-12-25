@@ -16,11 +16,11 @@
     "endurance": "node scripts/endurance.mjs"
   },
   "dependencies": {
-    "@fontsource-variable/archivo": "^5.3.1",
-    "@fontsource/overpass": "^5.3.1",
     "three": "^0.188.0"
   },
   "devDependencies": {
+    "@fontsource-variable/big-shoulders": "^6.0.0",
+    "@fontsource-variable/overpass": "^6.0.0",
     "@types/node": "^26.6.12",
     "@types/three": "^0.188.0",
     "playwright": "^1.66.1",
