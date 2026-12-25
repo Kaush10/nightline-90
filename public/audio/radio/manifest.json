@@ -1,10 +1,75 @@
 {
   "station": "90.1 All Night Radio",
   "tracks": [
-    { "id": "sodium-vapor", "title": "Sodium Vapor", "artist": "Night Dispatch", "synth": "sodium-vapor" },
-    { "id": "pulse", "title": "Pulse", "artist": "Night Dispatch", "file": "pulse.mp3", "loops": 6, "trimDb": -3.2 },
-    { "id": "lower-wacker", "title": "Lower Wacker, 3 AM", "artist": "The Third Shift", "synth": "lower-wacker" },
-    { "id": "toll-plaza", "title": "Toll Plaza", "artist": "Coin Return", "synth": "toll-plaza" },
-    { "id": "lake-effect", "title": "Lake Effect", "artist": "The Third Shift", "synth": "lake-effect" }
+    {
+      "id": "midnight-rain-roselle",
+      "title": "Midnight Rain Over Roselle",
+      "artist": "90.1 Nightline",
+      "file": "midnight-rain-roselle.mp3",
+      "loops": 1
+    },
+    {
+      "id": "i90-eastbound",
+      "title": "I-90 Eastbound",
+      "artist": "Night Dispatch",
+      "file": "i90-eastbound.mp3",
+      "loops": 1
+    },
+    {
+      "id": "lower-wacker-overdrive",
+      "title": "Lower Wacker Overdrive",
+      "artist": "The Third Shift",
+      "file": "lower-wacker-overdrive.mp3",
+      "loops": 1
+    },
+    {
+      "id": "jane-byrne-drift",
+      "title": "Jane Byrne Drift",
+      "artist": "Ramp 90",
+      "file": "jane-byrne-drift.mp3",
+      "loops": 1
+    },
+    {
+      "id": "ohare-fogline",
+      "title": "O'Hare Fogline",
+      "artist": "Runway Static",
+      "file": "ohare-fogline.mp3",
+      "loops": 1
+    },
+    {
+      "id": "sodium-halos",
+      "title": "Sodium Halos",
+      "artist": "Coin Return",
+      "file": "sodium-halos.mp3",
+      "loops": 1
+    },
+    {
+      "id": "calumet-180",
+      "title": "Calumet 180",
+      "artist": "Skyway Static",
+      "file": "calumet-180.mp3",
+      "loops": 1
+    },
+    {
+      "id": "lakefront-ghost",
+      "title": "Lakefront Ghost",
+      "artist": "90.1 Nightline",
+      "file": "lakefront-ghost.mp3",
+      "loops": 1
+    },
+    {
+      "id": "4am-dusable",
+      "title": "4 AM DuSable",
+      "artist": "Lakefront FM",
+      "file": "4am-dusable.mp3",
+      "loops": 1
+    },
+    {
+      "id": "kennedy-trench",
+      "title": "Kennedy Trench",
+      "artist": "Express Lane",
+      "file": "kennedy-trench.mp3",
+      "loops": 1
+    }
   ]
 }
