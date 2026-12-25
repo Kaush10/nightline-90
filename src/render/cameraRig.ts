@@ -6,7 +6,7 @@ import type { Hero } from './hero';
 
 export const CAMERA_MODES = ['close', 'far', 'cockpit', 'hood'] as const;
 export type CameraMode = (typeof CAMERA_MODES)[number];
-export const CAMERA_NAMES: Record<CameraMode, string> = { close: 'Chase close', far: 'Chase far', cockpit: 'Cockpit', hood: 'Hood' };
+export const CAMERA_NAMES: Record<CameraMode, string> = { close: 'Chase', far: 'Far', cockpit: 'Cockpit', hood: 'Hood' };
 
 /**
  * A camera on a boom around the car, in road space so it follows bends and never leaves the pavement.
@@ -324,9 +324,13 @@ export class CameraRig {
     }
     const { aspect } = this.camera, still = 1 - loose, wide = Math.max(0, Math.min(1, aspect - .9)), tall = Math.max(0, Math.min(1, (1 - aspect) * 2));
     let { radius, aim } = boom;
-    const { orbit, height, ahead } = boom;
+    const { orbit, ahead } = boom;
     const panel = wide > 0 ? this.panel : 0;
-    radius *= 1 + still * (Math.max(1, .68 / aspect) - 1 + panel * .5);
+    // Held upright, a phone shows a car's width of road from the usual distance. Stand back and look down a little.
+    const upright = tall * loose;
+    radius *= 1 + still * (Math.max(1, .68 / aspect) - 1 + panel * .5) + .42 * upright;
+    aim -= 1.5 * upright;
+    const height = boom.height * (1 + .32 * upright);
     // A panel takes the left of a wide screen and the bottom of a tall one. The car stands clear of it.
     const aside = boom.aside * radius * wide * (1 + 1.05 * panel);
 

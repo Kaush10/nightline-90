@@ -1,14 +1,14 @@
 import type { Radio } from '../audio/radio';
 import { buy, levelOf, nextStage, offer, repFor, starsOf, upgrade } from '../career/career';
-import type { Challenge } from '../career/challenges';
+import { type Challenge, gateOf } from '../career/challenges';
 import { ACCENTS, type Style } from '../career/shop';
 import { CAMERA_MODES, CAMERA_NAMES, type Shot } from '../render/cameraRig';
 import { LOOKS } from '../render/garage';
 import { LEVELS } from '../render/quality';
 import { carOf, CARS } from '../sim/cars';
 import { DISTRICTS } from '../world/corridor';
-import { CareerScreen, nextUp, starCount } from './careerScreen';
-import { element, figures, h, icon } from './dom';
+import { CareerScreen, held, nextUp, starCount } from './careerScreen';
+import { element, figures, h, icon, portrait } from './dom';
 import { GarageScreen } from './garageScreen';
 import { dial } from './hud';
 import { RadioScreen } from './radioScreen';
@@ -240,12 +240,15 @@ export class Menu {
 
   private showHub(): void {
     const { career, best, car, accent } = this.saved, next = nextUp(career);
-    element('#career-status').textContent = starsOf(career) && next ? `${starCount(career)}. Next up, ${next.name}` : next ? `Start with ${next.name}` : 'Every star won';
+    element('#career-status').textContent = starsOf(career) && next ? starCount(career) : next ? `Start with ${next.name}` : 'Every star won';
     // Point at the nearest car the driver could be saving for.
     const wanted = CARS.find(({ id }) => offer(career, 'car', id) !== 'owned'), part = nextStage(career, car, 'turbo');
-    element('#garage-status').textContent = !wanted ? 'Every car is yours' : offer(career, 'car', wanted.id) === 'ready' ? `You can buy the ${wanted.name}`
-      : part !== null && career.credits >= part ? 'You can afford an upgrade' : `Next, the ${wanted.name}`;
+    element('#garage-status').textContent = !wanted ? 'Every car is yours' : offer(career, 'car', wanted.id) === 'ready' ? 'You can afford a new car'
+      : part !== null && career.credits >= part ? 'You can afford an upgrade' : `Next: ${wanted.name}`;
+    element('#career-legs').replaceChildren(...DISTRICTS.map(({ id }) => h('i', { class: starsOf(career) >= gateOf(id) ? 'open' : '', style: `--won:${held(career, id) / 6}` })));
+    element<HTMLImageElement>('#garage-car').src = portrait(wanted?.id ?? car);
     element('#plate-car').textContent = carOf(car).name;
+    element('#plate-make').textContent = carOf(car).make;
     element('#plate-best').textContent = best ? `Best run ${figures(best.score)}` : '';
     element('#race').hidden = !best?.replay;
     document.documentElement.style.setProperty('--accent', ACCENTS[accent].css);
@@ -268,6 +271,7 @@ export class Menu {
     this.field('quality').value = saved.quality === null ? 'auto' : String(saved.quality);
     this.field('renderSize').value = saved.native4K ? 'native' : 'reconstructed';
     this.field('camera').value = saved.camera;
+    this.field('gas').value = saved.autoGas ? 'auto' : 'pedal';
     this.field('units').value = saved.metric ? 'kmh' : 'mph';
     this.field('volume').value = String(saved.volume);
     this.field('music').value = String(saved.music);
@@ -288,6 +292,8 @@ export class Menu {
     for (const mode of CAMERA_MODES) choice('#cameras', 'camera', mode, CAMERA_NAMES[mode]);
     choice('#render-size', 'renderSize', 'reconstructed', 'Reconstructed');
     choice('#render-size', 'renderSize', 'native', 'Native');
+    choice('#gas', 'gas', 'auto', 'Automatic');
+    choice('#gas', 'gas', 'pedal', 'Pedal');
     choice('#units', 'units', 'mph', 'mph');
     choice('#units', 'units', 'kmh', 'km/h');
     form.addEventListener('submit', (e) => e.preventDefault());
@@ -297,6 +303,7 @@ export class Menu {
       saved.quality = quality === 'auto' ? null : Number(quality);
       saved.native4K = data.get('renderSize') === 'native';
       saved.camera = CAMERA_MODES.find((m) => m === data.get('camera'))!;
+      saved.autoGas = data.get('gas') === 'auto';
       saved.metric = data.get('units') === 'kmh';
       saved.volume = Number(data.get('volume'));
       saved.music = Number(data.get('music'));

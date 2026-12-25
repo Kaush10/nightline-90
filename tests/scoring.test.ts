@@ -25,6 +25,12 @@ describe('near-miss combo', () => {
     expect(grade(0.3, 3)).toBe(0);
   });
 
+  it('says which side the pass was on and how much air was left', () => {
+    const s = run(100);
+    s.pass(0.3, 30, -1, false);
+    expect(s.events).toMatchObject([{ kind: 'near-miss', grade: 'razor', side: -1, room: 0.3 }]);
+  });
+
   it('multiplies by speed tier', () => {
     const s = run(185);
     s.pass(0.3, 40, 1, false);

@@ -24,6 +24,14 @@ async function checkUI(url, engine) {
         `${selector} outside ${width}×${height}: ${JSON.stringify(box)}`);
     }
   };
+  /** Nothing a thumb or an eye goes for sits on top of anything else. */
+  const apart = async (selector) => {
+    const clash = await page.locator(selector).evaluateAll(nodes => {
+      const seen = nodes.filter(node => node.getClientRects().length).map(node => [node.id || node.className, node.getBoundingClientRect()]);
+      return seen.flatMap(([a, p], i) => seen.slice(i + 1).filter(([, q]) => p.left < q.right && q.left < p.right && p.top < q.bottom && q.top < p.bottom).map(([b]) => `${a} on ${b}`));
+    });
+    assert.deepEqual(clash, [], `Overlap at ${page.viewportSize().width}×${page.viewportSize().height}`);
+  };
   const tap = (selector) => page.tap(selector);
   const key = (name) => page.keyboard.press(name);
   const text = (selector) => page.textContent(selector);
@@ -103,7 +111,7 @@ async function checkUI(url, engine) {
   assert.deepEqual([volume, metric], [.79, true]);
   assert.equal(await page.evaluate(() => localStorage.length), 1);
 
-  for (const [width, height] of [[390, 844], [844, 390]]) {
+  for (const [width, height] of [[390, 844], [844, 390], [375, 667], [667, 375]]) {
     await page.setViewportSize({ width, height });
     await fits('#hub button, #hub .wallet');
     for (const screen of ['career', 'garage', 'radio']) {
@@ -124,6 +132,8 @@ async function checkUI(url, engine) {
       }
       await tap(`#${screen} .back`);
     }
+    // Let the camera swing out of the cabin first.
+    await page.evaluate(() => qa.step(1.6, 1 / 30));
     // Back from Jane Addams is Calumet Skyway, then Lake Shore Drive.
     while (await text('#from output') !== 'Lake Shore Drive') {
       await tap('#from button:first-child');
@@ -134,6 +144,7 @@ async function checkUI(url, engine) {
     assert.equal(await page.textContent('#district-name'), 'Lake Shore Drive');
     assert.equal(await page.textContent('#unit'), 'km/h');
     await fits('#touch button, .corner button, #steer-pad, .drive, .gauge, #pill');
+    await apart('#touch button, .corner button, #steer-pad, .drive, .gauge, #score');
     const pad = await page.locator('#steer-pad').boundingBox();
     const x = pad.x + pad.width / 2, y = pad.y + pad.height / 2;
     await page.mouse.move(x, y);
@@ -142,6 +153,17 @@ async function checkUI(url, engine) {
     await page.evaluate(() => qa.step(.2));
     assert.ok(await page.evaluate(() => qa.sim.player.steer > 0 && qa.sim.player.throttle > 0));
     await page.mouse.up();
+    // One tap a view, round all four, with the car's own dials showing from the seat.
+    const views = [];
+    for (let i = 0; i < 4; i++) {
+      await tap('#touch-camera');
+      await page.evaluate(() => qa.step(.1));
+      views.push(`${await text('#touch-camera span')} ${await page.evaluate(() => qa.stage.rig.mode)}`);
+    }
+    assert.deepEqual(views, ['Far far', 'Cockpit cockpit', 'Hood hood', 'Chase close']);
+    const song = await text('#pill b');
+    await tap('#touch-skip');
+    assert.notEqual(await text('#pill b'), song);
     const roll = await page.evaluate(() => {
       qa.stage.rig.mode = 'close';
       qa.sim.reset(25500, 2, 49);
@@ -175,7 +197,6 @@ async function checkUI(url, engine) {
     });
     assert.deepEqual(readings, ['999', '1,000', '999,999', '1,000,000', '4,010,002', '0']);
     assert.equal(await page.isVisible('#district'), false, 'The fork gets the full sign area');
-    await tap('#touch-camera');
     await tap('#touch-photo');
     await fits('#photo input, #photo button');
     await tap('#photo-mm');
@@ -202,6 +223,25 @@ async function checkUI(url, engine) {
     await fits('#settings [data-back]');
     await key('Escape');
     await shown('#pause');
+    // With a gas pedal the car only goes when it is held.
+    await tap('#pause [data-open=settings]');
+    await tap('#gas [value=pedal]');
+    await key('Escape');
+    await tap('#resume');
+    await fits('#touch button, #steer-pad, .drive, .gauge');
+    await apart('#touch button, .corner button, #steer-pad, .drive, .gauge, #score');
+    const gas = await page.locator('#touch-gas').boundingBox();
+    await page.evaluate(() => qa.step(.2));
+    assert.equal(await page.evaluate(() => qa.sim.player.throttle), 0);
+    await page.mouse.move(gas.x + gas.width / 2, gas.y + gas.height / 2);
+    await page.mouse.down();
+    await page.evaluate(() => qa.step(.2));
+    assert.ok(await page.evaluate(() => qa.sim.player.throttle > 0));
+    await page.mouse.up();
+    await tap('#touch-pause');
+    await tap('#pause [data-open=settings]');
+    await tap('#gas [value=auto]');
+    await key('Escape');
     await tap('#pause [data-title]');
     await dip();
     await shown('#hub');
@@ -349,7 +389,46 @@ async function checkUI(url, engine) {
   assert.deepEqual(await resolution(), [1920, 1080, 1920, 1080, 0]);
   assert.deepEqual(problems, []);
   await browser.close();
-  console.log(engine, 'passed garage, career, radio, settings, touch, photo, pause, results, challenge, reload and ghost');
+  await checkViews(url, engine);
+  console.log(engine, 'passed garage, career, radio, settings, touch, cameras, photo, pause, results, challenge, reload and ghost');
+}
+
+/** The camera switch under a mouse: straight to any view, and round them all with C. */
+async function checkViews(url, engine) {
+  const { browser, page, problems } = await openGame(url, { engine, width: 1440, height: 900 });
+  await page.waitForSelector('#hub.on');
+  await page.evaluate(() => qa.hold(true));
+  await page.click('#play');
+  const lit = () => page.evaluate(() => {
+    qa.step(.1);
+    return [qa.stage.rig.mode, ...[...document.querySelectorAll('#views [aria-pressed=true]')].map((node) => node.textContent)];
+  });
+  assert.deepEqual(await lit(), ['close', 'Chase']);
+  await page.click('[data-view=cockpit]');
+  assert.deepEqual(await lit(), ['cockpit', 'Cockpit']);
+  await page.keyboard.press('c');
+  assert.deepEqual(await lit(), ['hood', 'Hood']);
+  await page.keyboard.press('Space');
+  assert.deepEqual(await lit(), ['hood', 'Hood'], 'The keyboard stays with the car after a click');
+  await page.click('[data-view=close]');
+  assert.deepEqual(await lit(), ['close', 'Chase']);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.nightline90).camera), 'close');
+  for (const [width, height] of [[1440, 900], [1920, 1080], [1100, 700], [1024, 768]]) {
+    await page.setViewportSize({ width, height });
+    const clash = await page.evaluate(() => {
+      qa.sim.reset(15080, 4, 49);
+      qa.stage.rig.cut(qa.sim);
+      qa.step(.1);
+      const box = (selector) => document.querySelector(selector).getBoundingClientRect(), views = box('#views');
+      return ['#fork', '#pill', '#score', '.drive'].filter((selector) => {
+        const b = box(selector);
+        return !b.width || (views.left < b.right && b.left < views.right && views.top < b.bottom && b.top < views.bottom);
+      });
+    });
+    assert.deepEqual(clash, [], `The camera switch has its own space at ${width}×${height}`);
+  }
+  assert.deepEqual(problems, []);
+  await browser.close();
 }
 
 const server = await preview({ logLevel: 'warn' });

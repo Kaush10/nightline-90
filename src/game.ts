@@ -4,7 +4,7 @@ import type { MixInput } from './audio/levels';
 import { settle, stagesOf } from './career/career';
 import { type Challenge, type ChallengeId, judge, type Reading, type Verdict } from './career/challenges';
 import type { Style } from './career/shop';
-import { CAMERA_MODES, CAMERA_NAMES, type CameraMode } from './render/cameraRig';
+import { CAMERA_MODES, type CameraMode } from './render/cameraRig';
 import { CLOSE } from './render/effects';
 import type { Stage } from './render/stage';
 import { type Controls, makeControls, MPH } from './sim/player';
@@ -184,6 +184,7 @@ export class Game {
 
   setCamera(mode: CameraMode): void {
     this.stage.rig.view(mode);
+    this.hud.view(mode);
     this.saved.camera = mode;
     store(this.saved);
   }
@@ -213,10 +214,7 @@ export class Game {
         return;
       case 'camera': {
         if (this.phase !== 'drive' || this.paused) return;
-        const next = CAMERA_MODES[(CAMERA_MODES.indexOf(this.stage.rig.mode) + 1) % CAMERA_MODES.length]!;
-        this.setCamera(next);
-        this.menu.toast(CAMERA_NAMES[next]);
-        return;
+        return this.setCamera(CAMERA_MODES[(CAMERA_MODES.indexOf(this.stage.rig.mode) + 1) % CAMERA_MODES.length]!);
       }
       case 'flash':
         if (this.phase === 'drive' && !this.paused) this.sim.flash();

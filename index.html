@@ -24,6 +24,8 @@
   <symbol id="star" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="m12 1.8 3 6.9 7.5.7-5.7 4.9 1.7 7.3L12 17.7l-6.5 3.9 1.7-7.3L1.5 9.4l7.5-.7z"/></symbol>
   <symbol id="coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" stroke="none" fill="currentColor"/><path d="M8.5 16.5v-9l7 9v-9" stroke="var(--coin-ink, #1a1205)" stroke-width="2.3"/></symbol>
   <symbol id="lock" viewBox="0 0 24 24"><path d="M5 11h14v10H5zM8 11V7.5a4 4 0 0 1 8 0V11"/></symbol>
+  <symbol id="view-icon" viewBox="0 0 24 24"><path d="M2 12s3.8-6.6 10-6.6S22 12 22 12s-3.8 6.6-10 6.6S2 12 2 12Z"/><circle cx="12" cy="12" r="3.1"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="m5 12.5 4.6 4.7L19 7.4" stroke-width="3"/></symbol>
   <symbol id="shield" viewBox="0 0 40 40"><path stroke="none" fill="#f6f8f9" d="M7.5 3.5q6 3 12.5 0 6.5 3 12.5 0 6.5 7 5 16.5Q35 32 20 38 5 32 2.5 20 1 10.5 7.5 3.5Z"/><path stroke="none" fill="#0b4ea2" d="M3.9 14.5h32.2q.4 2.6 0 5.3Q34 30.5 20 36.3 6 30.5 3.9 19.8q-.4-2.7 0-5.3Z"/><path stroke="none" fill="#c8202f" d="M8 5.2q6 2.6 12 0 6 2.6 12 0 2.9 3.5 3.8 7.8H4.2Q5.1 8.7 8 5.2Z"/></symbol>
 </svg>
 
@@ -56,13 +58,13 @@
         <button aria-label="Next district"><svg><use href="#back-icon"/></svg></button>
       </div>
       <nav aria-label="Main">
-        <button data-go="career"><svg><use href="#career-icon"/></svg><b>Career</b><span id="career-status"></span></button>
-        <button data-go="garage"><svg><use href="#garage-icon"/></svg><b>Garage</b><span id="garage-status"></span></button>
-        <button data-go="radio"><svg><use href="#radio-icon"/></svg><b>Radio</b><span id="radio-status"></span></button>
+        <button data-go="career" class="card"><svg><use href="#career-icon"/></svg><b>Career</b><span id="career-status"></span><i id="career-legs"></i></button>
+        <button data-go="garage" class="card"><svg><use href="#garage-icon"/></svg><b>Garage</b><span id="garage-status"></span><img id="garage-car" alt=""></button>
+        <button data-go="radio" class="card"><svg><use href="#radio-icon"/></svg><b>Radio</b><span id="radio-status"></span><i class="eq"><i></i><i></i><i></i><i></i></i></button>
       </nav>
     </div>
     <aside class="plate">
-      <b id="plate-car"></b><span id="plate-best"></span>
+      <b id="plate-car"></b><span id="plate-make"></span><span id="plate-best"></span>
       <button id="race">Race your best</button>
     </aside>
   </section>
@@ -87,7 +89,7 @@
       <div id="shelves" class="tabs" role="tablist" aria-label="Garage"></div>
       <div id="shelf" role="tabpanel"></div>
       <div id="offer">
-        <h3 id="ware"></h3><p id="ware-line"></p>
+        <h3 id="ware"></h3><p id="ware-make"></p><p id="ware-line"></p>
         <div id="specs"></div>
         <button id="deal" class="slab small"></button>
       </div>
@@ -101,6 +103,7 @@
       <div class="wallet"></div>
     </header>
     <div class="panel">
+      <div id="deck" class="card">
       <p id="station"></p>
       <div id="playing"><i class="eq"><i></i><i></i><i></i><i></i></i><h3 id="track-title"></h3><p id="track-artist"></p></div>
       <div class="transport">
@@ -108,6 +111,7 @@
         <button id="track-power" aria-label="Turn the radio off"><svg><use href="#stop-icon"/></svg></button>
         <button id="track-next" aria-label="Next track"><svg><use href="#next-icon"/></svg></button>
         <label class="fader"><span>Music</span><input type="range" id="radio-volume" min="0" max="1" step=".01"></label>
+      </div>
       </div>
       <ol id="tracks"></ol>
     </div>
@@ -119,6 +123,7 @@
       <div class="field fader"><label for="volume">Sound</label><input type="range" name="volume" id="volume" min="0" max="1" step=".01"><output for="volume"></output></div>
       <div class="field fader"><label for="music">Music</label><input type="range" name="music" id="music" min="0" max="1" step=".01"><output for="music"></output></div>
       <div class="field"><span id="camera-label">Camera</span><div class="segments" id="cameras" role="radiogroup" aria-labelledby="camera-label"></div></div>
+      <div class="field for-touch"><span id="gas-label">Gas</span><div class="segments" id="gas" role="radiogroup" aria-labelledby="gas-label"></div></div>
       <div class="field"><span id="units-label">Speed</span><div class="segments" id="units" role="radiogroup" aria-labelledby="units-label"></div></div>
       <div class="field"><span id="quality-label">Graphics</span><div class="segments" id="quality" role="radiogroup" aria-labelledby="quality-label"></div></div>
       <div class="field" id="output" hidden>
@@ -155,10 +160,10 @@
       <p>Next track <kbd>RB</kbd></p>
     </div>
     <div class="touch-help">
-      <p><b>Steer</b>Slide your left thumb across the steering pad. The car accelerates automatically once you touch it.</p>
-      <p><b>Brake or boost</b>Hold the right pedals to slow down or boost.</p>
-      <p><b>Flash headlights</b>Tap the headlight button to ask traffic to move over.</p>
-      <p><b>Photo mode</b>Tap the camera and drag to orbit. Tap the road to restore hidden controls.</p>
+      <p><b>Steer</b>Put your left thumb down anywhere in the steering area and slide. The gas stays on by itself. For a gas pedal, change Gas in Settings.</p>
+      <p><b>Brake and boost</b>Hold the pedals under your right thumb. Boost fills up as you pass close.</p>
+      <p><b>Lights and view</b>Above the pedals. Lights ask the driver ahead to move over. View goes round the four cameras.</p>
+      <p><b>Photo mode</b>Tap the camera at the top and drag to orbit. Tap the road to restore hidden controls.</p>
     </div>
     <div class="row"><button class="go" data-back>Done</button></div>
   </section>
@@ -168,10 +173,10 @@
     <p id="pause-note"></p>
     <div class="menu">
       <button id="resume" class="slab small"><span>Resume</span></button>
-      <button data-restart>Restart <kbd>R</kbd></button>
-      <button data-skip>Next track <kbd>N</kbd></button>
-      <button data-open="settings">Settings</button>
-      <button data-title>End run</button>
+      <button class="card" data-restart>Restart <kbd>R</kbd></button>
+      <button class="card" data-skip>Next track <kbd>N</kbd></button>
+      <button class="card" data-open="settings">Settings</button>
+      <button class="card" data-title>End run</button>
     </div>
   </section>
 
@@ -179,10 +184,12 @@
     <h2 id="result-head"></h2>
     <div id="result-stars" class="stars" hidden></div>
     <p id="result-score"><output></output><span></span></p>
+    <div class="card ledger">
     <ul id="result-lines"></ul>
     <p id="result-pay"><span>Night Credits</span><b><svg><use href="#coin"/></svg><output></output></b></p>
     <div id="result-rep"><i class="shield"><svg><use href="#shield"/></svg><b></b></i><i class="bar"><i></i></i><span></span></div>
-    <button id="result-news" data-go="garage" hidden></button>
+    </div>
+    <button id="result-news" class="card" data-go="garage" hidden></button>
     <div class="row">
       <button id="result-again" class="slab small" data-restart><span>Drive again</span></button>
       <button id="result-next" class="small"><span></span></button>
@@ -226,17 +233,20 @@
   </div>
 </div>
 <div id="touch">
-  <div id="steer-pad"><i id="steer-knob"></i></div>
+  <div id="steer-pad"><div id="steer-rail"><i id="steer-knob"></i></div></div>
   <div class="pedals">
-    <button id="touch-brake">Brake</button>
-    <button id="touch-boost">Boost</button>
+    <button id="touch-flash" aria-label="Flash headlights"><svg viewBox="0 0 24 24"><path d="M10 5Q26 5 21 16Q19 19 10 19Q7 12 10 5ZM2 7h4m-5 5h5m-4 5h4"/></svg><span>Lights</span></button>
+    <button id="touch-camera" aria-label="Switch camera"><svg><use href="#view-icon"/></svg><span></span></button>
+    <button id="touch-boost"><i id="touch-boost-fill"></i><span>Boost</span></button>
+    <button id="touch-brake"><span>Brake</span></button>
+    <button id="touch-gas"><span>Gas</span></button>
   </div>
 </div>
 <div class="corner">
-  <button id="touch-flash" aria-label="Flash headlights"><svg viewBox="0 0 24 24"><path d="M10 5Q26 5 21 16Q19 19 10 19Q7 12 10 5ZM2 7h4m-5 5h5m-4 5h4"/></svg></button>
-  <button id="touch-camera" aria-label="Switch camera"><svg viewBox="0 0 24 24"><path d="M2 7h18l-4-4M22 17H4l4 4"/></svg></button>
+  <div id="views" class="card" role="group" aria-label="Camera"></div>
+  <button id="touch-skip" aria-label="Next track"><svg><use href="#next-icon"/></svg></button>
   <button id="touch-photo" aria-label="Photo mode"><svg><use href="#camera"/></svg></button>
-  <button id="touch-pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="3"/></svg></button>
+  <button id="touch-pause" aria-label="Pause"><svg><use href="#stop-icon"/></svg></button>
 </div>
 <p id="toast" role="status"></p>
 

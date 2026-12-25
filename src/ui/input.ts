@@ -16,7 +16,7 @@ const standardPad = (p: Gamepad | null) => p?.connected && p.mapping === 'standa
 export class Input {
   /** True once the player has touched the steering or pedals, so the title autopilot can let go. */
   active = false;
-  readonly touch = { steer: 0, brake: false, boost: false, used: false };
+  readonly touch = { steer: 0, brake: false, boost: false, gas: false, used: false, autoGas: true };
   private readonly down = new Set<string>();
   private readonly padDown = new Set<number>();
 
@@ -50,7 +50,7 @@ export class Input {
   release(): void {
     this.down.clear();
     this.touch.steer = 0;
-    this.touch.brake = this.touch.boost = this.active = false;
+    this.touch.brake = this.touch.boost = this.touch.gas = this.active = false;
   }
 
   private gamepad: Gamepad | undefined;
@@ -77,7 +77,7 @@ export class Input {
   read(out: Controls): Controls {
     const { down, touch } = this;
     let steer = Number(down.has('right')) - Number(down.has('left')), brake = Number(down.has('brake') || touch.brake);
-    let throttle = Number(down.has('gas') || (touch.used && !touch.brake));
+    let throttle = Number(down.has('gas') || (touch.used && !touch.brake && (touch.autoGas || touch.gas)));
     let boost = down.has('boost') || touch.boost, stabilise = down.has('stabilise');
     if (touch.steer) steer = touch.steer;
     const pad = this.gamepad;

@@ -12,7 +12,7 @@ export const TIERS = [
 
 export type NearGrade = 'near' | 'close' | 'razor';
 export type ScoreEvent =
-  | { readonly kind: 'near-miss'; readonly grade: NearGrade; readonly side: -1 | 1; readonly points: number; readonly combo: number }
+  | { readonly kind: 'near-miss'; readonly grade: NearGrade; readonly side: -1 | 1; readonly points: number; readonly combo: number; /** Clear air between the two bodies, metres. */ readonly room: number }
   | { readonly kind: 'needle'; readonly points: number }
   | { readonly kind: 'slipstream'; readonly points: number }
   | { readonly kind: 'flyover'; readonly points: number }
@@ -120,7 +120,7 @@ export class Scoring {
       const found = GRADES[clearance < GRADES[0]!.under ? 0 : clearance < GRADES[1]!.under ? 1 : 2]!;
       this.nearMisses++;
       const points = this.award(found.points * (heavy ? 1.5 : 1));
-      this.events.push({ kind: 'near-miss', grade: found.grade, side, points, combo: this.combo });
+      this.events.push({ kind: 'near-miss', grade: found.grade, side, points, combo: this.combo, room: clearance });
     }
     // Judge the whole opening. Moving off centre trades room on one side for room on the other.
     if (this.lastSide === -side && this.sinceLast < NEEDLE_WINDOW && this.lastGap + clearance < NEEDLE_ROOM) {

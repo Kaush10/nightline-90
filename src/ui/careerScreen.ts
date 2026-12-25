@@ -27,7 +27,7 @@ export const taskText = ({ goal, task }: Challenge, metric: boolean): string =>
   goal.measure === 'sprint' ? `Sprint ${distanceText(goal.metres, metric)}. ${task}` : task;
 
 const pair = (id: District['id']) => CHALLENGES.filter((c) => c.district === id);
-const held = (career: Career, id: District['id']) => pair(id).reduce((sum, c) => sum + (career.stars[c.id] ?? 0), 0);
+export const held = (career: Career, id: District['id']) => pair(id).reduce((sum, c) => sum + (career.stars[c.id] ?? 0), 0);
 
 /** The next challenge worth sending someone to: open, with stars left on it. */
 export const nextUp = (career: Career): Challenge | undefined =>
@@ -77,19 +77,26 @@ export class CareerScreen {
     this.line.style.setProperty('--reached', String(DISTRICTS.reduce((last, d, k) => total >= gateOf(d.id) ? k : last, 0) / (DISTRICTS.length - 1)));
     const stop = this.line.children[i] as HTMLElement;
     this.line.scrollTo({ left: stop.offsetLeft - (this.line.clientWidth - stop.offsetWidth) / 2, behavior: 'smooth' });
-    this.cards.replaceChildren(...pair(DISTRICTS[i]!.id).map((c) => this.card(c, total)));
+    const { id, name, detail } = DISTRICTS[i]!;
+    this.cards.replaceChildren(h('div', { class: 'sign', data: { district: id } }, h('b', { text: name }), h('span', { text: detail })), ...pair(id).map((c) => this.card(c, total)));
   }
 
   private card(challenge: Challenge & { readonly id: ChallengeId }, total: number): HTMLElement {
     const { career, metric } = this.saved, stars = career.stars[challenge.id] ?? 0, mark = career.marks[challenge.id], open = isOpen(career, challenge), missing = gateOf(challenge.district) - total;
-    const rows = challenge.stars.map((target, k) => h('li', { class: k < stars ? 'won' : '' },
-      h('i', { class: 'stars', label: `${k + 1} ${k ? 'stars' : 'star'}` }, ...starRow(k + 1)),
+    const { goal, stars: targets } = challenge, sprint = goal.measure === 'sprint', best = targets[2];
+    // Three stars is the end of the scale. A sprint is won by a smaller figure, so its scale runs the other way.
+    const along = (value: number) => `${Math.min(100, 100 * (sprint ? best / value : value / best)).toFixed(1)}%`;
+    const tiers = targets.map((target, k) => h('li', { class: k < stars ? 'won' : k === stars && open ? 'next' : '', style: `--at:${along(target)}` },
+      h('i', { class: 'stars', label: `${k + 1} ${k ? 'stars' : 'star'}` }, ...Array.from({ length: k + 1 }, () => icon('star'))),
       h('b', { text: goalText(challenge, target, metric) }),
-      k < stars ? h('span', { class: 'tag quiet', text: 'Won' }) : price(starPay(challenge, k + 1))));
-    return h('article', { class: open ? '' : 'shut' },
-      h('h3', { text: challenge.name }), h('p', { text: `${taskText(challenge, metric)}.` }), h('ul', {}, ...rows),
-      open ? h('div', {}, h('button', { class: 'slab small', data: { challenge: challenge.id }, onclick: () => this.start(challenge) }, h('span', { text: stars === 3 ? 'Run it again' : 'Start' })),
-        ...mark === undefined ? [] : [h('span', { text: `Best ${goalText(challenge, mark, metric)}` })])
+      k < stars ? h('span', { class: 'tag' }, icon('check'), 'Won') : price(starPay(challenge, k + 1))));
+    return h('article', { class: `card ${open ? '' : 'shut'} ${stars === 3 ? 'done' : ''}` },
+      h('header', {}, h('h3', { text: challenge.name }), h('i', { class: 'stars', label: `${stars} of 3 stars won` }, ...starRow(stars))),
+      h('p', { text: `${taskText(challenge, metric)}.` }),
+      h('div', { class: 'meter', style: `--mark:${mark === undefined ? '0%' : along(mark)}` }, h('i'), ...targets.map((target) => h('i', { style: `--at:${along(target)}` }))),
+      h('ul', {}, ...tiers),
+      open ? h('footer', {}, h('button', { class: 'slab small', data: { challenge: challenge.id }, onclick: () => this.start(challenge) }, h('span', { text: stars === 3 ? 'Run it again' : 'Start' })),
+        h('span', { text: mark === undefined ? 'Not run yet' : `Best ${goalText(challenge, mark, metric)}` }))
         : h('p', { class: 'gate' }, icon('lock'), `Win ${missing} more ${missing === 1 ? 'star' : 'stars'} to open`));
   }
 }

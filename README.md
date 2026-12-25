@@ -40,16 +40,20 @@ neon round the cabin fit any car, and you can try anything on before you buy it.
 
 | | Keyboard | Gamepad | Touch |
 | --- | --- | --- | --- |
-| Steer | A D or arrows | Left stick | Left thumb |
+| Steer | A D or arrows | Left stick | Slide the left thumb |
 | Gas, brake | W S or arrows | Triggers | Automatic gas, Brake |
 | Boost | Shift | A | Boost |
 | Steady the car | Space | B | |
-| Flash slower cars aside | H | X | Flash |
-| Camera | C | Y | Camera |
+| Flash slower cars aside | H | X | Lights |
+| Camera | C, or click a view | Y | View |
 | Restart | R | View | In the pause menu |
 | Pause | Esc | Menu | Pause |
 | Photo Mode | P | | Photo |
-| Next track | N | RB | In the pause menu |
+| Next track | N | RB | Skip |
+
+The bar at the top right switches between the four views: chase, far, cockpit and hood. On a phone the View button above
+the pedals goes round them. The steering rail starts wherever your thumb lands. To work the gas yourself,
+set **Gas** to **Pedal** in Settings.
 
 In Photo Mode, drag to orbit and scroll to move the camera. Adjust exposure from −2 to +2 EV
 and focal length from 16 to 90 mm. Turn off **Freeze rain** to let the rain move while the cars
@@ -139,7 +143,8 @@ resource counts stay flat. Chromium also reports heap use after collection. Resu
 or substitute `chromium`.
 
 Models and sounds are committed. To rebuild them, use `npm run models` with Blender 5.3 (`BLENDER` names the
-executable) and `npm run audio` with a sound generation key.
+executable) and `npm run audio` with a sound generation key. After changing a player car, run `npm run build` and
+`npm run portraits` to photograph the cars for the garage again.
 
 ## Layout
 
