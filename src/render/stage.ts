@@ -1,5 +1,6 @@
 import { type Mesh, NoToneMapping, PerspectiveCamera, Scene, Vector3, WebGLRenderer, type IUniform } from 'three';
-import { type CarId, carOf, CARS } from '../sim/cars';
+import { ACCENTS, GLOWS, type Style, type Wheels } from '../career/shop';
+import { carOf, CARS, fitted, type Stages } from '../sim/cars';
 import { Sim } from '../sim/sim';
 import { DECK, tunnelAt, upperDeck } from '../world/fork';
 import { FORK, TUNNEL } from '../world/corridor';
@@ -10,7 +11,8 @@ import { setAtmosphere } from './atmosphere';
 import { Backdrop } from './backdrop';
 import { CameraRig } from './cameraRig';
 import { Dash } from './dash';
-import { LOOKS } from './garage';
+import { Effects } from './effects';
+import { LOOKS, RIMS } from './garage';
 import { Hero } from './hero';
 import { LampField } from './lamps';
 import { LightField } from './lightField';
@@ -24,27 +26,11 @@ import { signAtlas } from './signAtlas';
 import { View } from './stream';
 import { SkywayTraffic } from './skywayTraffic';
 import { Vehicles } from './vehicles';
-import { breakers, Decals, lake, Rain, Sparks, Spray, SURF } from './weather';
+import { breakers, Decals, lake, Rain, Spray, SURF } from './weather';
 
 const EXPOSURE = 1.38;
 /** Scenery buffers refill each time the player has moved this far. */
 const WINDOW_STEP = 24;
-
-export const ACCENTS = {
-  magenta: { css: '#ff3d9a', glow: [5.4, 0.34, 2.5] },
-  cyan: { css: '#3de0ff', glow: [0.28, 3.9, 5.0] },
-  amber: { css: '#ffb03d', glow: [5.2, 2.2, 0.24] },
-  ice: { css: '#dbe9ff', glow: [2.9, 3.3, 4.2] },
-} as const;
-export type Accent = keyof typeof ACCENTS;
-
-export const PAINTS = {
-  graphite: { css: '#3a3f46', color: [0.034, 0.039, 0.048] },
-  lake: { css: '#1d4d7a', color: [0.018, 0.075, 0.17] },
-  ember: { css: '#a3201c', color: [0.36, 0.020, 0.016] },
-  pearl: { css: '#d9dde0', color: [0.66, 0.68, 0.70] },
-} as const;
-export type Paint = keyof typeof PAINTS;
 
 /** Everything drawn. Built once from the corridor and the asset kits, then told the simulation's state each frame. */
 export class Stage {
@@ -53,12 +39,12 @@ export class Stage {
   readonly hero: Hero;
   readonly movers: Movers;
   readonly pipeline: Pipeline;
-  readonly sparks = new Sparks();
+  readonly effects: Effects;
   /** Fixed quality level, or null to let the scaler choose. */
   manual: number | null = null;
   native4K = false;
-  accent: Accent = 'magenta';
-  car: CarId = 'gt90';
+  /** What the player's car is wearing. */
+  style: Style = { car: 'gt90', paint: 'factory', wheels: 'factory', glow: 'none', accent: 'magenta' };
   metric = false;
   readonly field: LampField;
   private readonly world = new Scene();
@@ -114,13 +100,14 @@ export class Stage {
     this.scenery = new Scenery(track, kits.scene, kits.models, uniforms);
     this.lights = new LightField(this.scenery.lights, MAX_RANGE + BACK);
     this.vehicles = new Vehicles(kits.models, field, uniforms);
-    this.hero = new Hero(need(kits.models, 'cockpit'), kits.wheels, kits.shells, kits.outlines, track, field, uniforms);
+    this.hero = new Hero(need(kits.models, 'cockpit'), kits.wheels, kits, kits.outlines, track, field, uniforms);
     this.movers = new Movers(track, kits.models, this.scenery.material);
     this.backdrop = new Backdrop(track, kits.skyline);
     this.rig = new CameraRig(track, this.camera);
     this.rain = new Rain(track);
     this.surf = breakers(track);
     this.skyways = new SkywayTraffic(track);
+    this.effects = new Effects(track, this.strip, this.hero.wheels);
     this.pipeline.reflections.add(this.lights.pillars);
     const pavement = { vert: 'road', defines: routeDefines, doubleSided: true, uniforms: { uStreaks: this.pipeline.roadLight, uMirror: this.pipeline.roadMirror, uHistory: this.pipeline.history } };
     const ramp = shader({ ...pavement, onTop: true });
@@ -130,7 +117,7 @@ export class Stage {
     this.world.add(this.cabin,
       plainMesh(this.road, shader(pavement), 20), this.ramp, this.upper, this.backdrop.skyline, this.backdrop.sky,
       ...this.scenery.meshes, ...this.vehicles.meshes, ...this.movers.meshes, ...this.hero.exterior, ...this.hero.ghost,
-      this.decals.shadows, this.decals.pools, this.lights.halos, this.spray.mesh, this.sparks.mesh, this.rain.mesh, this.surf, this.water,
+      this.decals.shadows, this.decals.pools, this.lights.halos, this.spray.mesh, ...this.effects.meshes, this.rain.mesh, this.surf, this.water,
     );
     this.cabin.add(...this.hero.interior);
     // All draw priorities are fixed, including the two glazing faces.
@@ -140,22 +127,14 @@ export class Stage {
   }
   private readonly strip = { value: new Vector3() };
 
-  /** Put the player in another car, at speed and in place. */
-  setCar(id: CarId): void {
-    this.car = id;
-    this.hero.wear(id);
-    this.sim.player.tune = carOf(id).tune;
-  }
-
-  setPaint(paint: Paint): void {
-    const [r, g, b] = PAINTS[paint].color;
-    this.hero.paint.set(r, g, b, 0.3);
-  }
-
-  setAccent(accent: Accent): void {
-    this.accent = accent;
-    const [r, g, b] = ACCENTS[accent].glow;
-    this.strip.value.set(r, g, b);
+  /** Put the player in a car, dressed and tuned, at speed and in place. */
+  wear(style: Style, stages: Stages): void {
+    const { car, paint, wheels, glow, accent } = style;
+    this.style = { car, paint, wheels, glow, accent };
+    this.hero.wear(style);
+    this.sim.player.tune = fitted(carOf(style.car).tune, stages);
+    this.effects.setGlow(GLOWS[style.glow].color, style.glow === 'spectrum');
+    this.strip.value.fromArray(ACCENTS[style.accent].glow);
   }
 
   get level() {
@@ -189,14 +168,14 @@ export class Stage {
       // The first pass at this shape fills the road's mirror. The second is the photograph.
       for (let pass = 0; pass < 2; pass++) {
         this.resize(3840, 2160, 1, true);
-        this.update(0, false);
+        this.update(0);
         this.render();
       }
       this.renderer.domElement.toBlob(receive, 'image/png');
     } finally {
       this.manual = manual;
       this.resize(width, height, 1);
-      this.update(0, false);
+      this.update(0);
       this.render();
     }
   }
@@ -206,11 +185,11 @@ export class Stage {
     this.scenery.knock(hazard, this.windowS ?? this.sim.pose.s);
   }
 
-  /** Bring the picture up to date with the simulation. `dt` is game time and `sweeping` runs the title handover. */
-  update(dt: number, sweeping: boolean): void {
+  /** Bring the picture up to date with the simulation. `dt` is game time. */
+  update(dt: number): void {
     const { sim, track, hero, rig, camera } = this, { pose } = sim;
     hero.place(sim, dt);
-    rig.update(sim, hero, dt, sweeping);
+    rig.update(sim, hero, dt);
     hero.pose(sim, camera.position);
     hero.trace(sim, camera.position);
 
@@ -237,18 +216,18 @@ export class Stage {
     let slot = this.lights.start;
     this.decals.begin();
     this.spray.begin();
-    const forward = !sim.wrecked && !rig.photo.active && rig.handover === 1;
+    const forward = !rig.photo.active && rig.settled;
     slot = this.vehicles.update(sim, data, slot, this.decals, this.spray, this.level.reach, this.view,
       sim.wrecked || rig.photo.active ? hero.body.position : camera.position, forward);
     slot = this.movers.update(pose.s, pose.v, camera.position, dt, data, slot, forward);
     slot = this.skyways.write(pose.s, sim.time, camera.position, data, slot);
     if (!rig.rigid) slot = hero.writeLights(data, slot, sim);
     const { position: p, fwd, right } = hero.body;
-    if (pose.v > 14 && !rig.rigid) this.spray.player(hero, this.car, pose.v, .59 * (1 - .93 * tunnelAt(pose.s, pose.d)));
-    this.decals.end(hero, this.car);
+    if (pose.v > 14 && !rig.rigid) this.spray.player(hero, this.style.car, pose.v, .59 * (1 - .93 * tunnelAt(pose.s, pose.d)));
+    this.decals.end(hero, this.style.car);
     this.spray.end();
     this.lights.end(slot);
-    this.sparks.step(dt, p.y + 0.02);
+    this.effects.update(sim, hero.body, dt);
 
     shared.uFlash.value = sim.storm.flash;
     const { wind, bearing } = sim.storm, gust = shared.uGust.value;
@@ -270,7 +249,7 @@ export class Stage {
     shared.uCamFoot.value.copy(camera.position).addScaledVector(hero.body.up, -lift);
     shared.uVelocity.value.copy(fwd).multiplyScalar(pose.v);
     shared.uPixel.value = (2 * Math.tan((camera.fov * Math.PI) / 360)) / this.pipeline.height;
-    if (rig.seated) this.dash.update(sim, LOOKS[this.car], ACCENTS[this.accent].css, this.metric);
+    if (rig.seated) this.dash.update(sim, LOOKS[this.style.car], ACCENTS[this.style.accent].css, this.metric);
   }
   private readonly up = new Vector3();
 
@@ -291,7 +270,7 @@ export class Stage {
     const { rig, sim } = this;
     // Each linked program keeps its tables until the context is replaced.
     for (const table of this.tables) table.needsUpdate = true;
-    this.update(0, false);
+    this.update(0);
     const hidden: Mesh[] = [];
     this.world.traverse((o) => {
       const mesh = o as Mesh;
@@ -301,18 +280,18 @@ export class Stage {
       const geometry = mesh.geometry as { instanceCount?: number };
       if (geometry.instanceCount === 0) geometry.instanceCount = 1;
     });
-    const { mode, handover } = rig, { car } = this;
-    for (const { id } of CARS) {
-      this.hero.wear(id);
+    const { mode } = rig, { style } = this;
+    CARS.forEach(({ id: car }, i) => {
+      this.hero.wear({ ...style, car, wheels: RIMS[i % RIMS.length] as Exclude<Wheels, 'factory'> });
       this.render();
-    }
-    this.hero.wear(car);
+    });
+    this.hero.wear(style);
     rig.mode = 'cockpit';
-    rig.handover = 1;
-    this.dash.update(sim, LOOKS[car], ACCENTS[this.accent].css, this.metric);
+    rig.cut(sim, 'drive');
+    this.dash.update(sim, LOOKS[style.car], ACCENTS[style.accent].css, this.metric);
     this.render();
     rig.mode = mode;
-    rig.handover = handover;
+    rig.cut(sim, 'hub');
     for (const table of this.tables) table.needsUpdate = false;
     for (const mesh of hidden) mesh.visible = false;
     // Each linked program has a different set of vertex inputs. Keep their

@@ -1,7 +1,7 @@
 import { type BufferGeometry, EdgesGeometry } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Track } from '../world/track';
-import { need, type KitData, type MeshData } from './assets';
+import { mapValues, need, type KitData, type MeshData } from './assets';
 import { scenery } from './bake';
 import { cityKit, skyline } from './cityKit';
 import { fleetKit, trailerTrim } from './fleetKit';
@@ -22,7 +22,7 @@ async function prepare(base: string): Promise<KitData> {
   const [player, traffic, architecture, highway] = await Promise.all([
     loadKit(base + 'player.glb'), loadKit(base + 'traffic.glb'), loadKit(base + 'architecture.glb'), loadKit(base + 'highway.glb'),
   ]);
-  const { gt90, kspec, interceptor } = garage(player);
+  const { shells, rims } = garage(player);
   const all = new Map([...cityKit(), ...shoreKit(), ...fleetKit(), ...player, ...traffic, ...architecture, ...highway]);
   // Only the wheel pivots from the original chassis survive the garage.
   const wheels = [];
@@ -35,7 +35,6 @@ async function prepare(base: string): Promise<KitData> {
   const track = new Track();
   const { scene, field } = scenery(track, all);
   const road = new RoadMesh(track, field);
-  const edges = (shell: readonly BufferGeometry[]) => mesh(new EdgesGeometry(shell.at(-1)!, 32));
   return {
     track: track.table, wheels, scene, skyline: mesh(skyline(track)), road: mesh(road.geometry), ramp: mesh(road.ramp), upper: mesh(road.upper),
     noise: noiseTexture(), aggregate: aggregateTexture(), drops: drops(),
@@ -43,8 +42,9 @@ async function prepare(base: string): Promise<KitData> {
       name, length, emitters, lod0: mesh(lod0), lod1: lod1 && mesh(lod1),
       parts: [...parts].map(([key, p]) => [key, { matrix: p.matrix.elements, extras: p.extras, geometry: p.geometry && mesh(p.geometry) }]),
     })),
-    shells: { gt90: gt90.map(mesh), kspec: kspec.map(mesh), interceptor: interceptor.map(mesh) },
-    outlines: { gt90: edges(gt90), kspec: edges(kspec), interceptor: edges(interceptor) },
+    shells: mapValues(shells, ([body, panes]) => [mesh(body), mesh(panes)]),
+    outlines: mapValues(shells, ([, panes]) => mesh(new EdgesGeometry(panes, 32))),
+    rims: mapValues(rims, (set) => set.map(mesh)),
   };
 }
 

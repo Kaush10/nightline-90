@@ -1,5 +1,5 @@
 import { BufferAttribute, BufferGeometry, Matrix4, type TypedArray } from 'three';
-import type { KitData, MeshData, Model } from './assets';
+import { type KitData, mapValues, type MeshData, type Model } from './assets';
 import { shared } from './shaders';
 import { tile } from './tiles';
 
@@ -32,13 +32,13 @@ export async function loadModels() {
     models.set(name, { name, length, emitters, lod0: mesh(lod0), lod1: lod1 && mesh(lod1),
       parts: new Map(parts.map(([key, p]) => [key, { extras: p.extras, matrix: new Matrix4().fromArray(p.matrix), geometry: p.geometry && mesh(p.geometry) }])) });
   }
-  const { gt90, kspec, interceptor } = kit.shells;
   Object.assign(shared, {
     uNoise: { value: tile(kit.noise) }, uAggregate: { value: tile(kit.aggregate) }, uDrops: { value: tile(kit.drops, false) },
   });
   return {
     track: kit.track, wheels: kit.wheels, models, scene: kit.scene, skyline: mesh(kit.skyline), road: mesh(kit.road), ramp: mesh(kit.ramp), upper: mesh(kit.upper),
-    shells: { gt90: gt90.map(mesh), kspec: kspec.map(mesh), interceptor: interceptor.map(mesh) },
-    outlines: { gt90: mesh(kit.outlines.gt90), kspec: mesh(kit.outlines.kspec), interceptor: mesh(kit.outlines.interceptor) },
+    shells: mapValues(kit.shells, ([body, panes]) => [mesh(body), mesh(panes)] as const),
+    outlines: mapValues(kit.outlines, mesh),
+    rims: mapValues(kit.rims, (set) => set.map(mesh)),
   };
 }

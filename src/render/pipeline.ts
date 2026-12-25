@@ -15,6 +15,8 @@ const target = (w: number, h: number, samples = 0, depth = false) => new WebGLRe
 export class Pipeline {
   readonly rush = { value: 0 };
   readonly shock = { value: 0 };
+  /** The lens splits its colours for an instant on a hit: which way it was thrown, then how hard. */
+  readonly impact = { value: new Vector3() };
   readonly fade = { value: 1 };
   readonly exposure = { value: 1.21 };
   readonly reflections = new Scene();
@@ -63,7 +65,7 @@ export class Pipeline {
     this.upPass = pass('up', { uSource: this.source, uTexel: this.texel }, true);
     const film = {
       uScene: this.source, uBloom: this.soft, uBloomGain: { value: .126 }, uExposure: this.exposure,
-      uRush: this.rush, uShock: this.shock, uFadeOut: this.fade, uAspect: this.aspect,
+      uRush: this.rush, uShock: this.shock, uImpact: this.impact, uFadeOut: this.fade, uAspect: this.aspect,
     };
     this.filmPass = pass('composite', film);
     this.mirrorPass = pass('mirror', { uSoft: { value: this.picture.texture }, uDepth: this.depth, uLens: this.lensSize, uRoadUp: this.roadUp });

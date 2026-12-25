@@ -161,57 +161,6 @@ export class Decals {
   }
 }
 
-const MAX_SPARKS = 160;
-
-/** Hot metal thrown by scrapes and crashes, simulated on the CPU because only a handful ever live. */
-export class Sparks {
-  readonly mesh: Mesh;
-  private readonly quads = quads(8, MAX_SPARKS, ['iPos', 'iVel']);
-  private readonly cool = new Float32Array(MAX_SPARKS);
-  private next = 0;
-  private live = 0;
-  private readonly random = rng(5);
-
-  constructor() {
-    this.mesh = plainMesh(this.quads.geometry, shader({ vert: 'spark', blend: 'add', depthWrite: false, doubleSided: true }), 80);
-  }
-
-  burst(n: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, spread: number): void {
-    const { data } = this.quads, r = this.random;
-    for (let k = 0; k < n; k++) {
-      const i = this.next, o = i * 8;
-      this.next = (this.next + 1) % MAX_SPARKS;
-      data[o] = x; data[o + 1] = y; data[o + 2] = z; data[o + 3] = 1;
-      data[o + 4] = vx + (r() - 0.5) * spread; data[o + 5] = vy + r() * spread * 0.55; data[o + 6] = vz + (r() - 0.5) * spread;
-      data[o + 7] = 0.008 + r() * 0.012;
-      this.cool[i] = 1.1 + r() * 2.4;
-    }
-    this.live = MAX_SPARKS;
-  }
-
-  step(dt: number, floor: number): void {
-    if (!this.live) return;
-    const { data } = this.quads;
-    let hot = 0;
-    for (let i = 0; i < MAX_SPARKS; i++) {
-      const o = i * 8;
-      if (data[o + 3]! <= 0) continue;
-      hot++;
-      data[o + 3]! -= dt * this.cool[i]!;
-      data[o + 5]! -= 9.8 * dt;
-      data[o]! += data[o + 4]! * dt;
-      data[o + 1]! += data[o + 5]! * dt;
-      data[o + 2]! += data[o + 6]! * dt;
-      if (data[o + 1]! < floor) {
-        data[o + 1] = floor;
-        data[o + 5] = Math.abs(data[o + 5]!) * 0.42;
-      }
-    }
-    this.live = hot;
-    upload(this.quads.geometry, this.quads.buffer, hot ? MAX_SPARKS : 0);
-  }
-}
-
 export const SURF = { start: 23000, end: 30400, step: 1 } as const;
 
 /** Spray breaks over the seawall. The lower edge follows the bank and the upper edge blows inland. */

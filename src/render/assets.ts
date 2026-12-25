@@ -1,5 +1,6 @@
 import type { BufferGeometry, Matrix4, TypedArray } from 'three';
 import type { CarId } from '../sim/cars';
+import type { RimId } from './garage';
 import type { TrackTable } from '../world/track';
 import type { SceneryData } from './sceneData';
 
@@ -37,6 +38,9 @@ export function need(kit: ReadonlyMap<string, Model>, name: string): Model {
   return model;
 }
 
+export const mapValues = <K extends string, A, B>(from: Readonly<Record<K, A>>, to: (value: A, key: K) => B) =>
+  Object.fromEntries(Object.entries<A>(from).map(([key, value]) => [key, to(value, key as K)])) as Record<K, B>;
+
 export interface MeshData {
   index: TypedArray | null;
   attributes: { name: string; array: TypedArray; itemSize: number; normalized: boolean }[];
@@ -62,6 +66,8 @@ export interface KitData {
   models: (Pick<Model, 'name' | 'length' | 'emitters'> & {
     lod0: MeshData; lod1: MeshData | null; parts: [string, PackedPart][];
   })[];
-  shells: Record<CarId, MeshData[]>;
+  /** Body and panes of every car, its outline for the ghost, and the four wheels of every set. */
+  shells: Record<CarId, [MeshData, MeshData]>;
   outlines: Record<CarId, MeshData>;
+  rims: Record<RimId, MeshData[]>;
 }

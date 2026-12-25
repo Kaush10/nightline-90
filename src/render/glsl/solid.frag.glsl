@@ -19,7 +19,11 @@ flat in float vCabin;
 const float TUBES[4] = float[4](TUBE_LIST);
 #endif
 #if !defined(STATIC) && !defined(VEHICLE)
-uniform vec4 uLivery;
+uniform vec4 uLivery; // a negative pattern is painted over
+#endif
+#if !defined(STATIC) && !defined(VEHICLE) && !defined(CABIN)
+#define HERO
+uniform float uShow;
 #endif
 
 in vec3 vWorld;
@@ -67,6 +71,19 @@ vec3 livery(vec3 base, vec3 N) {
     second = max(second * (1. - dark), pulse(p.y - .43, .010, y) * smoothstep(.5, .7, side));
   }
   return mix(mix(base, vec3(.010, .011, .013), dark), uLivery.rgb, clamp(second, 0., 1.));
+}
+#endif
+
+#ifdef HERO
+/* Two long lamps hung over the car and a card along the near side, for the showroom. */
+vec3 studio(vec3 R) {
+  vec3 up = cross(uHeadRight, uHeadDir), at = vWorld - uHeadPos;
+  vec3 r = vec3(dot(R, uHeadRight), dot(R, up), dot(R, uHeadDir)), p = vec3(dot(at, uHeadRight), dot(at, up), dot(at, uHeadDir) + 2.15);
+  vec2 q = p.xz + r.xz * (3.2 - p.y) / max(r.y, .02);
+  float tubes = smoothstep(.46, .30, abs(abs(q.x) - 1.55)) * smoothstep(4.6, 3.6, abs(q.y)) * step(.02, r.y);
+  vec2 k = vec2(p.y, p.z) + r.yz * (4.2 - abs(p.x)) / max(abs(r.x), .02);
+  float card = smoothstep(.20, .10, abs(k.x - 1.05)) * smoothstep(4.4, 1.2, abs(k.y)) * step(.02, abs(r.x));
+  return vec3(1.02, 1.05, 1.12) * tubes * 2.4 + (r.x < 0. ? uStrip * .42 : vec3(.56, .72, .95)) * card;
 }
 #endif
 
@@ -356,6 +373,11 @@ void main() {
 #endif
 #if !defined(STATIC) && !defined(VEHICLE)
       if (uLivery.w > .5) base = livery(base, N);
+      // Pigment laid in films: teal head on, through violet, to copper at the edge.
+      if (vTint.w >= 4.) {
+        float turn = clamp(dot(N, V), 0., 1.) + .10 * (texture(uNoise, vLocal.zy * .13).r - .5);
+        base = mix(mix(vec3(.52, .20, .03), vec3(.30, .03, .42), smoothstep(.16, .48, turn)), vec3(.01, .30, .36), smoothstep(.50, .92, turn));
+      }
 #endif
       gloss = 1.;
       break;
@@ -366,9 +388,10 @@ void main() {
       vec2 leather = facet.y > .6 ? vLocal.xz : facet.x > .6 ? vLocal.zy : vLocal.xy;
       float pebble = texture(uNoise, leather * 19.).a;
       float weave = sin(leather.x * 740.) * sin(leather.y * 780.) * exp(-dist * 1.1);
-      vec3 trim = uLivery.w < .5 ? vec3(.97, .96, 1.1) : uLivery.w < 1.5 ? vec3(.55, .97, 1.28) : vec3(1.64, 1.2, .77);
+      float cut = abs(uLivery.w);
+      vec3 trim = cut < .5 ? vec3(.97, .96, 1.1) : cut < 1.5 ? vec3(.55, .97, 1.28) : vec3(1.64, 1.2, .77);
       base *= trim * (.62 + .62 * pebble + .16 * weave);
-      rough = uLivery.w < .5 ? .64 : uLivery.w < 1.5 ? .88 : .42;
+      rough = cut < .5 ? .64 : cut < 1.5 ? .88 : .42;
 #ifdef CABIN
       base *= .85;
 #else
@@ -641,6 +664,9 @@ void main() {
     lit += vec3(.62, .70, .78) * .0022 / (dot(screen, screen) + .012);
   }
 #endif
+#ifdef HERO
+  lit += uShow * (vec3(.62, .68, .78) * (.30 + .70 * max(N.y, 0.)) + uStrip * .05 * max(dot(N, -uHeadRight), 0.));
+#endif
   vec3 color = diffuse * lit;
 
 #ifndef CABIN
@@ -688,6 +714,9 @@ void main() {
     seen = mix(environment(vWorld, R, coat, skyImage), seen, smoothstep(68., 110., dist));
   }
 #endif
+#ifdef HERO
+  if (uShow > 0.) seen += studio(R) * uShow;
+#endif
 #if !defined(STATIC) && !defined(CABIN)
   if (vFx == FX_PAINT) {
     // A broad tinted metallic layer below a narrow, neutral dielectric coat.
@@ -714,6 +743,23 @@ void main() {
       float wire = abs(dot(R.xz, vec2(uCell.z, -uCell.x)));
       seen += uFlash * vec3(.7,.88,1.3) * (1. + 9. * exp(-wire * 31.)) * smoothstep(.48,.93,dot(R,uCell));
     }
+#ifdef HERO
+    int finish = int(vTint.w);
+    if (finish == 1 || finish == 4) {
+      // Coarse flakes, each a small mirror that catches one lamp at a time.
+      vec2 chip = (abs(N.y) > .6 ? vLocal.xz : vLocal.zy) * 260.;
+      float glint = hash(floor(chip)), near2 = 1. - smoothstep(.25, .8, fwidth(chip.x));
+      color += (seen + flake + uLampColor * vLight * .4) * (base + .04) * near2 * 9. * step(.93, glint) * sq(facing);
+      color += flake * base * 1.4;
+    } else if (finish == 2) {
+      // Matte: the coat scatters, so nothing in it has an edge.
+      coatF *= .10;
+      color += flake * (.05 + .20 * sq(1. - facing)) + base * uShow * .5;
+    } else if (finish == 3) {
+      color += seen * base * 1.05;
+      color -= diffuse * lit * .7;
+    }
+#endif
     color += seen * coatF * (1. - .83 * soil);
   } else {
     color += seen * mirror * mix(film, 1., metal);

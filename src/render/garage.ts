@@ -1,17 +1,20 @@
 import { BufferAttribute, BufferGeometry } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { CarId } from '../sim/cars';
-import { need, type Model } from './assets';
+import { mapValues, need, type Model } from './assets';
 import { Forge, type Outline } from './forge';
 import { materialIndex } from './materials';
-import type { Accent, Paint } from './stage';
 
-/** How a player car is dressed. Paint and accent are its own colours, until the driver picks others. */
+/** Wheel designs. Every car can wear every set. */
+export const RIMS = ['split', 'sixer', 'turbine', 'mesh', 'disc', 'halo'] as const;
+export type RimId = (typeof RIMS)[number];
+
+/** How a player car leaves the factory. */
 export interface Look {
   /** Short name on the instrument cluster. */
   readonly badge: string;
-  readonly paint: Paint;
-  readonly accent: Accent;
+  readonly body: { readonly css: string; readonly color: readonly [r: number, g: number, b: number] };
+  readonly rim: RimId;
   /** Second colour of the paintwork, then the pattern: 0 none, 1 roof and slashes, 2 twin stripes. */
   readonly livery: readonly [r: number, g: number, b: number, pattern: number];
   /** Rev counter: height of the first bar, how the rest climb, bar width, and where the red begins. */
@@ -23,13 +26,18 @@ export interface Look {
 }
 
 export const LOOKS: Record<CarId, Look> = {
-  gt90: { badge: 'GT-90', paint: 'graphite', accent: 'magenta', livery: [0, 0, 0, 0], tach: { foot: 26, bend: 1, wide: 12, red: 0.88 }, tails: [-0.66, 0, 0.66], track: 0 },
-  kspec: { badge: 'K-Spec', paint: 'pearl', accent: 'cyan', livery: [0.01, 0.30, 0.42, 1], tach: { foot: 48, bend: 1, wide: 17, red: 0.92 }, tails: [-0.6, 0.6], track: 0.025 },
-  interceptor: { badge: 'Interceptor', paint: 'lake', accent: 'amber', livery: [0.62, 0.55, 0.42, 2], tach: { foot: 16, bend: 2, wide: 9, red: 0.82 }, tails: [-0.56, 0.56], track: 0.045 },
+  gt90: { badge: 'GT-90', body: { css: '#3a3f46', color: [0.034, 0.039, 0.048] }, rim: 'split', livery: [0, 0, 0, 0], tach: { foot: 26, bend: 1, wide: 12, red: 0.88 }, tails: [-0.66, 0, 0.66], track: 0 },
+  halsted: { badge: 'Halsted', body: { css: '#e8b21c', color: [0.72, 0.36, 0.018] }, rim: 'sixer', livery: [0.012, 0.013, 0.016, 1], tach: { foot: 40, bend: 1, wide: 14, red: 0.93 }, tails: [-0.7, 0.7], track: 0.02 },
+  kspec: { badge: 'K-Spec', body: { css: '#d9dde0', color: [0.66, 0.68, 0.70] }, rim: 'sixer', livery: [0.01, 0.30, 0.42, 1], tach: { foot: 48, bend: 1, wide: 17, red: 0.92 }, tails: [-0.6, 0.6], track: 0.025 },
+  stateline: { badge: 'Stateline', body: { css: '#8e1712', color: [0.34, 0.014, 0.011] }, rim: 'split', livery: [0.012, 0.012, 0.014, 2], tach: { foot: 20, bend: 2, wide: 15, red: 0.78 }, tails: [-0.7, -0.4, 0.4, 0.7], track: 0.04 },
+  interceptor: { badge: 'Interceptor', body: { css: '#1d4d7a', color: [0.018, 0.075, 0.17] }, rim: 'turbine', livery: [0.62, 0.55, 0.42, 2], tach: { foot: 16, bend: 2, wide: 9, red: 0.82 }, tails: [-0.56, 0.56], track: 0.045 },
+  meridian: { badge: 'Meridian', body: { css: '#c9400f', color: [0.62, 0.085, 0.008] }, rim: 'mesh', livery: [0, 0, 0, 0], tach: { foot: 12, bend: 1, wide: 10, red: 0.9 }, tails: [-0.7, 0, 0.7], track: 0.05 },
+  zephyr: { badge: 'Zephyr LM', body: { css: '#e7ebee', color: [0.74, 0.76, 0.78] }, rim: 'disc', livery: [0.012, 0.055, 0.32, 2], tach: { foot: 8, bend: 1, wide: 8, red: 0.94 }, tails: [-0.84, 0.84], track: 0.055 },
 };
 
-/** Body, four wheels, then the separate glazing pass. */
-export type Shell = readonly BufferGeometry[];
+/** Body and its separate glazing pass. */
+export type Shell = readonly [body: BufferGeometry, panes: BufferGeometry];
+export interface Garage { readonly shells: Record<CarId, Shell>; readonly rims: Record<RimId, readonly BufferGeometry[]> }
 
 type Knots = readonly (readonly [at: number, value: number])[];
 type Point = [x: number, y: number, z: number];
@@ -50,8 +58,8 @@ function curve(knots: Knots): (x: number) => number {
 const bell = (x: number, centre: number, width: number) => Math.exp(-(((x - centre) / width) ** 2));
 /** The glasshouse has a second skin inside the doors, a parcel shelf, seats
  * and gaps around the head restraints. */
-function cabin(id: CarId): BufferGeometry {
-  const f = new Forge(), sport = id === 'kspec';
+function cabin(id: CarId, roof = 1.3): BufferGeometry {
+  const f = new Forge(), sport = id !== 'gt90' && id !== 'interceptor';
   const cushion = (x: number, z: number, w: number, depth: number): Outline => [
     [x - w * .78, z + depth], [x + w * .78, z + depth], [x + w, z + depth * .5], [x + w, z - depth * .5],
     [x + w * .78, z - depth], [x - w * .78, z - depth], [x - w, z - depth * .5], [x - w, z + depth * .5],
@@ -102,7 +110,11 @@ function cabin(id: CarId): BufferGeometry {
   const rim = (angle: number): Point => [-.38 + .17 * Math.cos(angle), .758 + .17 * Math.sin(angle), -.302 - .062 * Math.sin(angle)];
   for (let i = 0; i < 28; i++) f.use('leather').beam(rim(i * Math.PI / 14), rim((i + 1) * Math.PI / 14), .032);
   f.use('trim').beam(rim(0), rim(Math.PI), .043).beam([-.38, .76, -.302], rim(1.5 * Math.PI), .038);
-  return f.model('inside').lod0;
+  const g = f.model('inside').lod0, y = g.getAttribute('position');
+  // Under a low roof everything above the floor sits lower.
+  const squat = Math.min(1, (roof - .39) / .85);
+  for (let i = 0; i < y.count; i++) y.setY(i, .29 + (y.getY(i) - .29) * squat);
+  return g;
 }
 
 /** Split by triangle. Mirror inserts stay opaque. Only index buffers differ. */
@@ -190,11 +202,20 @@ class Panels {
   }
 }
 
+/** Each wheel's face: how many spokes, how they lean and widen, and what they are cast in. */
+const FACES: Record<RimId, { readonly metal: string; readonly spokes: number; readonly fork?: number; readonly lean: number; readonly wide: number; readonly inlay?: string }> = {
+  split: { metal: 'rim', spokes: 5, fork: .198, lean: 0, wide: .013 },
+  sixer: { metal: 'rim_white', spokes: 6, lean: 0, wide: .033, inlay: 'piano' },
+  turbine: { metal: 'rim_gold', spokes: 10, lean: .26, wide: .013 },
+  mesh: { metal: 'chrome', spokes: 12, fork: .27, lean: 0, wide: .006 },
+  disc: { metal: 'steel_dark', spokes: 18, lean: .5, wide: .029, inlay: 'rim' },
+  halo: { metal: 'piano', spokes: 7, lean: .16, wide: .02, inlay: 'ambient_strip' },
+};
+
 /** Turn a barrel around the axle, then forge the face separately from the fixed brake. */
-function wheel(id: CarId, side: number, half: number): BufferGeometry {
+function wheel(id: RimId, side: number, half: number): BufferGeometry {
   const rings = new Panels(), f = new Forge();
-  const rim = id === 'kspec' ? 'rim_white' : id === 'gt90' ? 'rim' : 'rim_gold';
-  const face = half * .88, spokes = id === 'gt90' ? 5 : id === 'kspec' ? 6 : 10;
+  const { metal: rim, spokes, fork, lean, wide, inlay } = FACES[id], face = half * .88;
   const turn = (material: string, profile: Outline) => {
     rings.patch(material, 44, profile.length - 1, (u, v) => {
       const [x, r] = profile[Math.round(v * (profile.length - 1))]!;
@@ -204,7 +225,7 @@ function wheel(id: CarId, side: number, half: number): BufferGeometry {
   turn('rubber', [[-face, .25], [-half, .306], [-face, .346], [-.078, .352], [.078, .352], [face, .346], [half, .32],
     [half, .298], [face + .01, .273], [face, .256]]);
   turn('trim', [[-face, .254], [face - .03, .244], [face - .012, .246]]);
-  turn(rim, [[face - .012, .246], [face, .249], [face + .005, .261], [face, .269]]);
+  turn(id === 'halo' ? 'ambient_strip' : rim, [[face - .012, .246], [face, .249], [face + .005, .261], [face, .269]]);
   turn('rotor', [[-.049, .097], [-.042, .204], [-.018, .204], [-.014, .097]]);
   const drum = (mat: string, x: number, r: number, y = 0, z = 0, n = 20) =>
     f.use(mat).drum(Math.min(side * x, 0), Math.max(side * x, 0), y, z, r, n);
@@ -217,15 +238,15 @@ function wheel(id: CarId, side: number, half: number): BufferGeometry {
   }
   for (let k = 0; k < spokes; k++) {
     const a = k * 2 * Math.PI / spokes;
-    for (const fork of id === 'gt90' ? sides : [1]) {
+    for (const way of fork ? sides : [1]) {
       const facet = (t: number, edge: number, inset: number): Point => {
-        const r = .063 + .191 * t, angle = a + (id === 'gt90' ? fork * (.094 + t * .198) : id === 'kspec' ? 0 : t * .26);
-        const w = edge * (id === 'kspec' ? .033 : .013) * (1 - .27 * t);
+        const r = .063 + .191 * t, angle = a + (fork ? way * (.094 + t * fork) : t * lean);
+        const w = edge * wide * (1 - .27 * t);
         return [side * (face - .049 + .046 * t - inset), r * Math.cos(angle) - w * Math.sin(angle), r * Math.sin(angle) + w * Math.cos(angle)];
       };
       f.use(rim).quad(facet(0, -1, 0), facet(1, -1, 0), facet(1, 1, 0), facet(0, 1, 0));
       for (const e of sides) f.use('steel_dark').quad(facet(0, e, 0), facet(1, e, 0), facet(1, e, .029), facet(0, e, .029));
-      if (id === 'kspec') f.use('piano').quad(facet(.25, -.17, -.001), facet(.88, -.17, -.001), facet(.88, .17, -.001), facet(.25, .17, -.001));
+      if (inlay) f.use(inlay).quad(facet(.25, -.17, -.001), facet(.88, -.17, -.001), facet(.88, .17, -.001), facet(.25, .17, -.001));
     }
   }
   return mergeGeometries([rings.mesh(), f.model('spokes').lod0]);
@@ -263,7 +284,7 @@ function intake(body: Panels, f: Forge, x: number, y: number, z: number, half: n
 }
 
 function undertray(f: Forge, id: CarId, rear: number): void {
-  const aero = id === 'kspec', gt = id === 'gt90';
+  const aero = id === 'kspec' || id === 'halsted' || id === 'zephyr', gt = id === 'gt90';
   f.use('trim').box(-.65, .138, -1.96, .65, .19, rear - .16);
   f.use('piano').box(-.52, .18, rear - .38, .52, .348, rear + .005);
   for (const k of sides) {
@@ -284,24 +305,211 @@ function undertray(f: Forge, id: CarId, rear: number): void {
 
 /** Body sections are in metres, from the front valance to the rear bumper.
  * The axle stations match the suspension and the wheel centres in the player kit. */
-const saloon = {
-  width: curve([[-2.28, .824], [-2.19, .919], [-1.94, .954], [-1.46, .997], [-.85, .956], [0, .948], [.67, .961], [1.32, 1], [1.98, .949], [2.22, .911], [2.30, .819]]),
-  belt: curve([[-2.28, .73], [-2.07, .795], [-1.46, .865], [-.965, .89], [.28, .918], [1.32, .965], [1.72, .983], [2.3, .968]]),
-  nose: -2.28, tail: 2.30, windshield: -.965, rearWindow: 1.69, roofStart: -.31, roofEnd: 1.055, height: 1.445,
-  rail: .697, pillar: .255, quarter: .24, sill: .152,
-};
-const interceptor = {
-  width: curve([[-2.395, .837], [-2.315, .908], [-2, .96], [-1.46, 1.006], [-.85, .94], [0, .918], [.78, .982], [1.32, 1.023], [1.96, 1], [2.21, .963], [2.32, .891]]),
-  belt: curve([[-2.395, .672], [-2.18, .714], [-1.46, .821], [-.65, .832], [.33, .853], [1.25, .981], [1.85, .99], [2.13, .985], [2.32, 1.04]]),
-  nose: -2.395, tail: 2.32, windshield: -.712, rearWindow: 1.81, roofStart: .077, roofEnd: .892, height: 1.266,
-  rail: .628, pillar: .626, quarter: .47, sill: .165,
-};
+interface Body {
+  readonly width: (z: number) => number;
+  readonly belt: (z: number) => number;
+  readonly nose: number; readonly tail: number; readonly sill: number;
+  readonly windshield: number; readonly rearWindow: number; readonly roofStart: number; readonly roofEnd: number; readonly height: number;
+  readonly rail: number; readonly pillar: number; readonly quarter: number;
+  /** How deep the doors are scooped, where they part, and where their handles sit. */
+  readonly scoop: number; readonly seams: readonly number[]; readonly handles: readonly number[];
+  readonly skirt: 'paint' | 'steel';
+  /** How the hood rises and falls from side to side. */
+  readonly hood: (x: number) => number;
+  readonly face: (body: Panels, f: Forge, nose: number) => void;
+  readonly rump: (body: Panels, f: Forge, tail: number) => void;
+}
 
-type Body = typeof saloon;
+const creased = (x: number) => .03 * bell(Math.abs(x), .57, .097);
+
+/** Lamps that wrap a row of small projectors in a light pipe. */
+function rowOfLamps(body: Panels, f: Forge, nose: number, y: number, at: readonly number[], radius: number): void {
+  const [from, to] = [at[0]! - .10, at.at(-1)! + .09];
+  for (const k of sides) {
+    body.patch('piano', 12, 2, (u, v) => [k * (from - .016 + u * (to - from + .025)), y - .074 + v * (.15 + .024 * u), nose - .018], k > 0);
+    f.use('lamp_head').beam([k * from, y + .063, nose - .054], [k * to, y + .088, nose - .054], .014)
+      .beam([k * to, y + .088, nose - .054], [k * (to - .007), y - .048, nose - .054], .014);
+    for (const x of at) projector(f, k * x, y, nose - .053, radius);
+  }
+}
+
+/** A wing on two uprights, with raked end plates no bigger than they need to be. */
+function wing(f: Forge, y: number, z: number, half: number, chord: number, foot: number, posts: number): void {
+  f.use('piano').box(-half, y, z - chord / 2, half, y + .028, z + chord / 2 - .03).beam([-half, y + .042, z + chord / 2 - .012], [half, y + .042, z + chord / 2 - .012], .058, .03);
+  for (const k of sides) {
+    f.use('steel_dark').beam([k * posts, foot, z - .10], [k * posts, y, z], .03, .13);
+    const from = z - chord / 2 - .02, to = z + chord / 2 + .03;
+    for (const x of [k * half - .008, k * half + .008]) {
+      const edge: [Point, Point, Point, Point] = [[x, y - .025, from + .05], [x, y - .075, to - .03], [x, y + .075, to], [x, y + .035, from]];
+      if (x > k * half) f.use('piano').quad(edge[3], edge[2], edge[1], edge[0]);
+      else f.use('piano').quad(...edge);
+    }
+    f.use('paint').beam([k * half, y + .036, from], [k * half, y + .077, to], .02, .012);
+  }
+}
+
+/** Lamps in a box of bars. `rows` and `columns` of them on each side. */
+function gridOfTails(f: Forge, tail: number, y: number, from: number, columns: number, step: number): void {
+  for (const k of sides) for (let j = 0; j < columns; j++) {
+    const x = k * (from + j * step), half = step * .37;
+    f.use('lamp_brake').box(x - half, y, tail + .033, x + half, y + .094, tail + .04, 'f');
+    f.use('lamp_tail').beam([x - half - .004, y + .116, tail + .048], [x + half + .004, y + .116, tail + .048], .024)
+      .beam([x - half - .004, y - .025, tail + .048], [x + half + .004, y - .025, tail + .048], .019)
+      .beam([x + k * (half + .001), y - .025, tail + .048], [x + k * (half + .001), y + .116, tail + .048], .017);
+  }
+}
+
+const SHAPES: Record<Exclude<CarId, 'gt90'>, Body> = {
+  halsted: {
+    width: curve([[-2.2, .83], [-2.1, .915], [-1.9, .95], [-1.46, .985], [-.85, .945], [0, .94], [.7, .955], [1.32, 1.004], [1.85, .97], [2.08, .90]]),
+    belt: curve([[-2.2, .76], [-2, .83], [-1.46, .89], [-1.02, .92], [.3, .955], [1.32, 1.0], [1.8, 1.02], [2.08, 1.0]]),
+    nose: -2.2, tail: 2.08, sill: .17, windshield: -1.02, rearWindow: 1.9, roofStart: -.3, roofEnd: 1.44, height: 1.49, rail: .70, pillar: .32, quarter: .3,
+    scoop: .04, seams: [-.95, .36], handles: [.12], skirt: 'paint', hood: creased,
+    face(body, f, nose) {
+      intake(body, f, 0, .2, nose - .006, .62, .26, .1);
+      f.use('hazard_red').beam([-.52, .505, nose - .034], [.52, .505, nose - .034], .016);
+      rowOfLamps(body, f, nose, .62, [.55, .69], .058);
+      for (const k of sides) f.use('lamp_marker').box(k * .76 - .06, .3, nose - .05, k * .76 + .06, .33, nose - .035);
+    },
+    rump(body, f, tail) {
+      for (const k of sides) {
+        // Upright lamps either side of the hatch.
+        body.patch('piano', 6, 8, (u, v) => [k * (.70 + u * .15), .60 + v * .34, tail + .022], k < 0);
+        f.use('lamp_tail').beam([k * .72, .62, tail + .045], [k * .72, .92, tail + .045], .02).beam([k * .72, .92, tail + .045], [k * .835, .92, tail + .045], .02)
+          .beam([k * .835, .92, tail + .045], [k * .835, .62, tail + .045], .02);
+        f.use('lamp_brake').box(k * .778 - .03, .68, tail + .03, k * .778 + .03, .86, tail + .04, 'f');
+      }
+      // Roof spoiler over the glass.
+      f.use('paint').box(-.66, 1.395, 1.38, .66, 1.425, 1.74).use('lamp_brake').beam([-.2, 1.39, 1.742], [.2, 1.39, 1.742], .016);
+    },
+  },
+  kspec: {
+    width: curve([[-2.28, .824], [-2.19, .919], [-1.94, .954], [-1.46, .997], [-.85, .956], [0, .948], [.67, .961], [1.32, 1], [1.98, .949], [2.22, .911], [2.30, .819]]),
+    belt: curve([[-2.28, .73], [-2.07, .795], [-1.46, .865], [-.965, .89], [.28, .918], [1.32, .965], [1.72, .983], [2.3, .968]]),
+    nose: -2.28, tail: 2.30, sill: .152, windshield: -.965, rearWindow: 1.69, roofStart: -.31, roofEnd: 1.055, height: 1.445, rail: .697, pillar: .255, quarter: .24,
+    scoop: .033, seams: [-.924, .255, 1.11], handles: [.05, .89], skirt: 'paint', hood: creased,
+    face(body, f, nose) {
+      intake(body, f, 0, .19, nose - .006, .476, .359, .132);
+      for (let i = -6; i <= 6; i++) f.use('trim').box(i * .054 - .005, .2, nose - .038, i * .054 + .005, .539, nose - .031);
+      f.use('piano').box(-.38, .563, nose - .019, .38, .614, nose);
+      rowOfLamps(body, f, nose, .578, [.493, .602, .711], .043);
+      for (const k of sides) {
+        intake(body, f, .655 * k, .211, nose - .006, .146, .233, -.012);
+        f.use('piano').beam([k * .796, .265, nose - .041], [k * .99, .283, nose + .22], .062, .022);
+      }
+    },
+    rump(body, f, tail) {
+      for (const k of sides) body.patch('piano', 16, 2, (u, v) => [k * (.272 + u * .562), .703 + v * .207, tail + .026], k < 0);
+      gridOfTails(f, tail, .764, .361, 4, .128);
+      wing(f, 1.235, tail - .19, .891, .30, .969, .482);
+      f.use('lamp_brake').beam([-.21, 1.28, tail - .03], [.21, 1.28, tail - .03], .016);
+    },
+  },
+  stateline: {
+    width: curve([[-2.42, .90], [-2.3, .945], [-1.46, .99], [-.6, .955], [.1, .95], [.8, .985], [1.32, 1.022], [2.1, .975], [2.4, .92]]),
+    belt: curve([[-2.42, .80], [-2.25, .865], [-1.46, .90], [-.6, .92], [.3, .915], [.9, .975], [1.32, 1.0], [1.9, .985], [2.4, .955]]),
+    nose: -2.42, tail: 2.40, sill: .175, windshield: -.60, rearWindow: 1.60, roofStart: .06, roofEnd: .86, height: 1.335, rail: .63, pillar: .60, quarter: .46,
+    scoop: .05, seams: [-.62, .80], handles: [.58], skirt: 'steel',
+    hood: (x) => .062 * bell(x, 0, .3) + .02 * bell(Math.abs(x), .3, .05),
+    face(body, f, nose) {
+      // One wide mouth with the lamps set back inside it.
+      body.patch('piano', 28, 2, (u, v) => [(2 * u - 1) * .84, .49 + v * .235, nose - .022], true);
+      for (let j = 0; j < 4; j++) f.use('steel_dark').box(-.46, .515 + j * .052, nose - .04, .46, .53 + j * .052, nose - .026);
+      f.use('chrome').beam([-.85, .735, nose - .03], [.85, .735, nose - .03], .018).beam([-.85, .48, nose - .03], [.85, .48, nose - .03], .018);
+      for (const k of sides) for (const x of [.56, .74]) projector(f, k * x, .607, nose - .045, .082);
+      intake(body, f, 0, .22, nose - .006, .56, .15, .05);
+      // Shaker scoop through the hood.
+      f.use('piano').box(-.17, .93, -1.5, .17, 1.012, -.98).use('trim').box(-.14, .955, -1.512, .14, .995, -1.5);
+    },
+    rump(body, f, tail) {
+      body.patch('piano', 28, 2, (u, v) => [(2 * u - 1) * .86, .66 + v * .2, tail + .02]);
+      for (const k of sides) for (const x of [.36, .55, .74]) {
+        f.use('lamp_brake').box(k * x - .072, .70, tail + .028, k * x + .072, .82, tail + .036, 'f');
+        f.use('lamp_tail').beam([k * x - .08, .835, tail + .04], [k * x + .08, .835, tail + .04], .015).beam([k * x - .08, .685, tail + .04], [k * x + .08, .685, tail + .04], .015);
+      }
+      f.use('paint').beam([-.86, 1.0, tail - .06], [.86, 1.0, tail - .06], .17, .05);
+    },
+  },
+  interceptor: {
+    width: curve([[-2.395, .837], [-2.315, .908], [-2, .96], [-1.46, 1.006], [-.85, .94], [0, .918], [.78, .982], [1.32, 1.023], [1.96, 1], [2.21, .963], [2.32, .891]]),
+    belt: curve([[-2.395, .672], [-2.18, .714], [-1.46, .821], [-.65, .832], [.33, .853], [1.25, .981], [1.85, .99], [2.13, .985], [2.32, 1.04]]),
+    nose: -2.395, tail: 2.32, sill: .165, windshield: -.712, rearWindow: 1.81, roofStart: .077, roofEnd: .892, height: 1.266, rail: .628, pillar: .626, quarter: .47,
+    scoop: .068, seams: [-.74, .726], handles: [.49], skirt: 'steel', hood: (x) => .075 * bell(x, 0, .322),
+    face(body, f, nose) {
+      for (const side of sides) intake(body, f, side * .372, .24, nose - .018, .372, .157, .01);
+      body.patch('piano', 28, 2, (u, v) => [(2 * u - 1) * .796, .445 + v * .2, nose - .026], true);
+      f.use('steel_dark').box(-.363, .467, nose - .038, .363, .622, nose - .025);
+      for (let i = -7; i <= 7; i++) f.use('trim').box(i * .048 - .012, .47, nose - .047, i * .048 + .012, .62, nose - .035);
+      for (const k of sides) {
+        for (const x of [.493, .697]) projector(f, k * x, .546, nose - .05, .087);
+        f.use('accent_warm').beam([k * .551, .201, nose - .031], [k * .734, .201, nose - .031], .021);
+      }
+    },
+    rump(body, f, tail) {
+      for (const k of sides) {
+        body.patch('piano', 12, 2, (u, v) => [k * .865 * u, .666 + .253 * v, tail + .016], k < 0);
+        for (const x of [.433, .691]) projector(f, k * x, .795, tail + .047, .106, true);
+        f.use('piano').beam([k * .878, 1.043, tail], [0, 1.065, tail], .029, .046);
+      }
+    },
+  },
+  meridian: {
+    width: curve([[-2.36, .86], [-2.2, .935], [-1.46, .992], [-.7, .955], [.1, .955], [.8, 1.0], [1.32, 1.032], [2, .99], [2.24, .95]]),
+    belt: curve([[-2.36, .50], [-2.12, .63], [-1.86, .755], [-1.46, .835], [-1.1, .81], [.2, .81], [.9, .925], [1.32, .985], [1.8, .975], [2.24, .945]]),
+    nose: -2.36, tail: 2.24, sill: .15, windshield: -1.26, rearWindow: 1.66, roofStart: -.26, roofEnd: .42, height: 1.14, rail: .55, pillar: .40, quarter: 1.02,
+    scoop: .085, seams: [-.86, .46], handles: [], skirt: 'steel', hood: (x) => -.05 * bell(x, 0, .42),
+    face(body, f, nose) {
+      f.use('piano').box(-.78, .355, nose - .022, .78, .405, nose);
+      for (const k of sides) {
+        // Blade lamps along the leading edge.
+        f.use('lamp_head').beam([k * .40, .425, nose - .035], [k * .80, .44, nose - .035], .02).beam([k * .52, .462, nose + .03], [k * .80, .474, nose + .03], .013);
+        intake(body, f, k * .52, .185, nose - .006, .27, .13, .05);
+      }
+    },
+    rump(body, f, tail) {
+      body.patch('piano', 28, 2, (u, v) => [(2 * u - 1) * .88, .69 + v * .16, tail + .02]);
+      f.use('lamp_tail').beam([-.85, .77, tail + .04], [.85, .77, tail + .04], .026);
+      for (const k of sides) {
+        f.use('lamp_brake').box(k * .66 - .16, .79, tail + .028, k * .66 + .16, .825, tail + .036, 'f');
+        // Slats down the engine cover.
+        for (let j = 0; j < 5; j++) f.use('trim').beam([k * .02, 1.10 - j * .036, .62 + j * .2], [k * (.46 + j * .03), 1.075 - j * .036, .62 + j * .2], .11, .014);
+      }
+      wing(f, 1.15, tail - .16, .93, .34, .96, .56);
+    },
+  },
+  zephyr: {
+    width: curve([[-2.44, .90], [-2.3, .965], [-1.46, 1.02], [-.7, .93], [.1, .93], [.8, .985], [1.32, 1.04], [2, 1.02], [2.42, .98]]),
+    belt: curve([[-2.44, .46], [-2.25, .60], [-1.9, .785], [-1.46, .865], [-1.02, .80], [-.55, .735], [.2, .74], [.86, .86], [1.32, .94], [1.8, .93], [2.42, .90]]),
+    nose: -2.44, tail: 2.42, sill: .12, windshield: -1.0, rearWindow: 1.5, roofStart: -.12, roofEnd: .5, height: 1.085, rail: .43, pillar: .34, quarter: .95,
+    scoop: .10, seams: [-.72, .42], handles: [], skirt: 'steel', hood: (x) => -.17 * bell(x, 0, .40),
+    face(body, f, nose) {
+      f.use('trim').box(-.96, .10, nose - .20, .96, .125, nose + .3);
+      intake(body, f, 0, .19, nose - .006, .42, .15, .03);
+      for (const k of sides) {
+        body.patch('piano', 6, 3, (u, v) => [k * (.55 + u * .27), .19 + v * .235, nose - .014], k > 0);
+        // Two stacked pairs behind each fender's leading edge.
+        for (const [x, y] of [[.61, .25], [.755, .25], [.61, .365], [.755, .365]] as const) projector(f, k * x, y, nose - .045, .052);
+        f.use('piano').beam([k * .93, .2, nose + .10], [k * 1.0, .2, nose + .34], .03, .14);
+      }
+    },
+    rump(body, f, tail) {
+      body.patch('trim', 28, 3, (u, v) => [(2 * u - 1) * .78, .42 + v * .4, tail + .016]);
+      for (const k of sides) {
+        f.use('lamp_tail').beam([k * .87, .52, tail + .04], [k * .87, .86, tail + .04], .034);
+        f.use('lamp_brake').box(k * .80 - .02, .54, tail + .03, k * .80 + .02, .84, tail + .038, 'f');
+      }
+      // Air box, fin and the big wing.
+      f.use('piano').box(-.12, 1.03, .20, .12, 1.125, .74).use('trim').box(-.10, 1.045, .19, .10, 1.11, .202);
+      f.use('paint').quad([.008, 1.03, .74], [.008, .90, 2.0], [.008, 1.10, 2.12], [.008, 1.12, .74]).quad([-.008, .90, 2.0], [-.008, 1.03, .74], [-.008, 1.12, .74], [-.008, 1.10, 2.12]);
+      wing(f, 1.22, tail - .14, 1.0, .36, .92, .44);
+      f.use('lamp_brake').beam([-.24, 1.262, tail + .056], [.24, 1.262, tail + .056], .016);
+    },
+  },
+};
 
 /** Both flanks have real arch openings. A rolled lip turns into an unpainted tub. */
-function flanks(body: Panels, f: Forge, shape: Body, id: 'kspec' | 'interceptor'): void {
-  const { width, belt, nose, tail, sill, pillar } = shape, aero = id === 'kspec';
+function flanks(body: Panels, f: Forge, shape: Body, track: number): void {
+  const { width, belt, nose, tail, sill } = shape;
   const axles = [-1.46, 1.32], radius = .397;
   const stations = [nose];
   for (const z of axles) {
@@ -315,7 +523,7 @@ function flanks(body: Panels, f: Forge, shape: Body, id: 'kspec' | 'interceptor'
   for (const k of sides) {
     const flank = (z: number, y: number): Point => {
       const h = belt(z) - y;
-      const sculpt = (aero ? .033 : .068) * bell(z, .15, .88) * bell(h, .41, .14);
+      const sculpt = shape.scoop * bell(z, .15, .88) * bell(h, .41, .14);
       const crease = .017 * bell(h, .137, .029) - .017 * bell(h, .25, .115);
       return [k * (width(z) + crease - sculpt - .02 * bell(y, sill, .058)), y, z];
     };
@@ -333,7 +541,7 @@ function flanks(body: Panels, f: Forge, shape: Body, id: 'kspec' | 'interceptor'
       }, k !== end);
     }
     body.patch('lamp_marker', 9, 2, (u, v) => {
-      const p = flank(nose + .054 + .114 * u, .582 + .018 * v);
+      const p = flank(nose + .054 + .114 * u, Math.min(.582, belt(nose + .1) - .13) + .018 * v);
       p[0] += k * .005;
       return p;
     }, k > 0);
@@ -360,11 +568,11 @@ function flanks(body: Panels, f: Forge, shape: Body, id: 'kspec' | 'interceptor'
       body.patch('paint', 30, 3, (u, v) => arch(u, .011 - .013 * v, radius + .026 * v), k > 0);
       body.patch('trim', 30, 1, (u, v) => arch(u, mix(.011, -.34, v), radius), k > 0);
       f.use('trim').drum(k * .615 - .01, k * .615 + .01, .39, z, .359, 24);
-      const x = k * ((z < 0 ? .838 : .832) + LOOKS[id].track), offset = z < 0 ? .147 : -.147;
+      const x = k * ((z < 0 ? .838 : .832) + track), offset = z < 0 ? .147 : -.147;
       f.use('caliper').beam([x, .324, z + offset * 1.18], [x, .477, z + offset * .87], .064, .078);
       f.use('piano').beam([x + k * .034, .36, z + offset * 1.26], [x + k * .034, .429, z + offset * 1.12], .008);
     }
-    for (const seam of aero ? [-.924, pillar, 1.11] : [-.74, .726]) {
+    for (const seam of shape.seams) {
       const low = seam > .91 ? .717 : .215;
       const edge = (t: number): Point => {
         const z = seam - .032 * Math.sin(t * Math.PI);
@@ -374,13 +582,13 @@ function flanks(body: Panels, f: Forge, shape: Body, id: 'kspec' | 'interceptor'
       };
       for (let j = 0; j < 15; j++) f.use('trim').beam(edge(j / 15), edge((j + 1) / 15), .005);
     }
-    for (const z of aero ? [.05, .89] : [.49]) {
+    for (const z of shape.handles) {
       const y = belt(z) - .14;
       f.use('piano').beam(flank(z - .086, y), flank(z + .086, y), .028, .033);
       f.use('chrome').beam([k * (width(z) + .031), y, z - .072], [k * (width(z) + .031), y, z + .072], .013);
     }
     f.use('trim').beam([k * .942, .174, -1.058], [k * .963, .174, .919], .109, .078);
-    f.use(aero ? 'paint' : 'steel').beam([k * .996, .19, -1.052], [k * 1.018, .19, .914], .018, .017);
+    f.use(shape.skirt).beam([k * .996, .19, -1.052], [k * 1.018, .19, .914], .018, .017);
   }
 }
 
@@ -443,7 +651,7 @@ function deck(body: Panels, f: Forge, shape: Body): void {
     const front = k < 0;
     const surface = (u: number, v: number): Point => {
       const x = (2 * u - 1) * .802, z = front ? mix(nose, windshield, v) : mix(rearWindow, tail, v);
-      const bulge = shape === interceptor ? .075 * bell(x, 0, .322) : .03 * bell(Math.abs(x), .57, .097);
+      const bulge = front ? shape.hood(x) : creased(x);
       return [x, belt(z) + .018 * (1 - (x / .802) ** 2) + bulge * Math.sin(Math.PI * v), z];
     };
     body.patch('paint', 32, 24, surface, true);
@@ -455,59 +663,16 @@ function deck(body: Panels, f: Forge, shape: Body): void {
 }
 
 function fascias(body: Panels, f: Forge, shape: Body): void {
-  const { nose, tail } = shape, aero = shape === saloon;
+  const { nose, tail } = shape, lip = nose - .1;
   for (const k of sides) {
     f.use('piano').beam([k * .37, .601, tail + .017], [k * .76, .609, tail + .017], .022, .009);
     f.use('trim').beam([k * .43, .423, tail + .017], [k * .838, .466, tail + .017], .028, .011);
-  }
-  const lip = nose - (aero ? .113 : .078);
-  f.use('trim').prism([[-.944, nose + .38], [.944, nose + .38], [.946, nose + .031], [.763, lip], [.43, lip - .005], [-.43, lip - .005], [-.763, lip], [-.946, nose + .031]], .111, .169, 'steel_dark');
-  if (aero) {
-    intake(body, f, 0, .19, nose - .006, .476, .359, .132);
-    for (let i = -6; i <= 6; i++) {
-      const x = i * .054;
-      f.use('trim').box(x - .005, .2, nose - .038, x + .005, .539, nose - .031);
-    }
-    f.use('piano').box(-.38, .563, nose - .019, .38, .614, nose);
-  } else {
-    for (const side of sides) intake(body, f, side * .372, .24, nose - .018, .372, .157, .01);
-    body.patch('piano', 28, 2, (u, v) => [(2 * u - 1) * .796, .445 + v * .2, nose - .026], true);
-    f.use('steel_dark').box(-.363, .467, nose - .038, .363, .622, nose - .025);
-    for (let i = -7; i <= 7; i++) f.use('trim').box(i * .048 - .012, .47, nose - .047, i * .048 + .012, .62, nose - .035);
-  }
-  for (const k of sides) {
-    if (aero) {
-      intake(body, f, .655 * k, .211, nose - .006, .146, .233, -.012);
-      body.patch('piano', 12, 2, (u, v) => [k * (.377 + u * .436), .504 + v * (.15 + .024 * u), nose - .018], k > 0);
-      f.use('lamp_head').beam([k * .391, .641, nose - .054], [k * .80, .666, nose - .054], .014)
-        .beam([k * .80, .666, nose - .054], [k * .793, .53, nose - .054], .014);
-      for (const x of [.493, .602, .711]) projector(f, k * x, .578, nose - .053, .043);
-      f.use('piano').beam([k * .796, .265, nose - .041], [k * .99, .283, nose + .22], .062, .022);
-      body.patch('piano', 16, 2, (u, v) => [k * (.272 + u * .562), .703 + v * .207, tail + .026], k < 0);
-      for (let j = 0; j < 4; j++) {
-        const x = k * (.361 + j * .128);
-        f.use('lamp_brake').box(x - .047, .764, tail + .033, x + .047, .858, tail + .04, 'f');
-        f.use('lamp_tail').beam([x - .051, .88, tail + .048], [x + .051, .88, tail + .048], .024)
-          .beam([x - .051, .739, tail + .048], [x + .051, .739, tail + .048], .019)
-          .beam([x + k * .048, .739, tail + .048], [x + k * .048, .88, tail + .048], .017);
-      }
-      f.use('steel_dark').beam([k * .482, .969, 1.862], [k * .482, 1.255, 2.035], .033, .12);
-      f.use('paint').box(k * .892 - .012, 1.183, 1.977, k * .892 + .012, 1.386, 2.349);
-    } else {
-      for (const x of [.493, .697]) projector(f, k * x, .546, nose - .05, .087);
-      f.use('accent_warm').beam([k * .551, .201, nose - .031], [k * .734, .201, nose - .031], .021);
-      body.patch('piano', 12, 2, (u, v) => [k * .865 * u, .666 + .253 * v, tail + .016], k < 0);
-      for (const x of [.433, .691]) projector(f, k * x, .795, tail + .047, .106, true);
-      f.use('piano').beam([k * .878, 1.043, tail], [0, 1.065, tail], .029, .046);
-    }
     f.use('trim').box(k * .66 - .143, .184, tail, k * .66 + .143, .361, tail + .009);
     f.use('lamp_tail').beam([k * .56, .40, tail + .015], [k * .753, .40, tail + .015], .018);
   }
-  if (aero) {
-    f.use('piano').box(-.891, 1.232, 1.984, .891, 1.265, 2.232);
-    f.use('piano').beam([-.89, 1.277, 2.28], [.89, 1.277, 2.28], .152, .045);
-    f.use('lamp_brake').beam([-.21, 1.28, 2.36], [.21, 1.28, 2.36], .016);
-  }
+  f.use('trim').prism([[-.944, nose + .38], [.944, nose + .38], [.946, nose + .031], [.763, lip], [.43, lip - .005], [-.43, lip - .005], [-.763, lip], [-.946, nose + .031]], .111, .169, 'steel_dark');
+  shape.face(body, f, nose);
+  shape.rump(body, f, tail);
   f.use('piano').box(-.21, .439, tail, .21, .639, tail + .02, 'f');
   f.use('plate_own').quad([-.151, .469, tail + .024], [.151, .469, tail + .024], [.151, .618, tail + .024], [-.151, .618, tail + .024], 0, 0, 1, 1);
 }
@@ -530,28 +695,23 @@ function roundEnds(g: BufferGeometry, shape: Body): void {
   }
 }
 
-export function garage(kit: ReadonlyMap<string, Model>): Record<CarId, Shell> {
+export function garage(kit: ReadonlyMap<string, Model>): Garage {
   prepareCockpit(need(kit, 'cockpit'));
   const gt = need(kit, 'gt90');
-  const chassis = (id: CarId, body: BufferGeometry, panes: BufferGeometry): Shell => {
-    const wheels = [];
-    for (const [name, part] of gt.parts) if (part.geometry) {
-      wheels.push(wheel(id, Math.sign(part.matrix.elements[12]!), name.startsWith('wheel_f') ? .1275 : .1425));
-    }
-    return [body, ...wheels, panes];
-  };
-  const build = (id: 'kspec' | 'interceptor', shape: Body): Shell => {
+  const pivots = [...gt.parts].filter(([, part]) => part.geometry);
+  const set = (id: RimId) => pivots.map(([name, { matrix }]) => wheel(id, Math.sign(matrix.elements[12]!), name.startsWith('wheel_f') ? .1275 : .1425));
+  const built = mapValues(SHAPES, (shape, car): Shell => {
     const body = new Panels(), panes = new Panels(), f = new Forge();
-    flanks(body, f, shape, id);
+    flanks(body, f, shape, LOOKS[car].track);
     canopy(body, panes, f, shape);
     deck(body, f, shape);
     fascias(body, f, shape);
-    undertray(f, id, shape.tail);
-    const panels = body.mesh(), trim = f.model(id).lod0;
+    undertray(f, car, shape.tail);
+    const panels = body.mesh(), trim = f.model(car).lod0;
     roundEnds(panels, shape);
     roundEnds(trim, shape);
-    return chassis(id, mergeGeometries([panels, trim, cabin(id)]), panes.mesh());
-  };
+    return [mergeGeometries([panels, trim, cabin(car, shape.height)]), panes.mesh()];
+  });
 
   const f = new Forge();
   undertray(f, 'gt90', 2.258);
@@ -563,6 +723,9 @@ export function garage(kit: ReadonlyMap<string, Model>): Record<CarId, Shell> {
       f.use('steel_dark').beam([k * .656, h, -2.145], [k * .779, h, -2.038], .038, .013);
     }
   }
-  const [shell, panes] = glazing(mergeGeometries([gt.lod0, cabin('gt90'), f.model('valance').lod0]));
-  return { gt90: chassis('gt90', shell, panes), kspec: build('kspec', saloon), interceptor: build('interceptor', interceptor) };
+  const shell = glazing(mergeGeometries([gt.lod0, cabin('gt90'), f.model('valance').lod0]));
+  return {
+    shells: { gt90: shell, ...built },
+    rims: mapValues(FACES, (_, id) => set(id)),
+  };
 }
