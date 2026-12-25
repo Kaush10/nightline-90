@@ -8,6 +8,7 @@ uniform float uBloomGain;
 uniform float uExposure;
 uniform float uRush;
 uniform float uShock;
+uniform vec3 uImpact;
 uniform float uFadeOut;
 uniform float uAspect;
 in vec2 vUv;
@@ -71,6 +72,12 @@ void main() {
   } else if (span2 > 1.) {
     c = (texture(uScene, uv - spread * .25).rgb + texture(uScene, uv - spread * .75).rgb) * .5;
   } else c = resolve(uv - spread * .5, uInvSize);
+  if (uImpact.z > .004) {
+    // Red and blue part from where the smear left them, or speed would pull them further still.
+    vec2 at = uv - spread * .5, split = (uImpact.xy * .55 + fromCentre) * uImpact.z * .008;
+    vec2 fringe = vec2(texture(uScene, at + split).r, texture(uScene, at - split).b) - texture(uScene, at).rb;
+    c.rb = max(c.rb + fringe, 0.);
+  }
   c += texture(uBloom, uv).rgb * uBloomGain;
 #ifdef WINDSHIELD
   c = c * transmission + flare;

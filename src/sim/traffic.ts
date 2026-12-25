@@ -13,7 +13,8 @@ const BEHIND = -190;
 const AHEAD = 1500;
 /** Decisions run at 30 Hz, motion at the full step rate. */
 const THINK_EVERY = 4;
-const SIGNAL_LEAD = 1.1;
+/** Seconds of turn signal before a driver moves over, and before one answering high beams does. */
+const SIGNAL_LEAD = 1.7, YIELD_LEAD = 0.55;
 /** Gaps are judged for a player doing at least this much, m/s. */
 const PACE = 45;
 /** The solver moves vehicles by these distances, at most PLAN_MOVES of them per decision. */
@@ -62,9 +63,17 @@ export class Traffic {
   readonly nudge = new Float32Array(MAX_TRAFFIC);
   /** Seconds a flashed driver keeps trying to clear the lane. */
   readonly yielding = new Float32Array(MAX_TRAFFIC);
+  /** 1 once the player has hit the vehicle. Passing it is worth nothing after that. */
+  readonly struck = new Uint8Array(MAX_TRAFFIC);
+  /** How far the body is leaning on its springs from passing air or a knock, positive to the right, and how fast. */
+  readonly rock = new Float32Array(MAX_TRAFFIC);
+  private readonly rockV = new Float32Array(MAX_TRAFFIC);
   private readonly patience = new Float32Array(MAX_TRAFFIC);
   private readonly columns = [this.s, this.d, this.prevS, this.prevD, this.v, this.accel, this.cruise, this.lane, this.target,
-    this.move, this.moveT, this.kind, this.seed, this.length, this.width, this.ahead, this.nudge, this.yielding, this.patience];
+    this.move, this.moveT, this.kind, this.seed, this.length, this.width, this.ahead, this.nudge, this.yielding, this.struck, this.rock, this.rockV, this.patience];
+
+  /** How much busier than usual the road is. */
+  crowd = 1;
 
   /** Rows of clear line ahead of the player at the latest think, before the solver acts. */
   clearRows = ROWS;
@@ -110,6 +119,9 @@ export class Traffic {
       if (this.move[i] !== Move.Change) this.yielding[i] = Math.max(0, this.yielding[i]! - dt);
       this.patience[i] = Math.max(0, this.patience[i]! - dt);
       this.steer(i, dt);
+      this.rockV[i]! -= (this.rock[i]! * 58 + this.rockV[i]! * 2.6) * dt;
+      this.rock[i]! += this.rockV[i]! * dt;
+      this.d[i]! += this.rockV[i]! * dt * 0.05;
     }
     this.spawnT -= dt;
     if (this.spawnT <= 0) {
@@ -135,6 +147,11 @@ export class Traffic {
       this.patience[best] = 0;
     }
     return best;
+  }
+
+  /** Set vehicle i rocking away from whatever went past or hit it. */
+  shove(i: number, side: -1 | 1, strength: number): void {
+    this.rockV[i]! += side * strength * (isHeavy(this.kind[i]!) ? 3.2 : 6.4);
   }
 
   private steer(i: number, dt: number): void {
@@ -182,7 +199,7 @@ export class Traffic {
       const i = order[rank]!;
       this.accel[i] = this.follow(i, rank, player);
       if (this.move[i] === Move.Cruise) this.considerLane(i, player);
-      else if (this.move[i] === Move.Signal && this.moveT[i]! >= (this.yielding[i]! > 0 ? .48 : SIGNAL_LEAD)) this.finishSignal(i, player);
+      else if (this.move[i] === Move.Signal && this.moveT[i]! >= (this.yielding[i]! > 0 ? YIELD_LEAD : SIGNAL_LEAD)) this.finishSignal(i, player);
     }
     this.solveGaps(player);
   }
@@ -312,7 +329,8 @@ export class Traffic {
       const at = this.meets(i, this.shift[i]! + (i === moved ? extra : 0));
       if (at + half < 0 || at - half > ROWS * SLICE) continue;
       let mask = 1 << this.lane[i]!;
-      if (this.move[i] !== Move.Cruise) mask |= 1 << this.target[i]!;
+      // A driver still signalling when the player goes by has not left the lane yet.
+      if (this.move[i] === Move.Change || (this.move[i] === Move.Signal && SIGNAL_LEAD - this.moveT[i]! < at + half)) mask |= 1 << this.target[i]!;
       if (i === moved && extraLane >= 0) mask |= 1 << extraLane;
       const from = Math.max(0, Math.round((at - half) / SLICE)), to = Math.min(ROWS, Math.round((at + half) / SLICE));
       for (let row = from; row < to; row++) this.free[row]! &= ~mask;
@@ -416,7 +434,7 @@ export class Traffic {
       const at = s + BEHIND + ((AHEAD - BEHIND) * k) / samples;
       for (let l = 0; l < MAX_LANES; l++) if (this.lanes.openAhead(l, at) > 0) open++;
     }
-    return Math.min(MAX_TRAFFIC, Math.round(((open / samples) * DENSITY * (AHEAD - BEHIND)) / 1000));
+    return Math.min(MAX_TRAFFIC, Math.round(((open / samples) * DENSITY * this.crowd * (AHEAD - BEHIND)) / 1000));
   }
 
   private pickKind(): number {
@@ -463,7 +481,7 @@ export class Traffic {
     this.length[i] = length;
     this.width[i] = width;
     this.ahead[i] = at > 0 ? 1 : 0;
-    this.nudge[i] = this.yielding[i] = 0;
+    this.nudge[i] = this.yielding[i] = this.struck[i] = this.rock[i] = this.rockV[i] = 0;
     this.patience[i] = this.random() * 6;
   }
 }

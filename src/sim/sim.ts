@@ -3,7 +3,7 @@ import { HAZARDS } from '../world/hazards';
 import { LaneSchedule, laneCentre, laneAt, MAX_LANES } from '../world/lanes';
 import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
 import { FLEET, PLAYER_LENGTH, PLAYER_WIDTH } from './fleet';
-import { type Controls, Player } from './player';
+import { type Controls, GRACE, Player } from './player';
 import { Recorder } from './replay';
 import { type ScoreEvent, Scoring } from './scoring';
 import { Storm, Windshield } from './storm';
@@ -11,14 +11,19 @@ import { Move, Oncoming, Traffic } from './traffic';
 
 export const STEP = 1 / 120;
 const MAX_CATCH_UP = 0.1;
-/** Closing speed above which hitting a vehicle ends the run. */
-const HIT_WRECK = 11;
+/** Centre lines nearer than this meet nose to tail. Any further apart and the bodies glance off each other. */
+const CORE = 0.9;
+/** Closing speed at which a nose-to-tail hit ends the run, m/s. */
+const SLAM = 24;
+/** Most two bodies part in one step, metres. Over a few frames it reads as a shove. */
+const PART = 0.14;
 
 export type SimEvent =
   | ScoreEvent
   | { readonly kind: 'thunder' }
   | { readonly kind: 'pass'; readonly side: -1 | 1; readonly clearance: number; readonly closing: number; readonly heavy: boolean }
-  | { readonly kind: 'bump'; readonly force: number; readonly side: -1 | 0 | 1 }
+  /** A knock that cost something. `side` and `along` place the contact on the car: 0 ahead or behind, metres forward of its middle. */
+  | { readonly kind: 'bump'; readonly against: 'car' | 'wall' | 'solid'; readonly force: number; readonly side: -1 | 0 | 1; readonly along: number }
   | { readonly kind: 'barrel'; readonly index: number }
   /** High beams flashed. `answered` when a driver ahead is going to make room. */
   | { readonly kind: 'flash'; readonly answered: boolean }
@@ -26,8 +31,11 @@ export type SimEvent =
   | { readonly kind: 'route'; readonly branch: Branch }
   | { readonly kind: 'wreck' };
 
-/** Overdrive charge each kind of score is worth. */
-const CHARGE = { 'near-miss': 0.09, needle: 0.2, slipstream: 0.09, flyover: 0.5, tier: 0 } as const satisfies Record<ScoreEvent['kind'], number>;
+/** Overdrive charge and chassis repair each kind of score is worth, before the chain adds to it. */
+const REWARD = {
+  'near-miss': { charge: 0.1, repair: 0.03 }, needle: { charge: 0.24, repair: 0.09 }, slipstream: { charge: 0.1, repair: 0.02 },
+  flyover: { charge: 0.5, repair: 0.12 }, tier: { charge: 0, repair: 0 },
+} as const satisfies Record<ScoreEvent['kind'], { readonly charge: number; readonly repair: number }>;
 
 /** Player pose for one rendered frame, between two fixed steps. */
 export interface Pose {
@@ -86,7 +94,7 @@ export class Sim {
   beginRun(): void {
     this.scoring.reset();
     this.recording.start(this.player);
-    this.player.damage = 0;
+    this.player.damage = this.player.grace = 0;
     this.player.boost = 1;
   }
 
@@ -147,8 +155,8 @@ export class Sim {
         if (branch) this.events.push({ kind: 'route', branch });
         else if (previous && branchAt(previous, player.d) === 'flyover') scoring.flyover();
       }
-      if (player.wallWreck || player.damage >= 1) this.wreck();
-      else if (player.contact.side !== 0) scoring.breakCombo();
+      const { hit, side } = player.contact;
+      if (hit) this.bump('wall', Math.min(1, 0.2 + hit / 11), side, 1.5);
     }
     traffic.step(STEP, player);
     this.oncoming.step(STEP, player.s);
@@ -157,13 +165,25 @@ export class Sim {
     this.windshield.step(STEP, this.storm.intensity * open, player.v, this.wake);
     if (this.wrecked) return;
     this.meetHazards();
+    if (player.damage >= 1) this.wreck();
+    if (this.wrecked) return;
     scoring.step(STEP, player.v, tucked);
     this.recording.step(player);
+    // Every link in the chain makes the next one worth more.
+    const chain = 1 + 0.12 * Math.min(8, Math.max(0, scoring.combo - 1));
     for (const e of scoring.events) {
-      player.boost = Math.min(1, player.boost + CHARGE[e.kind]);
+      const { charge, repair } = REWARD[e.kind];
+      player.boost = Math.min(1, player.boost + charge * chain);
+      player.mend(repair * chain);
       this.events.push(e);
     }
     scoring.events.length = 0;
+  }
+
+  /** Tell everyone about a knock the chassis has already taken. */
+  private bump(against: 'car' | 'wall' | 'solid', force: number, side: -1 | 0 | 1, along: number): void {
+    this.scoring.graze();
+    this.events.push({ kind: 'bump', against, force, side, along });
   }
 
   private wreck(): void {
@@ -238,7 +258,11 @@ export class Sim {
       const heavy = FLEET[traffic.kind[i]!]!.heavy;
       if (crossed) {
         if (clearance < 5) this.events.push({ kind: 'pass', side, clearance, closing, heavy });
-        if (!ahead) scoring.pass(clearance, closing, side, heavy);
+        if (!ahead && !traffic.struck[i]) {
+          const before = scoring.nearMisses;
+          scoring.pass(clearance, closing, side, heavy);
+          if (scoring.nearMisses > before) traffic.shove(i, side, 1 - clearance * 0.42);
+        }
       }
       const gapS = rel - bodiesS;
       if (heavy && clearance < 3 && gapS < 18 && rel > -2) {
@@ -246,34 +270,53 @@ export class Sim {
         this.wake = Math.max(this.wake, plume * (1 - Math.max(0, gapS) / 18));
       }
       if (gapS > 2 && gapS < 26 && Math.abs(across) < 1.1 && player.v > 38) tucked = true;
-      if (clearance < 0 && Math.abs(rel) < bodiesS) this.collide(i, side, -clearance, bodiesS - Math.abs(rel), closing);
+      if (clearance < 0 && Math.abs(rel) < bodiesS) this.collide(i, side, rel, -clearance, bodiesS - Math.abs(rel), closing);
       if (this.wrecked) return false;
     }
     return tucked;
   }
 
-  private collide(i: number, side: -1 | 1, overlapD: number, overlapS: number, closing: number): void {
-    const { traffic, player, scoring } = this;
-    scoring.breakCombo();
-    if (overlapD < 0.55 && overlapD < overlapS) {
-      const into = Math.max(0.5, player.lateral * side);
-      player.d -= side * overlapD;
-      player.slip = -side * into * 0.5;
-      player.psi *= 0.4;
-      player.v = Math.max(0, player.v - Math.min(4, Math.abs(closing) * 0.08));
-      player.damage += 0.1 + into * 0.03;
-      traffic.d[i]! += side * 0.12;
-      this.events.push({ kind: 'bump', force: Math.min(1, into / 6 + 0.25), side });
-    } else if (Math.abs(closing) > HIT_WRECK) {
-      traffic.v[i]! += closing * 0.35;
-      this.wreck();
-    } else {
-      const ahead = this.track.delta(player.s, traffic.s[i]!) > 0;
-      player.v = Math.max(0, traffic.v[i]! + (ahead ? -2 : 2));
-      player.s = this.track.wrap(player.s + (ahead ? -overlapS : overlapS));
-      player.damage += 0.14;
-      this.events.push({ kind: 'bump', force: 0.6, side: 0 });
+  private collide(i: number, side: -1 | 1, rel: number, overlapD: number, overlapS: number, closing: number): void {
+    const { traffic, player } = this, bodies = (traffic.width[i]! + PLAYER_WIDTH) / 2;
+    traffic.struck[i] = 1;
+    if (bodies - overlapD < CORE) {
+      if (rel > 0 && closing > SLAM && !player.grace) {
+        traffic.v[i]! += closing * 0.35;
+        return this.wreck();
+      }
+      return this.shunt('car', rel > 0 ? 1 : -1, overlapS, closing, traffic.v[i]!);
     }
+    const half = traffic.length[i]! / 2, nose = PLAYER_LENGTH / 2;
+    const along = (Math.max(-nose, rel - half) + Math.min(nose, rel + half)) / 2;
+    traffic.d[i]! += side * this.glance('car', side, along, overlapD, overlapD / bodies, closing);
+    if (player.grace === GRACE) {
+      traffic.v[i]! += closing * 0.06;
+      traffic.shove(i, side, 1.6);
+    }
+  }
+
+  /** Shoulder to shoulder: part the bodies over a few steps and throw the car clear. Returns the other body's share. */
+  private glance(against: 'car' | 'solid', side: -1 | 1, along: number, overlapD: number, depth: number, closing: number): number {
+    const { player } = this, into = Math.max(0, player.lateral * side);
+    const part = Math.min(overlapD, PART * (0.15 + 0.85 * Math.min(1, Math.abs(closing) / 30)));
+    player.d -= side * part * (against === 'car' ? 0.6 : 1);
+    if (!player.hurt(0.045 + 0.12 * depth)) player.rebound(side, 0);
+    else {
+      player.psi *= 0.3;
+      player.yawRate *= 0.3;
+      player.rebound(side, 1.3 + Math.min(3, into * 0.4));
+      player.v = Math.max(0, player.v - Math.max(0, closing) * (0.05 + 0.3 * depth));
+      this.bump(against, Math.min(1, 0.25 + into / 9 + depth), side, along);
+    }
+    return part * 0.4;
+  }
+
+  /** Nose to tail at a speed the bumpers can take: fall in with the other body's pace. */
+  private shunt(against: 'car' | 'solid', way: -1 | 1, overlapS: number, closing: number, pace: number): void {
+    const { player } = this;
+    player.v = Math.max(0, pace - way * 2);
+    player.s = this.track.wrap(player.s - way * overlapS);
+    if (player.hurt(0.08 + Math.min(0.2, Math.abs(closing) * 0.007))) this.bump(against, 0.6, 0, way * PLAYER_LENGTH / 2);
   }
 
   private meetHazards(): void {
@@ -288,14 +331,27 @@ export class Sim {
         continue;
       }
       if (rel > 12) return;
-      const hit = Math.abs(rel) < h.halfLength + PLAYER_LENGTH / 2 && Math.abs(player.d - h.d) < h.halfWidth + PLAYER_WIDTH / 2;
-      if (!hit || this.hitBarrels.has(index)) continue;
-      if (h.kind !== 'barrel') return this.wreck();
-      this.hitBarrels.add(index);
-      player.v *= 0.95;
-      player.damage += 0.06;
-      this.scoring.breakCombo();
-      this.events.push({ kind: 'barrel', index });
+      const across = h.d - player.d, bodies = h.halfWidth + PLAYER_WIDTH / 2;
+      const overlapS = h.halfLength + PLAYER_LENGTH / 2 - Math.abs(rel), overlapD = bodies - Math.abs(across);
+      if (overlapS <= 0 || overlapD <= 0 || this.hitBarrels.has(index)) continue;
+      if (h.kind === 'barrel') {
+        this.hitBarrels.add(index);
+        player.v *= 0.96;
+        // A barrel chips the car but buys it no cover from whatever the line of them is guarding.
+        if (!player.grace) {
+          player.damage += 0.04;
+          this.scoring.graze();
+        }
+        this.events.push({ kind: 'barrel', index });
+        continue;
+      }
+      const side = across < 0 ? -1 : 1;
+      if (Math.abs(across) < CORE) {
+        if (rel > 0 && player.v > SLAM && !player.grace) return this.wreck();
+        // Nothing gives, so work round to the open side of it.
+        player.d -= side * 0.03;
+        this.shunt('solid', rel > 0 ? 1 : -1, overlapS, player.v, 4);
+      } else this.glance('solid', side, Math.max(-PLAYER_LENGTH / 2, Math.min(PLAYER_LENGTH / 2, rel)), overlapD, overlapD / bodies, player.v);
     }
   }
 }

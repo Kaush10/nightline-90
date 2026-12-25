@@ -1,33 +1,37 @@
+import { type Career, newCareer, owns } from '../career/career';
+import { CHALLENGES } from '../career/challenges';
+import { isShelfItem, type Shelf, SHELVES, type Style } from '../career/shop';
+import { CAMERA_MODES, type CameraMode } from '../render/cameraRig';
+import { CARS, PARTS, STAGES, STOCK, type Stages } from '../sim/cars';
 import { CAPACITY, type Replay } from '../sim/replay';
-import type { CameraMode } from '../render/cameraRig';
-import { CAMERA_MODES } from '../render/cameraRig';
-import { type CarId, CARS } from '../sim/cars';
-import { ACCENTS, PAINTS, type Accent, type Paint } from '../render/stage';
 
 const KEY = 'nightline90';
 
 export interface BestRun { readonly score: number; readonly combo: number; readonly topMph: number; readonly miles: number; readonly replay?: Replay }
 
-/** Everything the browser remembers between visits. */
-export interface Saved {
+/** Everything the browser remembers between visits, including what the car on the road is wearing. */
+export interface Saved extends Style {
   /** Quality level index, or null for Auto. */
   quality: number | null;
   native4K: boolean;
   camera: CameraMode;
-  car: CarId;
-  accent: Accent;
-  paint: Paint;
   volume: number;
   music: number;
   metric: boolean;
+  /** Track the radio was left on. */
+  track: string | null;
   best: BestRun | null;
+  career: Career;
 }
 
-const fallback = (): Saved => ({ quality: null, native4K: false, camera: 'close', car: 'gt90', accent: 'magenta', paint: 'graphite', volume: 0.8, music: 0.6, metric: false, best: null });
+const fallback = (): Saved => ({
+  quality: null, native4K: false, camera: 'close', car: 'gt90', paint: 'factory', wheels: 'factory', glow: 'none', accent: 'magenta',
+  volume: 0.8, music: 0.6, metric: false, track: null, best: null, career: newCareer(),
+});
 
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null;
-const isKey = <T extends object>(table: T, x: unknown): x is keyof T => typeof x === 'string' && Object.hasOwn(table, x);
 const isShare = (x: unknown): x is number => typeof x === 'number' && x >= 0 && x <= 1;
+const isCount = (x: unknown, most = Number.MAX_SAFE_INTEGER): x is number => Number.isInteger(x) && (x as number) >= 0 && (x as number) <= most;
 
 function parseReplay(x: unknown): Replay | undefined {
   if (!isRecord(x)) return;
@@ -48,6 +52,32 @@ function parseBest(x: unknown): BestRun | null {
   return typeof score === 'number' && typeof combo === 'number' && typeof topMph === 'number' && typeof miles === 'number' ? { score, combo, topMph, miles, replay: parseReplay(x.replay) } : null;
 }
 
+function parseCareer(x: unknown): Career {
+  const career = newCareer();
+  if (!isRecord(x)) return career;
+  if (isCount(x.credits)) career.credits = x.credits;
+  if (isCount(x.rep)) career.rep = x.rep;
+  if (Array.isArray(x.owned)) {
+    career.owned = [...new Set(x.owned as unknown[])].filter((entry): entry is string => {
+      if (typeof entry !== 'string') return false;
+      const [shelf, id] = entry.split(':');
+      return Object.hasOwn(SHELVES, shelf!) && isShelfItem(shelf as Shelf, id);
+    });
+  }
+  if (isRecord(x.stages)) for (const { id } of CARS) {
+    const fitted = x.stages[id];
+    if (!isRecord(fitted)) continue;
+    const stages: Record<keyof Stages, number> = { ...STOCK };
+    for (const part of PARTS) if (isCount(fitted[part.id], STAGES)) stages[part.id] = fitted[part.id] as number;
+    career.stages[id] = stages;
+  }
+  if (isRecord(x.stars)) for (const { id } of CHALLENGES) {
+    const stars = x.stars[id];
+    if (isCount(stars, 3) && stars) career.stars[id] = stars;
+  }
+  return career;
+}
+
 /** Read stored settings. Storage can be blocked, stale or edited by hand, so each field falls back on its own. */
 export function loadSaved(levels: number): Saved {
   const saved = fallback();
@@ -58,17 +88,25 @@ export function loadSaved(levels: number): Saved {
     return saved;
   }
   if (!isRecord(raw)) return saved;
-  const camera = CAMERA_MODES.find((m) => m === raw.camera), car = CARS.find((c) => c.id === raw.car);
-  if (typeof raw.quality === 'number' && Number.isInteger(raw.quality) && raw.quality >= 0 && raw.quality < levels) saved.quality = raw.quality;
+  const camera = CAMERA_MODES.find((m) => m === raw.camera);
+  if (isCount(raw.quality, levels - 1)) saved.quality = raw.quality;
   saved.native4K = raw.native4K === true;
   if (camera) saved.camera = camera;
-  if (car) saved.car = car.id;
-  if (isKey(ACCENTS, raw.accent)) saved.accent = raw.accent;
-  if (isKey(PAINTS, raw.paint)) saved.paint = raw.paint;
   if (isShare(raw.volume)) saved.volume = raw.volume;
   if (isShare(raw.music)) saved.music = raw.music;
   if (typeof raw.metric === 'boolean') saved.metric = raw.metric;
+  if (typeof raw.track === 'string') saved.track = raw.track;
   saved.best = parseBest(raw.best);
+  saved.career = parseCareer(raw.career);
+  // Only what the driver owns can be on the car.
+  const worn = <S extends Shelf>(shelf: S, id: unknown) => {
+    if (isShelfItem(shelf, id) && owns(saved.career, shelf, id)) (saved as Style)[shelf] = id;
+  };
+  worn('car', raw.car);
+  worn('paint', raw.paint);
+  worn('wheels', raw.wheels);
+  worn('glow', raw.glow);
+  worn('accent', raw.accent);
   return saved;
 }
 

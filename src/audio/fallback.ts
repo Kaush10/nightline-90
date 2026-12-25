@@ -39,10 +39,6 @@ const VOICES: Record<StemName, readonly [seconds: number, voice: () => Voice]> =
   jet: [7, () => swell(hiss(0.16, 0.8), 0.45)],
   train: [3, () => both(hiss(0.1, 0.35), (t) => Math.sin(t * 520) * Math.exp(-((t * 3) % 1) * 18) * 0.35)],
   thunder: [5, () => swell(hiss(0.012, 0.9), 0.2)],
-  pulse: [9.6, () => (t) => {
-    const root = [55, 55, 43.65, 49][Math.floor(t / 2.4) % 4]!, step = (t / 0.3) % 1;
-    return Math.sin(t * Math.PI * 2 * root) * Math.exp(-step * 2.2) * 0.4 + Math.sin(t * Math.PI * 2 * root * 3.01) * 0.05;
-  }],
 };
 
 export function synthesise(name: StemName, context: BaseAudioContext): AudioBuffer {

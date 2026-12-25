@@ -1,9 +1,10 @@
 import type { CarId } from '../sim/cars';
 import type { Windshield } from '../sim/storm';
 import type { SimEvent } from '../sim/sim';
-import { stalkClick, tunnelEcho } from './effects';
+import { chime, graze, stalkClick, tunnelEcho, whip } from './effects';
 import { synthesise } from './fallback';
 import { doppler, ENGINES, makeLevels, mixLevels, passSound, type MixInput, type PassSound } from './levels';
+import { Radio } from './radio';
 import stems from './stems.json';
 
 export type StemName = keyof typeof stems;
@@ -11,8 +12,11 @@ const NAMES = Object.keys(stems) as StemName[];
 /** Evens out the recordings, from their measured loudness. */
 const TRIM: Record<StemName, number> = {
   engine_low: 0.30, engine_mid: 0.25, engine_high: 0.21, rain_outside: 0.42, rain_cabin: 1.6, tyre_hiss: 0.19, wiper: 0.6, pass_car_a: 0.62, pass_car_b: 0.7,
-  pass_semi: 0.7, scrape: 0.26, bump: 0.7, wreck: 0.8, surge: 0.36, jet: 0.42, train: 0.2, thunder: 0.6, pulse: 0.3,
+  pass_semi: 0.7, scrape: 0.26, bump: 0.7, wreck: 0.8, surge: 0.36, jet: 0.42, train: 0.2, thunder: 0.6,
 };
+/** The radio against the road at full music volume. */
+const RADIO = .62;
+
 const FADE = 0.12;
 
 /** Fold a loop's tail over its head, so encoder padding never clicks at the seam. */
@@ -35,6 +39,17 @@ export function seamless(context: BaseAudioContext, source: AudioBuffer, overlap
 /** Bytes of one recording, or null when it is missing or the connection drops part way. */
 export const loadStem = (url: string): Promise<ArrayBuffer | null> => fetch(url).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
 
+/** How loud the road is and how loud and bright the radio, for whatever is on screen. */
+const SCENES = {
+  menu: { world: .55, radio: .9, tone: 18000 },
+  drive: { world: 1, radio: 1, tone: 18000 },
+  wreck: { world: 1, radio: .32, tone: 620 },
+  paused: { world: 0, radio: .5, tone: 850 },
+} as const;
+export type MixScene = keyof typeof SCENES;
+/** Rates that walk a bell up a pentatonic scale, one link of the chain at a time. */
+const CLIMB = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24].map((n) => 2 ** (n / 12));
+
 interface Loop { readonly source: AudioBufferSourceNode; readonly gain: GainNode }
 
 /** Everything heard. Silent until `unlock` runs inside a click or key press, as browsers require. */
@@ -47,7 +62,12 @@ export class Mixer {
   private readonly loops = new Map<StemName, Loop>();
   private readonly levels = makeLevels();
   private master!: GainNode;
+  private world!: GainNode;
   private musicBus!: GainNode;
+  /** Between the radio and its volume: ducked and dulled when something else needs the ear. */
+  private duck!: GainNode;
+  private tone!: BiquadFilterNode;
+  private scene: MixScene = 'menu';
   private outside!: BiquadFilterNode;
   private echo!: GainNode;
   private intake!: BiquadFilterNode;
@@ -56,16 +76,23 @@ export class Mixer {
   private storm!: GainNode;
   private thunder!: GainNode;
   private click!: AudioBuffer;
+  private graze!: AudioBuffer;
+  private whip!: AudioBuffer;
+  private chime!: AudioBuffer;
   private readonly far = new Map<'train' | 'jet', { gain: GainNode; pan: StereoPannerNode }>();
   private volume = 0.8;
   private music = 0.6;
   private boosted = false;
   private underpass = false;
   private jetWait = 0;
+  private lastMix = -1;
   private wiperPhase = 0;
   private pass = 0;
+  private links = 0;
+  readonly radio: Radio;
 
-  constructor(base: string) {
+  constructor(base: string, track: string | null) {
+    this.radio = new Radio(`${base}audio/radio/`, track);
     // Bytes can load before the first click. Decoding needs the audio context, so it waits.
     for (const name of NAMES) {
       this.files.set(name, loadStem(`${base}audio/${name}.mp3`));
@@ -81,12 +108,24 @@ export class Mixer {
     this.music = music;
     if (!this.context) return;
     this.master.gain.setTargetAtTime(volume * volume * 1.2, this.context.currentTime, 0.05);
-    this.musicBus.gain.setTargetAtTime(music * music * TRIM.pulse, this.context.currentTime, 0.1);
+    this.musicBus.gain.setTargetAtTime(music * music * RADIO, this.context.currentTime, 0.1);
+  }
+
+  /** Rebalance the road and the radio for a new scene. */
+  setScene(scene: MixScene): void {
+    this.scene = scene;
+    if (!this.context) return;
+    const { world, radio, tone } = SCENES[scene], now = this.context.currentTime, over = scene === 'wreck' ? .05 : .22;
+    this.world.gain.setTargetAtTime(world, now, over);
+    this.duck.gain.cancelScheduledValues(now);
+    this.duck.gain.setTargetAtTime(radio, now, over);
+    this.tone.frequency.setTargetAtTime(tone, now, over);
   }
 
   /** Start audio. Safe to call again: later calls only resume a suspended context. */
   async unlock(): Promise<void> {
     if (this.context) {
+      this.radio.hold(false);
       // Always asked for: a suspend still in flight reports itself as running.
       await this.context.resume();
       return;
@@ -100,32 +139,42 @@ export class Mixer {
     this.context = context;
     const limiter = new DynamicsCompressorNode(context, { threshold: -9, knee: 8, ratio: 9, attack: 0.003, release: 0.18 });
     this.master = new GainNode(context, { gain: 0 });
+    this.world = new GainNode(context, { gain: 1 });
     this.musicBus = new GainNode(context, { gain: 0 });
+    this.duck = new GainNode(context, { gain: 1 });
+    this.tone = new BiquadFilterNode(context, { type: 'lowpass', frequency: 18000, Q: .4 });
     this.outside = new BiquadFilterNode(context, { type: 'lowpass', frequency: 20000, Q: 0.4 });
-    this.outside.connect(this.master);
+    this.outside.connect(this.world);
     this.echo = new GainNode(context, { gain: 0 });
     const reflections = new ConvolverNode(context, { buffer: tunnelEcho(context) });
-    this.outside.connect(this.echo).connect(reflections).connect(this.master);
+    this.outside.connect(this.echo).connect(reflections).connect(this.world);
     // A short, bright return from the low deck precedes the diffuse tail.
     this.echo.connect(new DelayNode(context, { delayTime: .031 }))
-      .connect(new GainNode(context, { gain: .32 })).connect(this.master);
+      .connect(new GainNode(context, { gain: .32 })).connect(this.world);
     this.intake = new BiquadFilterNode(context, { type: 'peaking', Q: 1.4, gain: 3 });
     this.intake.connect(this.outside);
     this.blade = new GainNode(context, { gain: 0 });
-    this.blade.connect(this.master);
+    this.blade.connect(this.world);
     this.glassRain = new GainNode(context, { gain: 0 });
-    this.glassRain.connect(this.master);
+    this.glassRain.connect(this.world);
     // Keep the direct clap and both diffuse returns behind the same
     // gate, including the tail of a strike just before the portal.
     this.thunder = new GainNode(context);
     this.storm = new GainNode(context);
-    this.thunder.connect(this.storm).connect(this.master);
+    this.thunder.connect(this.storm).connect(this.world);
     const roll = new BiquadFilterNode(context, { type: 'lowpass', frequency: 680 });
     this.thunder.connect(roll);
     roll.connect(new DelayNode(context, { delayTime: .31 })).connect(new GainNode(context, { gain: .43 })).connect(this.storm);
     roll.connect(new DelayNode(context, { delayTime: .76 })).connect(new GainNode(context, { gain: .24 })).connect(this.storm);
     this.click = stalkClick(context);
-    this.musicBus.connect(this.master);
+    this.graze = graze(context);
+    this.whip = whip(context);
+    this.chime = chime(context);
+    this.world.connect(this.master);
+    this.tone.connect(this.duck).connect(this.musicBus).connect(this.master);
+    this.setScene(this.scene);
+    this.setVolume(this.volume, this.music);
+    void this.radio.connect(context, this.tone);
     this.master.connect(limiter).connect(context.destination);
     await Promise.all(NAMES.map(async (name) => {
       const bytes = await this.files.get(name)!;
@@ -141,17 +190,16 @@ export class Mixer {
       }
       this.buffers.set(name, stems[name].loop ? seamless(context, buffer) : buffer);
     }));
+    this.files.clear();
     for (const name of ['engine_low', 'engine_mid', 'engine_high'] as const) this.startLoop(name, this.intake);
     for (const name of ['tyre_hiss', 'rain_outside', 'scrape'] as const) this.startLoop(name, this.outside);
     // Split the sharp impacts off the exterior recording above the muffled roof bed.
     const taps = new BiquadFilterNode(context, { type: 'highpass', frequency: 2700 });
     this.loops.get('rain_outside')!.source.connect(taps).connect(this.glassRain);
-    this.startLoop('rain_cabin', this.master);
-    this.startLoop('pulse', this.musicBus).gain.gain.value = 1;
+    this.startLoop('rain_cabin', this.world);
     const pan = new StereoPannerNode(context);
     pan.connect(this.outside);
     this.far.set('train', { gain: this.startLoop('train', pan).gain, pan });
-    this.setVolume(this.volume, this.music);
   }
 
   /** Follow the game. Called once per frame. */
@@ -159,32 +207,37 @@ export class Mixer {
     const { context } = this;
     if (!context || !this.loops.size) return;
     const now = context.currentTime, m = mixLevels(input, this.levels, car, glass.spray);
-    const sky = (1 - input.tunnel) * (1 - .52 * input.cabin);
-    if (this.storm.gain.value !== sky) this.storm.gain.value = sky;
-    this.intake.frequency.setTargetAtTime(ENGINES[car].hz * (.53 + input.rpm), now, .048);
-    this.intake.gain.setTargetAtTime(1 + 4 * input.throttle + 2 * input.tunnel, now, .06);
-    this.glassRain.gain.setTargetAtTime(m.windshield * .48, now, .048);
-    this.loops.get('rain_cabin')!.source.playbackRate.setTargetAtTime(.86 + .19 * input.rain + .001 * input.speed, now, .2);
-    this.glide('engine_low', m.engine_low, now);
-    this.glide('engine_mid', m.engine_mid, now);
-    this.glide('engine_high', m.engine_high, now);
-    this.glide('rain_outside', m.rain_outside, now);
-    this.glide('rain_cabin', m.rain_cabin, now);
-    this.glide('tyre_hiss', m.tyre_hiss, now);
-    this.glide('scrape', m.scrape, now);
-    this.loops.get('engine_low')!.source.playbackRate.setTargetAtTime(m.rateLow, now, 0.04);
-    this.loops.get('engine_mid')!.source.playbackRate.setTargetAtTime(m.rateMid, now, 0.04);
-    this.loops.get('engine_high')!.source.playbackRate.setTargetAtTime(m.rateHigh, now, 0.04);
-    this.outside.frequency.setTargetAtTime(m.outsideCutoff, now, 0.08);
-    this.echo.gain.setTargetAtTime(m.echo, now, m.rush > 0 ? .035 : FADE);
+    // The shortest continuous glide takes 35 ms. Schedule targets on the audio
+    // clock without queuing the same transition several times per physics tick.
+    if (now - this.lastMix >= 1 / 120) {
+      this.lastMix = now;
+      const sky = (1 - input.tunnel) * (1 - .52 * input.cabin);
+      if (this.storm.gain.value !== sky) this.storm.gain.value = sky;
+      this.intake.frequency.setTargetAtTime(ENGINES[car].hz * (.53 + input.rpm), now, .048);
+      this.intake.gain.setTargetAtTime(1 + 4 * input.throttle + 2 * input.tunnel, now, .06);
+      this.glassRain.gain.setTargetAtTime(m.windshield * .48, now, .048);
+      this.loops.get('rain_cabin')!.source.playbackRate.setTargetAtTime(.86 + .19 * input.rain + .001 * input.speed, now, .2);
+      this.glide('engine_low', m.engine_low, now);
+      this.glide('engine_mid', m.engine_mid, now);
+      this.glide('engine_high', m.engine_high, now);
+      this.glide('rain_outside', m.rain_outside, now);
+      this.glide('rain_cabin', m.rain_cabin, now);
+      this.glide('tyre_hiss', m.tyre_hiss, now);
+      this.glide('scrape', m.scrape, now);
+      this.loops.get('engine_low')!.source.playbackRate.setTargetAtTime(m.rateLow, now, 0.04);
+      this.loops.get('engine_mid')!.source.playbackRate.setTargetAtTime(m.rateMid, now, 0.04);
+      this.loops.get('engine_high')!.source.playbackRate.setTargetAtTime(m.rateHigh, now, 0.04);
+      this.outside.frequency.setTargetAtTime(m.outsideCutoff, now, 0.08);
+      this.echo.gain.setTargetAtTime(m.echo, now, m.rush > 0 ? .035 : FADE);
+      this.glide('train', Math.min(1, 18 / Math.max(train.distance, 12)) * (train.distance < 260 ? 1 : 0), now);
+      this.far.get('train')!.pan.pan.setTargetAtTime(train.pan, now, 0.1);
+    }
     if (!this.underpass && m.rush > .18) {
       this.play('pass_car_a', .32 * input.speed / 95, 0, 1.45 + .005 * input.speed);
       this.underpass = true;
     }
     if (!m.rush) this.underpass = false;
 
-    this.glide('train', Math.min(1, 18 / Math.max(train.distance, 12)) * (train.distance < 260 ? 1 : 0), now);
-    this.far.get('train')!.pan.pan.setTargetAtTime(train.pan, now, 0.1);
     this.jetWait -= dt;
     if (jet.distance < 420 && this.jetWait <= 0) {
       this.jetWait = 12;
@@ -200,7 +253,7 @@ export class Mixer {
         const rate = .88 + .5 * glass.rate;
         this.play('wiper', .36 + .15 * m.windshield, phase === 1 ? -.18 : .12, rate, this.blade);
       } else if (input.cabin && this.wiperPhase === 2) {
-        this.sound(this.click, .16, -.2, .66, this.master);
+        this.sound(this.click, .16, -.2, .66, this.world);
       }
       this.wiperPhase = phase;
     }
@@ -230,14 +283,30 @@ export class Mixer {
         if (sound) this.play(sound.stem, sound.gain, sound.pan, sound.rate);
         return;
       }
-      case 'bump': return this.play('bump', 0.4 + e.force * 0.6, e.side * 0.6, 0.9 + e.force * 0.2);
+      case 'bump': {
+        // Skin on skin rings. The harder it lands, the more of the crunch comes through underneath.
+        const pan = e.side * .7;
+        this.links = 0;
+        this.sound(this.graze, .34 + .3 * e.force, pan, (e.against === 'car' ? 1.06 : .82) - .16 * e.force, this.outside);
+        this.play('bump', .18 + e.force * .82, pan * .8, 1.12 - e.force * .24);
+        if (e.force > .35) this.dip(.45);
+        return;
+      }
       case 'barrel': return this.play('bump', 0.7, 0, 1.35);
       case 'wreck': return this.play('wreck', 1, 0, 1);
+      case 'near-miss': {
+        const tight = e.grade === 'razor' ? 1 : e.grade === 'close' ? .72 : .46;
+        this.sound(this.whip, .30 + .5 * tight, e.side * .85, .8 + .42 * tight, this.outside);
+        this.sound(this.chime, .045 + .05 * tight, e.side * .3, CLIMB[Math.min(this.links++, CLIMB.length - 1)]!, this.world);
+        return;
+      }
       case 'thunder': return this.play('thunder', .6, 0, .95, this.thunder);
-      case 'needle': return this.play('surge', .46, 0, 1.65);
+      case 'needle':
+        this.play('surge', .46, 0, 1.65);
+        return this.peal([0, 4, 7], .1);
       case 'slipstream': return this.play('pass_car_a', .22, 0, 1.24);
-      case 'near-miss': case 'tier': case 'flyover': case 'route': return;
-      case 'flash': return this.sound(this.click, 0.5, 0, 1, this.master);
+      case 'tier': case 'flyover': case 'route': return;
+      case 'flash': return this.sound(this.click, 0.5, 0, 1, this.world);
     }
     const _exhaustive: never = e;
     return _exhaustive;
@@ -247,8 +316,52 @@ export class Mixer {
     this.loops.get(name)!.gain.gain.setTargetAtTime(level * TRIM[name], now, name === 'tyre_hiss' ? .045 : FADE);
   }
 
-  /** Hush everything, for the pause menu and hidden tabs. */
+  /** The chain broke, so the next near miss starts the scale again. */
+  unlink(): void {
+    this.links = 0;
+  }
+
+  /** Drop the radio for a beat under something loud. */
+  private dip(to: number): void {
+    const now = this.context?.currentTime;
+    if (now === undefined || !this.duck) return;
+    this.duck.gain.setTargetAtTime(to, now, .02);
+    this.duck.gain.setTargetAtTime(SCENES[this.scene].radio, now + .28, .3);
+  }
+
+  /** Bells one after another, `steps` semitones up. */
+  private peal(steps: readonly number[], gain: number): void {
+    const { context } = this;
+    if (!context) return;
+    steps.forEach((n, i) => {
+      const source = new AudioBufferSourceNode(context, { buffer: this.chime, playbackRate: 2 ** (n / 12) });
+      source.connect(new GainNode(context, { gain })).connect(this.master);
+      source.start(context.currentTime + i * .075);
+    });
+  }
+
+  /** Sounds of the menus. */
+  ui(sound: 'press' | 'buy' | 'star' | 'level' | 'deny'): void {
+    if (!this.context) return;
+    switch (sound) {
+      case 'press': return this.sound(this.click, .2, 0, 1.5, this.master);
+      case 'deny': return this.sound(this.click, .4, 0, .5, this.master);
+      case 'buy': return this.peal([0, 7, 12, 16], .16);
+      case 'star': return this.peal([7, 14], .17);
+      case 'level': return this.peal([0, 4, 7, 12, 16, 19], .16);
+    }
+    const _exhaustive: never = sound;
+    return _exhaustive;
+  }
+
+  /** Pick up again when the tab comes back, if sound had ever started. */
+  async wake(): Promise<void> {
+    if (this.context) await this.unlock();
+  }
+
+  /** Stop everything, for hidden tabs. */
   async suspend(): Promise<void> {
+    this.radio.hold(true);
     await this.context?.suspend();
   }
 

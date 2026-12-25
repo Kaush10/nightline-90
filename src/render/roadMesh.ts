@@ -4,15 +4,15 @@ import { CANYON } from '../world/downtown';
 import { DECK, GORE_D, inFork } from '../world/fork';
 import { groundBeside } from '../world/layout';
 import { type Frame, makeFrame, makeSection, sectionAt, type Track } from '../world/track';
-import { MOODS } from './atmosphere';
+import { MOODS } from './moods';
 import type { LampField } from './lamps';
-import { handOver } from './shaders';
 
 const STEP = 4;
 /** Extra rows past the seam, so any window along the loop is one unbroken index range. */
 const OVERLAP = 2000;
 const OUT = [0, 0.5, 0.75, 3, 8, 18, 42, 100, 200, 330] as const;
 const MAIN = 9, FAR = 8, MEDIAN = 4, RAMP = 6;
+const COLUMNS = OUT.length * 2 + MAIN + FAR + MEDIAN;
 /** Where the pavement stops on either side of the fork's divider, under the foot of a barrier. */
 const NOSE = 0.35;
 
@@ -113,7 +113,6 @@ class Sheet {
     geometry.setAttribute('aLight', new BufferAttribute(this.light, 4));
     geometry.setAttribute('aSide', new BufferAttribute(this.side, 4, true));
     geometry.setIndex(new BufferAttribute(index, 1));
-    for (const data of [geometry.index!, ...Object.values(geometry.attributes)]) handOver(data as BufferAttribute);
     return geometry;
   }
 }
@@ -124,13 +123,12 @@ export class RoadMesh {
   /** The fork's flyover. */
   readonly ramp: BufferGeometry;
   readonly upper: BufferGeometry;
-  private readonly columns = OUT.length * 2 + MAIN + FAR + MEDIAN;
 
   constructor(private readonly track: Track, lamps: LampField) {
     // Duplicate the first rows exactly, including their paint and noise coordinates.
     // Two coincident rows at the join keep the UV reset off the visible triangles.
     const lap = Math.round(track.length / STEP) + 1;
-    const rows = lap + Math.ceil(OVERLAP / STEP) + 1, sheet = new Sheet(rows, this.columns, lamps);
+    const rows = lap + Math.ceil(OVERLAP / STEP) + 1, sheet = new Sheet(rows, COLUMNS, lamps);
     const f = makeFrame(), c = makeSection();
 
     for (let row = 0; row < rows; row++) {
@@ -198,11 +196,11 @@ export class RoadMesh {
     }
     return sheet.finish();
   }
+}
 
-  /** Draw only the rows between `from` and `to` metres. */
-  show(from: number, to: number): void {
-    const a = Math.floor(this.track.wrap(from) / STEP), n = Math.ceil((to - from) / STEP) + 2;
-    const perRow = (this.columns - 1) * 6;
-    this.geometry.setDrawRange(a * perRow, n * perRow);
-  }
+/** Draw only the rows between `from` and `to` metres. */
+export function showRoad(geometry: BufferGeometry, track: Track, from: number, to: number): void {
+  const a = Math.floor(track.wrap(from) / STEP), n = Math.ceil((to - from) / STEP) + 2;
+  const perRow = (COLUMNS - 1) * 6;
+  geometry.setDrawRange(a * perRow, n * perRow);
 }

@@ -1,7 +1,7 @@
 import type { Vector3 } from 'three';
 import { type Post, SKYWAYS, traceSkyway } from '../world/skyways';
 import type { Track } from '../world/track';
-import { LIGHT_LOOKS, writeLight } from './lightField';
+import { LIGHT_LOOKS, LIGHT_STRIDE } from './lightRecord';
 
 const SPEED = 27;
 /** Middle of a lane from the middle of the deck, and half the space between a car's lamps. */
@@ -48,7 +48,11 @@ export class SkywayTraffic {
           const pair = tx * tx + tz * tz < PAIR * PAIR;
           for (let k = pair ? -1 : 0; k <= 1; k += 2) {
             const o = pair ? k * LAMPS : 0;
-            writeLight(lights, slot++, x + rx * o, y, z + rz * o, x, y - 1, z, 0, look.color[0] * power, look.color[1] * power, look.color[2] * power, look.halo * (pair ? 1 : 1.35), heading);
+            const i = slot++ * LIGHT_STRIDE;
+            lights[i] = x + rx * o; lights[i + 1] = y; lights[i + 2] = z + rz * o; lights[i + 3] = 0;
+            lights[i + 4] = look.color[0] * power; lights[i + 5] = look.color[1] * power; lights[i + 6] = look.color[2] * power;
+            lights[i + 7] = look.halo * (pair ? 1 : 1.35);
+            lights[i + 8] = x; lights[i + 9] = y - 1; lights[i + 10] = z; lights[i + 11] = heading;
           }
         }
       }

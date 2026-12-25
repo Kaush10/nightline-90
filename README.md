@@ -1,7 +1,7 @@
 # Nightline 90
 
 A night drive on I-90 into Chicago. Weave through traffic on a continuous 40 km loop.
-Pass close, chain the passes, and do not hit anything.
+Pass close, chain the passes, and spend what you earn in the garage.
 
 Start on the Jane Addams Tollway, pass under landing jets at O’Hare and race the trains in the
 Kennedy median. Pick a route through the Jane Byrne Interchange, thread the towers of the Loop
@@ -12,15 +12,29 @@ the car from the wind and rain, and the wipers finish their stroke and park.
 
 **Play:** https://kaushrajesh.com/nightline-90/
 
-## Cars
+## Career
 
-Pick one on the title screen while it drives. The swap is live, and Drive carries on from the same spot.
+**Play** starts a Quick Run from the district shown under the button. It ends when the car does, or when you do.
 
-| Car | Top speed | Character |
-| --- | --- | --- |
-| GT-90 Fastback | 201 mph | Balanced |
-| K-Spec Aero Saloon | 189 mph | Hardest launch, most grip, quickest to turn in |
-| Wangan Midwest Interceptor | 219 mph | Strongest boost, and a tail that slides if you rush it |
+**Career** has two timed challenges in each of the eight districts, with up to three stars each. Stars open the
+districts further down the line and pay a prize the first time you win them.
+
+Every run pays Night Credits and driver rep for distance, near misses, threaded gaps, your longest chain, top
+speed and each new district you reach. Rep raises your driver level, which opens better stock in the garage.
+Credits buy it. Leaving a run part way still pays. Progress is saved in the browser.
+
+| Car | Level | Credits | Top speed | Character |
+| --- | --- | --- | --- | --- |
+| GT-90 Fastback | 1 | Yours | 201 mph | Balanced |
+| Halsted Hot Hatch | 2 | 2,500 | 184 mph | Darts between lanes |
+| K-Spec Aero Saloon | 4 | 6,000 | 189 mph | Hard launch, most grip in rain |
+| Stateline V8 | 6 | 9,500 | 209 mph | All engine, light on grip |
+| Wangan Midwest Interceptor | 8 | 15,000 | 223 mph | Strong boost, loose tail |
+| Meridian Wedge | 11 | 26,000 | 229 mph | Low, wide and planted in the dry |
+| Zephyr LM | 15 | 48,000 | 237 mph | An endurance prototype |
+
+Each car takes three stages of turbo, wet tires, brakes, aero and boost tank. Paint, wheels, underglow and the
+neon round the cabin fit any car, and you can try anything on before you buy it.
 
 ## Controls
 
@@ -34,21 +48,25 @@ Pick one on the title screen while it drives. The swap is live, and Drive carrie
 | Camera | C | Y | Camera |
 | Restart | R | View | In the pause menu |
 | Pause | Esc | Menu | Pause |
-| Photo Mode | P | | |
+| Photo Mode | P | | Photo |
+| Next track | N | RB | In the pause menu |
 
 In Photo Mode, drag to orbit and scroll to move the camera. Adjust exposure from −2 to +2 EV
 and focal length from 16 to 90 mm. Turn off **Freeze rain** to let the rain move while the cars
 stay still. H hides the controls. Enter saves a 3840 × 2160 PNG without the HUD or grid, even
 on a smaller screen. P or Esc returns to the drive.
 
-The results show elapsed time, average and top speed, distance, near misses and longest chain.
-Choose **Race best** to drive against the ghost of your highest score from its starting point.
-The ghost keeps the recorded car’s shape, even when you race it in a different model.
+**Race your best** on the title screen puts you against the ghost of your highest score, from its starting point.
+The ghost keeps the recorded car’s shape, even when you race it in a different one.
 The browser saves up to the first hour of that drive. The score and distance keep counting after that.
 
-Scoring rewards clearance and speed. A near miss is under 1.5 m, a close call under 0.95 m and a razor under
-0.5 m. Passing between two vehicles is a needle. Tucking in behind one is a slipstream. Every three links in a
-chain raise the multiplier, and so does each speed tier from 120 mph.
+A near miss is under 1.72 m, a close call under 1.15 m and a razor under 0.65 m. Passing something on each side
+within 0.9 seconds threads the needle. Tucking in behind a car is a slipstream. Every three links in a chain raise
+the multiplier, and so does each speed tier from 120 mph.
+
+Clipping a car or a wall costs speed, half the chain and some of the chassis, and nothing else can hurt you for the
+next 1.2 seconds. A run ends when the chassis is gone, or on a square hit at high speed. Near misses put boost back
+in the tank and mend the chassis, more with every link in the chain.
 
 Follow the overhead arrows and choose a side before the divider. The bonus on the left multiplies
 both speed and pass points until the roads rejoin.
@@ -66,10 +84,21 @@ water takes away. When **Hydroplaning** lights up, ease off and let the wheel un
 ## Display
 
 The rev scale turns red where the chosen car's engine runs out, and the gear turns red with it.
-Bottom left is the loop drawn to scale: the district you are in, the run time and the distance to
-the next district. Against a ghost it also shows the gap in seconds. Before a split, a gantry shows
-both roads and lights the one your lane leads to. In the cockpit, the car's own cluster takes over
-from the speed and rev readouts.
+The chassis and boost bars sit opposite. Against a ghost, the score also shows the gap in seconds.
+Before a split, a gantry shows both roads and lights the one your lane leads to. In the cockpit, the car's own
+cluster takes over from the speed and rev readouts.
+
+## Radio
+
+The station is `public/audio/radio/manifest.json`. To add songs, put the files in that folder and list them:
+
+```json
+{ "id": "night-shift", "title": "Night Shift", "artist": "Someone", "file": "night-shift.mp3" }
+```
+
+Tracks load one at a time as they are played and crossfade into each other. `loops` is how many times a track plays
+before the next one, and a file plays once unless it says otherwise. An entry with `synth` in place of `file` is
+composed in the browser by `src/audio/synth.ts`. A file that will not load is skipped.
 
 ## Resolution
 
@@ -113,8 +142,9 @@ executable) and `npm run audio` with a sound generation key.
 | --- | --- |
 | `src/world` | The route as data, and what derives from it: road spline, lanes, closures, scenery, signs |
 | `src/sim` | Driving, traffic and scoring at a fixed 120 steps per second. No rendering, no browser |
+| `src/career` | What the garage sells, the challenges, and how a run is paid. No rendering, no browser |
 | `src/render` | WebGL 2 renderer, shaders, cameras, automatic quality |
-| `src/audio` | Mixer, sound loading, and synthesised stand-ins for any sound that fails to load |
+| `src/audio` | Mixer, radio, sound loading, and synthesised stand-ins for any sound that fails to load |
 | `src/ui` | Driving display, menus, keyboard, gamepad and touch input, saved settings |
 | `assets` | Blender scripts for every model, and the shared material table |
 
@@ -130,6 +160,5 @@ road falls back to a cube of the district around the car for whatever is off scr
 Menus and instruments are set in Archivo, whose width and weight carry the hierarchy. Overpass is kept for road signs.
 
 Downtown and the three newest traffic vehicles are built in code, in `src/render/cityKit.ts` and
-`src/render/fleetKit.ts`. A model of the same name in one of the `.glb` kits replaces the built one. The second and
-third player cars are reshaped from the first at load, in `src/render/garage.ts`; their handling is in
-`src/sim/cars.ts`.
+`src/render/fleetKit.ts`. A model of the same name in one of the `.glb` kits replaces the built one. The other six
+player cars are reshaped from the first at load, in `src/render/garage.ts`. Their handling is in `src/sim/cars.ts`.

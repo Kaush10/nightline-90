@@ -4,43 +4,45 @@ import '@fontsource/overpass/latin-800.css';
 import '@fontsource/overpass/latin-900.css';
 import './ui/style.css';
 import { Mixer } from './audio/mixer';
+import { ACCENTS } from './career/shop';
 import { Game } from './game';
 import { largeOutput, LEVELS } from './render/quality';
-import { ACCENTS, Stage } from './render/stage';
-import { Sim } from './sim/sim';
+import { Stage } from './render/stage';
 import { bindTouch, Hud } from './ui/hud';
 import { Input } from './ui/input';
 import { Menu } from './ui/menu';
 import { loadSaved } from './ui/settings';
-import { Track } from './world/track';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
 const saved = loadSaved(LEVELS.length);
+const mixer = new Mixer(import.meta.env.BASE_URL, saved.track);
 const menu = new Menu(saved, {
   play: () => {
     void mixer.unlock();
     game?.play();
   },
-  raceBest: () => game?.raceBest(),
+  challenge: (challenge) => game?.dip(() => game?.attempt(challenge)),
+  raceBest: () => game?.dip(() => game?.raceBest()),
   resume: () => game?.setPaused(false),
-  restart: () => game?.restart(),
-  title: (s) => game?.title(s),
+  restart: () => game?.dip(() => game?.restart()),
+  title: (s, screen) => game?.dip(() => game?.title(s, screen)),
   settings: () => applySettings(),
-});
-const mixer = new Mixer(import.meta.env.BASE_URL);
+  dress: (style) => {
+    document.documentElement.style.setProperty('--accent', ACCENTS[style.accent].css);
+    game?.dress(style);
+  },
+  frame: (shot) => stage?.rig.go(shot, 1.5),
+  sound: (name) => mixer.ui(name),
+}, mixer.radio);
 let game: Game | null = null;
 let stage: Stage | null = null;
 let hud: Hud | null = null;
 
 function applySettings(): void {
-  document.documentElement.style.setProperty('--accent', ACCENTS[saved.accent].css);
   mixer.setVolume(saved.volume, saved.music);
   if (!stage || !hud) return;
   stage.manual = saved.quality;
   stage.native4K = saved.native4K;
-  stage.setCar(saved.car);
-  stage.setPaint(saved.paint);
-  stage.setAccent(saved.accent);
   stage.rig.mode = saved.camera;
   hud.metric = stage.metric = saved.metric;
   fit();
@@ -65,25 +67,32 @@ async function boot(): Promise<void> {
     menu.fail('This browser cannot draw the road', 'Nightline 90 needs WebGL 2. Turn on hardware acceleration, or try a current version of Chrome, Edge, Firefox or Safari.');
     return;
   }
-  const track = new Track(), sim = new Sim(track);
   try {
-    stage = await Stage.create(canvas, track, sim, matchMedia('(pointer: coarse)').matches ? 2 : 0);
+    stage = await Stage.create(canvas, matchMedia('(pointer: coarse)').matches ? 2 : 0);
   } catch (error) {
     menu.fail('The road did not load', `Check your connection, then try again. (${error instanceof Error ? error.message : String(error)})`);
     return;
   }
   hud = new Hud();
   const input = new Input((action) => game?.act(action), () => game?.phase === 'drive' && !game.paused);
-  game = new Game(sim, stage, input, hud, menu, mixer, saved);
+  game = new Game(stage.sim, stage, input, hud, menu, mixer, saved);
   bindTouch(input, () => game?.act('flash'));
   document.querySelector('#touch-camera')!.addEventListener('click', () => game?.act('camera'));
   document.querySelector('#touch-pause')!.addEventListener('click', () => game?.act('pause'));
+  document.documentElement.style.setProperty('--accent', ACCENTS[saved.accent].css);
+  game.dress(saved);
   applySettings();
   stage.warm();
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  const settleDown = () => { stage!.rig.calm = still.matches; };
+  settleDown();
+  still.addEventListener('change', settleDown);
+  // The first touch or key anywhere lets the browser play sound, so the radio is on before the first run.
+  for (const gesture of ['pointerdown', 'keydown']) addEventListener(gesture, () => void mixer.unlock(), { once: true });
 
   addEventListener('resize', fit);
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) return;
+    if (!document.hidden) return void mixer.wake();
     game?.setPaused(true);
     void mixer.suspend();
   });

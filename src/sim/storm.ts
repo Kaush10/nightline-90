@@ -4,6 +4,8 @@
 const PERIOD = 64, STRIKE = 47;
 export class Storm {
   intensity = 1;
+  /** Rain stuck at one strength, or null to let the fronts come and go. */
+  held: number | null = null;
   flash = 0;
   wind = 0;
   bearing = 0;
@@ -16,7 +18,7 @@ export class Storm {
     const previous = this.phase;
     const t = this.phase = (previous + dt + metres * PERIOD / 5000) % PERIOD;
     const rain = Math.max(0, Math.min(1, (t - 7) / 28, (PERIOD - t) / 13));
-    this.intensity = .2 + .8 * rain * rain * (3 - 2 * rain);
+    this.intensity = this.held ?? .2 + .8 * rain * rain * (3 - 2 * rain);
     const gust = Math.max(0, Math.min(1, (t - 32) / 10, (58 - t) / 7));
     this.wind = sky * gust * (7 * Math.sin(t * 1.37) + 4 * Math.sin(t * .63));
     this.age += dt;

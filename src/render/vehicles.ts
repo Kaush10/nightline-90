@@ -2,18 +2,18 @@ import {
   type BufferGeometry, DynamicDrawUsage, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute,
   type IUniform, type Mesh, type RawShaderMaterial, type Vector3,
 } from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FLEET } from '../sim/fleet';
 import { type Sim } from '../sim/sim';
 import { Move, MAX_ONCOMING, MAX_TRAFFIC } from '../sim/traffic';
 import { tunnelAt } from '../world/fork';
 import { makeFrame } from '../world/track';
 import { need, type Model } from './assets';
-import { CONTACTS, trailerTrim } from './fleetKit';
+import { CONTACTS } from './fleetKit';
 import { Forge } from './forge';
 import type { LampField } from './lamps';
-import { LIGHT_LOOKS, LIGHT_STRIDE, OMNI } from './lightField';
-import { materialIndex, materialDefines, materialUniforms, plainMesh, shader } from './shaders';
+import { LIGHT_LOOKS, LIGHT_STRIDE, OMNI } from './lightRecord';
+import { materialIndex } from './materials';
+import { materialDefines, materialUniforms, plainMesh, shader } from './shaders';
 import type { View } from './stream';
 import type { Decals, Spray } from './weather';
 
@@ -84,8 +84,7 @@ export class Vehicles {
     for (const { id } of FLEET) {
       const model = need(kit, id);
       this.lamps.push(flatten(model));
-      const close = id === 'semi' ? mergeGeometries([model.lod0, trailerTrim().lod0]) : model.lod0;
-      const near = batch(close, material), far = model.lod1 ? batch(model.lod1, material) : near;
+      const near = batch(model.lod0, material), far = model.lod1 ? batch(model.lod1, material) : near;
       this.near.push(near);
       this.far.push(far);
       this.batches.push(near);
@@ -143,13 +142,15 @@ export class Vehicles {
       const rel = track.delta(pose.s, s);
       if (rel > reach || rel < behind) continue;
       const kind = cars.kind[car]!, seed = cars.seed[car]!, v = cars.v[car]!;
-      let d = cars.d[car]!, brake = 0, turn = 0, drift = 0;
+      let d = cars.d[car]!, brake = 0, turn = 0, drift = 0, rock = 0, yields = 0;
       if (way > 0) {
         const delta = d - traffic.prevD[car]!;
         d = traffic.prevD[car]! + delta * alpha;
         drift = delta * 120 / Math.max(v, 6);
         brake = traffic.accel[car]! < -1.1 ? 1 : 0;
         if (traffic.move[car] !== Move.Cruise) turn = Math.sign(traffic.target[car]! - traffic.lane[car]!);
+        rock = traffic.rock[car]!;
+        yields = traffic.yielding[car]! > 0 ? 1 : 0;
       }
       const f = this.frame;
       f.s = s;
@@ -183,6 +184,11 @@ export class Vehicles {
         const pool = way > 0 ? (rel < 200 ? .047 : 0) : (rel < 240 ? .034 : 0);
         decals.traffic(out, o, kind, pool);
       }
+      // Buffeted sideways on its springs, after its shadow is laid, so that stays with the road.
+      if (rock) {
+        out[o] = x + rx * rock * .13; out[o + 1] = y + ry * rock * .13; out[o + 2] = z + rz * rock * .13;
+        out[o + 8]! += rx * rock * .085; out[o + 9]! += ry * rock * .085; out[o + 10]! += rz * rock * .085;
+      }
       if (rel < 130 && rel > -30 && v > 14) {
         const contact = CONTACTS[id], back = contact[1], axle = contact[2], red = way > 0 ? 1 : 0;
         const strength = (heavy ? 1.29 : .54) * (1 - tunnelAt(s, d));
@@ -208,12 +214,14 @@ export class Vehicles {
         const right = data[k]!, up = data[k + L.Up]!, fwd = data[k + L.Fwd]!;
         const lx = x + rx * right + fx * fwd, ly = y + ry * right + fy * fwd, lz = z + rz * right + fz * fwd;
         const look = lampKind === 0 ? LIGHT_LOOKS.head! : lampKind === 1 ? LIGHT_LOOKS.tail! : lampKind === 4 ? LIGHT_LOOKS.marker! : LIGHT_LOOKS.turn_l!;
-        const power = spill * (lampKind === 1 ? .88 + brake * 1.45 : 1), size = 1 + .5 * (data[k + L.Width]! - 1);
+        // A car that has been flashed answers with a signal nobody could miss.
+        const answer = lampKind === 2 || lampKind === 3 ? yields : 0;
+        const power = spill * (lampKind === 1 ? .88 + brake * 1.45 : 1 + 1.6 * answer), size = 1 + .5 * (data[k + L.Width]! - 1);
         const j = slot++ * LIGHT_STRIDE;
         lights[j] = lx + f.ux * up; lights[j + 1] = ly + f.uy * up; lights[j + 2] = lz + f.uz * up;
         lights[j + 3] = look.width * size;
         lights[j + 4] = look.color[0] * power; lights[j + 5] = look.color[1] * power; lights[j + 6] = look.color[2] * power;
-        lights[j + 7] = look.halo * spill * (1 + brake * .45);
+        lights[j + 7] = look.halo * spill * (1 + brake * .45 + answer * .9);
         lights[j + 8] = lx; lights[j + 9] = ly; lights[j + 10] = lz;
         lights[j + 11] = lampKind === 4 ? OMNI : heading;
       }

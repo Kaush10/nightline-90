@@ -1,5 +1,5 @@
 import {
-  BufferAttribute, BufferGeometry, DataTexture, InstancedBufferAttribute, InstancedBufferGeometry, InterleavedBufferAttribute, LinearFilter, type Mesh, RepeatWrapping, Vector3, Vector4,
+  BufferAttribute, BufferGeometry, InstancedBufferAttribute, InstancedBufferGeometry, InterleavedBufferAttribute, type Mesh, Vector3, Vector4,
 } from 'three';
 import type { CarId } from '../sim/cars';
 import { FLEET } from '../sim/fleet';
@@ -33,43 +33,11 @@ function upload(geometry: InstancedBufferGeometry, buffer: InstanceStream, count
   buffer.upload(count);
 }
 
-/** Slopes, coverage and nucleation threshold of beads on one tile of glass.
- * Bake once, so the glass pass need only move and refract the two scales. */
-function drops(): DataTexture {
-  const n = 768, data = new Uint8Array(n * n * 4), random = rng(97);
-  for (let i = 0; i < 5300; i++) {
-    const x = random() * n, y = random() * n, r = 1.1 + 6 * random() ** 4;
-    const threshold = random() * .84 + .02 * r;
-    const run = r > 5 && random() < .35 ? r * (2 + random() * 6) : 0;
-    for (let v = Math.floor(y - r - run); v <= y + r; v++) {
-      const tail = Math.max(0, (y - v) / r);
-      const dx = (Math.round(x) - x) / r;
-      const radius = tail > .9 && run ? .22 * (1 - tail * r / run) : 0;
-      for (let u = Math.floor(x - r); u <= x + r; u++) {
-        const a = (u - x) / r, b = (v - y) / r;
-        const head = 1 - Math.hypot(a, b);
-        const cover = Math.min(1, Math.max(head, radius - Math.abs(a - dx)) * r);
-        if (cover <= 0) continue;
-        const at = (((v + n) % n) * n + (u + n) % n) * 4;
-        data[at] = 128 + 126 * a;
-        data[at + 1] = 128 + 126 * (head > 0 ? b : .12);
-        data[at + 2] = 255 * cover;
-        data[at + 3] = 255 * threshold;
-      }
-    }
-  }
-  const tile = new DataTexture(data, n, n);
-  tile.minFilter = tile.magFilter = LinearFilter;
-  tile.wrapS = tile.wrapT = RepeatWrapping;
-  tile.needsUpdate = true;
-  return tile;
-}
-
 // Keep the motor and the last pass on the same clock. Four adjacent
 // sectors fit a vec4, so the glass can read the simulation's array directly.
 const water = new Vector4();
 const film = { value: null as Float32Array | null };
-Object.assign(shared, { uWater: { value: water }, uFilm: film, uDrops: { value: drops() } });
+Object.assign(shared, { uWater: { value: water }, uFilm: film });
 
 export function wetGlass(glass: Windshield): void {
   water.set(glass.sweep, glass.water, glass.spray, glass.rate);
@@ -190,57 +158,6 @@ export class Decals {
     data[o + 8] = m[0]; data[o + 9] = m[1]; data[o + 10] = m[2]; data[o + 11] = 1.18;
     data[o + 12] = 1.46; data[o + 13] = 1.32; data[o + 14] = .832 + LOOKS[car].track; data[o + 15] = .21;
     upload(geometry, buffer, this.count + 1);
-  }
-}
-
-const MAX_SPARKS = 160;
-
-/** Hot metal thrown by scrapes and crashes, simulated on the CPU because only a handful ever live. */
-export class Sparks {
-  readonly mesh: Mesh;
-  private readonly quads = quads(8, MAX_SPARKS, ['iPos', 'iVel']);
-  private readonly cool = new Float32Array(MAX_SPARKS);
-  private next = 0;
-  private live = 0;
-  private readonly random = rng(5);
-
-  constructor() {
-    this.mesh = plainMesh(this.quads.geometry, shader({ vert: 'spark', blend: 'add', depthWrite: false, doubleSided: true }), 80);
-  }
-
-  burst(n: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, spread: number): void {
-    const { data } = this.quads, r = this.random;
-    for (let k = 0; k < n; k++) {
-      const i = this.next, o = i * 8;
-      this.next = (this.next + 1) % MAX_SPARKS;
-      data[o] = x; data[o + 1] = y; data[o + 2] = z; data[o + 3] = 1;
-      data[o + 4] = vx + (r() - 0.5) * spread; data[o + 5] = vy + r() * spread * 0.55; data[o + 6] = vz + (r() - 0.5) * spread;
-      data[o + 7] = 0.008 + r() * 0.012;
-      this.cool[i] = 1.1 + r() * 2.4;
-    }
-    this.live = MAX_SPARKS;
-  }
-
-  step(dt: number, floor: number): void {
-    if (!this.live) return;
-    const { data } = this.quads;
-    let hot = 0;
-    for (let i = 0; i < MAX_SPARKS; i++) {
-      const o = i * 8;
-      if (data[o + 3]! <= 0) continue;
-      hot++;
-      data[o + 3]! -= dt * this.cool[i]!;
-      data[o + 5]! -= 9.8 * dt;
-      data[o]! += data[o + 4]! * dt;
-      data[o + 1]! += data[o + 5]! * dt;
-      data[o + 2]! += data[o + 6]! * dt;
-      if (data[o + 1]! < floor) {
-        data[o + 1] = floor;
-        data[o + 5] = Math.abs(data[o + 5]!) * 0.42;
-      }
-    }
-    this.live = hot;
-    upload(this.quads.geometry, this.quads.buffer, hot ? MAX_SPARKS : 0);
   }
 }
 

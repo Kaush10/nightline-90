@@ -11,22 +11,23 @@ export const TIERS = [
 
 export type NearGrade = 'near' | 'close' | 'razor';
 export type ScoreEvent =
-  | { readonly kind: 'near-miss'; readonly grade: NearGrade; readonly side: -1 | 1; readonly points: number }
+  | { readonly kind: 'near-miss'; readonly grade: NearGrade; readonly side: -1 | 1; readonly points: number; readonly combo: number }
   | { readonly kind: 'needle'; readonly points: number }
   | { readonly kind: 'slipstream'; readonly points: number }
   | { readonly kind: 'flyover'; readonly points: number }
   | { readonly kind: 'tier'; readonly tier: number };
 
 /** Seconds a chain lasts without another link. */
-export const COMBO_TIME = 4.5;
-const NEEDLE_WINDOW = 0.55;
+export const COMBO_TIME = 6;
+/** Seconds between passing something on one side and on the other for the pair to count as threading a gap. */
+const NEEDLE_WINDOW = 0.9;
 const MIN_CLOSING = 6;
 /** Seconds before a tier already called out may be called out again. */
 const TIER_QUIET = 14;
 const GRADES: readonly { readonly grade: NearGrade; readonly under: number; readonly points: number }[] = [
-  { grade: 'razor', under: 0.5, points: 400 },
-  { grade: 'close', under: 0.95, points: 200 },
-  { grade: 'near', under: 1.5, points: 100 },
+  { grade: 'razor', under: 0.65, points: 400 },
+  { grade: 'close', under: 1.15, points: 200 },
+  { grade: 'near', under: 1.72, points: 100 },
 ];
 
 /** Score, combo and slipstream for one run. Fed by passes, drained through `events`. */
@@ -38,6 +39,11 @@ export class Scoring {
   bestCombo = 0;
   comboT = 0;
   nearMisses = 0;
+  needles = 0;
+  /** Seconds spent in a slipstream. */
+  drafted = 0;
+  /** Knocks taken. */
+  hits = 0;
   tier = 0;
   routeFactor = 1;
   /** 0 to 1 while tucked in behind another vehicle. */
@@ -51,7 +57,7 @@ export class Scoring {
 
   reset(): void {
     this.score = this.distance = this.topSpeed = this.combo = this.bestCombo = this.comboT = 0;
-    this.nearMisses = this.tier = this.draft = this.draftHeld = this.calledTier = this.calledT = 0;
+    this.nearMisses = this.needles = this.drafted = this.hits = this.tier = this.draft = this.draftHeld = this.calledTier = this.calledT = 0;
     this.routeFactor = 1;
     this.lastSide = 0;
     this.sinceLast = 99;
@@ -87,8 +93,10 @@ export class Scoring {
     }
 
     this.draft += ((tucked ? 1 : 0) - this.draft) * Math.min(1, dt * (tucked ? 1.4 : 4));
-    if (tucked) this.draftHeld += dt;
-    else {
+    if (tucked) {
+      this.draftHeld += dt;
+      this.drafted += dt;
+    } else {
       if (this.draftHeld > 1) {
         const points = this.award(120 * Math.min(4, this.draftHeld));
         this.events.push({ kind: 'slipstream', points });
@@ -107,8 +115,9 @@ export class Scoring {
     const found = GRADES[clearance < GRADES[0]!.under ? 0 : clearance < GRADES[1]!.under ? 1 : 2]!;
     this.nearMisses++;
     const points = this.award(found.points * (heavy ? 1.5 : 1));
-    this.events.push({ kind: 'near-miss', grade: found.grade, side, points });
+    this.events.push({ kind: 'near-miss', grade: found.grade, side, points, combo: this.combo });
     if (this.lastSide === -side && this.sinceLast < NEEDLE_WINDOW) {
+      this.needles++;
       this.events.push({ kind: 'needle', points: this.award(600) });
       this.lastSide = 0;
       return;
@@ -126,6 +135,13 @@ export class Scoring {
     this.lastSide = 0;
     this.combo = 0;
     this.comboT = 0;
+  }
+
+  /** A glancing knock halves the chain and starts any thread over. */
+  graze(): void {
+    this.hits++;
+    this.lastSide = 0;
+    this.combo >>= 1;
   }
 
   private award(base: number): number {

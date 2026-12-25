@@ -15,6 +15,8 @@ const target = (w: number, h: number, samples = 0, depth = false) => new WebGLRe
 export class Pipeline {
   readonly rush = { value: 0 };
   readonly shock = { value: 0 };
+  /** The lens splits its colours for an instant on a hit: which way it was thrown, then how hard. */
+  readonly impact = { value: new Vector3() };
   readonly fade = { value: 1 };
   readonly exposure = { value: 1.21 };
   readonly reflections = new Scene();
@@ -25,6 +27,9 @@ export class Pipeline {
     type: HalfFloatType, minFilter: LinearMipmapLinearFilter, generateMipmaps: true, depthBuffer: false,
   });
   readonly roadMirror = { value: this.mirror.texture };
+  readonly history = { value: 0 };
+  private readonly previous = new Matrix4();
+  private wasInside = false;
   private world = target(4, 4, 0, true);
   private readonly picture = target(4, 4);
   private readonly glow = target(4, 4);
@@ -60,7 +65,7 @@ export class Pipeline {
     this.upPass = pass('up', { uSource: this.source, uTexel: this.texel }, true);
     const film = {
       uScene: this.source, uBloom: this.soft, uBloomGain: { value: .126 }, uExposure: this.exposure,
-      uRush: this.rush, uShock: this.shock, uFadeOut: this.fade, uAspect: this.aspect,
+      uRush: this.rush, uShock: this.shock, uImpact: this.impact, uFadeOut: this.fade, uAspect: this.aspect,
     };
     this.filmPass = pass('composite', film);
     this.mirrorPass = pass('mirror', { uSoft: { value: this.picture.texture }, uDepth: this.depth, uLens: this.lensSize, uRoadUp: this.roadUp });
@@ -79,6 +84,7 @@ export class Pipeline {
   /** The world is drawn at the source size. Film always runs at output resolution. */
   resize(width: number, height: number, samples: number): void {
     if (this.world.width === width && this.world.height === height && this.world.samples === samples) return;
+    this.previous.elements.fill(0);
     this.world.dispose();
     this.world = target(width, height, samples, true);
     this.depth.value = this.world.depthTexture = new DepthTexture(width, height);
@@ -98,11 +104,20 @@ export class Pipeline {
     renderer.setRenderTarget(this.streaks);
     renderer.render(this.reflections, camera);
     const { world: from, picture, glow, scatter } = this;
+    // The mirror belongs to the last camera. Drop it on cuts, and fade
+    // through fast photo orbits where the source leaves the screen.
+    const a = camera.matrixWorld.elements, b = this.previous.elements;
+    const facing = a[8] * b[8] + a[9] * b[9] + a[10] * b[10];
+    const moved = (a[12] - b[12]) ** 2 + (a[13] - b[13]) ** 2 + (a[14] - b[14]) ** 2;
+    const tall = Math.tan(camera.fov * Math.PI / 360);
+    const cut = inside !== this.wasInside || moved > 16 || Math.abs(tall - this.lensSize.value.y) > .04;
+    this.history.value = cut ? 0 : Math.min(1, Math.max(0, (facing - .992) / .007));
+    this.wasInside = inside;
+    this.previous.copy(camera.matrixWorld);
     renderer.setRenderTarget(from);
     renderer.render(world, camera);
     // One quarter-size copy feeds the bloom, the mirror and the wet glass.
     this.shrink(from, picture, false);
-    const tall = Math.tan(camera.fov * Math.PI / 360);
     this.lensSize.value.set(tall * camera.aspect, tall);
     this.roadUp.value.copy(hero.body.up).transformDirection(camera.matrixWorldInverse);
     this.pass(this.mirrorPass, this.mirror);

@@ -2,8 +2,9 @@ import { type InstancedBufferGeometry, MathUtils, type Mesh, type RawShaderMater
 import { AIRFIELD, RAIL_LINES } from '../world/layout';
 import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
 import { need, type Model } from './assets';
-import { LIGHT_LOOKS, LIGHT_STRIDE, OMNI, writeLight } from './lightField';
-import { INSTANCE_STRIDE, instanced, writeRigid } from './scenery';
+import { LIGHT_LOOKS, LIGHT_STRIDE, OMNI, writeLight } from './lightRecord';
+import { INSTANCE_STRIDE, writeRigid } from './instance';
+import { instanced } from './scenery';
 import { plainMesh } from './shaders';
 import type { InstanceStream } from './stream';
 
@@ -17,7 +18,7 @@ const JET_SPEED = 74;
 
 type Kit = Parameters<typeof need>[0];
 
-interface Mover { readonly mesh: Mesh; readonly geometry: InstancedBufferGeometry; readonly buffer: InstanceStream; readonly model: Model; count: number }
+interface Mover { readonly mesh: Mesh; readonly geometry: InstancedBufferGeometry; readonly buffer: InstanceStream; readonly emitters: Model['emitters']; count: number }
 
 /** The nearest of a kind this frame, for sound. */
 class Nearest {
@@ -61,17 +62,17 @@ export class Movers {
   private readonly near = RAIL_LINES.map(() => false);
   private readonly departure = RAIL_LINES.map(() => 0);
 
-  constructor(private readonly track: Track, highway: Kit, architecture: Kit, material: RawShaderMaterial) {
+  constructor(private readonly track: Track, kit: Kit, material: RawShaderMaterial) {
     const make = (model: Model, capacity: number): Mover => {
       const { geometry, buffer } = instanced(model.lod0, capacity);
       const mesh = plainMesh(geometry, material, 8);
       this.meshes.push(mesh);
-      return { mesh, geometry, buffer, model, count: 0 };
+      return { mesh, geometry, buffer, emitters: model.emitters, count: 0 };
     };
-    const train = need(highway, 'train_car');
+    const train = need(kit, 'train_car');
     this.trains = make(train, TRAIN_CAPACITY);
     this.farTrains = make({ ...train, lod0: train.lod1! }, TRAIN_CAPACITY);
-    this.jets = make(need(architecture, 'jetliner'), 3);
+    this.jets = make(need(kit, 'jetliner'), 3);
     this.movers = [this.trains, this.farTrains, this.jets];
   }
 
@@ -200,7 +201,7 @@ export class Movers {
     writeRigid(this.jets.buffer.array as Float32Array, this.jets.count++, x, y, z, heading, 0.045, 1, 1, 0.4, 0.05);
     this.jet.offer(x, y, z, camera);
     const sin = Math.sin(heading), cos = Math.cos(heading);
-    for (const e of this.jets.model.emitters) {
+    for (const e of this.jets.emitters) {
       const look = LIGHT_LOOKS[e.kind];
       if (!look) continue;
       const beacon = e.kind === 'red' || e.kind === 'strobe';

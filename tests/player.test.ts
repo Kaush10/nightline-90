@@ -113,18 +113,48 @@ describe('player car', () => {
     expect(pitch).toBeLessThan(-0.02);
   });
 
-  it('scrapes along a wall at a shallow angle but reports a wreck when driven into it hard', () => {
-    let scraped = false, wrecked = false;
-    drive(6, 60, (c, t, car) => {
+  it('glances off a wall it leans on, and only gives out when aimed at it from across the road', () => {
+    let scraped = false;
+    const lean = drive(6, 60, (c, t, car) => {
+      c.throttle = 0.5;
       c.steer = t > 1 ? 0.3 : 0;
       scraped ||= car.contact.side === 1;
     });
-    drive(4, 80, (c, _, car) => {
-      c.steer = 1;
-      wrecked ||= car.wallWreck;
-    });
     expect(scraped).toBe(true);
-    expect(wrecked).toBe(true);
+    expect(lean.damage).toBeGreaterThan(0);
+    expect(lean.damage).toBeLessThan(0.25);
+    expect(lean.v).toBeGreaterThan(45);
+    const aimed = new Player(track), c = { ...makeControls(), steer: 1 };
+    aimed.reset(START, laneCentre(0), 80);
+    for (let t = 0; t < 3; t += STEP) aimed.step(STEP, c);
+    expect(aimed.damage).toBeGreaterThanOrEqual(1);
+  });
+
+  it('charges one knock at a time, with 1.2 seconds to recover', () => {
+    const p = new Player(track), c = makeControls();
+    p.reset(START, laneCentre(2), 60);
+    expect(p.hurt(0.1)).toBe(true);
+    for (let t = 0; t < 1.1; t += STEP) p.step(STEP, c);
+    expect(p.hurt(0.1)).toBe(false);
+    expect(p.damage).toBeCloseTo(0.1);
+    for (let t = 0; t < 0.15; t += STEP) p.step(STEP, c);
+    expect(p.hurt(0.1)).toBe(true);
+    expect(p.damage).toBeCloseTo(0.2);
+  });
+
+  it('settles sooner out of a slide in standing water when the driver steers into it', () => {
+    const slip = (after: number) => {
+      const p = new Player(track), c = makeControls();
+      p.reset(START, laneCentre(2), 70);
+      p.slip = -7;
+      p.yawRate = 0.2;
+      c.steer = after;
+      let spent = 0;
+      for (; Math.abs(p.slip) > 1 && spent < 3; spent += STEP) p.step(STEP, c, 1);
+      return spent;
+    };
+    expect(slip(-0.6)).toBeLessThan(slip(0.6));
+    expect(slip(-0.6)).toBeLessThan(0.45);
   });
 });
 

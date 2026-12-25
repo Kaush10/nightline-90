@@ -46,9 +46,13 @@ const LAYER = { low: 0.26, mid: 0.58, high: 0.95 } as const;
 /** Intake resonance, pitch ratio and revs where the intake overtakes the exhaust. */
 export const ENGINES = {
   gt90: { pitch: 1, crossover: .58, hz: 490 },
+  halsted: { pitch: 1.22, crossover: .46, hz: 1080 },
   kspec: { pitch: 1.135, crossover: .49, hz: 940 },
+  stateline: { pitch: .74, crossover: .70, hz: 180 },
   interceptor: { pitch: .84, crossover: .68, hz: 215 },
-} as const;
+  meridian: { pitch: 1.08, crossover: .53, hz: 720 },
+  zephyr: { pitch: 1.3, crossover: .44, hz: 1240 },
+} as const satisfies Record<CarId, { pitch: number; crossover: number; hz: number }>;
 
 /** Turn game state into mix levels. Engine layers cross-fade at equal power, so loudness stays level through the revs. */
 export function mixLevels(input: MixInput, out: MixLevels, car: CarId = 'gt90', spray = 0): MixLevels {
