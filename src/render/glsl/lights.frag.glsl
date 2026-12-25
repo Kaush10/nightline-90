@@ -26,12 +26,12 @@ void main() {
   float wobble = (n.r - .5) * .55;
   float u = vUv.x + wobble;
   float body = exp(-u * u * 3.5);
-  float spine = body * body * body;
+  float spine = sq(sq(body));
   float grazing = 1. - camH * inversesqrt(camH * camH + eyeRun * eyeRun);
   float glancing = .05 + .95 * sq(sq(grazing)) * grazing;
   float ends = smoothstep(0., .08, vUv.y) * (1. - smoothstep(.9, 1., vUv.y));
-  float broken = .32 + 1.16 * smoothstep(.33, .82, n.g + n.r * .24);
-  float a = (lobe * broken * (body + .64 * spine) + sheen * body) * glancing * ends * (1. - smoothstep(.90, 1.24, abs(vUv.x)));
+  float broken = .18 + 1.42 * smoothstep(.42, .78, n.g + n.r * .24);
+  float a = (lobe * broken * (body + 1.35 * spine) + sheen * body) * glancing * ends * (1. - smoothstep(.90, 1.24, abs(vUv.x)));
   outColor = vec4(vColor * a * .19, 0.);
 }
 #else
@@ -52,7 +52,7 @@ void main() {
   }
   float below = max(-vUv.y, 0.);
   float width = .10 + below * .52;
-  float cone = vAlong * exp(-sq(vUv.x / width) * 1.3) * exp(-below * 1.35) * smoothstep(-.03, .10, -vUv.y) * (.008 + .012 * uStorm) * smoothstep(12., 75., dist);
+  float cone = vAlong * exp(-sq(vUv.x / width) * 1.3) * exp(-below * 1.35) * smoothstep(-.03, .10, -vUv.y) * (.011 + .016 * uStorm) * smoothstep(12., 75., dist);
   cone *= .80 + .40 * texture(uNoise, vec2(vUv.x * 1.3 + vGeom.z * 9., vUv.y * .05 + uTime * .55)).a;
   float coneEdge = 1. - smoothstep(1.1, 1.65, r);
   outColor = vec4(vColor * (glow * edge + hot + cone * coneEdge), 0.);

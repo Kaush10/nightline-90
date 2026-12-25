@@ -34,8 +34,6 @@ export interface Pose {
   s: number; d: number; psi: number; pitch: number; roll: number; heave: number; v: number; steer: number;
 }
 
-const POSE_KEYS = ['d', 'psi', 'pitch', 'roll', 'heave', 'v', 'steer'] as const;
-
 /** Owns every moving thing and advances it in fixed 1/120 s steps, independent of the display rate. */
 export class Sim {
   readonly lanes: LaneSchedule;
@@ -109,14 +107,27 @@ export class Sim {
   }
 
   private remember(): void {
-    this.before.s = this.player.s;
-    for (const k of POSE_KEYS) this.before[k] = this.player[k];
+    const { before, player } = this;
+    before.s = player.s;
+    before.d = player.d;
+    before.psi = player.psi;
+    before.pitch = player.pitch;
+    before.roll = player.roll;
+    before.heave = player.heave;
+    before.v = player.v;
+    before.steer = player.steer;
   }
 
   private blend(): void {
     const { pose, before, player, alpha } = this;
     pose.s = this.track.wrap(before.s + this.track.delta(before.s, player.s) * alpha);
-    for (const k of POSE_KEYS) pose[k] = before[k] + (player[k] - before[k]) * alpha;
+    pose.d = before.d + (player.d - before.d) * alpha;
+    pose.psi = before.psi + (player.psi - before.psi) * alpha;
+    pose.pitch = before.pitch + (player.pitch - before.pitch) * alpha;
+    pose.roll = before.roll + (player.roll - before.roll) * alpha;
+    pose.heave = before.heave + (player.heave - before.heave) * alpha;
+    pose.v = before.v + (player.v - before.v) * alpha;
+    pose.steer = before.steer + (player.steer - before.steer) * alpha;
   }
 
   private step(controls: Controls): void {
@@ -307,7 +318,9 @@ export function autopilot(sim: Sim, speed: number, out: Controls): Controls {
   const lateral = player.tune.grip * (.78 - .55 * player.tune.wetLoss * sim.storm.intensity);
   let turn = 0;
   for (let ahead = 0; ahead <= 240; ahead += 48) {
-    track.sampleAt(player.s + ahead, player.d, bend);
+    bend.s = track.wrap(player.s + ahead);
+    bend.d = player.d;
+    track.resolve(bend);
     // Compensate for the slip angle required to hold the current bend.
     if (!ahead) turn = (player.v * player.v * bend.kappa - 9.81 * Math.sin(bend.bank)) / (player.tune.bite * 8);
     const curve = Math.abs(bend.kappa), support = lateral + Math.sign(bend.kappa) * 9.81 * Math.sin(bend.bank);

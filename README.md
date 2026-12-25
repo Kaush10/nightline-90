@@ -63,6 +63,14 @@ A driver you flash signals and moves over once the next lane is clear. The slips
 shows how much drag you save behind another car. The faster you go, the more grip standing
 water takes away. Ease off and let the wheel unwind to settle the car.
 
+## Display resolution
+
+At 1920 × 1080, Ultra renders the scene at native resolution. At 3840 × 2160, Ultra defaults
+to **Reconstructed** driving. It renders the scene at 1920 × 1080, restores edge detail in
+the final 4K pass, and draws the HUD at display resolution. On displays with at least six
+million output pixels, Settings shows the source and output sizes and offers **Native**.
+Photo exports always render at 3840 × 2160 with 4× multisampling.
+
 ## Develop
 
 ```sh

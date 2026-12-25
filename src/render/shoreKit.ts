@@ -62,12 +62,13 @@ function truss(): Model {
     }
     // Flanges, stiffeners and a suspended maintenance walk inside the chord.
     for (const y of [7.3, 7.7]) f.use('truss_steel').beam([x, y, 0], [x, y, -32], .82, .085);
-    f.use('steel').beam([inside, 1.45, 0], [inside, 1.45, -32], .085);
+    f.use('accent_warm').beam([inside, 1.45, 0], [inside, 1.45, -32], .085);
     for (let z = 0; z > -32; z -= 4) {
       f.use('truss_steel').beam([inside, -.6, z], [inside, 1.45, z], .11);
       f.box(x - 1.09, -3.45, z - .07, x + 1.09, -.54, z + .07, 'tb');
     }
     f.use('steel_rust').beam([x, .6, 0], [x, .6, -32], .12);
+    // Edge lighting catches the gussets along the maintenance walk.
     f.lamp('warm', x, 12, 1);
   }
   f.use('truss_steel').beam([-25, 15, 0], [25, 15, 0], .93)
@@ -160,7 +161,10 @@ function refinery(): Model {
   for (const y of [39, 66, 85]) {
     f.use('steel_dark').prism(round(4.4, 16), y, y + .32);
     f.use('steel').loft(round(4.35, 16), y + 1.2, round(4.35, 16), y + 1.35);
-    for (const x of [-4.3, 4.3]) f.beam([x, y, 0], [x, y + 1.35, 0], .13);
+    for (const x of [-4.3, 4.3]) {
+      f.use('steel').beam([x, y, 0], [x, y + 1.35, 0], .13);
+      f.use('lamp_sodium').box(x - .4, y + 1.35, -.4, x + .4, y + 1.8, .4).lamp('warm', x, y + 1.6, 0);
+    }
   }
   // Several tapered tongues peel off the stack in the wind.
   for (const z of [-1.5, -.7, 0, .65, 1.45]) {

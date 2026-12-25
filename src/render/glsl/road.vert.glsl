@@ -7,6 +7,7 @@ in vec4 aLight;
 in vec4 aSide;
 
 out vec3 vWorld;
+out vec3 vBeam;
 out vec3 vNormal;
 out vec3 vLight;
 out float vDrainage;
@@ -18,6 +19,9 @@ out vec4 vSide;
 
 void main() {
   vWorld = position;
+  // The three headlamp coordinates are affine across the whole road sheet.
+  vec3 beam = position - uHeadPos;
+  vBeam = vec3(dot(beam, uHeadRight), dot(beam, cross(uHeadRight, uHeadDir)), dot(beam, uHeadDir));
   vNormal = normal;
   vLight = aLight.rgb;
   vDrainage = aLight.w;

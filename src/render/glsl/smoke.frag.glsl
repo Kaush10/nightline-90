@@ -26,8 +26,8 @@ void main() {
                + .52 * textureLod(uNoise, q.yz * 1.57 - q.x * .31, 0.).g;
     float density = smoothstep(.36, .96, curl) * core * smoothstep(-2., 6., p.y) * sq(1. - t);
     float a = (1. - exp(-density * stride * .102)) * (1. - haze);
-    vec3 fire = vec3(3.6, .69, .10) * exp(-t * 9.) * curl;
-    color += a * (uFogLow * (.19 + .38 * t) + fire);
+    vec3 fire = vec3(3.85, .82, .16) * exp(-t * 6.7) * curl;
+    color += a * (uFogLow * (.24 + .45 * t) + fire);
     haze += a;
   }
   outColor = vec4(color, haze) * vPlume.y;

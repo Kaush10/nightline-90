@@ -1,7 +1,6 @@
 #include common
 #include swell
 uniform highp samplerCube uDistrict;
-uniform vec3 uProbe;
 in vec3 vWater;
 layout(location = 0) out vec4 outColor;
 void main() {

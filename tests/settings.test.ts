@@ -7,7 +7,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe('saved settings', () => {
   it('keeps the good fields of a damaged save and drops the rest', () => {
     stored(JSON.stringify({ quality: 9, camera: 'cockpit', car: 'kspec', accent: 'plaid', volume: 4, music: 0.2, metric: true, best: { score: 'lots' } }));
-    expect(loadSaved(5)).toEqual({ quality: null, camera: 'cockpit', car: 'kspec', accent: 'magenta', paint: 'graphite', volume: 0.8, music: 0.2, metric: true, best: null });
+    expect(loadSaved(5)).toEqual({ quality: null, native4K: false, camera: 'cockpit', car: 'kspec', accent: 'magenta', paint: 'graphite', volume: 0.8, music: 0.2, metric: true, best: null });
   });
 
   it('retains the best score when its ghost recording is truncated', () => {

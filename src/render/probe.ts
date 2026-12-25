@@ -135,7 +135,7 @@ export class DistrictProbe {
     }), -1);
     this.scene.add(this.shore);
     this.scene.add(plainMesh(geometry, shader({
-      vert: 'probe', defines: materialDefines, uniforms: { ...materialUniforms, ...uniforms, uProbe: { value: this.camera.position } }, doubleSided: true,
+      vert: 'probe', defines: materialDefines, uniforms: { ...materialUniforms, ...uniforms, uOrigin: { value: this.camera.position } }, doubleSided: true,
     }), 0));
   }
 
@@ -160,7 +160,7 @@ export class DistrictProbe {
         this.camera.renderTarget = this.current;
         this.camera.update(renderer, this.scene);
         this.face = 0;
-        shared.uProbe.value.copy(origin);
+        shared.uProbe.value.copy(origin).toArray(shared.uFrame.value, 44);
         shared.uDistrict.value = this.current.texture;
         return;
       }
@@ -174,7 +174,7 @@ export class DistrictProbe {
       const old = this.current;
       this.current = this.next;
       this.next = old;
-      shared.uProbe.value.copy(this.camera.position);
+      shared.uProbe.value.copy(this.camera.position).toArray(shared.uFrame.value, 44);
       shared.uDistrict.value = this.current.texture;
       this.face = 0;
     }

@@ -25,7 +25,6 @@ const BOOMS = {
   close: { orbit: 0, radius: 5.7, height: 1.62, ahead: 9, aim: 0.98, fov: 60 },
   far: { orbit: 0, radius: 8.8, height: 2.75, ahead: 13, aim: 1.15, fov: 56 },
 } satisfies Record<string, Boom>;
-const BOOM_KEYS = ['orbit', 'radius', 'height', 'ahead', 'aim', 'fov'] as const;
 
 const ease = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
 const damp = (x: number, goal: number, rate: number, dt: number) => goal + (x - goal) * Math.exp(-rate * dt);
@@ -87,7 +86,8 @@ export class CameraRig {
 
     let fov: number;
     if (this.photo.active) {
-      const { orbit, radius, height } = this.photo, body = hero.body;
+      const { orbit, height } = this.photo, body = hero.body;
+      const radius = this.photo.radius * Math.max(1, .61 / camera.aspect);
       const { left, right } = pavement(pose.s, pose.d, sectionAt(pose.s, this.section), this.edges);
       const lift = Math.min(height, tunnelAt(pose.s, pose.d) ? 4.6 : 12);
       const across = Math.sin(orbit) * radius;
@@ -138,7 +138,13 @@ export class CameraRig {
   private follow(sim: Sim, dt: number): number {
     const { pose } = sim, { boom, track } = this;
     const goal = this.mode === 'far' ? BOOMS.far : BOOMS.close;
-    for (const k of BOOM_KEYS) boom[k] = damp(boom[k], goal[k], 5, dt);
+    const rate = 1 - Math.exp(-5 * dt);
+    boom.orbit += (goal.orbit - boom.orbit) * rate;
+    boom.radius += (goal.radius - boom.radius) * rate;
+    boom.height += (goal.height - boom.height) * rate;
+    boom.ahead += (goal.ahead - boom.ahead) * rate;
+    boom.aim += (goal.aim - boom.aim) * rate;
+    boom.fov += (goal.fov - boom.fov) * rate;
     let { orbit, radius, height, ahead, aim, fov } = boom, aside = 0;
     radius += this.pull * 0.055 + this.rush * 0.35;
     fov += this.rush * 17;
@@ -153,21 +159,17 @@ export class CameraRig {
       fov -= t * 12;
     } else if (this.handover < 1) {
       const t = ease(this.handover), slow = this.titleT;
-      const title: Boom = {
-        orbit: 2.52 + 0.28 * Math.sin(slow * 0.075), radius: 6.3 + 0.7 * Math.sin(slow * 0.11 + 1), height: 0.92 + 0.32 * Math.sin(slow * 0.09 + 2),
-        ahead: 0.1, aim: 0.78, fov: 43,
-      };
-      const mix = (a: number, b: number) => a + (b - a) * t;
-      orbit = mix(title.orbit, orbit);
-      radius = mix(title.radius, radius);
-      height = mix(title.height, height) + Math.sin(t * Math.PI) * 0.55;
-      ahead = mix(title.ahead, ahead);
-      aim = mix(title.aim, aim);
-      fov = mix(title.fov, fov);
+      const portrait = Math.max(1, .66 / this.camera.aspect);
+      orbit += (2.47 + .23 * Math.sin(slow * .075) - orbit) * (1 - t);
+      radius += ((6.35 + .36 * Math.sin(slow * .11 + 1)) * portrait - radius) * (1 - t);
+      height += (1.05 + .29 * Math.sin(slow * .09 + 2) - height) * (1 - t) + Math.sin(t * Math.PI) * .55;
+      ahead += (.1 - ahead) * (1 - t);
+      aim += (.85 - aim) * (1 - t);
+      fov += (43 - fov) * (1 - t);
       // The menu takes the left of a wide title screen and the bottom of a tall one. The car stands clear of it.
       const { aspect } = this.camera;
-      aside = (1 - t) * 0.145 * radius * Math.max(0, Math.min(1, aspect - 0.9));
-      aim -= (1 - t) * 0.36 * radius * Math.max(0, Math.min(1, (1 - aspect) * 2));
+      aside = (1 - t) * 0.145 * radius * Math.max(-.18, Math.min(1, aspect - .9));
+      aim -= (1 - t) * 0.26 * radius * Math.max(0, Math.min(1, (1 - aspect) * 2));
     }
 
     this.sideD = damp(this.sideD, pose.d, 9, dt);

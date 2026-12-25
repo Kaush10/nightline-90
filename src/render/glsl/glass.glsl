@@ -1,7 +1,5 @@
-#include common
-#include reflection
-
-uniform sampler2D uScene;
+uniform highp samplerCube uDistrict;
+uniform highp sampler2D uDepth;
 uniform sampler2D uBlur;
 uniform vec4 uFilm[48]; // 192 swept sectors
 uniform sampler2D uDrops;
@@ -12,9 +10,6 @@ uniform vec4 uWiperA;
 uniform vec4 uWiperB;
 uniform vec4 uWater; // sweep, outside film, truck wash, motor speed
 uniform float uFlow;
-
-in vec2 vUv;
-layout(location = 0) out vec4 outColor;
 
 /* Read the last pass of the blade. The unswept edges retain their own film. */
 void blade(vec2 g, vec4 w, inout float wet, inout float ridge) {
@@ -35,11 +30,14 @@ vec3 beads(vec2 uv, float wet) {
   return vec3(sampleDrop.rg * 2. - 1., 1.) * mask;
 }
 
-void main() {
+void windshield(inout vec2 uv, out float transmission, out vec3 flare) {
+  transmission = 1.;
+  flare = vec3(0.);
+  if (textureLod(uDepth, uv, 0.).r <= .25) return;
   vec3 n = vGlassNormal, ray = normalize(vDir);
   vec3 ghost = textureLod(uDistrict, reflect(ray, n), 2.).rgb * (.017 + .034 * sq(1. - abs(dot(ray,n))));
   if (uWater.y < .002) {
-    outColor = vec4(texture(uScene, vUv).rgb + ghost, 0.);
+    flare = ghost;
     return;
   }
   vec2 g = vPane.xy / vPane.z;
@@ -53,12 +51,12 @@ void main() {
   vec3 large = beads(flow * vec2(1.26, .87), wet * (.75 + uWater.z * .36));
   vec3 lens = large + fine * (1. - large.z);
   vec2 offset = -lens.xy * vec2(.019, .028) + vec2(.001,.003) * ridge;
-  vec3 clear = texture(uScene, vUv + offset).rgb;
-  vec3 soft = texture(uBlur, vUv + offset * .6).rgb;
+  vec3 soft = textureLod(uBlur, uv + offset * .6, 0.).rgb;
+  uv += offset;
   float rim = dot(lens.xy, lens.xy);
   float glint = max(0., dot(lens.xy, vec2(.42, -.88)));
-  float haze = wet * (.07 + .26 * uWater.z);
-  vec3 c = mix(clear, soft, haze) * (1. - .45 * rim);
-  c += (soft + uFogLow) * (.17 * lens.z + .40 * ridge + 1.35 * glint * glint);
-  outColor = vec4(c + ghost * (1. + 3. * rim), 0.);
+  float haze = wet * (.04 + .18 * uWater.z);
+  transmission = (1. - haze) * (1. - .63 * rim);
+  flare = soft * haze * (1. - .63 * rim) + ghost * (1. + 3. * rim);
+  flare += (soft + uFogLow) * (.11 * lens.z + .48 * ridge + 1.95 * glint * glint);
 }

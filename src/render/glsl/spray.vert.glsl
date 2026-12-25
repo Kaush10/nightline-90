@@ -4,8 +4,6 @@ in vec4 iPos;
 in vec4 iFwd;
 in vec4 iTint;
 in float iPhase;
-uniform vec3 uLampColor;
-uniform float uRainTime;
 out vec2 vUv;
 flat out vec4 vColor;
 flat out float vSeed;

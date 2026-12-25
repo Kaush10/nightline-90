@@ -157,6 +157,12 @@ function slabCurtain(): Model {
   f.use('steel_dark');
   for (const y of [6.5, 62, H - 5]) f.box(-0.25, y, -20.25, 30.25, y + (y < 10 ? 1 : 4), 12.25, 'tb');
   f.use('concrete').box(6, H, -12, 22, H + 6, 6, 'b').use('accent_warm').box(-0.3, H - 0.6, -20.3, 30.3, H - 0.15, 12.3, 'tb');
+  // Recessed sky lobby below a louvred plant room and a lit antenna.
+  f.use('curtain_blue').prism(rect(7, -11, 22, 5), H + 6, H + 16);
+  for (let y = H + 16; y < H + 21; y += 1.4) f.use('steel').box(8, y, -9, 21, y + .72, 4, 'tb');
+  f.use('steel_dark').box(10, H + 16, -8, 20, H + 22, 3, 'b')
+    .beam([14, H + 22, 0], [14, H + 37, 0], .58);
+  f.use('lamp_red').box(13.55, H + 37, -.45, 14.45, H + 38, .45).lamp('red', 14, H + 37.5, 0);
   return f.lamp('red', 14, H + 8, 3).model('slab_curtain');
 }
 
@@ -176,6 +182,12 @@ function slabStone(): Model {
     f.beam([3, y, 19.8], [3, y + 1.25, 19.8], .11);
     f.beam([11, y, 19.8], [11, y + 1.25, 19.8], .11);
     if (y > 10) f.beam([3, y - 7.8, 19], [11, y, 19], 1.1, .28);
+  }
+  f.use('stone').prism(rect(6, -9, 20, 9), H + 14, H + 22);
+  f.use('accent_warm').box(5.8, H + 21, -9.2, 20.2, H + 21.6, 9.2, 'tb');
+  for (const z of [-6, 6]) {
+    f.use('steel').beam([9, H + 22, z], [9, H + 31, z], .4);
+    f.use('lamp_red').box(8.6, H + 31, z - .4, 9.4, H + 32, z + .4).lamp('red', 9, H + 31, -z);
   }
   return f.model('slab_stone');
 }
@@ -420,10 +432,41 @@ export function farBarrier(): BufferGeometry {
   const f = new Forge();
   f.use('concrete').sweep([[0.31, 0], [0.31, 0.1], [0.17, 0.36], [0.1, 1.05], [-0.1, 1.05], [-0.17, 0.36], [-0.31, 0.1], [-0.31, 0]], 10).use('hazard_yellow');
   for (const z of [-2.52, -7.52]) f.quad([-0.04, 1.1, z], [0.04, 1.1, z], [0.04, 1.21, z], [-0.04, 1.21, z]);
-  return f.model('barrier_far').lod0;
+  return f.geometry();
 }
 
-/** Beyond 300 m the individual 35 mm flutes and tie fasteners fall
+/** Long runs of identical roadside hardware. Preserve their profiles and
+ * lamp positions when fasteners and bracket edges fall below a pixel. */
+export function farHardware(asset: string): BufferGeometry | undefined {
+  const f = new Forge();
+  switch (asset) {
+    case 'guardrail':
+      f.use('steel').sweep([[.05, .48], [0, .56], [.07, .64], [0, .72], [.05, .79]], 10);
+      for (let z = -1; z > -10; z -= 2) f.beam([.34, 0, z], [.34, .86, z], .15);
+      f.use('hazard_white').quad([0, .58, -5], [.06, .58, -5], [.06, .69, -5], [0, .69, -5]);
+      break;
+    case 'barrier_glare':
+      f.use('concrete').sweep([[.31, 0], [.13, 1.4], [-.13, 1.4], [-.31, 0]], 10);
+      f.use('steel_green');
+      for (let z = -.3125; z > -10; z -= .625) f.quad([-.09, 1.4, z + .04], [.09, 1.4, z - .04], [.09, 2.08, z - .04], [-.09, 2.08, z + .04]);
+      break;
+    case 'lamp_trench':
+      f.use('steel').beam([-.34, 5.15, 0], [-.34, 8.5, 0], .14)
+        .beam([-.34, 8.5, 0], [-.88, 8.8, 0], .1).beam([-.88, 8.8, 0], [-2, 8.88, 0], .08);
+      f.use('lamp_sodium').box(-2.54, 8.79, -.16, -1.78, 8.92, .16);
+      break;
+    case 'rail_viaduct':
+      f.use('concrete').sweep([[4.3, 8.34], [4.3, 7.2], [2.3, 6.88], [1.55, 5.88], [-1.55, 5.88], [-2.3, 6.88], [-4.3, 7.2], [-4.3, 8.34]], 24);
+      f.box(-.95, 0, -12.8, .95, 3.1, -11.2, 'bt').loft(rect(-.95, -12.8, .95, -11.2), 3.1, rect(-2.15, -12.85, 2.15, -11.15), 5.2)
+        .box(-2.15, 5.2, -12.85, 2.15, 5.88, -11.15, 'bt');
+      for (const x of [-4.31, 4.31]) f.use('accent_cyan').sweep([[x, 7.23], [x, 7.31]], 24);
+      break;
+    default: return undefined;
+  }
+  return f.geometry();
+}
+
+/** Beyond 200 m the individual 35 mm flutes and tie fasteners fall
  * below a pixel. Keep the coping, panel joints, rails and fence silhouette. */
 export function farTrench(wall: boolean): BufferGeometry {
   const f = new Forge();
@@ -446,7 +489,7 @@ export function farTrench(wall: boolean): BufferGeometry {
     for (let z = -1.5; z > -12; z -= 3) f.beam([x, foot, z], [x, top, z], .068);
     for (const y of [foot + .1, top - .04]) f.beam([x, y, 0], [x, y, -12], .048);
   }
-  return f.model('trench_far').lod0;
+  return f.geometry();
 }
 
 /** Infill beyond the street-level lots. Three bands behind the Loop, all on
@@ -495,5 +538,5 @@ export function skyline(track: Track): BufferGeometry {
       }
     }
   }
-  return f.model('skyline').lod0;
+  return f.geometry();
 }

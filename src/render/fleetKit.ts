@@ -107,7 +107,20 @@ function hauler(): Model {
   flanks(f.use('accent_cyan'), half + 0.012, 0.52, 0.58, z0 + 3.3, z1 - 0.1);
   flanks(f.use('paint_dark'), half + 0.008, 0.3, 0.5, z0 + 3.3, z1 - 0.1);
   for (let k = 0; k < 5; k++) flanks(f, half + 0.01, 0.7, 3.4, z0 + 5.1 + k * 2.35, z0 + 5.16 + k * 2.35);
-  f.use('trim').box(-1.1, 0.75, z1, 1.1, 3.35, z1 + 0.015, 'f').use('hazard_white').box(-1.16, 0.62, z1, 1.16, 0.7, z1 + 0.03, 'f').use('lamp_tail').box(-0.9, 3.42, z1, 0.9, 3.48, z1 + 0.03, 'f');
+  // Twin doors with a rubber gasket, recessed catches and a conspicuity strip.
+  f.use('trim').box(-1.1, .75, z1, 1.1, 3.35, z1 + .015, 'f');
+  f.use('lamp_tail').box(-.9, 3.42, z1, .9, 3.48, z1 + .03, 'f');
+  for (const k of [-1, 1]) {
+    const x = k * .53, lock = k * .21;
+    f.use('steel_dark').box(x - .516, .8, z1 + .015, x + .516, 3.3, z1 + .032, 'f');
+    f.use('steel').beam([lock, .81, z1 + .06], [lock, 3.3, z1 + .06], .04)
+      .box(k * .36 - .17, 1.22, z1 + .07, k * .36 + .17, 1.28, z1 + .11, 'f');
+    for (const y of [1.45, 2.28, 3.15]) f.box(k * 1.02 - .11, y, z1 + .03, k * 1.02 + .11, y + .075, z1 + .07, 'f');
+  }
+  for (let i = 0; i < 8; i++) {
+    const x = (i - 4) * .25;
+    f.use(i % 2 ? 'hazard_white' : 'hazard_red').quad([x, .62, z1 + .03], [x + .25, .62, z1 + .03], [x + .25, .70, z1 + .03], [x, .70, z1 + .03]);
+  }
   axles(f, half - 0.04, 0.5, [-6.6, -5.45, 5.2, 6.4]);
   lamps(f, [0.72, 0.86, z0], [1.13, 0.98, z1], 0.44);
   markers(f, half - 0.5, 3.78, z0 + 3.3, z1);

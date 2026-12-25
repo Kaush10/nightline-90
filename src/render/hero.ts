@@ -1,12 +1,11 @@
-import { BackSide, EdgesGeometry, FrontSide, LineSegments, type BufferGeometry, type IUniform, Matrix4, type Mesh, type RawShaderMaterial, Vector3, Vector4 } from 'three';
+import { BackSide, EdgesGeometry, LineSegments, type BufferGeometry, type IUniform, Matrix4, type Mesh, type RawShaderMaterial, Vector3, Vector4 } from 'three';
 import type { CarId } from '../sim/cars';
 import { replayAt, type Replay } from '../sim/replay';
 import type { Sim } from '../sim/sim';
-import { upperDeck } from '../world/fork';
 import { makeFrame, type Track } from '../world/track';
 import { need, type Model } from './assets';
 import { garage, type Look, LOOKS, type Shell } from './garage';
-import type { LampField, Overhead } from './lamps';
+import type { LampField } from './lamps';
 import { LIGHT_LOOKS, writeLight } from './lightField';
 import { materialDefines, materialUniforms, plainMesh, shader, shared } from './shaders';
 
@@ -18,7 +17,7 @@ export interface CarBody {
   readonly fwd: Vector3;
 }
 
-interface HeroPart { readonly name: string; readonly model: { value: Matrix4 }; readonly rest: Matrix4 }
+interface HeroPart { readonly name: string; readonly matrix: Matrix4; readonly rest: Matrix4 }
 
 const WHEEL_RADIUS = 0.35;
 /** Two pulls on the high-beam stalk, seconds on and off, and how much brighter they are than the low beams. */
@@ -61,60 +60,62 @@ export class Hero {
   private readonly cabinLamp = new Vector4(0, 9, 0, 0);
   private readonly parts: HeroPart[] = [];
   private readonly sweeps: readonly [number, number];
-  private readonly over: Overhead = { right: 0, up: 0, ahead: 0, power: 0 };
   private spin = 0;
   private flashT = Number.POSITIVE_INFINITY;
   /** 1 with the high beams on, dying away as they cool. */
   private beams = 0;
   private readonly frame = makeFrame();
   private readonly chassis = new Matrix4();
-  private readonly flat = new Matrix4();
+  readonly wheels = new Matrix4();
   private readonly turn = new Matrix4();
   private readonly roll = new Matrix4();
 
   constructor(kit: ReadonlyMap<string, Model>, private readonly track: Track, private readonly field: LampField, uniforms: Record<string, IUniform>) {
     const car = need(kit, 'gt90'), cabin = need(kit, 'cockpit');
-    /* Street light barely reaches the seats, so the cabin has a dimmer lamp and no rain on its surfaces. */
-    const add = (list: Hero['exterior'], name: string, geometry: Model['lod0'], rest: Matrix4) => {
-      const inside = list === this.interior, glass = name === 'glazing';
-      const model = { value: new Matrix4() };
-      const material = shader({
-        vert: 'solid', defines: inside ? { ...materialDefines, CABIN: 1 } : glass ? { ...materialDefines, GLAZING: 1 } : materialDefines,
-        doubleSided: true, blend: glass ? 'over' : 'opaque',
-        uniforms: { ...materialUniforms, ...uniforms, uModel: model, uState: { value: this.state }, uTint: { value: this.paint }, uLivery: { value: this.livery }, uLamp: { value: inside ? this.cabinLamp : this.lamp }, uFade: { value: 0 } },
-      });
-      const mesh = plainMesh(geometry, material, glass ? 52 : 2);
+    // Three binds matrixWorld per draw. All the parts of each finish
+    // share one material, including the lamp and instrument uniforms.
+    const finish = (inside: boolean, pane = false) => shader({
+      vert: 'solid', defines: inside ? { ...materialDefines, CABIN: 1 } : pane ? { ...materialDefines, GLAZING: 1 } : materialDefines,
+      doubleSided: !pane, blend: pane ? 'over' : 'opaque',
+      uniforms: { ...materialUniforms, ...uniforms, uState: { value: this.state }, uTint: { value: this.paint }, uLivery: { value: this.livery }, uLamp: { value: inside ? this.cabinLamp : this.lamp } },
+    });
+    const body = finish(false), trim = finish(true), glass = finish(false, true);
+    const add = (list: Hero['exterior'], name: string, geometry: BufferGeometry, rest: Matrix4, material: RawShaderMaterial) => {
+      const mesh = plainMesh(geometry, material, material === glass ? 52 : 2);
+      mesh.matrixWorldAutoUpdate = false;
       list.push(mesh);
-      this.parts.push({ name, model, rest });
+      this.parts.push({ name, matrix: mesh.matrixWorld, rest });
     };
     const still = new Matrix4();
     this.shells = garage(kit);
-    add(this.exterior, 'body', car.lod0, still);
-    for (const [name, part] of car.parts) if (part.geometry) add(this.exterior, name, part.geometry, part.matrix);
-    add(this.exterior, 'glazing', this.shells.gt90.at(-1)!, still);
+    add(this.exterior, 'body', car.lod0, still, body);
+    for (const [name, part] of car.parts) if (part.geometry) add(this.exterior, name, part.geometry, part.matrix, body);
+    add(this.exterior, 'glazing', this.shells.gt90.at(-1)!, still, glass);
+    const ghost = shader({ vert: 'ghost', blend: 'add', uniforms: { uStrength: this.strength } });
     for (const { geometry } of this.exterior) {
-      const uniforms = { uModel: { value: new Matrix4() }, uStrength: this.strength };
-      const part = plainMesh(geometry, shader({ vert: 'ghost', blend: 'add', uniforms }), 55);
-      part.visible = false;
+      const part = plainMesh(geometry, ghost, 55);
+      part.matrixWorldAutoUpdate = part.visible = false;
       this.ghost.push(part);
     }
     // Trace the actual window boundaries, without the tessellation of the glass.
     const edges = (id: CarId) => new EdgesGeometry(this.shells[id].at(-1)!, 32);
     this.outlines = { gt90: edges('gt90'), kspec: edges('kspec'), interceptor: edges('interceptor') };
     const lines = new LineSegments(this.outlines.gt90, shader({
-      vert: 'ghost', defines: { OUTLINE: 1 }, blend: 'add', uniforms: this.ghost[0]!.material.uniforms,
+      vert: 'ghost', defines: { OUTLINE: 1 }, blend: 'add', uniforms: ghost.uniforms,
     }));
-    lines.frustumCulled = lines.visible = false;
+    lines.matrixWorld = this.ghost[0]!.matrixWorld;
+    lines.matrixWorldAutoUpdate = lines.frustumCulled = lines.visible = false;
     lines.renderOrder = 56;
     this.ghost.push(lines);
     // Two fixed faces keep the glass sorted without invalidating the program twice a frame.
     const pane = this.exterior.at(-1)!;
-    pane.material.side = FrontSide;
-    const back = shader({ vert: 'solid', defines: { ...materialDefines, GLAZING: 1 }, uniforms: pane.material.uniforms, blend: 'over' });
-    back.side = BackSide;
-    this.exterior.push(plainMesh(pane.geometry, back, 51));
-    add(this.interior, 'cabin', cabin.lod0, still);
-    for (const [name, part] of cabin.parts) if (part.geometry) add(this.interior, name, part.geometry, part.matrix);
+    const back = plainMesh(pane.geometry, finish(false, true), 51);
+    back.material.side = BackSide;
+    back.matrixWorld = pane.matrixWorld;
+    back.matrixWorldAutoUpdate = false;
+    this.exterior.push(back);
+    add(this.interior, 'cabin', cabin.lod0, still, trim);
+    for (const [name, part] of cabin.parts) if (part.geometry) add(this.interior, name, part.geometry, part.matrix, trim);
 
     this.eye = mark(cabin, 'eye');
     const bl = mark(cabin, 'glass_bl'), br = mark(cabin, 'glass_br'), tl = mark(cabin, 'glass_tl');
@@ -164,11 +165,11 @@ export class Hero {
     for (let i = 0; i < this.ghost.length - 1; i++) {
       const mesh = this.ghost[i]!;
       mesh.geometry = this.shells[replay.car][i]!;
-      const part = this.parts[i]!, model: Matrix4 = mesh.material.uniforms.uModel!.value;
-      model.multiplyMatrices(this.chassis, part.rest);
+      const part = this.parts[i]!, matrix = mesh.matrixWorld;
+      matrix.multiplyMatrices(this.chassis, part.rest);
       if (part.name.startsWith('wheel_')) {
         const offset = (LOOKS[replay.car].track - this.look.track) * Math.sign(part.rest.elements[12]!);
-        for (let j = 0; j < 3; j++) model.elements[12 + j]! += this.chassis.elements[j]! * offset;
+        for (let j = 0; j < 3; j++) matrix.elements[12 + j]! += this.chassis.elements[j]! * offset;
       }
     }
   }
@@ -188,7 +189,7 @@ export class Hero {
     fwd.set(f.fx * cos + f.rx * sin, f.fy * cos + f.ry * sin, f.fz * cos + f.rz * sin);
     up.set(f.ux, f.uy, f.uz);
     right.crossVectors(fwd, up);
-    this.flat.makeBasis(right, up, this.scratch.copy(fwd).negate());
+    this.wheels.makeBasis(right, up, this.scratch.copy(fwd).negate());
 
     const cp = Math.cos(pose.pitch), sp = Math.sin(pose.pitch), cr = Math.cos(pose.roll), sr = Math.sin(pose.roll);
     const fx = fwd.x * cp + up.x * sp, fy = fwd.y * cp + up.y * sp, fz = fwd.z * cp + up.z * sp;
@@ -204,8 +205,7 @@ export class Hero {
     const on = this.flashT < PULL || (this.flashT > PULL * 1.8 && this.flashT < PULL * 2.8);
     this.beams = on ? 1 : this.beams * Math.exp(-dt * 22);
     shared.uHeadPower.value = sim.wrecked ? 0 : 1.25 + FLASH * this.beams;
-    const over = this.field.overhead(pose.s, pose.d, this.over);
-    this.lamp.set(over.right, over.up, over.ahead, this.field.at(pose.s, pose.d, 1, upperDeck(pose.s, pose.d)));
+    this.field.overhead(f, this.lamp);
     this.cabinLamp.copy(this.lamp).w *= 0.3;
 
     shared.uHeadPos.value.copy(position).addScaledVector(fwd, 2.15).addScaledVector(up, 0.66);
@@ -219,13 +219,13 @@ export class Hero {
     const x = position.x - camera.x, y = position.y - camera.y, z = position.z - camera.z;
     const lift = pose.heave;
     this.chassis.makeBasis(right, up, this.scratch.copy(fwd).negate()).setPosition(x + up.x * lift, y + up.y * lift, z + up.z * lift);
-    this.flat.setPosition(x, y, z);
+    this.wheels.setPosition(x, y, z);
     const wipe = sim.windshield.sweep;
-    for (const { name, model, rest } of this.parts) {
-      const out = model.value;
+    for (let i = 0; i < this.parts.length; i++) {
+      const { name, matrix: out, rest } = this.parts[i]!;
       if (name.startsWith('wheel_')) {
         this.turn.makeRotationY(name[6] === 'f' ? -pose.steer * 0.42 * Math.min(1, 26 / Math.max(pose.v, 1)) : 0);
-        out.multiplyMatrices(this.flat, rest).multiply(this.turn).multiply(this.roll.makeRotationX(-this.spin));
+        out.multiplyMatrices(this.wheels, rest).multiply(this.turn).multiply(this.roll.makeRotationX(-this.spin));
         continue;
       }
       out.multiplyMatrices(this.chassis, rest);
@@ -240,7 +240,8 @@ export class Hero {
   writeLights(lights: Float32Array, slot: number, sim: Sim): number {
     const { fwd } = this.body;
     const heading = Math.atan2(fwd.x, -fwd.z);
-    for (const x of this.look.tails) this.lampAt(lights, slot++, x, .86, -2.3, LIGHT_LOOKS.tail!, .75 + this.state.x * 1.5, .3, heading + Math.PI);
+    const { tails } = this.look;
+    for (let i = 0; i < tails.length; i++) this.lampAt(lights, slot++, tails[i]!, .86, -2.3, LIGHT_LOOKS.tail!, 1.32 + this.state.x * 2.1, .35, heading + Math.PI);
     if (!sim.wrecked) for (let side = -1; side <= 1; side += 2) {
       this.lampAt(lights, slot++, side * .72, .62, 2.25, LIGHT_LOOKS.head!, 1 + 3 * this.beams, .12 + .2 * this.beams, heading);
     }
@@ -251,6 +252,6 @@ export class Hero {
     const { position: p, right, up, fwd } = this.body;
     const gx = p.x + right.x * x + fwd.x * z, gy = p.y + right.y * x + fwd.y * z, gz = p.z + right.z * x + fwd.z * z;
     writeLight(lights, slot, gx + up.x * h, gy + up.y * h, gz + up.z * h, gx, gy, gz, width,
-      look.color[0] * power, look.color[1] * power, look.color[2] * power, look.halo * (0.8 + 0.3 * this.state.x), facing);
+      look.color[0] * power, look.color[1] * power, look.color[2] * power, look.halo * (.97 + .46 * this.state.x), facing);
   }
 }

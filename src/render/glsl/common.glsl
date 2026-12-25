@@ -1,16 +1,28 @@
 precision highp float;
 precision highp sampler2D;
 
-uniform float uTime;
-uniform vec3 uCam;
-uniform vec3 uFogLow;
-uniform vec3 uFogHigh;
-uniform vec3 uGlowColor;
-uniform vec3 uGlowDir;
-uniform float uFogDensity;
-uniform float uFlash;
-uniform vec3 uCell;
-uniform float uStorm;
+uniform vec4 uFrame[12];
+#define uCam uFrame[0].xyz
+#define uTime uFrame[0].w
+#define uCamFoot uFrame[1].xyz
+#define uPixel uFrame[1].w
+#define uFogLow uFrame[2].xyz
+#define uFogDensity uFrame[2].w
+#define uFogHigh uFrame[3].xyz
+#define uStorm uFrame[3].w
+#define uGlowColor uFrame[4].xyz
+#define uFlash uFrame[4].w
+#define uGlowDir uFrame[5].xyz
+#define uRainTime uFrame[5].w
+#define uHeadPos uFrame[6].xyz
+#define uHeadPower uFrame[6].w
+#define uHeadDir uFrame[7].xyz
+#define uHeadRight uFrame[8].xyz
+#define uInvSize vec2(uFrame[7].w, uFrame[8].w)
+#define uCell uFrame[9].xyz
+#define uOutputScale uFrame[9].w
+#define uLampColor uFrame[10].xyz
+#define uProbe uFrame[11].xyz
 uniform sampler2D uNoise;
 
 /* Light from the tunnel's tubes before and after they turn from sodium to emerald. */

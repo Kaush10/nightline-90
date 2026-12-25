@@ -1,19 +1,21 @@
-/** One step of the quality ladder, best first. `pixels` caps the internal resolution in megapixels. */
+/** One step of the quality ladder, best first. `pixels` caps the output resolution in megapixels. */
 export interface QualityLevel {
   readonly name: string;
   readonly pixels: number;
-  readonly samples: number;
   readonly rain: number;
   /** How far vehicles and their lamps are drawn, metres. */
   readonly reach: number;
 }
 export const LEVELS: readonly QualityLevel[] = [
-  { name: 'Ultra', pixels: 8.3, samples: 4, rain: 1, reach: 1250 },
-  { name: 'High', pixels: 3.7, samples: 4, rain: 0.9, reach: 1150 },
-  { name: 'Medium', pixels: 2.1, samples: 4, rain: 0.7, reach: 1000 },
-  { name: 'Low', pixels: 1.25, samples: 2, rain: 0.5, reach: 850 },
-  { name: 'Lite', pixels: 0.75, samples: 0, rain: 0.35, reach: 700 },
+  { name: 'Ultra', pixels: 8.3, rain: 1, reach: 1250 },
+  { name: 'High', pixels: 3.7, rain: 0.9, reach: 1150 },
+  { name: 'Medium', pixels: 2.1, rain: 0.7, reach: 1000 },
+  { name: 'Low', pixels: 1.25, rain: 0.5, reach: 850 },
+  { name: 'Lite', pixels: 0.75, rain: 0.35, reach: 700 },
 ];
+
+/** Offer a twofold linear reconstruction on 4K-class displays. */
+export const largeOutput = (width: number, height: number) => width * height >= 6_000_000;
 
 const WINDOW = 90;
 const FASTEST = 1000 / 120;

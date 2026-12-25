@@ -96,6 +96,20 @@ async function checkUI(url, engine) {
     assert.match(await page.textContent('#fork-distance'), /^\d+ m$/);
     assert.equal(await page.textContent('#gear'), String(await page.evaluate(() => qa.sim.player.gear)));
     await fits('#fork .sign, #fork-distance');
+    const readings = await page.evaluate(() => {
+      const { sim, game } = qa, original = sim.scoring.score;
+      const score = document.querySelector('#score'), controls = document.querySelector('.corner');
+      const result = [999, 1000, 999999, 1000000, 4010002, 0].map(points => {
+        sim.scoring.score = points;
+        game.hud.update(sim, .2, false);
+        if (score.getBoundingClientRect().right >= controls.getBoundingClientRect().left) throw Error('Score covers touch controls');
+        return score.textContent;
+      });
+      sim.scoring.score = original;
+      game.hud.update(sim, .2, false);
+      return result;
+    });
+    assert.deepEqual(readings, ['999', '1,000', '999,999', '1,000,000', '4,010,002', '0']);
     assert.equal(await page.isVisible('#district'), false, 'The fork gets the full sign area');
     await tap('#touch-camera');
     await tap('#touch-photo');
@@ -136,6 +150,26 @@ async function checkUI(url, engine) {
   await fits('#results .stats, #results button');
   await tap('#result-race');
   assert.equal(await page.evaluate(() => qa.game.phase === 'drive' && !!qa.stage.hero.replay), true);
+  // At 2× density these viewports exercise UHD and native 1080p in one session.
+  await key('Escape');
+  await tap('#pause [data-open=settings]');
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await tap('#quality [value="0"]');
+  await shown('#render-size');
+  const resolution = () => page.evaluate(() => {
+    const { pipeline, renderer } = qa.stage, gl = renderer.getContext();
+    qa.step(.02);
+    return [pipeline.width, pipeline.height, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.getError()];
+  });
+  assert.match(await page.textContent('#source-size'), /1920 × 1080 source · 3840 × 2160 output/);
+  assert.deepEqual(await resolution(), [1920, 1080, 3840, 2160, 0]);
+  await tap('#render-size [value=native]');
+  assert.deepEqual(await resolution(), [3840, 2160, 3840, 2160, 0]);
+  await tap('#render-size [value=reconstructed]');
+  assert.deepEqual(await resolution(), [1920, 1080, 3840, 2160, 0]);
+  await page.setViewportSize({ width: 960, height: 540 });
+  await page.waitForSelector('#output', { state: 'hidden' });
+  assert.deepEqual(await resolution(), [1920, 1080, 1920, 1080, 0]);
   assert.deepEqual(problems, []);
   await browser.close();
   console.log(engine, 'passed showroom, settings, touch, photo, pause, results and ghost');

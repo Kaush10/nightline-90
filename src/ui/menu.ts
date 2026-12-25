@@ -205,6 +205,7 @@ export class Menu {
   private showSaved(): void {
     const { saved } = this;
     this.field('quality').value = saved.quality === null ? 'auto' : String(saved.quality);
+    this.field('renderSize').value = saved.native4K ? 'native' : 'reconstructed';
     this.field('camera').value = saved.camera;
     this.field('paint').value = saved.paint;
     this.field('accent').value = saved.accent;
@@ -228,6 +229,8 @@ export class Menu {
     choice('#quality', 'quality', 'auto', 'Auto');
     LEVELS.forEach(({ name }, i) => choice('#quality', 'quality', String(i), name));
     for (const mode of CAMERA_MODES) choice('#cameras', 'camera', mode, CAMERA_NAMES[mode]);
+    choice('#render-size', 'renderSize', 'reconstructed', 'Reconstructed');
+    choice('#render-size', 'renderSize', 'native', 'Native');
     choice('#units', 'units', 'mph', 'mph');
     choice('#units', 'units', 'kmh', 'km/h');
     for (const [name, table] of [['paint', PAINTS], ['accent', ACCENTS]] as const) {
@@ -242,6 +245,7 @@ export class Menu {
       this.updateFaders();
       const data = new FormData(form), quality = String(data.get('quality'));
       saved.quality = quality === 'auto' ? null : Number(quality);
+      saved.native4K = data.get('renderSize') === 'native';
       saved.camera = CAMERA_MODES.find((m) => m === data.get('camera'))!;
       saved.paint = data.get('paint') as Saved['paint'];
       saved.accent = data.get('accent') as Saved['accent'];

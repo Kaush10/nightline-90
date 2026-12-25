@@ -30,6 +30,31 @@ class Readout {
   }
 }
 
+// Group scores by thousands without formatting a new string each frame.
+const numbers = Array.from({ length: 1000 }, (_, i) => String(i));
+const groups = numbers.map(s => ',' + s.padStart(3, '0'));
+
+class Score {
+  private readonly millions: Readout;
+  private readonly thousands: Readout;
+  private readonly ones: Readout;
+
+  constructor(node: Element) {
+    const a = document.createElement('span'), b = document.createElement('span'), c = document.createElement('span');
+    node.replaceChildren(a, b, c);
+    this.millions = new Readout(a);
+    this.thousands = new Readout(b);
+    this.ones = new Readout(c);
+  }
+
+  set(value: number): void {
+    const high = Math.floor(value / 1000000), mid = Math.floor(value / 1000) % 1000;
+    this.millions.set(high || '');
+    this.thousands.set(high ? groups[mid]! : mid ? numbers[mid]! : '');
+    this.ones.set((high || mid ? groups : numbers)[value % 1000]!);
+  }
+}
+
 const scales = Array.from({ length: 1001 }, (_, i) => `scaleX(${i / 1000})`);
 const rotations = Array.from({ length: 361 }, (_, i) => `rotate(${i - 180}deg)`);
 
@@ -72,7 +97,7 @@ export class Hud {
   private readonly speed = new Readout(element('#speed'));
   private readonly unit = new Readout(element('#unit'));
   private readonly gear = new Readout(element('#gear'));
-  private readonly score = new Readout(element('#score'), new Intl.NumberFormat('en-US').format);
+  private readonly score = new Score(element('#score'));
   private readonly multiplier = new Readout(element('#multiplier'), (factor) => `×${factor}`);
   private readonly chain = new Readout(element('#chain'), (n) => `Chain ${n}`);
   private readonly compact = matchMedia('(min-width: 761px) and (pointer: fine)');
@@ -129,9 +154,9 @@ export class Hud {
   update(sim: Sim, dt: number, seated: boolean): void {
     const { player, scoring, pose } = sim;
     this.root.classList.toggle('seated', seated);
-    this.speed.set(Math.round(pose.v * (this.metric ? 3.6 : MPH)));
+    this.speed.set(numbers[Math.round(pose.v * (this.metric ? 3.6 : MPH))]!);
     this.unit.set(this.metric ? 'km/h' : 'mph');
-    this.gear.set(player.gear);
+    this.gear.set(numbers[player.gear]!);
     if (!seated || !this.compact.matches) {
       this.charge.set(Math.round(player.boost * 100));
       this.needle(Math.round((Math.min(1, player.rpm) - .5) * SWEEP));

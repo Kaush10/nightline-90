@@ -78,6 +78,11 @@
     <h2 id="settings-head">Settings</h2>
     <form>
       <div class="group"><span id="quality-label">Graphics</span><div class="segments" id="quality" role="radiogroup" aria-labelledby="quality-label"></div></div>
+      <div class="group" id="output" hidden>
+        <span id="output-label">4K driving</span>
+        <div class="segments" id="render-size" role="radiogroup" aria-labelledby="output-label" aria-describedby="source-size"></div>
+        <small id="source-size"></small>
+      </div>
       <div class="group"><span id="camera-label">Camera</span><div class="segments" id="cameras" role="radiogroup" aria-labelledby="camera-label"></div></div>
       <div class="finish">
         <div class="group"><span id="paint-label">Paint</span><div id="paints" class="swatches" role="radiogroup" aria-labelledby="paint-label"></div></div>

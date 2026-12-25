@@ -7,10 +7,10 @@ layout(location = 0) out vec4 outColor;
 
 vec3 tap(vec2 o) { return min(texture(uSource, vUv + o * uTexel).rgb, vec3(24.)); }
 
-/* Bilinear corner taps give a soft shoulder around the central four pixels. */
+/* Keep energy from thin highlights as the pyramid contracts. */
 void main() {
-  vec3 corners = tap(vec2(-1.25, -1.25)) + tap(vec2(1.25, -1.25)) + tap(vec2(-1.25, 1.25)) + tap(vec2(1.25, 1.25));
-  vec3 sum = corners * .1875 + tap(vec2(0.)) * .25;
+  // Four bilinear pairs cover all sixteen source texels at the first level.
+  vec3 sum = .25 * (tap(vec2(-1., -1.)) + tap(vec2(1., -1.)) + tap(vec2(-1., 1.)) + tap(vec2(1., 1.)));
   if (uFirst > .5) {
     float peak = max(sum.r, max(sum.g, sum.b));
     float knee = clamp(peak - .67, 0., .7);

@@ -1,13 +1,11 @@
+import type { Vector4 } from 'three';
 import { FORK } from '../world/corridor';
 import { DECK, peeled, upperDeck } from '../world/fork';
 import type { Lamp, Layout } from '../world/layout';
-import type { Track } from '../world/track';
+import type { Frame, Track } from '../world/track';
 
 const REACH = 95;
 const CELL = 10;
-
-/** The closest street lamp as seen from a car: metres right, up and ahead, and its power. */
-export interface Overhead { right: number; up: number; ahead: number; power: number }
 
 /** Street-lamp light at any point of the corridor, for baking the road and lighting moving cars. */
 export class LampField {
@@ -48,20 +46,16 @@ export class LampField {
     }
   }
 
-  overhead(s: number, d: number, out: Overhead): Overhead {
-    if (upperDeck(s, d)) {
-      out.right = 14.2 - d;
-      out.up = 13;
-      out.ahead = Math.round((s - DECK.from - 40) / 43) * 43 + DECK.from + 40 - s;
-      out.power = 1;
-      return out;
+  /** Nearest lamp in road coordinates, plus irradiance at vehicle height. */
+  overhead({ s, d }: Frame, out: Vector4): void {
+    const upper = upperDeck(s, d);
+    const light = this.at(s, d, 1, upper);
+    if (upper) {
+      out.set(14.2 - d, 13, Math.round((s - DECK.from - 40) / 43) * 43 + DECK.from + 40 - s, light);
+      return;
     }
-    const lamp = this.lamps[this.nearestIndex[Math.min(this.nearestIndex.length - 1, Math.floor(s / CELL))]!]!, aside = peeled(s, d);
-    out.right = lamp.d - d - aside * FORK.spread;
-    out.up = lamp.h - aside * FORK.lift;
-    out.ahead = this.track.delta(s, lamp.s);
-    out.power = lamp.power * (lamp.under ? 1 : this.open(s, d));
-    return out;
+    const lamp = this.lamps[this.nearestIndex[Math.floor(s / CELL)]!]!, aside = peeled(s, d);
+    out.set(lamp.d - d - aside * FORK.spread, lamp.h - aside * FORK.lift, this.track.delta(s, lamp.s), light);
   }
 
   /** Sky-side occlusion: 1 in the open, falling to 0 under a bridge deck. */
@@ -75,7 +69,8 @@ export class LampField {
         const [a, b] = span, ds = b.s - a.s, dd = b.d - a.d;
         const roadD = d + peeled(s, d) * FORK.spread;
         const t = Math.max(0, Math.min(1, ((s - a.s) * ds + (roadD - a.d) * dd) / (ds * ds + dd * dd)));
-        const distance = Math.hypot(s - a.s - ds * t, roadD - a.d - dd * t);
+        const x = s - a.s - ds * t, y = roadD - a.d - dd * t;
+        const distance = Math.sqrt(x * x + y * y);
         const softness = Math.max(1.5, a.h * .16);
         light = Math.min(light, Math.max(0, (distance - 4.9 + softness) / (2 * softness)));
         continue;

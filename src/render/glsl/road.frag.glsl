@@ -4,6 +4,7 @@
 #include headlight
 uniform sampler2D uAggregate;
 in vec3 vWorld;
+in vec3 vBeam;
 in vec3 vNormal;
 in vec3 vLight;
 in float vDrainage;
@@ -11,7 +12,7 @@ in vec4 vRoad;
 in vec4 vShape;
 in vec4 vSide;
 
-/* Alpha is how mirror-like the wet surface is here. The light-pillar pass blends by it. */
+uniform sampler2D uStreaks;
 layout(location = 0) out vec4 outColor;
 
 const float LANE = 3.7;
@@ -22,17 +23,11 @@ float line(float x, float centre, float halfWidth, float aa) {
 
 /* Rings from raindrops landing in standing water, one random drop per cell per cycle. */
 float ripples(vec2 p, float t) {
-  float sum = 0.;
-  for (int layer = 0; layer < 2; layer++) {
-    vec2 q = p * (4.6 + float(layer) * 2.3) + float(layer) * 17.3;
-    vec2 cell = floor(q);
-    float r = hash(cell);
-    float age = fract(t * (.9 + r * .5) + r * 7.);
-    vec2 at = cell + .3 + .4 * vec2(hash(cell + 3.1), hash(cell + 7.7));
-    float ring = length(q - at) - age * .42;
-    sum += sin(ring * 44.) * exp(-ring * ring * 260.) * (1. - age) * (1. - age);
-  }
-  return sum;
+  vec2 q = p * 5.4;
+  vec4 seed = texelFetch(uNoise, ivec2(floor(q)) & (textureSize(uNoise, 0) - 1), 0);
+  float age = fract(t * (.9 + seed.r * .5) + seed.a * 7.);
+  float ring = length(fract(q) - .3 - .4 * seed.gb) - age * .42;
+  return sin(ring * 44.) * max(0., 1. - ring * ring * 140.) * sq(1. - age);
 }
 
 /* A painted arrow in a lane, 7 m long. `u` runs along it, `x` across from its middle. Turned ones lean to the right. */
@@ -83,16 +78,20 @@ void main() {
   float span = 13. + 11. * history;
   vec2 repair = vec2(s / span + 4. * history, x / LANE);
   float patchId = hash(floor(repair));
-  vec2 shift = fract(patchId * vec2(37., 71.)) - .5;
-  vec2 extent = vec2(.12 + .38 * abs(shift.y), .35 - .38 * abs(shift.x));
-  vec2 edge = (abs(fract(repair) - .5 - shift * vec2(.27, .26)) - extent) * vec2(span, LANE);
-  float border = max(edge.x, edge.y) + (fine.g - .5) * .10;
-  float patchy = step(.79, patchId) * (1. - smoothstep(-.02, .02, border));
+  float patchy = 0., seal = 0.;
+  if (patchId >= .79) {
+    vec2 shift = fract(patchId * vec2(37., 71.)) - .5;
+    vec2 extent = vec2(.12 + .38 * abs(shift.y), .35 - .38 * abs(shift.x));
+    vec2 edge = (abs(fract(repair) - .5 - shift * vec2(.27, .26)) - extent) * vec2(span, LANE);
+    float border = max(edge.x, edge.y) + (fine.g - .5) * .10;
+    patchy = 1. - smoothstep(-.02, .02, border);
+    seal = 1. - smoothstep(.02, .061, abs(border));
+  }
   float joint = line(mod(s + .5 * slabLen, slabLen), .5 * slabLen, .031, .012 + dist * .0009) * detail;
   float seam = line(abs(lx), LANE * .5, .022, .015 + dist * .0006) * inLane * detail;
   float split = abs(mid.g - .5 + (fine.r - .5) * .10 + (fine.a - .5) * .012);
   float crack = (1. - smoothstep(.009, .021, split)) * smoothstep(.62, .78, broad.b) * detail;
-  float tar = max(crack, step(.79, patchId) * (1. - smoothstep(.02, .061, abs(border))) * detail);
+  float tar = max(crack, seal * detail);
   float damp = mix(.35 + .65 * uStorm, .035 + .54 * smoothstep(.52, .74, broad.g) + .16 * rut, roof);
   float basin = .44 * broad.r + .39 * mid.b + .17 * fine.r + .11 * rut + .19 * gutter - .085 * patchy;
   basin -= vDrainage * (.062 + .035 * gutter) * (1. - roof);
@@ -126,8 +125,10 @@ void main() {
 
   /* Lane paint, worn and half under water. */
   float aa = .018 + dist * .00055;
-  float dash = smoothstep(0., .25, mod(s, 12.2)) * (1. - smoothstep(3.05, 3.3, mod(s, 12.2)));
-  float paint = 0.;
+  float stripe = mod(s, 12.2);
+  float dash = smoothstep(0., .25, stripe) * (1. - smoothstep(3.05, 3.3, stripe));
+  float paint = 0., stud = 0.;
+  float footprint = min(1.8, .5 * fwidth(s));
   vec3 paintColor = vec3(.62, .64, .66);
   if (paved) {
     float k = floor(x / LANE + .5);
@@ -155,23 +156,25 @@ void main() {
       paint = max(paint, step(ahead, 130.) * inside * line(mod(s - abs(lx) * 1.3, 6.5), 3.2, .32, aa * 1.6));
     }
     /* Raised reflectors between dashes. */
-    float stud = step(abs(mod(s, 24.4) - 7.6), .07 + dist * .0011) * step(abs(x - k * LANE), .05 + dist * .0004);
-    paint = max(paint, stud * step(.5, k) * step(k, lanes - .6) * 1.6);
+    float along = abs(stripe - 7.6);
+    stud = (1. - smoothstep(.055, .095 + footprint, along)) * line(x, k * LANE, .069, aa);
+    stud *= step(.5, k) * step(k, lanes - .6) * (1. - smoothstep(72., 148., dist));
     float worn = .52 * fine.g + .32 * stone.a + .16 * mid.r;
     float chip = smoothstep(.21, .38, worn - .13 * (1. - min(1., paint)));
     paint *= (.64 + .43 * mid.g - .27 * water) * mix(1., chip, detail) * (1. - joint * .75);
   }
 
   /* Player headlights: two beams with a flat cut-off, laid over the road. */
-  vec3 beam = vWorld - uHeadPos;
-  float reach = max(dot(beam, uHeadDir), 0.);
-  float across = dot(beam, uHeadRight);
-  float head = headlights(beam, reach, across);
+  float reach = max(vBeam.z, 0.), across = vBeam.x;
+  float head = headlights(vBeam.y, reach, across);
   float beads = smoothstep(.65, .96, stone.a) * detail;
   vec3 light = vLight + (uFogLow * 1.45 + uFlash * vec3(1.2, 1.4, 1.8)) * (.16 + .84 * openSky);
   vec3 color = tone * light;
   color += tone * head * vec3(.92, .97, 1.05) * .85;
   color = mix(color, paintColor * (light * .62 + head * vec3(1.0, 1.05, 1.1) * (.88 + .86 * beads)), clamp(paint, 0., 1.));
+
+  // Prisms return the low beams toward the driver even at grazing incidence.
+  color += vec3(.86, .96, 1.) * stud * (.13 + smoothstep(2., 9., reach) * (1.6 + 3.8 * head));
 
   /* High beams reach much further, and light up the spray hanging over the road. */
   float high = max(uHeadPower - 1.25, 0.);
@@ -180,7 +183,7 @@ void main() {
   /* Sky mirrored in the film, stronger towards grazing angles. */
   float facing = clamp(dot(N, V), .02, 1.);
   float ring = 0.;
-  if (paved && dist < 26. && roof <= .5) ring = uStorm * ripples(q, uTime * 1.3) * (1. - dist / 26.) * (.10 + .90 * water);
+  if (paved && dist < 26. && roof <= .5 && water > .04) ring = uStorm * ripples(q, uTime * 1.3) * (1. - dist / 26.) * (.25 + .95 * water);
   float fresnel = .025 + .975 * sq(sq(1. - facing)) * (1. - facing);
   float rough = mix(.40 - .19 * rut + .10 * patchy - .2 * max(tar, oil), .063, water);
   vec2 bump = ((stone.rg - .5) * .38 + (fine.gb - .5) * .23) * rough * detail;
@@ -192,7 +195,11 @@ void main() {
   if (dist < 94. && grit == 0.) {
     seen = mix(environment(vWorld, R, rough, horizon), seen, smoothstep(55., 94., dist));
   }
-  if (uFlash > 0.) seen += uFlash * water * openSky * vec3(.68,.89,1.4) * sq(sq(max(0.,dot(R,uCell))));
+  if (uFlash > 0.) {
+    float wire = dot(R.xz, vec2(uCell.z, -uCell.x)) + .12 * ring + .035 * (fine.r - .5);
+    float strike = exp(-abs(wire) * 48.) * smoothstep(.82, .97, dot(R,uCell));
+    seen += uFlash * openSky * vec3(.68,.89,1.4) * (.35 + water) * (1. + strike * 12.);
+  }
   color += seen * fresnel * mirror * .82;
   color += (vLight / (1. + vLight * .42)) * mirror * fresnel * .13 + vLight * ring * .05 * mirror;
   color *= .55 + .45 * max(openSky, roof);
@@ -206,5 +213,9 @@ void main() {
   }
 
   float fog = fogAmount(dist);
-  outColor = vec4(mix(color, skyColor(-V), fog), clamp(mirror * (.53 + .51 * water + .18 * rut + grain * .52) * (.36 + .64 * max(openSky, roof)) + ring * .35, 0., 1.) * (1. - fog * .55));
+  float reflectance = clamp(mirror * (.63 + .71 * water + .22 * rut + grain * .78) * (.36 + .64 * max(openSky, roof)) + ring * .35, 0., 1.) * (1. - fog * .55);
+  vec2 screen = gl_FragCoord.xy * uInvSize;
+  vec3 streaks = texture(uStreaks, screen).rgb;
+  if (fog > .012) color = mix(color, skyColor(-V), fog);
+  outColor = vec4(color + streaks * reflectance, 0.);
 }

@@ -6,7 +6,7 @@ import { DECK } from '../world/fork';
 import { SIGN_ART } from '../world/signs';
 import { makeFrame, type Frame, type Track } from '../world/track';
 import { need, type Emitter, type Model } from './assets';
-import { farBarrier, farTrench } from './cityKit';
+import { farBarrier, farHardware, farTrench } from './cityKit';
 import type { LampField } from './lamps';
 import { LIGHT_LOOKS, LIGHT_STRIDE, writeLight } from './lightField';
 import { ProbeGeometry, type DistrictProbe } from './probe';
@@ -17,9 +17,10 @@ import { InstanceStream, Ribbon, View } from './stream';
 export const INSTANCE_STRIDE = 16;
 export const BACK = 110;
 /** Where a model hands over to its simpler self, metres ahead. */
-const NEAR = 300, NEAR_BARRIER = 200;
+const NEAR = 205, NEAR_BARRIER = 135;
 const RANGE: Partial<Record<AssetName, number>> = {
-  tunnel_bay: 510, tunnel_shaft: 510, revetment: 570,
+  tunnel_bay: 360, tunnel_shaft: 360, revetment: 410,
+  wall_trench: 870, rail_track: 740, slab_stone: 1050, podium_brutal: 820, podium_shop: 820,
   tower_monolith: 7600, tower_braced: 7600,
   barrier_jersey: 760, barrier_glare: 760, guardrail: 700, barrel: 620, sign_post: 500, sign_diamond: 600, tree_bare_a: 620, tree_bare_b: 620,
 };
@@ -27,10 +28,13 @@ const DEFAULT_RANGE = 1350;
 export const MAX_RANGE = 1600;
 
 /** Geometry with an instance buffer in the scenery format, shared by fixed scenery and movers. */
-export function instanced(base: BufferGeometry, capacity: number): { geometry: InstancedBufferGeometry; buffer: InstanceStream } {
+export function instanced(base: BufferGeometry, capacity: number, length = 1, fade = 0): { geometry: InstancedBufferGeometry; buffer: InstanceStream } {
   const geometry = new InstancedBufferGeometry();
   geometry.setIndex(base.index);
   for (const [name, attribute] of Object.entries(base.attributes)) geometry.setAttribute(name, attribute);
+  // One constant attribute for the whole draw. No material changes
+  // between spans of different lengths or distant landmarks.
+  geometry.setAttribute('iSpan', new InstancedBufferAttribute(new Float32Array([length, fade]), 2, false, capacity));
   const buffer = new InstanceStream(new Float32Array(capacity * INSTANCE_STRIDE), INSTANCE_STRIDE);
   ['iFrom', 'iTo', 'iRightFrom', 'iRightTo'].forEach((name, k) => geometry.setAttribute(name, new InterleavedBufferAttribute(buffer, 4, k * 4)));
   geometry.instanceCount = 0;
@@ -67,9 +71,12 @@ interface BakedLight { s: number; values: Float32Array; flare?: boolean; bulb?: 
 /** All fixed scenery: one draw per model and level of detail, refilled as the window slides forward. */
 export class Scenery {
   readonly meshes: ReturnType<typeof plainMesh>[] = [];
+  readonly material: ReturnType<typeof shader>;
   readonly lights: Ribbon;
   readonly probe: DistrictProbe;
   private readonly layers: Layer[] = [];
+  private readonly smoke: ReturnType<typeof plainMesh>;
+  private readonly stacks: Float32Array;
   private readonly barrels: number[] = [];
   private barrelLayer: Layer | null = null;
   private readonly barrelData: Float32Array | null = null;
@@ -78,7 +85,9 @@ export class Scenery {
     private readonly track: Track, layout: Layout, kits: ReadonlyMap<string, Model>, private readonly field: LampField, uniforms: Record<string, IUniform>,
   ) {
     const reflectors = new ProbeGeometry();
-    const materials = new Map<string, ReturnType<typeof shader>>();
+    this.material = shader({
+      vert: 'solid', uniforms: { ...materialUniforms, ...uniforms }, defines: { ...materialDefines, STATIC: 1 }, doubleSided: true,
+    });
     const groups = new Map<AssetName, Placement[]>();
     for (const p of layout.placements) {
       const group = groups.get(p.asset);
@@ -88,21 +97,15 @@ export class Scenery {
     const lights: BakedLight[] = [];
 
     for (const [asset, placements] of groups) {
-      const model = need(kits, asset);
+      const kit = need(kits, asset);
       const range = RANGE[asset] ?? DEFAULT_RANGE;
       const landmark = asset === 'tower_monolith' || asset === 'tower_braced';
-      const records = placements.map((p) => ({ s: p.s, hazard: p.hazard, values: this.bake(p, model, lights) }));
-      reflectors.add(model, records);
+      const records = placements.map((p) => ({ s: p.s, hazard: p.hazard, values: this.bake(p, kit, lights) }));
+      reflectors.add(kit, records);
       const ribbon = new Ribbon(track, INSTANCE_STRIDE, records);
       const add = (lod: BufferGeometry, from: number, to: number) => {
-        const { geometry, buffer } = instanced(lod, ribbon.capacity(to - from) + 1);
-        const key = landmark ? 'landmark' : String(model.length);
-        const material = materials.get(key) ?? shader({
-          vert: 'solid', uniforms: { ...materialUniforms, ...uniforms, uLength: { value: model.length }, uFade: { value: landmark ? .42 : 0 } },
-          defines: { ...materialDefines, STATIC: 1 }, doubleSided: true,
-        });
-        materials.set(key, material);
-        const mesh = plainMesh(geometry, material, 10);
+        const { geometry, buffer } = instanced(lod, ribbon.capacity(to - from) + 1, kit.length, landmark ? .42 : 0);
+        const mesh = plainMesh(geometry, this.material, 10);
         this.meshes.push(mesh);
         // All transforms are baked. Bound the entire instance about its
         // origin including stretched gantries and curved viaduct panels.
@@ -114,14 +117,14 @@ export class Scenery {
         this.layers.push(layer);
         return layer;
       };
-      const barrier = asset === 'barrier_jersey', near = barrier ? NEAR_BARRIER : NEAR;
-      const far = barrier ? farBarrier()
-        : asset === 'wall_trench' || asset === 'rail_track' ? farTrench(asset === 'wall_trench') : model.lod1;
+      const hardware = asset === 'barrier_jersey' ? farBarrier() : farHardware(asset);
+      const near = hardware ? NEAR_BARRIER : NEAR;
+      const far = hardware ?? (asset === 'wall_trench' || asset === 'rail_track' ? farTrench(asset === 'wall_trench') : kit.lod1);
       if (far && range > near) {
-        add(model.lod0, -BACK, near);
+        add(kit.lod0, -BACK, near);
         add(far, near, range);
       } else {
-        const layer = add(model.lod0, landmark ? -2900 : -BACK, range);
+        const layer = add(kit.lod0, landmark ? -2900 : -BACK, range);
         if (asset === 'barrel') {
           this.barrelLayer = layer;
           this.barrelData = ribbon.data.slice();
@@ -146,12 +149,12 @@ export class Scenery {
     const box = new BoxGeometry();
     stacks.setAttribute('position', box.getAttribute('position'));
     stacks.setIndex(box.index);
-    const origins = lights.filter(l => l.flare).flatMap(({ values }) => [values[0]!, values[1]!, values[2]!]);
-    stacks.setAttribute('iStack', new InstancedBufferAttribute(new Float32Array(origins), 3));
+    const origins = new Float32Array(lights.filter(l => l.flare).flatMap(({ values }) => [values[0]!, values[1]!, values[2]!]));
+    stacks.setAttribute('iStack', new InstancedBufferAttribute(origins, 3));
     stacks.instanceCount = origins.length / 3;
-    // Keep equal-length batches together so Three uploads their shared uniforms once.
-    this.meshes.sort((a, b) => a.material.id - b.material.id);
-    this.meshes.push(plainMesh(stacks, shader({ vert: 'smoke', blend: 'over' }), 64));
+    this.stacks = origins;
+    this.smoke = plainMesh(stacks, shader({ vert: 'smoke', blend: 'over' }), 64);
+    this.meshes.push(this.smoke);
   }
 
   /** Refill every layer for a window starting at s. */
@@ -162,6 +165,14 @@ export class Scenery {
     this.view.right.copy(view.right);
     this.view.forward.copy(view.forward);
     for (const layer of this.layers) this.fill(layer, s);
+    this.smoke.visible = false;
+    for (let i = 0; i < this.stacks.length; i += 3) {
+      const dx = this.stacks[i]! - view.eye.x, dz = this.stacks[i + 2]! - view.eye.z;
+      if (dx * dx + dz * dz < 1310 ** 2) {
+        this.smoke.visible = true;
+        break;
+      }
+    }
   }
 
   moved(view: View): boolean {

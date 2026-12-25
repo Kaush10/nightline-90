@@ -58,8 +58,8 @@ export class Windshield {
     const flux = rain * (.48 + Math.min(speed, 85) * .012) + this.spray * 2.5;
     const deposit = flux * dt * 1.65, drain = dt * (.48 + .006 * speed);
     this.water += (1 - this.water) * deposit - this.water * drain;
-    const { film } = this;
-    for (let i = 0; i < SECTORS; i++) film[i] = film[i]! * (1 - drain - deposit) + deposit;
+    const { film } = this, retained = 1 - drain - deposit;
+    for (let i = 0; i < SECTORS; i++) film[i] = film[i]! * retained + deposit;
 
     // Finish the return stroke under cover. In mist the motor rests between passes.
     this.wait -= dt;
