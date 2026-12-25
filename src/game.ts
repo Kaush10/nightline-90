@@ -1,26 +1,34 @@
 import { tunnelAt, upperDeck } from './world/fork';
 import type { Mixer } from './audio/mixer';
 import type { MixInput } from './audio/levels';
+import { settle, stagesOf } from './career/career';
+import { type Challenge, judge, type Reading, type Verdict } from './career/challenges';
+import type { Style } from './career/shop';
 import { CAMERA_MODES, CAMERA_NAMES, type CameraMode } from './render/cameraRig';
 import type { Stage } from './render/stage';
 import { type Controls, makeControls, MPH } from './sim/player';
 import { autopilot, type Sim } from './sim/sim';
-import { districtAt, LANE } from './world/corridor';
+import { DISTRICTS, districtAt, LANE } from './world/corridor';
 import type { Hud } from './ui/hud';
 import type { Action, Input } from './ui/input';
 import { bindPhoto, savePhoto } from './ui/photo';
-import type { Menu, Outcome } from './ui/menu';
+import type { Menu, Screen } from './ui/menu';
+import type { Outcome } from './ui/results';
 import { type BestRun, type Saved, store } from './ui/settings';
 
-/** title: the car drives itself. drive: the player does. wrecked: the run is over and results are up. */
-type Phase = 'title' | 'drive' | 'wrecked';
+/** title: the car drives itself behind the menus. drive: the player does. wrecked and finish: the run is over, one way or the other. */
+type Phase = 'title' | 'drive' | 'wrecked' | 'finish';
 
 const CRUISE = 41;
 const START_LANE = 2;
 const START_SPEED = 44;
 const MILE = 1609.344;
-/** Seconds after a crash before the results appear. */
+/** Seconds after the end of a run before the results appear. */
 const RESULTS_AFTER = 1.15;
+/** Seconds between looks at how a challenge stands. */
+const JUDGE_EVERY = 1 / 20;
+/** How far the view opens for each kind of near miss, degrees. */
+const KICK = { near: 1.1, close: 1.9, razor: 3 } as const;
 
 /** Runs the show: turns input into simulation steps, and simulation events into picture and sound. */
 export class Game {
@@ -30,10 +38,16 @@ export class Game {
   cpu = 0;
   /** Set by the verification harness to drive the car itself. */
   driver: ((controls: Controls) => void) | null = null;
+  challenge: Challenge | null = null;
   private startS = 0;
+  /** Where on the loop the run being scored began. */
+  private runFrom = 0;
   private handing = 0;
-  private wreckT = 0;
+  private overT = 0;
+  private judgeT = 0;
   private outcome: Outcome | null = null;
+  /** What to do once the picture has dipped to black. */
+  private pending: (() => void) | null = null;
   private last = 0;
   private tempo = 1;
   private readonly manual = makeControls();
@@ -50,29 +64,42 @@ export class Game {
     this.title(0);
   }
 
-  /** Back to the title scene, cruising through the chosen district. */
-  title(startS: number): void {
-    this.keep();
+  /** Dip to black, change the scene there, and come back up. */
+  dip(change: () => void): void {
+    this.pending = change;
+  }
+
+  /** Off the road and onto a screen, with the car cruising through the chosen district behind it. */
+  title(startS: number, screen: Screen = 'hub'): void {
+    const banked = this.keep();
     this.startS = startS;
     this.stage.hero.replay = undefined;
+    this.enter(null);
     this.phase = 'title';
     this.paused = false;
     this.place(startS, CRUISE);
-    this.stage.rig.handover = 0;
+    this.stage.rig.cut(this.sim, 'hub');
     this.hud.show(false);
-    this.menu.show('title');
+    this.mixer.setScene('menu');
+    this.menu.show(screen);
+    if (banked) this.menu.toast(`Banked ${banked.settlement.credits.toLocaleString('en-US')} credits`);
   }
 
   /** Hand the moving car over: same world, same moment, the camera sweeps round and the player has the wheel. */
   play(): void {
     if (this.phase !== 'title') return;
-    this.phase = 'drive';
     this.handing = 1;
     this.sim.beginRun();
-    this.input.release();
-    this.hud.reset();
-    this.hud.show(true);
-    this.menu.show(null);
+    this.stage.rig.go('drive', 2.1);
+    this.begin();
+  }
+
+  /** Line up at the start of a challenge. */
+  attempt(challenge: Challenge): void {
+    this.keep();
+    this.stage.hero.replay = undefined;
+    this.enter(challenge);
+    this.launch();
   }
 
   raceBest(): void {
@@ -89,27 +116,50 @@ export class Game {
   }
 
   private launch(): void {
+    const { challenge, sim, stage: { rig, hero: { replay } } } = this;
     this.paused = false;
-    this.phase = 'drive';
     this.handing = 0;
-    this.stage.rig.handover = 1;
-    const { replay } = this.stage.hero;
-    if (replay) this.place(this.sim.track.wrap(replay.path[0]! / 100), replay.speed, replay.path[1]! / (100 * LANE) - .5);
+    if (replay) this.place(sim.track.wrap(replay.path[0]! / 100), replay.speed, replay.path[1]! / (100 * LANE) - .5);
+    else if (challenge) this.place(sim.track.wrap(DISTRICTS.find((d) => d.id === challenge.district)!.start + challenge.offset), START_SPEED);
     else this.place(this.startS, START_SPEED);
+    rig.cut(sim, 'grid');
+    rig.go('drive', 1.5);
+    this.begin();
+  }
+
+  /** The road is the player's from here. */
+  private begin(): void {
+    this.phase = 'drive';
+    this.runFrom = this.sim.pose.s;
+    this.judgeT = 0;
     this.input.release();
     this.hud.reset();
+    this.hud.setGoal(this.challenge);
     this.hud.show(true);
     this.menu.show(null);
+    this.mixer.setScene('drive');
     void this.mixer.unlock();
   }
 
-  /** Leaving a run part way counts the same as wrecking: the score stands. */
-  keep(): void {
-    if (this.phase === 'drive') this.bank();
+  /** Set the weather and traffic a challenge asks for, or put them back. */
+  private enter(challenge: Challenge | null): void {
+    this.challenge = challenge;
+    this.sim.storm.held = challenge?.storm ?? null;
+    this.sim.traffic.crowd = challenge?.crowd ?? 1;
+  }
+
+  /** Leaving a run part way counts the same as ending it: the score and the pay stand. */
+  keep(): Outcome | null {
+    return this.phase === 'drive' ? this.bank() : null;
+  }
+
+  /** Dress the car on the road and fit the parts its driver has bought for it. */
+  dress(style: Style): void {
+    this.stage.wear(style, stagesOf(this.saved.career, style.car));
   }
 
   setPaused(paused: boolean): void {
-    if (this.phase === 'title' || (this.phase === 'wrecked' && paused)) return;
+    if (this.phase === 'title' || (this.phase !== 'drive' && paused)) return;
     if (this.stage.rig.photo.active) {
       if (paused) return;
       this.stage.rig.photo.active = false;
@@ -117,12 +167,17 @@ export class Game {
     }
     this.paused = paused;
     this.input.release();
-    this.menu.show(paused ? 'pause' : null);
-    void (paused ? this.mixer.suspend() : this.mixer.unlock());
+    if (paused) this.menu.pause(this.challenge ? `${this.challenge.name}. ${this.challenge.task}.` : `${Math.round(this.sim.scoring.score).toLocaleString('en-US')} points so far`);
+    else this.menu.show(null);
+    this.mixer.setScene(paused ? 'paused' : 'drive');
+    if (!paused) void this.mixer.unlock();
   }
 
   setCamera(mode: CameraMode): void {
-    this.stage.rig.mode = mode;
+    const { rig } = this.stage, before = rig.inCar;
+    rig.mode = mode;
+    // In or out through the roof. Seat to hood is a step, not a journey.
+    if (!(before && rig.inCar)) rig.go('drive', .5);
     this.saved.camera = mode;
     store(this.saved);
   }
@@ -137,23 +192,21 @@ export class Game {
       if (action === 'flash') document.body.classList.toggle('clean');
       return;
     }
-    if (this.menu.inSettings) {
-      if (action === 'pause') this.menu.closeSettings();
-      return;
-    }
+    if (action === 'track') return void this.mixer.radio.step(1);
+    if (this.menu.inSettings && action !== 'pause') return;
     switch (action) {
       case 'photo':
         if (this.phase !== 'drive' || this.paused) return;
         this.paused = true;
         this.input.release();
-        void this.mixer.suspend();
+        this.mixer.setScene('paused');
         this.stage.rig.photo.active = true;
         this.stage.rig.photo.rainTime = this.sim.time % 3600;
         this.stage.pipeline.rush.value = 0;
         document.body.classList.add('photograph');
         return;
       case 'camera': {
-        if (this.phase !== 'drive') return;
+        if (this.phase !== 'drive' || this.paused) return;
         const next = CAMERA_MODES[(CAMERA_MODES.indexOf(this.stage.rig.mode) + 1) % CAMERA_MODES.length]!;
         this.setCamera(next);
         this.menu.toast(CAMERA_NAMES[next]);
@@ -162,12 +215,16 @@ export class Game {
       case 'flash':
         if (this.phase === 'drive' && !this.paused) this.sim.flash();
         return;
-      case 'restart': return this.restart();
-      case 'pause': return this.setPaused(!this.paused);
+      case 'restart':
+        if (this.phase !== 'title') this.dip(() => this.restart());
+        return;
+      case 'pause':
+        if (!this.menu.back()) this.setPaused(!this.paused);
+        return;
       case 'confirm':
         if (this.paused) this.setPaused(false);
         else if (this.phase === 'title') this.menu.confirm();
-        else if (this.phase === 'wrecked') this.restart();
+        else if (this.phase !== 'drive') this.dip(() => this.restart());
         return;
     }
     const _exhaustive: never = action;
@@ -176,35 +233,49 @@ export class Game {
 
   /** One display frame. `gap` is the time since the last one, seconds. */
   frame(gap: number): void {
-    const begun = performance.now(), { sim, stage } = this;
+    const begun = performance.now(), { sim, stage } = this, { shock, impact, rush, fade } = stage.pipeline;
     this.input.poll();
+    if (this.pending) {
+      fade.value = Math.max(0, fade.value - gap * 7.5);
+      if (!fade.value) {
+        const change = this.pending;
+        this.pending = null;
+        change();
+      }
+    } else fade.value = Math.min(1, fade.value + gap * 3.4);
     if (this.paused) {
       const { photo } = stage.rig;
       if (photo.active) {
         if (!photo.freeze) photo.rainTime += gap;
-        stage.update(0, false);
+        stage.update(0);
       }
       stage.render();
       this.cpu = performance.now() - begun;
       return;
     }
-    const goal = this.phase === 'wrecked' && this.wreckT < 0.9 ? 0.28 : 1;
+    const over = this.phase === 'wrecked' || this.phase === 'finish';
+    const goal = this.phase === 'wrecked' && this.overT < 0.9 ? 0.28 : 1;
     this.tempo += (goal - this.tempo) * Math.min(1, gap * 7);
     const dt = Math.min(gap, 0.1) * this.tempo;
     // The elapsed interval belongs to the previous frame. A collision
     // detected below starts its results delay at this frame's timestamp.
-    if (this.phase === 'wrecked') {
-      const before = this.wreckT;
-      this.wreckT += gap;
-      if (before < RESULTS_AFTER && this.wreckT >= RESULTS_AFTER) this.menu.results(this.outcome!);
+    if (over) {
+      const before = this.overT;
+      this.overT += gap;
+      if (before < RESULTS_AFTER && this.overT >= RESULTS_AFTER) this.menu.results(this.outcome!);
     }
     sim.advance(dt, this.controls(gap));
     this.drainEvents();
-    this.scrape();
-    stage.pipeline.shock.value *= Math.exp(-gap * 3.2);
-    stage.pipeline.rush.value = Math.pow(Math.min(1.1, sim.pose.v / 92), 2.2) + .16 * sim.player.draft + (sim.player.boosting ? 0.45 : 0);
-    stage.pipeline.fade.value = Math.min(1, stage.pipeline.fade.value + gap * 4.5);
-    stage.update(dt, this.phase !== 'title');
+    if (this.phase === 'drive' && this.challenge && (this.judgeT += gap) >= JUDGE_EVERY) {
+      this.judgeT = 0;
+      this.referee(this.challenge);
+    }
+    shock.value *= Math.exp(-gap * 3.2);
+    impact.value.z *= Math.exp(-gap * 5.5);
+    rush.value = Math.pow(Math.min(1.1, sim.pose.v / 92), 2.2) + .16 * sim.player.draft + (sim.player.boosting ? 0.45 : 0);
+    const show = this.phase === 'title' ? 1 : this.phase === 'finish' ? .7 : 0;
+    stage.hero.show.value += (show - stage.hero.show.value) * Math.min(1, gap * 2.4);
+    stage.update(dt);
     stage.render();
     if (this.phase === 'drive') this.hud.update(sim, gap, stage.rig.seated, stage.hero.lead);
     this.listen(gap);
@@ -215,11 +286,10 @@ export class Game {
     const { sim, stage } = this;
     sim.reset(s, lane, v);
     stage.knock(null);
-    stage.rig.cut(sim);
-    stage.pipeline.fade.value = 0.25;
-    stage.pipeline.shock.value = 0;
+    stage.pipeline.fade.value = 0;
+    stage.pipeline.shock.value = stage.pipeline.impact.value.z = 0;
     this.tempo = 1;
-    this.wreckT = 0;
+    this.overT = 0;
   }
 
   private controls(gap: number): Controls {
@@ -228,7 +298,7 @@ export class Game {
       this.driver(manual);
       return manual;
     }
-    if (this.phase === 'title') return autopilot(sim, CRUISE, auto);
+    if (this.phase === 'title' || this.phase === 'finish') return autopilot(sim, CRUISE, auto);
     this.input.read(manual);
     if (this.handing > 0) {
       // Ease from autopilot to player over the sweep, or at once when they grab the wheel.
@@ -245,40 +315,49 @@ export class Game {
   }
 
   private drainEvents(): void {
-    const { sim, stage, hud, mixer } = this, { events } = sim;
+    const { sim, stage, hud, mixer } = this, { rig, effects, pipeline, hero } = stage, { events } = sim;
     for (const e of events) {
+      // Behind the menus the road goes on, but nobody is keeping score.
+      if (this.phase !== 'drive' && e.kind !== 'pass' && e.kind !== 'thunder' && e.kind !== 'barrel') continue;
       mixer.event(e);
       switch (e.kind) {
         case 'near-miss':
-          stage.rig.shake(e.grade === 'razor' ? .19 : e.grade === 'close' ? .12 : .065);
+          rig.shake(e.grade === 'razor' ? .19 : e.grade === 'close' ? .12 : .065);
+          rig.kick(KICK[e.grade]);
+          effects.gust(e.side, e.grade === 'razor' ? 1 : e.grade === 'close' ? .8 : .58);
           hud.event(e);
           break;
         case 'needle':
-          stage.rig.shake(.21);
+          rig.shake(.21);
+          rig.kick(2.2);
+          effects.gust(-1, 1);
+          effects.gust(1, 1);
           hud.event(e);
           break;
         case 'slipstream': case 'tier': case 'flyover': case 'route':
           hud.event(e);
           break;
         case 'bump':
-          stage.rig.shake(0.3 + e.force * 0.4);
-          this.throwSparks(14, e.side, 5);
+          rig.shake(0.22 + e.force * 0.4);
+          rig.knock(-e.side, .05 + .12 * e.force);
+          if (!rig.calm) pipeline.impact.value.set(-e.side, e.side ? 0 : -1, .35 + .65 * e.force);
+          effects.impact(sim, hero.body, e.side, e.along, e.force);
           break;
         case 'barrel':
           stage.knock(e.index);
-          stage.rig.shake(0.35);
+          rig.shake(0.35);
+          effects.impact(sim, hero.body, 0, 2.2, .1);
           break;
         case 'wreck':
-          this.phase = 'wrecked';
-          this.wreckT = 0;
-          this.outcome = this.bank();
-          stage.rig.shake(1);
-          stage.pipeline.shock.value = 1;
-          this.throwSparks(70, 0, 13);
-          hud.show(false);
+          this.over('wrecked', this.challenge ? judge(this.challenge, this.reading()) : null);
+          rig.shake(1);
+          rig.go('wreck', 2.4);
+          pipeline.shock.value = 1;
+          effects.impact(sim, hero.body, 0, 2.1, 1.5);
+          mixer.setScene('wreck');
           break;
         case 'flash':
-          stage.hero.flash();
+          hero.flash();
           break;
         case 'thunder': case 'pass':
           break;
@@ -289,28 +368,45 @@ export class Game {
       }
     }
     events.length = 0;
+    if (!sim.scoring.combo) mixer.unlink();
   }
 
-  private throwSparks(n: number, side: number, spread: number): void {
-    const { position: p, right, fwd } = this.stage.hero.body, v = this.sim.pose.v * 0.72;
-    this.stage.sparks.burst(n, p.x + right.x * side + fwd.x * 1.4, p.y + 0.5, p.z + right.z * side + fwd.z * 1.4, fwd.x * v - right.x * side * 3, 1.5, fwd.z * v - right.z * side * 3, spread);
+  /** See how the challenge stands, and end it when there is nothing left to win or no time to win it in. */
+  private referee(challenge: Challenge): void {
+    const verdict = judge(challenge, this.reading());
+    if (this.hud.judge(verdict)) this.mixer.ui('star');
+    if (!verdict.over) return;
+    this.over('finish', verdict);
+    // The autopilot takes it from here, so whatever was bent is straightened out of sight.
+    this.sim.player.damage = 0;
+    this.stage.rig.go('results', 2.2);
+    this.mixer.setScene('menu');
   }
 
-  private scrape(): void {
-    const { contact, v } = this.sim.player;
-    if (contact.side && v > 8 && !this.sim.wrecked) this.throwSparks(3, contact.side, 5);
+  private over(phase: 'wrecked' | 'finish', verdict: Verdict | null): void {
+    this.outcome = this.bank(phase === 'wrecked', verdict);
+    this.phase = phase;
+    this.overT = 0;
+    this.hud.show(false);
   }
 
-  /** Work out how the run went and save it if it is the best yet. Done at once, so no key press can lose it. */
-  private bank(): Outcome {
-    const { scoring } = this.sim, { saved } = this;
+  private reading(): Reading {
+    const { scoring, recording } = this.sim;
+    return {
+      seconds: recording.ticks / 120, metres: scoring.distance, mph: scoring.topSpeed * MPH, score: scoring.score,
+      misses: scoring.nearMisses, needles: scoring.needles, chain: scoring.bestCombo, drafted: scoring.drafted, hits: scoring.hits,
+    };
+  }
+
+  /** Work out how the run went, pay the driver and save it all. Done at once, so no key press can lose it. */
+  private bank(wrecked = false, verdict: Verdict | null = null): Outcome {
+    const { scoring } = this.sim, { saved, challenge } = this;
     const run: BestRun = { score: Math.round(scoring.score), combo: scoring.bestCombo, topMph: Math.round(scoring.topSpeed * MPH), miles: scoring.distance / MILE };
-    const best = saved.best, record = run.score > (best?.score ?? 0);
-    if (record) {
-      saved.best = { ...run, replay: this.sim.recording.save(saved.car) };
-      store(saved);
-    }
-    return { run, best, record, seconds: this.sim.recording.ticks / 120, misses: scoring.nearMisses, looped: scoring.distance >= this.sim.track.length };
+    const best = saved.best, record = !challenge && run.score > (best?.score ?? 0);
+    if (record) saved.best = { ...run, replay: this.sim.recording.save(saved.car) };
+    const settlement = settle(saved.career, this.reading(), this.runFrom, challenge ?? undefined, verdict?.stars ?? 0);
+    store(saved);
+    return { run, best, record, wrecked, looped: scoring.distance >= this.sim.track.length, settlement, attempt: challenge && verdict ? { challenge, verdict } : undefined };
   }
 
   /** Point the microphones: where trains and jets are relative to the camera, and what is overhead. */
@@ -333,7 +429,7 @@ export class Game {
     this.train.pan = movers.train.pan(hero.body.right);
     this.jet.distance = movers.jet.distance;
     this.jet.pan = movers.jet.pan(hero.body.right);
-    mixer.update(mix, this.train, this.jet, stage.car, sim.windshield, gap);
+    mixer.update(mix, this.train, this.jet, stage.style.car, sim.windshield, gap);
   }
 
   /** Clock for requestAnimationFrame. */

@@ -1,0 +1,66 @@
+import { type Settlement, levelOf, repFor } from '../career/career';
+import type { Challenge, Verdict } from '../career/challenges';
+import { type Shelf, SHELVES, type Ware } from '../career/shop';
+import { goalText } from './careerScreen';
+import { countUp, element, figures, h, icon, starRow } from './dom';
+import type { BestRun, Saved } from './settings';
+
+/** How a run ended. `best` is the one to beat before it. */
+export interface Outcome {
+  readonly run: BestRun;
+  readonly best: BestRun | null;
+  readonly record: boolean;
+  readonly looped: boolean;
+  readonly wrecked: boolean;
+  readonly settlement: Settlement;
+  readonly attempt?: { readonly challenge: Challenge; readonly verdict: Verdict };
+}
+
+/** What a new level puts on sale, dearest first. */
+function opened(from: number, to: number): string[] {
+  const wares: Ware[] = [];
+  for (const shelf of Object.keys(SHELVES) as Shelf[]) for (const ware of Object.values(SHELVES[shelf]) as Ware[]) if (ware.level > from && ware.level <= to) wares.push(ware);
+  return wares.sort((a, b) => b.price - a.price).map((w) => w.name);
+}
+
+/** Fill in the tally. Lines arrive one after another, then the pay, then the climb to the next level. */
+export function showResults({ run, best, record, looped, wrecked, settlement, attempt }: Outcome, { metric }: Saved, sound: (name: 'star' | 'level' | 'press') => void): void {
+  const { lines, credits, rep, before, level } = settlement, after = before.rep + rep;
+  element('#result-head').textContent = attempt ? attempt.challenge.name : looped ? 'Full loop' : wrecked ? 'Wrecked' : 'Run over';
+
+  const stars = element('#result-stars');
+  stars.hidden = !attempt;
+  stars.replaceChildren(...starRow(attempt?.verdict.stars ?? 0));
+  const figure = element('#result-score output'), note = element('#result-score span');
+  element('#result-score').classList.toggle('record', record && !attempt);
+  if (attempt) {
+    const { challenge, verdict } = attempt, next = challenge.stars[verdict.stars];
+    figure.textContent = challenge.goal.measure === 'sprint' && !verdict.over ? 'Not finished' : goalText(challenge, verdict.value, metric);
+    note.textContent = next === undefined ? 'Nothing left to prove' : `${goalText(challenge, next, metric)} for ${verdict.stars ? 'the next star' : 'a star'}`;
+  } else {
+    countUp(figure, run.score);
+    note.textContent = record ? 'New best' : best ? `Best ${figures(best.score)}` : '';
+  }
+
+  element('#result-lines').replaceChildren(...lines.map(({ label, count, pay }, i) =>
+    h('li', { style: `--i:${i}` }, h('span', { text: label }), h('b', { text: count }), h('output', { text: `+${figures(pay)}` }))));
+  countUp(element('#result-pay output'), credits, 250 + lines.length * 70);
+
+  const box = element('#result-rep'), floor = repFor(level), share = (n: number) => Math.max(0, Math.min(1, (n - floor) / (repFor(level + 1) - floor)));
+  box.querySelector('b')!.textContent = String(level);
+  const bar = box.querySelector<HTMLElement>('.bar i')!;
+  bar.style.transition = 'none';
+  bar.style.transform = `scaleX(${level > before.level ? 0 : share(before.rep)})`;
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    bar.style.transition = '';
+    bar.style.transform = `scaleX(${share(after)})`;
+  }));
+  box.classList.toggle('up', level > before.level);
+  box.querySelector('span')!.textContent = level > before.level ? `Level ${level}` : `${figures(repFor(levelOf(after) + 1) - after)} rep to level ${level + 1}`;
+
+  const news = element('#result-news'), names = level > before.level ? opened(before.level, level) : [];
+  news.hidden = !names.length;
+  news.replaceChildren(icon('garage-icon'), h('span', { text: `Now in the garage: ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}` }));
+  if (settlement.newStars) sound('star');
+  if (level > before.level) setTimeout(() => sound('level'), 700);
+}

@@ -4,9 +4,10 @@ import '@fontsource/overpass/latin-800.css';
 import '@fontsource/overpass/latin-900.css';
 import './ui/style.css';
 import { Mixer } from './audio/mixer';
+import { ACCENTS } from './career/shop';
 import { Game } from './game';
 import { largeOutput, LEVELS } from './render/quality';
-import { ACCENTS, Stage } from './render/stage';
+import { Stage } from './render/stage';
 import { bindTouch, Hud } from './ui/hud';
 import { Input } from './ui/input';
 import { Menu } from './ui/menu';
@@ -14,31 +15,34 @@ import { loadSaved } from './ui/settings';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
 const saved = loadSaved(LEVELS.length);
+const mixer = new Mixer(import.meta.env.BASE_URL, saved.track);
 const menu = new Menu(saved, {
   play: () => {
     void mixer.unlock();
     game?.play();
   },
-  raceBest: () => game?.raceBest(),
+  challenge: (challenge) => game?.dip(() => game?.attempt(challenge)),
+  raceBest: () => game?.dip(() => game?.raceBest()),
   resume: () => game?.setPaused(false),
-  restart: () => game?.restart(),
-  title: (s) => game?.title(s),
+  restart: () => game?.dip(() => game?.restart()),
+  title: (s, screen) => game?.dip(() => game?.title(s, screen)),
   settings: () => applySettings(),
-});
-const mixer = new Mixer(import.meta.env.BASE_URL);
+  dress: (style) => {
+    document.documentElement.style.setProperty('--accent', ACCENTS[style.accent].css);
+    game?.dress(style);
+  },
+  frame: (shot) => stage?.rig.go(shot, 1.5),
+  sound: (name) => mixer.ui(name),
+}, mixer.radio);
 let game: Game | null = null;
 let stage: Stage | null = null;
 let hud: Hud | null = null;
 
 function applySettings(): void {
-  document.documentElement.style.setProperty('--accent', ACCENTS[saved.accent].css);
   mixer.setVolume(saved.volume, saved.music);
   if (!stage || !hud) return;
   stage.manual = saved.quality;
   stage.native4K = saved.native4K;
-  stage.setCar(saved.car);
-  stage.setPaint(saved.paint);
-  stage.setAccent(saved.accent);
   stage.rig.mode = saved.camera;
   hud.metric = stage.metric = saved.metric;
   fit();
@@ -75,12 +79,20 @@ async function boot(): Promise<void> {
   bindTouch(input, () => game?.act('flash'));
   document.querySelector('#touch-camera')!.addEventListener('click', () => game?.act('camera'));
   document.querySelector('#touch-pause')!.addEventListener('click', () => game?.act('pause'));
+  document.documentElement.style.setProperty('--accent', ACCENTS[saved.accent].css);
+  game.dress(saved);
   applySettings();
   stage.warm();
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  const settleDown = () => { stage!.rig.calm = still.matches; };
+  settleDown();
+  still.addEventListener('change', settleDown);
+  // The first touch or key anywhere lets the browser play sound, so the radio is on before the first run.
+  for (const gesture of ['pointerdown', 'keydown']) addEventListener(gesture, () => void mixer.unlock(), { once: true });
 
   addEventListener('resize', fit);
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) return;
+    if (!document.hidden) return void mixer.wake();
     game?.setPaused(true);
     void mixer.suspend();
   });

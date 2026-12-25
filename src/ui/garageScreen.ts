@@ -1,0 +1,173 @@
+import { nextStage, offer, stagesOf } from '../career/career';
+import { ACCENTS, GLOWS, PAINTS, type Shelf, SHELVES, type Style, wareOf, WHEELS } from '../career/shop';
+import type { Shot } from '../render/cameraRig';
+import { LOOKS, type RimId } from '../render/garage';
+import { type CarId, carOf, fitted, type PartId, PARTS, STAGES, topSpeed, type Tune } from '../sim/cars';
+import { MPH } from '../sim/player';
+import { element, figures, h, icon, price, speedText } from './dom';
+import type { Saved } from './settings';
+
+type Tab = Shelf | 'parts';
+const TABS: readonly { readonly id: Tab; readonly name: string; readonly shot: Shot }[] = [
+  { id: 'car', name: 'Cars', shot: 'garage' }, { id: 'parts', name: 'Upgrades', shot: 'tail' }, { id: 'paint', name: 'Paint', shot: 'garage' },
+  { id: 'wheels', name: 'Wheels', shot: 'wheels' }, { id: 'glow', name: 'Glow', shot: 'sills' }, { id: 'accent', name: 'Cabin', shot: 'cabin' },
+];
+
+export interface GarageActions {
+  frame(shot: Shot): void;
+  /** Dress the car on the road for a look, without buying anything. */
+  preview(style: Style): void;
+  buy<S extends Shelf>(shelf: S, id: Style[S]): boolean;
+  upgrade(car: CarId, part: PartId): boolean;
+  /** Keep what is on the car. */
+  wear(style: Style): void;
+}
+
+/** Spokes of a wheel seen face on: how many, how thick, and whether they fork at the rim. */
+const SPOKES: Record<RimId, readonly [n: number, width: number, fork: number]> = {
+  split: [5, 3.2, .17], sixer: [6, 5, 0], turbine: [14, 2, .12], mesh: [10, 1.5, .31], disc: [3, 17, 0], halo: [8, 2, 0],
+};
+function rim(id: RimId): SVGSVGElement {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), [n, width, fork] = SPOKES[id];
+  svg.setAttribute('viewBox', '-26 -26 52 52');
+  svg.setAttribute('class', 'rim');
+  let spokes = '';
+  for (let i = 0; i < n; i++) for (const lean of fork ? [-fork, fork] : [0]) {
+    const a = i / n * Math.PI * 2, b = a + lean;
+    spokes += `M${(5 * Math.sin(a)).toFixed(1)} ${(-5 * Math.cos(a)).toFixed(1)}L${(18.5 * Math.sin(b)).toFixed(1)} ${(-18.5 * Math.cos(b)).toFixed(1)}`;
+  }
+  svg.innerHTML = `<circle r="23" fill="#0c0e11" stroke="#2b3036" stroke-width="3"/><circle r="19" fill="none" stroke="${id === 'halo' ? 'var(--accent)' : 'currentColor'}" stroke-width="2.4"/><path d="${spokes}" stroke="currentColor" stroke-width="${width}" fill="none"/><circle r="5" fill="currentColor"/>`;
+  return svg;
+}
+
+/** What to say about a car, as figures and as a share of the best on sale. */
+const SPECS: readonly { readonly name: string; read(t: Tune): number; readonly from: number; readonly to: number; text(x: number, metric: boolean): string }[] = [
+  { name: 'Top speed', read: (t) => topSpeed(t) * MPH, from: 150, to: 250, text: speedText },
+  { name: 'Launch', read: (t) => t.traction, from: 6, to: 12, text: (x) => `${(x / 9.81).toFixed(2)} g` },
+  { name: 'Grip', read: (t) => t.grip, from: 11, to: 21.5, text: (x) => `${(x / 9.81).toFixed(2)} g` },
+  { name: 'In the wet', read: (t) => 1 - t.wetLoss, from: .6, to: .92, text: (x) => `${Math.round(x * 100)}%` },
+  { name: 'Brakes', read: (t) => t.brakes, from: 8, to: 17.5, text: (x) => `${(x / 9.81).toFixed(2)} g` },
+  { name: 'Boost', read: (t) => t.overdrive * t.tank, from: 8, to: 50, text: (x) => `${Math.round(x * MPH)} mph` },
+];
+
+/** The garage: six shelves down the left, the car itself on the road beside them wearing whatever is picked. */
+export class GarageScreen {
+  private tab: Tab = 'car';
+  /** What is being tried on. */
+  private style!: Style;
+  private readonly shelf = element('#shelf');
+  private readonly deal = element<HTMLButtonElement>('#deal');
+
+  constructor(private readonly saved: Saved, private readonly actions: GarageActions) {
+    for (const { id, name } of TABS) {
+      const button = h('button', { text: name, data: { tab: id }, onclick: () => this.turn(id) });
+      button.role = 'tab';
+      element('#shelves').append(button);
+    }
+    this.deal.addEventListener('click', () => this.agree());
+  }
+
+  open(): void {
+    const { car, paint, wheels, glow, accent } = this.saved;
+    this.style = { car, paint, wheels, glow, accent };
+    this.turn('car');
+  }
+
+  /** Put back what the driver owns, on the way out. */
+  close(): void {
+    this.actions.preview(this.saved);
+  }
+
+  private turn(tab: Tab): void {
+    this.tab = tab;
+    // Anything tried on another shelf and not bought comes off again.
+    const { car, paint, wheels, glow, accent } = this.saved;
+    this.try({ car, paint, wheels, glow, accent });
+    this.actions.frame(TABS.find((t) => t.id === tab)!.shot);
+    for (const node of element('#shelves').children) node.ariaSelected = String((node as HTMLElement).dataset.tab === tab);
+    this.shelf.scrollTop = 0;
+  }
+
+  private try(style: Style): void {
+    this.style = style;
+    this.actions.preview(style);
+    this.draw();
+  }
+
+  private draw(): void {
+    const { tab, shelf } = this, focused = (document.activeElement as HTMLElement | null)?.dataset.ware;
+    shelf.className = tab === 'car' ? 'cars' : tab === 'parts' ? 'parts' : tab === 'wheels' ? 'chips' : 'swatches';
+    if (tab === 'parts') shelf.replaceChildren(...PARTS.map((part) => this.part(part)));
+    else shelf.replaceChildren(...this.wares(tab));
+    if (focused) shelf.querySelector<HTMLElement>(`[data-ware="${focused}"]`)?.focus({ preventScroll: true });
+    this.describe();
+  }
+
+  private wares(shelf: Shelf): HTMLElement[] {
+    const { career } = this.saved;
+    return Object.keys(SHELVES[shelf]).map((id) => {
+      const key = id as Style[typeof shelf], { name, level } = wareOf(shelf, key), state = offer(career, shelf, key);
+      const on = this.style[shelf] === id, worn = this.saved[shelf] === id;
+      const tag = worn ? h('span', { class: 'tag', text: 'On' }) : state === 'owned' ? h('span', { class: 'tag quiet', text: 'Owned' })
+        : state === 'level' ? h('span', { class: 'tag quiet' }, icon('lock'), `Level ${level}`) : price(wareOf(shelf, key).price);
+      const node = h('button', { data: { ware: id }, onclick: () => this.try({ ...this.style, [shelf]: id }) }, ...this.face(shelf, id), h('b', { text: name }), tag);
+      node.ariaPressed = String(on);
+      node.classList.toggle('locked', state === 'level');
+      return node;
+    });
+  }
+
+  private face(shelf: Shelf, id: string): Node[] {
+    if (shelf === 'car') return [h('i', { class: 'chip', style: `--c:${LOOKS[id as CarId].body.css}` })];
+    if (shelf === 'wheels') return [rim(id === 'factory' ? LOOKS[this.style.car].rim : id as keyof typeof WHEELS & RimId)];
+    const css = shelf === 'paint' ? (id === 'factory' ? LOOKS[this.style.car].body.css : PAINTS[id as keyof typeof PAINTS].css)
+      : shelf === 'glow' ? GLOWS[id as keyof typeof GLOWS].css : ACCENTS[id as keyof typeof ACCENTS].css;
+    const finish = shelf === 'paint' ? PAINTS[id as keyof typeof PAINTS].finish : 'light';
+    return [h('i', { class: `swatch ${finish}`, style: `--c:${css || 'transparent'}` })];
+  }
+
+  private part({ id, name, line }: (typeof PARTS)[number]): HTMLElement {
+    const { career, car } = this.saved, at = stagesOf(career, car)[id], cost = nextStage(career, car, id);
+    const pips = h('i', { class: 'pips', label: `Stage ${at} of ${STAGES}` }, ...Array.from({ length: STAGES }, (_, i) => h('i', { class: i < at ? 'lit' : '' })));
+    const button = cost === null ? h('span', { class: 'tag', text: 'Best there is' })
+      : h('button', { data: { ware: id }, label: `Fit ${name} stage ${at + 1}`, disabled: career.credits < cost, onclick: () => {
+        if (this.actions.upgrade(car, id)) this.draw();
+      } }, price(cost));
+    return h('div', {}, h('b', { text: name }), h('small', { text: line }), pips, button);
+  }
+
+  /** The strip under the shelf: what is picked, what it does and what it costs to keep. */
+  private describe(): void {
+    const { tab, style, saved, deal } = this, { career } = saved;
+    const car = carOf(style.car), stages = stagesOf(career, style.car);
+    element('#offer').classList.toggle('brief', tab !== 'car' && tab !== 'parts');
+    element('#ware').textContent = car.name;
+    element('#ware-line').textContent = tab === 'parts' ? 'Parts stay with the car they are fitted to.' : car.line;
+    const now = fitted(carOf(saved.car).tune, stagesOf(career, saved.car)), then = fitted(car.tune, stages);
+    element('#specs').replaceChildren(...SPECS.map(({ name, read, from, to, text }) => {
+      const share = (t: Tune) => Math.max(.04, Math.min(1, (read(t) - from) / (to - from)));
+      return h('div', {}, h('span', { text: name }), h('i', { class: 'bar', style: `--now:${share(now)};--then:${share(then)}` }), h('output', { text: text(read(then), saved.metric) }));
+    }));
+    deal.hidden = tab === 'parts';
+    if (tab === 'parts') return;
+    const id = style[tab], ware = wareOf(tab, id), state = offer(career, tab, id), worn = saved[tab] === id;
+    if (tab !== 'car') {
+      element('#ware').textContent = ware.name;
+      element('#ware-line').textContent = '';
+    }
+    deal.disabled = worn || state === 'level' || state === 'credits';
+    deal.replaceChildren(h('span', {}, ...worn ? [tab === 'car' ? 'Your car' : 'On the car']
+      : state === 'owned' ? [tab === 'car' ? 'Drive this car' : 'Put it on']
+      : state === 'level' ? [`Opens at level ${ware.level}`]
+      : state === 'credits' ? [`${figures(ware.price - career.credits)} credits short`]
+      : ['Buy for ', price(ware.price)]));
+  }
+
+  private agree(): void {
+    const { tab, style, saved } = this;
+    if (tab === 'parts') return;
+    if (offer(saved.career, tab, style[tab]) !== 'owned' && !this.actions.buy(tab, style[tab])) return;
+    this.actions.wear(style);
+    this.draw();
+  }
+}

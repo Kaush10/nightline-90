@@ -4,16 +4,21 @@ import { preview } from 'vite';
 import { closeGames, openGame } from '../scripts/browser.mjs';
 import { withSlot } from '../scripts/gate.mjs';
 
+/** A driver a few runs in: money to spend, level 6, nothing bought and no stars. */
+const seed = () => {
+  localStorage.nightline90 ??= JSON.stringify({ career: { credits: 3400, rep: 9000, owned: [], stages: {}, stars: {} } });
+};
+
 async function checkUI(url, engine) {
-  const { browser, page, problems } = await openGame(url, { engine, width: 390, height: 844, touch: true, scale: 2 });
+  const { browser, page, problems } = await openGame(url, { engine, width: 390, height: 844, touch: true, scale: 2, prepare: (page) => page.addInitScript(seed) });
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.waitForSelector('#title.on');
+  await page.waitForSelector('#hub.on');
   await page.evaluate(() => qa.hold(true));
 
   const fits = async (selector) => {
-    const boxes = await page.locator(selector).evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
+    const boxes = await page.locator(selector).evaluateAll(nodes => nodes.filter(node => node.getClientRects().length).map(node => node.getBoundingClientRect().toJSON()));
     const { width, height } = page.viewportSize();
-    assert.ok(boxes.length);
+    assert.ok(boxes.length, selector);
     for (const box of boxes) {
       assert.ok(box.width && box.height && box.left >= 0 && box.top >= 0 && box.right <= width && box.bottom <= height,
         `${selector} outside ${width}×${height}: ${JSON.stringify(box)}`);
@@ -21,56 +26,101 @@ async function checkUI(url, engine) {
   };
   const tap = (selector) => page.tap(selector);
   const key = (name) => page.keyboard.press(name);
+  const text = (selector) => page.textContent(selector);
   const shown = async (selector) => assert.ok(await page.isVisible(selector), selector);
+  /** Changes of scene happen behind a short dip to black. */
+  const dip = () => page.evaluate(() => qa.step(.3));
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.nightline90));
 
-  const redZone = () => page.locator('.ticks path[stroke="var(--ruby)"]').count();
-  const fastback = await redZone();
-  await tap('#cars label:last-child');
-  assert.equal(await page.textContent('#model-name'), 'Wangan Midwest Interceptor');
-  assert.ok(await redZone() > fastback, 'The Interceptor reaches its red sector sooner');
-  await fits('#model-name, #cars label');
-  await tap('#cars label:first-child');
-  assert.equal(await redZone(), fastback);
+  // Garage: trying on is free, buying is not, and what is out of reach says so.
+  await fits('#hub button, #hub .wallet');
+  assert.match(await text('#hub .wallet'), /6.*3,400/);
+  await tap('[data-go=garage]');
+  await shown('#garage');
+  await fits('#shelves button, #deal, #specs');
+  assert.equal(await page.locator('#shelf [data-ware]').count(), 7);
+  await tap('[data-ware=zephyr]');
+  assert.equal(await page.evaluate(() => qa.stage.style.car), 'zephyr', 'A locked car can still be looked at');
+  assert.match(await text('#deal'), /Opens at level 15/);
+  assert.ok(await page.isDisabled('#deal'));
+  await tap('[data-ware=kspec]');
+  assert.match(await text('#deal'), /2,600 credits short/);
+  await tap('[data-ware=halsted]');
+  await tap('#deal');
+  assert.match(await text('#garage .wallet'), /900/);
+  assert.equal((await saved()).car, 'halsted');
+  await tap('[data-tab=parts]');
+  const loss = () => page.evaluate(() => qa.sim.player.tune.wetLoss), stock = await loss();
+  await tap('#shelf [data-ware=tyres]');
+  assert.ok(await loss() < stock, 'New tyres are on the car at once');
+  await tap('[data-tab=paint]');
+  await tap('[data-ware=ember]');
+  await tap('#garage .back');
+  assert.deepEqual(await page.evaluate(() => [qa.stage.style.car, qa.stage.style.paint]), ['halsted', 'factory'], 'Paint that was only tried on comes off at the door');
+  assert.deepEqual((await saved()).career, { credits: 400, rep: 9000, owned: ['car:halsted'], stages: { halsted: { turbo: 0, tyres: 1, brakes: 0, aero: 0, tank: 0 } }, stars: {} });
 
-  await tap('#title [data-open=controls]');
+  // Career: the line shows what is open, and a stop that is not says what it takes.
+  await tap('[data-go=career]');
+  await fits('#cards .slab');
+  assert.equal(await page.locator('#line [role=tab]').count(), 8);
+  await page.focus('#line [aria-selected=true]');
+  for (let i = 0; i < 4; i++) await key('ArrowRight');
+  assert.match(await text('#cards'), /Loop Canyon Speed Trap.*Win 6 more stars to open/);
+  assert.equal(await page.locator('#cards .slab').count(), 0);
+  await key('Escape');
+  await shown('#hub');
+
+  // Radio: the list, the keys and the switch all move the same station.
+  await tap('[data-go=radio]');
+  const tracks = await page.locator('#tracks button').count();
+  assert.ok(tracks >= 4);
+  await tap('#tracks li:nth-child(2) button');
+  const second = await text('#track-title');
+  assert.equal(second, await text('#tracks [aria-current] b'));
+  await key('n');
+  assert.notEqual(await text('#track-title'), second);
+  await tap('#track-power');
+  assert.equal(await text('#track-artist'), 'Off');
+  await tap('#track-power');
+  await key('Escape');
+
+  await tap('#hub [data-open=settings]');
+  await page.focus('#units input:checked');
+  await key('ArrowRight');
+  await page.focus('[name=volume]');
+  await key('ArrowLeft');
+  await tap('#settings [data-open=controls]');
   await shown('#controls .touch-help');
   await tap('#controls [value=pad]');
   await shown('#controls .gamepad');
   await tap('#controls [value=keys]');
   await shown('#controls .keyboard');
   await key('Escape');
-  await shown('#title');
-  await tap('#title [data-open=settings]');
-  await page.focus('#units input:checked');
-  await key('ArrowRight');
-  await page.focus('[name=volume]');
-  await key('ArrowLeft');
-  await tap('#paints label:last-child');
-  await tap('#accents label:nth-child(2)');
+  await shown('#settings');
   await key('Escape');
-  assert.match(await page.textContent('#specs'), /km\/h/);
-  const choices = await page.evaluate(() => {
-    const { volume, paint, accent, metric } = JSON.parse(localStorage.getItem('nightline90'));
-    return { volume, paint, accent, metric };
-  });
-  assert.deepEqual(choices, { volume: .79, paint: 'pearl', accent: 'cyan', metric: true });
+  await shown('#hub');
+  const { volume, metric } = await saved();
+  assert.deepEqual([volume, metric], [.79, true]);
+  assert.equal(await page.evaluate(() => localStorage.length), 1);
 
   for (const [width, height] of [[390, 844], [844, 390]]) {
     await page.setViewportSize({ width, height });
-    await fits('#cars label, #specs, #play, #race');
-    if (width > height) {
-      await fits('#cars label span');
-      assert.equal(await page.innerText('#cars label:last-child span'), 'Wangan Midwest Interceptor');
+    await fits('#hub button, #hub .wallet');
+    for (const screen of ['career', 'garage', 'radio']) {
+      await tap(`[data-go=${screen}]`);
+      await fits(`#${screen} .back, #${screen} .wallet, #cards .slab, #deal, .transport button`);
+      await tap(`#${screen} .back`);
     }
-    await tap('#route label:last-child');
-    await fits('#route label:last-child');
-    await page.focus('#route input:checked');
-    await key('ArrowLeft');
+    // Back from Jane Addams is Calumet Skyway, then Lake Shore Drive.
+    while (await text('#from output') !== 'Lake Shore Drive') {
+      await tap('#from button:first-child');
+      await dip();
+    }
     await tap('#play');
     await page.evaluate(() => qa.step(.1));
     assert.equal(await page.textContent('#district-name'), 'Lake Shore Drive');
     assert.equal(await page.textContent('#unit'), 'km/h');
-    await fits('#touch button, .corner button, #steer-pad, .drive');
+    await fits('#touch button, .corner button, #steer-pad, .drive, .gauge, #pill');
     const pad = await page.locator('#steer-pad').boundingBox();
     const x = pad.x + pad.width / 2, y = pad.y + pad.height / 2;
     await page.mouse.move(x, y);
@@ -80,6 +130,7 @@ async function checkUI(url, engine) {
     assert.ok(await page.evaluate(() => qa.sim.player.steer > 0 && qa.sim.player.throttle > 0));
     await page.mouse.up();
     const roll = await page.evaluate(() => {
+      qa.stage.rig.mode = 'close';
       qa.sim.reset(25500, 2, 49);
       qa.stage.rig.cut(qa.sim);
       qa.step(.1);
@@ -139,6 +190,8 @@ async function checkUI(url, engine) {
     await key('Escape');
     await shown('#pause');
     await tap('#pause [data-title]');
+    await dip();
+    await shown('#hub');
   }
 
   await tap('#play');
@@ -158,8 +211,49 @@ async function checkUI(url, engine) {
   assert.equal(impact.results, false);
   await page.evaluate(() => qa.step(1.3));
   await shown('#results');
-  await fits('#results .stats, #results button');
-  await tap('#result-race');
+  await fits('#result-score, #result-pay, #results button');
+  await tap('#results [data-restart]');
+  await dip();
+  assert.equal(await page.evaluate(() => qa.game.phase), 'drive', 'One tap drives again');
+  await key('Escape');
+  await tap('#pause [data-title]');
+  await dip();
+
+  // A challenge from its card to its stars.
+  await tap('[data-go=career]');
+  await tap('[data-challenge=first-shift]');
+  await dip();
+  await shown('#goal');
+  assert.equal(await text('#goal-task'), 'First Shift');
+  const before = (await saved()).career;
+  await page.evaluate(() => {
+    for (let i = 0; i < 11; i++) qa.sim.scoring.pass(.4, 30, 1, false);
+    qa.step(.1);
+  });
+  assert.equal(await page.locator('#goal-stars .lit').count(), 2);
+  await shown('#callouts .on');
+  await page.evaluate(() => {
+    for (let i = 0; i < 6; i++) qa.sim.scoring.pass(.4, 30, 1, false);
+    qa.step(1.6);
+  });
+  await shown('#results');
+  await fits('#result-score, #result-pay, #results button');
+  assert.equal(await page.locator('#result-stars .lit').count(), 3);
+  const after = (await saved()).career;
+  assert.ok(after.stars['first-shift'] === 3 && after.credits > before.credits + 2000 && after.rep > before.rep);
+  await tap('#result-back');
+  await dip();
+  await shown('#career');
+  assert.match(await text('#line'), /3\/6/);
+  await page.reload();
+  await page.waitForSelector('#hub.on');
+  await page.evaluate(() => qa.hold(true));
+  assert.deepEqual((await saved()).career, after);
+  assert.equal(await page.evaluate(() => qa.stage.style.car), 'halsted', 'The car comes back as it was left');
+  assert.match(await text('#career-status'), /3 of 48 stars/);
+
+  await tap('#race');
+  await dip();
   assert.equal(await page.evaluate(() => qa.game.phase === 'drive' && !!qa.stage.hero.replay), true);
   // At 2× density these viewports exercise UHD and native 1080p in one session.
   await key('Escape');
@@ -183,12 +277,12 @@ async function checkUI(url, engine) {
   assert.deepEqual(await resolution(), [1920, 1080, 1920, 1080, 0]);
   assert.deepEqual(problems, []);
   await browser.close();
-  console.log(engine, 'passed showroom, settings, touch, photo, pause, results and ghost');
+  console.log(engine, 'passed garage, career, radio, settings, touch, photo, pause, results, challenge, reload and ghost');
 }
 
 const server = await preview({ logLevel: 'warn' });
 try {
-  for (const engine of ['chromium', 'webkit']) await withSlot(() => checkUI(server.resolvedUrls.local[0], engine));
+  await Promise.all(['chromium', 'webkit'].map((engine) => withSlot(() => checkUI(server.resolvedUrls.local[0], engine))));
 } finally {
   await closeGames();
   await server.close();

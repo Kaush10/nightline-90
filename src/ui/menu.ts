@@ -1,163 +1,197 @@
-import { CAMERA_MODES, CAMERA_NAMES } from '../render/cameraRig';
-import { LEVELS } from '../render/quality';
+import type { Radio } from '../audio/radio';
+import { buy, levelOf, nextStage, offer, repFor, starsOf, upgrade } from '../career/career';
+import type { Challenge } from '../career/challenges';
+import { ACCENTS, type Style } from '../career/shop';
+import { CAMERA_MODES, CAMERA_NAMES, type Shot } from '../render/cameraRig';
 import { LOOKS } from '../render/garage';
-import { ACCENTS, PAINTS } from '../render/stage';
-import { CARS, carOf, topSpeed } from '../sim/cars';
-import { MPH } from '../sim/player';
-import { DISTRICTS, LOOP_LENGTH } from '../world/corridor';
-import { profile } from './showroom';
+import { LEVELS } from '../render/quality';
+import { carOf, CARS } from '../sim/cars';
+import { DISTRICTS } from '../world/corridor';
+import { CareerScreen, nextUp, starCount } from './careerScreen';
+import { element, figures, h, icon } from './dom';
+import { GarageScreen } from './garageScreen';
 import { dial } from './hud';
-import { type BestRun, type Saved, store } from './settings';
+import { RadioScreen } from './radioScreen';
+import { type Outcome, showResults } from './results';
+import { type Saved, store } from './settings';
 
-const KM_PER_MILE = 1.609344;
-const SCREENS = ['loading', 'title', 'pause', 'results', 'settings', 'controls', 'failure'] as const;
+const SCREENS = ['loading', 'hub', 'career', 'garage', 'radio', 'pause', 'results', 'settings', 'controls', 'failure'] as const;
 export type Screen = (typeof SCREENS)[number];
+/** Where the camera goes for each screen. The rest leave it alone. */
+const FRAMES: Partial<Record<Screen, Shot>> = { hub: 'hub', career: 'career', garage: 'garage', radio: 'radio' };
 
 export interface MenuActions {
   play(): void;
+  challenge(challenge: Challenge): void;
   raceBest(): void;
   resume(): void;
   restart(): void;
-  title(startS: number): void;
+  /** Off the road and onto a screen, cruising through a district. */
+  title(startS: number, screen: Screen): void;
+  /** Something in the settings changed. */
   settings(): void;
+  dress(style: Style): void;
+  frame(shot: Shot): void;
+  sound(name: 'press' | 'buy' | 'star' | 'level' | 'deny'): void;
 }
 
-/** How a run ended. `best` is the one to beat before it. */
-export interface Outcome {
-  readonly run: BestRun;
-  readonly best: BestRun | null;
-  readonly record: boolean;
-  readonly looped: boolean;
-  readonly seconds: number;
-  readonly misses: number;
-}
-
-const element = <T extends HTMLElement>(selector: string): T => document.querySelector<T>(selector)!;
-const words = (name: string) => name[0]!.toUpperCase() + name.slice(1);
-
-function choice(group: string, name: string, value: string, text: string | Node) {
-  const label = document.createElement('label'), input = document.createElement('input');
+function choice(group: string, name: string, value: string, text: string): void {
+  const input = h('input');
   Object.assign(input, { type: 'radio', name, value });
-  label.append(input, text);
-  element(group).append(label);
-  return { label, input };
+  element(group).append(h('label', {}, input, text));
 }
 
-/** Title, pause, results and settings screens. Plain HTML over the live picture. */
+/** Every screen: the hub and what opens off it, the pause and settings drawers, and the results. Plain HTML over the live picture. */
 export class Menu {
   private readonly screens = new Map<Screen, HTMLElement>(SCREENS.map((name) => [name, element(`#${name}`)]));
   private readonly form = element<HTMLFormElement>('#settings form');
   private readonly toastNode = element('#toast');
   private toastTimer = 0;
   private current: Screen | null = 'loading';
-  private under: Screen = 'title';
-  private opener?: HTMLElement;
-  private startS = 0;
+  /** Drawers opened over a screen, newest last, with what opened each. */
+  private readonly under: { readonly screen: Screen; readonly opener: HTMLElement }[] = [];
+  private from = 0;
+  /** The last run was a challenge. */
+  private raced = false;
+  private readonly career: CareerScreen;
+  private readonly garage: GarageScreen;
 
-  constructor(private readonly saved: Saved, private readonly actions: MenuActions) {
-    element('#race').addEventListener('click', () => actions.raceBest());
-    element('#result-race').addEventListener('click', () => {
-      actions.title(this.startS);
-      actions.raceBest();
-    });
-    element('#play').addEventListener('click', () => actions.play());
-    element('#resume').addEventListener('click', () => actions.resume());
-    for (const node of document.querySelectorAll('[data-restart]')) node.addEventListener('click', () => actions.restart());
-    for (const node of document.querySelectorAll('[data-title]')) node.addEventListener('click', () => actions.title(this.startS));
-    for (const screen of ['settings', 'controls'] as const) {
-      for (const node of document.querySelectorAll<HTMLElement>(`[data-open=${screen}]`)) {
-        node.addEventListener('click', () => {
-          this.under = this.current!;
-          this.opener = node;
-          if (screen === 'settings') this.showSaved();
-          this.show(screen);
-        });
-      }
-    }
-    for (const node of document.querySelectorAll('[data-back]')) node.addEventListener('click', () => this.closeSettings());
-
-    DISTRICTS.forEach(({ name, short, start }, i) => {
-      const { input, label } = choice('#route', 'route', String(start), short);
-      // The strip is drawn to scale: each stop owns its stretch of the loop.
-      label.style.setProperty('--length', String((DISTRICTS[i + 1]?.start ?? LOOP_LENGTH) - start));
-      input.checked = i === 0;
-      input.ariaLabel = name;
-      input.addEventListener('change', () => {
-        this.startS = start;
-        actions.title(start);
-        label.scrollIntoView({ block: 'nearest', inline: 'center' });
+  constructor(private readonly saved: Saved, private readonly actions: MenuActions, radio: Radio) {
+    const on = (selector: string, act: () => void) => {
+      for (const node of document.querySelectorAll<HTMLElement>(selector)) node.addEventListener('click', () => {
+        actions.sound('press');
+        act();
       });
+    };
+    on('#play', () => actions.play());
+    on('#race', () => actions.raceBest());
+    on('#resume', () => actions.resume());
+    on('[data-restart]', () => actions.restart());
+    on('[data-title]', () => actions.title(this.start, this.current === 'results' && this.raced ? 'career' : 'hub'));
+    on('[data-hub]', () => this.back());
+    on('[data-back]', () => this.back());
+    on('[data-skip]', () => void radio.step(1));
+    on('#from button:first-child', () => this.move(-1));
+    on('#from button:last-child', () => this.move(1));
+    for (const node of document.querySelectorAll<HTMLElement>('[data-go]')) node.addEventListener('click', () => {
+      actions.sound('press');
+      this.visit(node.dataset.go as Screen);
     });
-    for (const { id, name } of CARS) {
-      const model = document.createElement('span');
-      model.textContent = name;
-      const { label, input } = choice('#cars', 'car', id, model);
-      label.dataset.badge = LOOKS[id].badge;
-      input.ariaLabel = name;
-      label.prepend(profile(id));
-      input.checked = id === saved.car;
-      input.addEventListener('change', () => {
-        Object.assign(saved, { car: id, paint: LOOKS[id].paint, accent: LOOKS[id].accent });
-        store(saved);
-        this.showCar();
-        actions.settings();
-      });
-    }
+    for (const node of document.querySelectorAll<HTMLElement>('[data-open]')) node.addEventListener('click', () => {
+      actions.sound('press');
+      this.under.push({ screen: this.current!, opener: node });
+      if (node.dataset.open === 'settings') this.showSaved();
+      this.show(node.dataset.open as Screen);
+    });
     if (matchMedia('(pointer: coarse)').matches) element<HTMLInputElement>('[name=device][value=touch]').checked = true;
+
+    this.career = new CareerScreen(saved, (challenge) => {
+      actions.sound('press');
+      actions.challenge(challenge);
+    });
+    this.garage = new GarageScreen(saved, {
+      frame: actions.frame, preview: actions.dress,
+      buy: (shelf, id) => this.pay(buy(saved.career, shelf, id)),
+      upgrade: (car, part) => this.pay(upgrade(saved.career, car, part)),
+      wear: ({ car, paint, wheels, glow, accent }) => {
+        Object.assign(saved, { car, paint, wheels, glow, accent });
+        store(saved);
+        actions.dress(saved);
+      },
+    });
+    new RadioScreen(radio, () => actions.sound('press'), (track) => {
+      saved.track = track;
+      store(saved);
+    });
+    const volume = element<HTMLInputElement>('#radio-volume');
+    volume.addEventListener('input', () => {
+      saved.music = volume.valueAsNumber;
+      this.level(volume);
+      store(saved);
+      actions.settings();
+    });
     this.fillForm();
+    this.move(0);
   }
 
+  private get start(): number { return DISTRICTS[this.from]!.start; }
+
   show(screen: Screen | null): void {
-    // Changing the starting district re-enters the showroom. Keep focus on its radio group.
     if (screen === this.current) return;
+    if (this.current === 'garage' && screen !== 'settings') this.garage.close();
     this.current = screen;
     this.toastNode.classList.remove('on');
     for (const [name, node] of this.screens) node.classList.toggle('on', name === screen);
     document.body.classList.toggle('driving', screen === null);
-    if (screen === 'title') {
-      this.showBest();
-      this.showCar();
+    if (screen === null) {
+      this.under.length = 0;
+      dial(LOOKS[this.saved.car].tach.red);
+      (document.activeElement as HTMLElement | null)?.blur();
+      return;
     }
-    if (screen === 'pause') element('#pause-car').textContent = carOf(this.saved.car).name;
-    if (screen === null) (document.activeElement as HTMLElement | null)?.blur();
-    else if (screen !== 'title') this.screens.get(screen)!.querySelector<HTMLElement>('.go')?.focus({ preventScroll: true });
+    this.wallet();
+    const frame = FRAMES[screen];
+    if (frame) this.actions.frame(frame);
+    if (screen === 'hub') this.showHub();
+    if (screen === 'career') this.career.open();
+    if (screen === 'garage') this.garage.open();
+    if (screen === 'radio') {
+      const volume = element<HTMLInputElement>('#radio-volume');
+      volume.value = String(this.saved.music);
+      this.level(volume);
+    }
+    // The main button takes the keyboard, so Enter works the moment a screen opens.
+    this.screens.get(screen)!.querySelector<HTMLElement>(screen === 'hub' ? '#play' : '.slab:enabled, .go')?.focus({ preventScroll: true });
+  }
+
+  /** Open one of the screens off the hub, from the hub or from the results. */
+  private visit(screen: Screen): void {
+    if (this.current === 'results') this.actions.title(this.start, screen);
+    else this.show(screen);
   }
 
   get inSettings(): boolean {
     return this.current === 'settings' || this.current === 'controls';
   }
 
-  /** Back to whichever screen settings was opened from. */
-  closeSettings(): void {
-    this.show(this.under);
-    this.opener?.focus({ preventScroll: true });
+  /** One step back: out of a drawer to whatever it was opened over, or from a screen to the hub. True if there was somewhere to go. */
+  back(): boolean {
+    const last = this.under.pop();
+    if (last) {
+      this.show(last.screen);
+      last.opener.focus({ preventScroll: true });
+      return true;
+    }
+    if (this.current !== 'career' && this.current !== 'garage' && this.current !== 'radio') return false;
+    const from = this.current;
+    this.show('hub');
+    element(`[data-go=${from}]`).focus({ preventScroll: true });
+    return true;
   }
 
-  /** Enter, or the gamepad's main button, on the title screen. */
+  /** The gamepad's main button, or Enter with nothing in focus. */
   confirm(): void {
-    if (this.current === 'title') this.actions.play();
+    if (this.current === 'hub') this.actions.play();
+    else if (document.activeElement instanceof HTMLButtonElement) document.activeElement.click();
   }
 
   toast(text: string): void {
     this.toastNode.textContent = text;
     this.toastNode.classList.add('on');
     clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => this.toastNode.classList.remove('on'), 1100);
+    this.toastTimer = setTimeout(() => this.toastNode.classList.remove('on'), 1300);
   }
 
-  results({ run, best, record, looped, seconds, misses }: Outcome): void {
-    element('#result-head').textContent = looped ? 'Full loop' : 'Run results';
-    element('#result-race').hidden = !this.saved.best?.replay;
-    element('#result-score').classList.toggle('record', record);
-    element('#result-score output').textContent = run.score.toLocaleString('en-US');
-    element('#result-score span').textContent = record ? 'New best' : best ? `Best ${best.score.toLocaleString('en-US')}` : '';
-    element('#result-chain').textContent = String(run.combo);
-    element('#result-speed').textContent = this.speed(run.topMph);
-    element('#result-distance').textContent = this.saved.metric ? `${(run.miles * KM_PER_MILE).toFixed(1)} km` : `${run.miles.toFixed(1)} mi`;
-    element('#result-time').textContent = `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
-    element('#result-mean').textContent = this.speed(seconds ? Math.round(run.miles * 3600 / seconds) : 0);
-    element('#result-misses').textContent = String(misses);
+  results(outcome: Outcome): void {
+    this.raced = !!outcome.attempt;
+    element('#result-back').textContent = this.raced ? 'Career' : 'Hub';
+    showResults(outcome, this.saved, (name) => this.actions.sound(name));
     this.show('results');
+  }
+
+  pause(note: string): void {
+    element('#pause-note').textContent = note;
+    this.show('pause');
   }
 
   fail(head: string, text: string): void {
@@ -166,63 +200,68 @@ export class Menu {
     this.show('failure');
   }
 
-  private speed(mph: number): string {
-    return this.saved.metric ? `${Math.round(mph * KM_PER_MILE)} km/h` : `${mph} mph`;
+  private pay(done: boolean): boolean {
+    this.actions.sound(done ? 'buy' : 'deny');
+    if (done) {
+      store(this.saved);
+      this.wallet();
+      this.actions.dress(this.saved);
+    }
+    return done;
   }
 
-  private showBest(): void {
-    const { best } = this.saved;
-    const race = element<HTMLButtonElement>('#race');
-    race.disabled = !best?.replay;
-    race.title = best?.replay ? 'Race your best run' : 'Set a best run to unlock the ghost';
-    element('#title-best').textContent = best ? `Best ${best.score.toLocaleString('en-US')}` : '';
+  /** Level and credits, in the corner of every screen off the road. */
+  private wallet(): void {
+    const { credits, rep } = this.saved.career, level = levelOf(rep), share = (rep - repFor(level)) / (repFor(level + 1) - repFor(level));
+    for (const node of document.querySelectorAll('.wallet')) {
+      node.replaceChildren(
+        h('i', { class: 'shield', label: `Driver level ${level}` }, icon('shield'), h('b', { text: String(level) })),
+        h('i', { class: 'bar rep' }, h('i', { style: `transform:scaleX(${share})` })),
+        h('span', { class: 'price', label: `${figures(credits)} Night Credits` }, icon('coin'), figures(credits)));
+    }
   }
 
-  /** What the chosen car can do, against the best of the three. */
-  private showCar(): void {
-    const { tune, name, line } = carOf(this.saved.car), rows = document.querySelectorAll('#specs div');
-    element('#model-name').textContent = name;
-    element('#handling').textContent = line;
-    dial(LOOKS[this.saved.car].tach.red);
-    const best = (of: (t: typeof tune) => number) => of(tune) / Math.max(...CARS.map((c) => of(c.tune)));
-    const g = (a: number) => `${(a / 9.81).toFixed(1)} g`;
-    [
-      [this.speed(Math.round(topSpeed(tune) * MPH)), best(topSpeed)],
-      [g(tune.traction), best((t) => t.traction)],
-      [g(tune.grip), best((t) => t.grip)],
-    ].forEach(([text, share], i) => {
-      rows[i]!.querySelector('output')!.textContent = String(text);
-      // Start the bars at 60 percent of the best, where the three cars tell apart.
-      rows[i]!.querySelector('i')!.style.setProperty('--share', String((Number(share) - 0.6) / 0.4));
-    });
-    element('#temp').textContent = this.saved.metric ? '3°C' : '38°F';
+  private showHub(): void {
+    const { career, best, car, accent } = this.saved, next = nextUp(career);
+    element('#career-status').textContent = starsOf(career) && next ? `${starCount(career)}. Next up, ${next.name}` : next ? `Start with ${next.name}` : 'Every star won';
+    // Point at the nearest car the driver could be saving for.
+    const wanted = CARS.find(({ id }) => offer(career, 'car', id) !== 'owned'), part = nextStage(career, car, 'turbo');
+    element('#garage-status').textContent = !wanted ? 'Every car is yours' : offer(career, 'car', wanted.id) === 'ready' ? `You can buy the ${wanted.name}`
+      : part !== null && career.credits >= part ? 'You can afford an upgrade' : `Next, the ${wanted.name}`;
+    element('#plate-car').textContent = carOf(car).name;
+    element('#plate-best').textContent = best ? `Best run ${figures(best.score)}` : '';
+    element('#race').hidden = !best?.replay;
+    document.documentElement.style.setProperty('--accent', ACCENTS[accent].css);
+  }
+
+  /** Change the district Quick Run starts from. The hub moves there at once. */
+  private move(way: number): void {
+    this.from = (this.from + way + DISTRICTS.length) % DISTRICTS.length;
+    element('#from output').textContent = DISTRICTS[this.from]!.name;
+    if (way) this.actions.title(this.start, 'hub');
   }
 
   private field(name: string): HTMLInputElement | RadioNodeList {
     return this.form.elements.namedItem(name) as HTMLInputElement | RadioNodeList;
   }
 
-  /** Put the saved choices in the form. The camera and the car can change outside it, so this runs on every opening. */
+  /** Put the saved choices in the form. The camera and the music can change outside it, so this runs on every opening. */
   private showSaved(): void {
     const { saved } = this;
     this.field('quality').value = saved.quality === null ? 'auto' : String(saved.quality);
     this.field('renderSize').value = saved.native4K ? 'native' : 'reconstructed';
     this.field('camera').value = saved.camera;
-    this.field('paint').value = saved.paint;
-    this.field('accent').value = saved.accent;
     this.field('units').value = saved.metric ? 'kmh' : 'mph';
     this.field('volume').value = String(saved.volume);
     this.field('music').value = String(saved.music);
-    this.updateFaders();
+    for (const input of this.form.querySelectorAll<HTMLInputElement>('input[type=range]')) this.level(input);
   }
 
-  private updateFaders(): void {
-    for (const input of this.form.querySelectorAll<HTMLInputElement>('input[type=range]')) {
-      const percent = `${Math.round(input.valueAsNumber * 100)}%`;
-      input.style.setProperty('--level', percent);
-      input.setAttribute('aria-valuetext', percent);
-      input.nextElementSibling!.textContent = percent;
-    }
+  private level(input: HTMLInputElement): void {
+    const percent = `${Math.round(input.valueAsNumber * 100)}%`;
+    input.style.setProperty('--level', percent);
+    input.setAttribute('aria-valuetext', percent);
+    if (input.nextElementSibling) input.nextElementSibling.textContent = percent;
   }
 
   private fillForm(): void {
@@ -234,22 +273,13 @@ export class Menu {
     choice('#render-size', 'renderSize', 'native', 'Native');
     choice('#units', 'units', 'mph', 'mph');
     choice('#units', 'units', 'kmh', 'km/h');
-    for (const [name, table] of [['paint', PAINTS], ['accent', ACCENTS]] as const) {
-      for (const [key, { css }] of Object.entries(table)) {
-        const { label, input } = choice(`#${name}s`, name, key, '');
-        input.ariaLabel = label.title = words(key);
-        label.style.setProperty('--c', css);
-      }
-    }
     form.addEventListener('submit', (e) => e.preventDefault());
     form.addEventListener('input', () => {
-      this.updateFaders();
+      for (const input of form.querySelectorAll<HTMLInputElement>('input[type=range]')) this.level(input);
       const data = new FormData(form), quality = String(data.get('quality'));
       saved.quality = quality === 'auto' ? null : Number(quality);
       saved.native4K = data.get('renderSize') === 'native';
       saved.camera = CAMERA_MODES.find((m) => m === data.get('camera'))!;
-      saved.paint = data.get('paint') as Saved['paint'];
-      saved.accent = data.get('accent') as Saved['accent'];
       saved.metric = data.get('units') === 'kmh';
       saved.volume = Number(data.get('volume'));
       saved.music = Number(data.get('music'));

@@ -1,0 +1,84 @@
+import { type Career, isOpen, MOST_STARS, starPay, starsOf } from '../career/career';
+import { type Challenge, CHALLENGES, type ChallengeId, gateOf } from '../career/challenges';
+import { type District, DISTRICTS } from '../world/corridor';
+import { element, h, icon, price, speedText, starRow } from './dom';
+import type { Saved } from './settings';
+
+/** A target in the words of its challenge. */
+export function goalText({ goal }: Challenge, value: number, metric: boolean): string {
+  const { measure } = goal;
+  switch (measure) {
+    case 'sprint': return `${value.toFixed(value % 1 ? 1 : 0)} s`;
+    case 'mph': return speedText(value, metric);
+    case 'metres': return metric ? `${(value / 1000).toFixed(1)} km` : `${(value / 1609.344).toFixed(1)} mi`;
+    case 'drafted': return `${value.toFixed(value % 1 ? 1 : 0)} s`;
+    case 'score': return Math.round(value).toLocaleString('en-US');
+    case 'misses': case 'needles': case 'chain': return String(value);
+  }
+  const _exhaustive: never = measure;
+  return _exhaustive;
+}
+
+const pair = (id: District['id']) => CHALLENGES.filter((c) => c.district === id);
+const held = (career: Career, id: District['id']) => pair(id).reduce((sum, c) => sum + (career.stars[c.id] ?? 0), 0);
+
+/** The next challenge worth sending someone to: open, with stars left on it. */
+export const nextUp = (career: Career): Challenge | undefined =>
+  CHALLENGES.find((c) => isOpen(career, c) && !career.stars[c.id]) ?? CHALLENGES.find((c) => isOpen(career, c) && (career.stars[c.id] ?? 0) < 3);
+
+/** Eight stops on one line, drawn the way the maps over the train doors are, with two challenges at each. */
+export class CareerScreen {
+  private at = 0;
+  private readonly line = element('#line');
+  private readonly cards = element('#cards');
+
+  constructor(private readonly saved: Saved, private readonly start: (challenge: Challenge) => void) {
+    DISTRICTS.forEach((district, i) => {
+      const stop = h('button', { onclick: () => this.visit(i) }, h('i'), h('b', { text: district.short }), h('span'));
+      stop.role = 'tab';
+      this.line.append(stop);
+    });
+    this.line.addEventListener('keydown', (e) => {
+      const way = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+      if (!way) return;
+      this.visit(Math.max(0, Math.min(DISTRICTS.length - 1, this.at + way)));
+      (this.line.children[this.at] as HTMLElement).focus();
+    });
+  }
+
+  open(): void {
+    const next = nextUp(this.saved.career);
+    this.visit(next ? DISTRICTS.findIndex((d) => d.id === next.district) : 0);
+  }
+
+  private visit(i: number): void {
+    const { career } = this.saved, total = starsOf(career);
+    this.at = i;
+    DISTRICTS.forEach(({ id }, k) => {
+      const stop = this.line.children[k] as HTMLElement, gate = gateOf(id), open = total >= gate;
+      stop.ariaSelected = String(k === i);
+      stop.tabIndex = k === i ? 0 : -1;
+      stop.classList.toggle('shut', !open);
+      stop.classList.toggle('done', held(career, id) === 6);
+      stop.lastElementChild!.replaceChildren(icon(open ? 'star' : 'lock'), open ? `${held(career, id)}/6` : `${gate} ${gate === 1 ? 'star' : 'stars'}`);
+    });
+    this.line.style.setProperty('--reached', String(DISTRICTS.reduce((last, d, k) => total >= gateOf(d.id) ? k : last, 0) / (DISTRICTS.length - 1)));
+    const stop = this.line.children[i] as HTMLElement;
+    this.line.scrollTo({ left: stop.offsetLeft - (this.line.clientWidth - stop.offsetWidth) / 2, behavior: 'smooth' });
+    this.cards.replaceChildren(...pair(DISTRICTS[i]!.id).map((c) => this.card(c, total)));
+  }
+
+  private card(challenge: Challenge & { readonly id: ChallengeId }, total: number): HTMLElement {
+    const { career, metric } = this.saved, stars = career.stars[challenge.id] ?? 0, open = isOpen(career, challenge), missing = gateOf(challenge.district) - total;
+    const rows = challenge.stars.map((target, k) => h('li', { class: k < stars ? 'won' : '' },
+      h('i', { class: 'stars', label: `${k + 1} ${k ? 'stars' : 'star'}` }, ...starRow(k + 1)),
+      h('b', { text: goalText(challenge, target, metric) }),
+      k < stars ? h('span', { class: 'tag quiet', text: 'Won' }) : price(starPay(challenge, k + 1))));
+    return h('article', { class: open ? '' : 'shut' },
+      h('h3', { text: challenge.name }), h('p', { text: `${challenge.task}.` }), h('ul', {}, ...rows),
+      open ? h('button', { class: 'slab small', data: { challenge: challenge.id }, onclick: () => this.start(challenge) }, h('span', { text: stars === 3 ? 'Run it again' : 'Start' }))
+        : h('p', { class: 'gate' }, icon('lock'), `Win ${missing} more ${missing === 1 ? 'star' : 'stars'} to open`));
+  }
+}
+
+export const starCount = (career: Career): string => `${starsOf(career)} of ${MOST_STARS} stars`;

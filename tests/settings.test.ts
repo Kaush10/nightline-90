@@ -1,13 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadSaved } from '../src/ui/settings';
+import { buy, starsOf, upgrade } from '../src/career/career';
+import { loadSaved, store } from '../src/ui/settings';
 
 const stored = (text: string | null) => vi.stubGlobal('localStorage', { getItem: () => text });
 afterEach(() => vi.unstubAllGlobals());
 
 describe('saved settings', () => {
   it('keeps the good fields of a damaged save and drops the rest', () => {
-    stored(JSON.stringify({ quality: 9, camera: 'cockpit', car: 'kspec', accent: 'plaid', volume: 4, music: 0.2, metric: true, best: { score: 'lots' } }));
-    expect(loadSaved(5)).toEqual({ quality: null, native4K: false, camera: 'cockpit', car: 'kspec', accent: 'magenta', paint: 'graphite', volume: 0.8, music: 0.2, metric: true, best: null });
+    stored(JSON.stringify({ quality: 9, camera: 'cockpit', car: 'kspec', accent: 'plaid', volume: 4, music: 0.2, metric: true, track: 7, best: { score: 'lots' }, career: { owned: ['car:kspec'] } }));
+    expect(loadSaved(5)).toEqual({
+      quality: null, native4K: false, camera: 'cockpit', car: 'kspec', accent: 'magenta', paint: 'factory', wheels: 'factory', glow: 'none', volume: 0.8, music: 0.2, metric: true, track: null, best: null,
+      career: { credits: 0, rep: 0, owned: ['car:kspec'], stages: {}, stars: {} },
+    });
   });
 
   it('retains the best score when its ghost recording is truncated', () => {
@@ -16,9 +20,35 @@ describe('saved settings', () => {
     expect(loadSaved(5).best).toEqual({ ...score, replay: undefined });
   });
 
-  it('falls back to the fastback when the saved car is not one of ours', () => {
-    stored(JSON.stringify({ car: 'hovercraft' }));
-    expect(loadSaved(5).car).toBe('gt90');
+  it('falls back to the fastback when the saved car is unknown or was never bought', () => {
+    for (const car of ['hovercraft', 'zephyr', 'constructor']) {
+      stored(JSON.stringify({ car }));
+      expect(loadSaved(5).car).toBe('gt90');
+    }
+  });
+
+  it('brings a career back exactly as it was left', () => {
+    let disk: string | null = null;
+    vi.stubGlobal('localStorage', { getItem: () => disk, setItem: (_: string, text: string) => { disk = text; } });
+    const saved = loadSaved(5), { career } = saved;
+    Object.assign(career, { credits: 9000, rep: 60_000 });
+    expect(buy(career, 'car', 'halsted')).toBe(true);
+    expect(buy(career, 'paint', 'ember')).toBe(true);
+    expect(upgrade(career, 'gt90', 'tyres')).toBe(true);
+    career.stars['first-shift'] = 2;
+    Object.assign(saved, { paint: 'ember', car: 'halsted' });
+    store(saved);
+    const back = loadSaved(5);
+    expect(back).toEqual(saved);
+    expect(starsOf(back.career)).toBe(2);
+    expect(back.career.stages.gt90?.tyres).toBe(1);
+  });
+
+  it('throws out what a hand-edited career could not hold', () => {
+    stored(JSON.stringify({ career: { credits: -5, rep: 1.5, owned: ['car:zephyr', 'car:zephyr', 'car:tank', 'toString:x', 9], stages: { gt90: { turbo: 2, tyres: 40 }, tank: { turbo: 1 } }, stars: { 'first-shift': 3, 'loop-trap': 12, nowhere: 3 } } }));
+    expect(loadSaved(5).career).toEqual({
+      credits: 0, rep: 0, owned: ['car:zephyr'], stages: { gt90: { turbo: 2, tyres: 0, brakes: 0, aero: 0, tank: 0 } }, stars: { 'first-shift': 3 },
+    });
   });
 
   it('starts fresh when storage is blocked or unreadable', () => {
