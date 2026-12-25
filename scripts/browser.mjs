@@ -38,7 +38,12 @@ export async function openGame(url, { engine = 'chromium', width = 1920, height 
     if (m.type() === 'error' || m.type() === 'warning') problems.push(`console ${m.type()}: ${m.text()}`);
   });
   page.on('pageerror', (e) => problems.push(`page: ${e.message}`));
-  page.on('requestfailed', (r) => problems.push(`request: ${r.url()} ${r.failure()?.errorText}`));
+  page.on('requestfailed', (r) => {
+    const { errorText } = r.failure();
+    // The radio drops a track it is still downloading when the listener skips it.
+    if (r.url().includes('/audio/radio/') && ['net::ERR_ABORTED', 'cancelled'].includes(errorText)) return;
+    problems.push(`request: ${r.url()} ${errorText}`);
+  });
   page.on('response', (r) => {
     if (r.status() >= 400) problems.push(`HTTP ${r.status()}: ${r.url()}`);
   });
