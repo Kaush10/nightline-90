@@ -6,7 +6,7 @@ import { makeFrame, type Track } from '../world/track';
 import { need, type Model } from './assets';
 import { garage, type Look, LOOKS, type Shell } from './garage';
 import type { LampField } from './lamps';
-import { LIGHT_LOOKS, writeLight } from './lightField';
+import { LIGHT_LOOKS, LIGHT_STRIDE, type LightLook } from './lightField';
 import { materialDefines, materialUniforms, plainMesh, shader, shared } from './shaders';
 
 /** The hero car's place in the world this frame: ground contact point and body axes. */
@@ -58,8 +58,8 @@ export class Hero {
   private look: Look = LOOKS.gt90;
   flow = 0;
   private readonly state = new Vector4(0, 0, 0, 1);
-  private readonly lamp = new Vector4(0, 9, 0, 0);
-  private readonly cabinLamp = new Vector4(0, 9, 0, 0);
+  private readonly lamp = new Float32Array(4);
+  private readonly cabinLamp = new Float32Array(4);
   private readonly parts: HeroPart[] = [];
   private readonly sweeps: readonly [number, number];
   private spin = 0;
@@ -210,7 +210,8 @@ export class Hero {
     this.beams = on ? 1 : this.beams * Math.exp(-dt * 22);
     shared.uHeadPower.value = sim.wrecked ? 0 : 1.25 + FLASH * this.beams;
     this.field.overhead(f, this.lamp);
-    this.cabinLamp.copy(this.lamp).w *= 0.55;
+    this.cabinLamp.set(this.lamp);
+    this.cabinLamp[3]! *= 0.55;
 
     shared.uHeadPos.value.copy(position).addScaledVector(fwd, 2.15).addScaledVector(up, 0.66);
     shared.uHeadDir.value.copy(fwd).addScaledVector(up, -0.035).normalize();
@@ -252,10 +253,12 @@ export class Hero {
     return slot;
   }
 
-  private lampAt(lights: Float32Array, slot: number, x: number, h: number, z: number, look: (typeof LIGHT_LOOKS)[string], power: number, width: number, facing: number, halo = 1): void {
-    const { position: p, right, up, fwd } = this.body;
+  private lampAt(out: Float32Array, slot: number, x: number, h: number, z: number, look: LightLook, power: number, width: number, facing: number, halo = 1): void {
+    const { position: p, right, up, fwd } = this.body, o = slot * LIGHT_STRIDE;
     const gx = p.x + right.x * x + fwd.x * z, gy = p.y + right.y * x + fwd.y * z, gz = p.z + right.z * x + fwd.z * z;
-    writeLight(lights, slot, gx + up.x * h, gy + up.y * h, gz + up.z * h, gx, gy, gz, width,
-      look.color[0] * power, look.color[1] * power, look.color[2] * power, look.halo * halo * (.97 + .46 * this.state.x), facing);
+    out[o] = gx + up.x * h; out[o + 1] = gy + up.y * h; out[o + 2] = gz + up.z * h; out[o + 3] = width;
+    out[o + 4] = look.color[0] * power; out[o + 5] = look.color[1] * power; out[o + 6] = look.color[2] * power;
+    out[o + 7] = look.halo * halo * (.97 + .46 * this.state.x);
+    out[o + 8] = gx; out[o + 9] = gy; out[o + 10] = gz; out[o + 11] = facing;
   }
 }

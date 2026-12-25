@@ -1,4 +1,3 @@
-import type { Vector4 } from 'three';
 import { FORK } from '../world/corridor';
 import { DECK, peeled, upperDeck } from '../world/fork';
 import type { Lamp, Layout } from '../world/layout';
@@ -48,16 +47,16 @@ export class LampField {
     }
   }
 
-  /** Nearest lamp in road coordinates, plus irradiance at vehicle height. */
-  overhead({ s, d }: Frame, out: Vector4): void {
+  /** Nearest lamp in road coordinates as `way` faces it, plus irradiance at vehicle height, written to `out` from `o`. */
+  overhead({ s, d }: Frame, out: Float32Array, o = 0, way = 1): void {
     const upper = upperDeck(s, d);
-    const light = this.at(s, d, 1, upper);
+    out[o + 3] = this.at(s, d, 1, upper);
     if (upper) {
-      out.set(14.2 - d, 13, Math.round((s - DECK.from - 40) / 43) * 43 + DECK.from + 40 - s, light);
+      out[o] = (14.2 - d) * way; out[o + 1] = 13; out[o + 2] = (Math.round((s - DECK.from - 40) / 43) * 43 + DECK.from + 40 - s) * way;
       return;
     }
     const lamp = this.lamps[this.nearestIndex[Math.floor(s / CELL)]!]!, aside = peeled(s, d);
-    out.set(lamp.d - d - aside * FORK.spread, lamp.h - aside * FORK.lift, this.track.delta(s, lamp.s), light);
+    out[o] = (lamp.d - d - aside * FORK.spread) * way; out[o + 1] = lamp.h - aside * FORK.lift; out[o + 2] = this.track.delta(s, lamp.s) * way;
   }
 
   /** Sky-side occlusion: 1 in the open, falling to 0 under a bridge deck. */

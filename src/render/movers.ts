@@ -2,8 +2,8 @@ import { type InstancedBufferGeometry, MathUtils, type Mesh, type RawShaderMater
 import { AIRFIELD, RAIL_LINES } from '../world/layout';
 import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
 import { need, type Model } from './assets';
-import { LIGHT_LOOKS, writeLight } from './lightField';
-import { instanced, writeRigid } from './scenery';
+import { LIGHT_LOOKS, LIGHT_STRIDE, OMNI, writeLight } from './lightField';
+import { INSTANCE_STRIDE, instanced, writeRigid } from './scenery';
 import { plainMesh } from './shaders';
 import type { InstanceStream } from './stream';
 
@@ -121,13 +121,17 @@ export class Movers {
             this.track.resolve(f);
             const d = this.track.medianAt(s) + line.gauge * way;
             const x = f.px + f.rx * d, floor = f.py + f.ry * d, y = floor + line.rail, z = f.pz + f.rz * d;
-            const heading = Math.atan2(f.fx * way, -f.fz * way);
-            const pitch = Math.asin(f.fy) * way;
-            this.train.offer(x, y, z, camera);
+            // Only a train close by is loud enough to place.
+            if (rel < 400) this.train.offer(x, y, z, camera);
             if (forward && rel < -18) continue;
-            writeRigid(train.buffer.array as Float32Array, train.count++, x, y, z, heading, pitch, 1, 1, 0.13 * c + 0.05, 0.5);
-            const level = way / Math.sqrt(f.fx * f.fx + f.fz * f.fz);
-            const sin = f.fx * level, cos = -f.fz * level;
+            const flat = Math.sqrt(f.fx * f.fx + f.fz * f.fz);
+            const sin = f.fx * way / flat, cos = -f.fz * way / flat;
+            // Written straight into the batch. Fractions handed to a call are boxed on the heap, and this runs for every car.
+            const out = train.buffer.array as Float32Array, o = train.count++ * INSTANCE_STRIDE;
+            out[o] = x; out[o + 1] = y; out[o + 2] = z; out[o + 3] = 1;
+            out[o + 4] = x + f.fx * way; out[o + 5] = y + f.fy * way; out[o + 6] = z + f.fz * way; out[o + 7] = 0.13 * c + 0.05;
+            out[o + 8] = out[o + 12] = cos; out[o + 9] = out[o + 13] = 0;
+            out[o + 10] = out[o + 14] = sin; out[o + 11] = out[o + 15] = 0.5;
             // A third-rail joint throws a brief arc just behind the pickup shoe.
             if (Math.abs(rel) < 125 && c % 2 === 0) {
               const pulse = Math.max(0, 1 - Math.abs(s % 41 - 20) * .59);
@@ -137,16 +141,24 @@ export class Movers {
               }
             }
             // Window spill is only visible up close. Keep the end lamps at distance.
-            const warm = LIGHT_LOOKS.warm!;
-            for (let o = -4.5; rel <= 325 && o <= 4.5; o += 4.5) {
-              const lx = x + sin * o + cos * 1.45 * way, lz = z - cos * o + sin * 1.45 * way;
-              writeLight(lights, slot++, lx, y + 2.1, lz, lx, floor, lz, .9, warm.color[0], warm.color[1], warm.color[2], .9, null);
+            for (let side = -4.5; rel <= 325 && side <= 4.5; side += 4.5) {
+              const j = slot++ * LIGHT_STRIDE, { color } = LIGHT_LOOKS.warm!;
+              lights[j] = lights[j + 8] = x + sin * side + cos * 1.45 * way;
+              lights[j + 2] = lights[j + 10] = z - cos * side + sin * 1.45 * way;
+              lights[j + 1] = y + 2.1; lights[j + 9] = floor;
+              lights[j + 3] = lights[j + 7] = .9; lights[j + 11] = OMNI;
+              lights[j + 4] = color[0]; lights[j + 5] = color[1]; lights[j + 6] = color[2];
             }
             if (c !== 0 && c !== CARS - 1) continue;
-            const front = c === 0, look = front ? LIGHT_LOOKS.head! : LIGHT_LOOKS.red!, tip = front ? 7.6 : -7.6;
+            const front = c === 0, { color } = front ? LIGHT_LOOKS.head! : LIGHT_LOOKS.red!, tip = front ? 7.6 : -7.6;
+            const facing = Math.atan2(sin, cos) + (front ? 0 : Math.PI);
             for (let side = -0.95; side <= 0.95; side += 1.9) {
-              const lx = x + sin * tip + cos * side, lz = z - cos * tip + sin * side;
-              writeLight(lights, slot++, lx, y + 1.0, lz, lx, floor, lz, 0.2, look.color[0] * 1.3, look.color[1] * 1.3, look.color[2] * 1.3, front ? 3 : 1.4, heading + (front ? 0 : Math.PI));
+              const j = slot++ * LIGHT_STRIDE;
+              lights[j] = lights[j + 8] = x + sin * tip + cos * side;
+              lights[j + 2] = lights[j + 10] = z - cos * tip + sin * side;
+              lights[j + 1] = y + 1; lights[j + 9] = floor;
+              lights[j + 3] = .2; lights[j + 7] = front ? 3 : 1.4; lights[j + 11] = facing;
+              lights[j + 4] = color[0] * 1.3; lights[j + 5] = color[1] * 1.3; lights[j + 6] = color[2] * 1.3;
             }
           }
         }

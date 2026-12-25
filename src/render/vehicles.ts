@@ -1,6 +1,6 @@
 import {
   type BufferGeometry, DynamicDrawUsage, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute,
-  type IUniform, type Mesh, type RawShaderMaterial, type Vector3, Vector4,
+  type IUniform, type Mesh, type RawShaderMaterial, type Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FLEET } from '../sim/fleet';
@@ -65,7 +65,6 @@ export class Vehicles {
   private readonly batches: Batch[] = [];
   private readonly lamps: Lamps[] = [];
   private readonly frame = makeFrame();
-  private readonly lamp = new Vector4();
   private view!: View;
   private subject!: Vector3;
 
@@ -173,11 +172,7 @@ export class Vehicles {
         out[o + STRIDE] = width;
         out[o + STRIDE + 1] = height;
         out[o + STRIDE + 2] = length;
-      } else {
-        const lamp = this.lamp;
-        this.field.overhead(f, lamp);
-        out[o + 12] = lamp.x * way; out[o + 13] = lamp.y; out[o + 14] = lamp.z * way; out[o + 15] = lamp.w;
-      }
+      } else this.field.overhead(f, out, o + 12, way);
       const paint = heavy ? TRAILERS[Math.floor(seed * TRAILERS.length)]! : PAINTS[Math.floor(seed * PAINTS.length)]!;
       out[o] = x; out[o + 1] = y; out[o + 2] = z; out[o + 3] = brake;
       out[o + 4] = fx; out[o + 5] = fy; out[o + 6] = fz; out[o + 7] = turn;

@@ -67,9 +67,9 @@ export const lampsAt = (s: number): DistrictId => (s > RETURN_LIGHTS ? 'addams' 
 export const LED_LIT: ReadonlySet<DistrictId> = new Set<DistrictId>(['addams', 'ohare', 'loop']);
 
 export function districtAt(s: number): District {
-  let found = DISTRICTS[0]!;
-  for (const district of DISTRICTS) if (s >= district.start) found = district;
-  return found;
+  let i = DISTRICTS.length - 1;
+  while (i > 0 && s < DISTRICTS[i]!.start) i--;
+  return DISTRICTS[i]!;
 }
 
 /** Elevation keys [s, metres]. The spline smooths between them. */
