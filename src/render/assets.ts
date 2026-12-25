@@ -1,8 +1,9 @@
 import type { BufferGeometry, Matrix4, TypedArray } from 'three';
 import type { CarId } from '../sim/cars';
-import type { RimId } from './garage';
+import type { RimId, WheelId } from './garage';
 import type { TrackTable } from '../world/track';
 import type { SceneryData } from './sceneData';
+import type { Store } from './slot';
 
 /** A light source on a model, in the model's own frame: metres right, up and forward. */
 export interface Emitter {
@@ -52,9 +53,33 @@ interface PackedPart {
   extras: Part['extras'];
 }
 
+/**
+ * What the engine has to know about one car besides its shape, in the car's own frame. Measurements are typed arrays
+ * because a plain array comes out of the worker boxed, and reading one where matrices are read boxes every matrix too.
+ */
+export interface Fittings {
+  /** Wheel centres, in the order of `WHEELS`. */
+  readonly hubs: readonly Float64Array[];
+  readonly lamps: readonly Emitter[];
+  readonly steering: Float64Array;
+  readonly wipers: readonly { readonly matrix: Float64Array; readonly reach: number; readonly sweep: number }[];
+  /** The driver's eye, the hood camera, the middle of the instruments, and the glass: bottom left, bottom right, top left. */
+  readonly eye: Float64Array;
+  readonly bonnet: Float64Array;
+  readonly dials: Float64Array;
+  readonly glass: readonly [Float64Array, Float64Array, Float64Array];
+}
+
+export interface CarData {
+  readonly bodies: Record<CarId, Store<'shell' | 'panes' | 'outline'>>;
+  readonly cabins: Record<CarId, Store<'cabin' | 'steering' | 'wiper_l' | 'wiper_r'>>;
+  readonly rims: Record<RimId, Store<WheelId>>;
+  readonly fittings: Record<CarId, Fittings>;
+}
+
 export interface KitData {
   track: TrackTable;
-  wheels: { name: string; matrix: number[] }[];
+  cars: CarData;
   scene: SceneryData;
   skyline: MeshData;
   road: MeshData;
@@ -66,8 +91,4 @@ export interface KitData {
   models: (Pick<Model, 'name' | 'length' | 'emitters'> & {
     lod0: MeshData; lod1: MeshData | null; parts: [string, PackedPart][];
   })[];
-  /** Body and panes of every car, its outline for the ghost, and the four wheels of every set. */
-  shells: Record<CarId, [MeshData, MeshData]>;
-  outlines: Record<CarId, MeshData>;
-  rims: Record<RimId, MeshData[]>;
 }

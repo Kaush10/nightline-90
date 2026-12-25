@@ -8,7 +8,7 @@ import { ACCENTS } from './career/shop';
 import { Game } from './game';
 import { largeOutput, LEVELS } from './render/quality';
 import { Stage } from './render/stage';
-import { bindTouch, Hud } from './ui/hud';
+import { bindTouch, bindViews, Hud } from './ui/hud';
 import { Input } from './ui/input';
 import { Menu } from './ui/menu';
 import { loadSaved } from './ui/settings';
@@ -31,19 +31,24 @@ const menu = new Menu(saved, {
     document.documentElement.style.setProperty('--accent', ACCENTS[style.accent].css);
     game?.dress(style);
   },
+  flare: () => { if (stage) stage.effects.thrill = 1.6; },
   frame: (shot) => stage?.rig.go(shot, 1.5),
   sound: (name) => mixer.ui(name),
 }, mixer.radio);
 let game: Game | null = null;
 let stage: Stage | null = null;
 let hud: Hud | null = null;
+let input: Input | null = null;
 
 function applySettings(): void {
   mixer.setVolume(saved.volume, saved.music);
-  if (!stage || !hud) return;
+  if (!stage || !hud || !input) return;
   stage.manual = saved.quality;
   stage.native4K = saved.native4K;
   stage.rig.mode = saved.camera;
+  hud.view(saved.camera);
+  input.touch.autoGas = saved.autoGas;
+  document.body.classList.toggle('manual', !saved.autoGas);
   hud.metric = stage.metric = saved.metric;
   fit();
 }
@@ -74,11 +79,10 @@ async function boot(): Promise<void> {
     return;
   }
   hud = new Hud();
-  const input = new Input((action) => game?.act(action), () => game?.phase === 'drive' && !game.paused);
+  input = new Input((action) => game?.act(action), () => game?.phase === 'drive' && !game.paused);
   game = new Game(stage.sim, stage, input, hud, menu, mixer, saved);
-  bindTouch(input, () => game?.act('flash'));
-  document.querySelector('#touch-camera')!.addEventListener('click', () => game?.act('camera'));
-  document.querySelector('#touch-pause')!.addEventListener('click', () => game?.act('pause'));
+  bindTouch(input, (action) => game?.act(action));
+  bindViews((mode) => game?.setCamera(mode));
   document.documentElement.style.setProperty('--accent', ACCENTS[saved.accent].css);
   game.dress(saved);
   applySettings();

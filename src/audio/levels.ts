@@ -33,26 +33,43 @@ export interface MixLevels {
   /** How much of the outside world rings back off the tunnel walls. */
   echo: number;
   rush: number;
+  /** A big cam's uneven idle: how deep it beats, and how fast, Hz. */
+  lope: number; lopeHz: number;
+  /** Turbo whistle, or straight-cut gears in the prototype. */
+  whine: number; rateWhine: number;
 }
 
 export const makeLevels = (): MixLevels => ({
-  engine_low: 0, engine_mid: 0, engine_high: 0, rateLow: 1, rateMid: 1, rateHigh: 1, rain_outside: 0, rain_cabin: 0, windshield: 0, tyre_hiss: 0, scrape: 0, outsideCutoff: 20000, echo: 0, rush: 0,
+  engine_low: 0, engine_mid: 0, engine_high: 0, rateLow: 1, rateMid: 1, rateHigh: 1, rain_outside: 0, rain_cabin: 0, windshield: 0, tyre_hiss: 0, scrape: 0, outsideCutoff: 20000, echo: 0, rush: 0, lope: 0, lopeHz: 6, whine: 0, rateWhine: 1,
 });
 
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
 /** Engine speeds each recorded layer was made at. */
 const LAYER = { low: 0.26, mid: 0.58, high: 0.95 } as const;
 
-/** Intake resonance, pitch ratio and revs where the intake overtakes the exhaust. */
+export interface Engine {
+  /** Intake resonance, pitch ratio and revs where the intake overtakes the exhaust. */
+  readonly pitch: number;
+  readonly crossover: number;
+  readonly hz: number;
+  /** Depth of the beat at idle. */
+  readonly lope: number;
+  /** What whistles, and how loudly. A turbo also dumps its boost when the driver lifts. */
+  readonly whine: 'turbo' | 'gears' | null;
+  readonly shrill: number;
+  /** Unburnt fuel going off in the exhaust when the driver lifts. */
+  readonly crackle: number;
+}
+
 export const ENGINES = {
-  gt90: { pitch: 1, crossover: .58, hz: 490 },
-  halsted: { pitch: 1.22, crossover: .46, hz: 1080 },
-  kspec: { pitch: 1.135, crossover: .49, hz: 940 },
-  stateline: { pitch: .74, crossover: .70, hz: 180 },
-  interceptor: { pitch: .84, crossover: .68, hz: 215 },
-  meridian: { pitch: 1.08, crossover: .53, hz: 720 },
-  zephyr: { pitch: 1.3, crossover: .44, hz: 1240 },
-} as const satisfies Record<CarId, { pitch: number; crossover: number; hz: number }>;
+  gt90: { pitch: 1, crossover: .58, hz: 490, lope: .10, whine: null, shrill: 0, crackle: .30 },
+  halsted: { pitch: 1.22, crossover: .46, hz: 1080, lope: .03, whine: 'turbo', shrill: .55, crackle: .55 },
+  kspec: { pitch: 1.135, crossover: .49, hz: 940, lope: 0, whine: 'turbo', shrill: .32, crackle: .20 },
+  stateline: { pitch: .74, crossover: .70, hz: 180, lope: .42, whine: null, shrill: 0, crackle: 1 },
+  interceptor: { pitch: .84, crossover: .68, hz: 215, lope: .08, whine: 'turbo', shrill: .85, crackle: .65 },
+  meridian: { pitch: 1.08, crossover: .53, hz: 720, lope: 0, whine: null, shrill: 0, crackle: .45 },
+  zephyr: { pitch: 1.3, crossover: .44, hz: 1240, lope: 0, whine: 'gears', shrill: .75, crackle: .75 },
+} as const satisfies Record<CarId, Engine>;
 
 /** Turn game state into mix levels. Engine layers cross-fade at equal power, so loudness stays level through the revs. */
 export function mixLevels(input: MixInput, out: MixLevels, car: CarId = 'gt90', spray = 0): MixLevels {
@@ -61,7 +78,7 @@ export function mixLevels(input: MixInput, out: MixLevels, car: CarId = 'gt90', 
   const load = 0.42 + 0.58 * clamp(input.throttle) + (input.boosting ? 0.12 : 0);
   const engine = clamp(load) * (0.35 + 0.65 * presence) * (1 - 0.35 * cabin);
 
-  const { pitch, crossover } = ENGINES[car];
+  const { pitch, crossover, lope, whine, shrill } = ENGINES[car];
   const toMid = clamp((rpm - LAYER.low) / (crossover - LAYER.low)), toHigh = clamp((rpm - crossover) / (LAYER.high - crossover));
   out.engine_low = engine * Math.cos((toMid * Math.PI) / 2);
   out.engine_mid = engine * Math.sin((toMid * Math.PI) / 2) * Math.cos((toHigh * Math.PI) / 2);
@@ -69,6 +86,12 @@ export function mixLevels(input: MixInput, out: MixLevels, car: CarId = 'gt90', 
   out.rateLow = Math.max(0.5, Math.min(2, rpm * pitch / LAYER.low));
   out.rateMid = Math.max(0.5, Math.min(2, rpm * pitch / LAYER.mid));
   out.rateHigh = Math.max(0.5, Math.min(2, rpm * pitch / LAYER.high));
+  // The beat smooths out as the revs come up.
+  out.lope = lope * clamp(1.25 - rpm * 1.6);
+  out.lopeHz = 4 + 16 * rpm;
+  // Exhaust gas spins a turbo. Road speed turns the gears, whatever the throttle does.
+  out.whine = shrill * presence * (1 - .3 * cabin) * (whine === 'gears' ? pace : clamp(input.throttle) * clamp(rpm * 1.5 - .4));
+  out.rateWhine = whine === 'gears' ? .22 + .62 * pace : .55 + .75 * rpm;
 
   // A bridge leaves the rain falling either side. In the tunnel there is none to hear.
   const tunnel = clamp(input.tunnel), shelter = (0.35 + 0.65 * clamp(input.open)) * (1 - tunnel);

@@ -2,11 +2,12 @@ import { BOOST_READY, MPH } from '../sim/player';
 import { COMBO_TIME, type ScoreEvent, TIERS } from '../sim/scoring';
 import type { Sim, SimEvent } from '../sim/sim';
 import type { Challenge, Verdict } from '../career/challenges';
+import { CAMERA_MODES, CAMERA_NAMES, type CameraMode } from '../render/cameraRig';
 import type { District } from '../world/corridor';
 import { routeDistrict, ROUTES, type Split, splitAt } from '../world/fork';
-import { goalText } from './careerScreen';
-import { element, starRow } from './dom';
-import type { Input } from './input';
+import { COUNTS, goalText } from './careerScreen';
+import { element, h, icon, starRow } from './dom';
+import type { Action, Input } from './input';
 
 const CALLS = 3;
 /** The fork is announced this far ahead of its nose, metres. */
@@ -15,6 +16,8 @@ const MILE = 1609.344;
 const metres = Array.from({ length: Math.ceil(FORK_NOTICE / 100) + 1 }, (_, i) => `${i * 100} m`);
 const feet = Array.from({ length: Math.ceil(5280 / 4 / 100) + 1 }, (_, i) => `${i * 100} ft`);
 const miles = Array.from({ length: Math.ceil(FORK_NOTICE / MILE * 10) + 1 }, (_, i) => `${i / 10} mi`);
+/** How close, in the units a driver would brag in. A near miss is under 1.72 m. */
+const inches = Array.from({ length: 69 }, (_, i) => `${i} in`), centimetres = Array.from({ length: 173 }, (_, i) => `${i} cm`);
 const GRADE = { near: 'Near miss', close: 'Close call', razor: 'Razor close' } as const;
 
 /** Writes text only when it changes, so a still HUD costs nothing. */
@@ -85,6 +88,9 @@ export class Hud {
   private readonly revs = [motion(element('#revs')), motion(element('#revs svg'))] as const;
   private readonly redlining = flag('.figures', 'red');
   private readonly boost = bar('#boost-fill');
+  private readonly pedal = bar('#touch-boost-fill');
+  private readonly primed = flag('#touch-boost', 'ready');
+  private readonly viewName = new Readout(element('#touch-camera span'));
   private readonly boosting = flag('.boost', 'hot');
   private readonly spent = flag('.boost', 'low');
   private readonly draft = flag('#draft');
@@ -115,11 +121,15 @@ export class Hud {
   private readonly goalClock = new Readout(element('#goal-clock'));
   private readonly hurry = flag('#goal-clock', 'hurry');
   private readonly goalFill = bar('#goal-fill');
+  private readonly goalNext = new Readout(element('#goal-next'));
+  private readonly ahead = flag('#goal-value', 'ahead');
+  private readonly late = flag('#goal-value', 'late');
   private readonly goalStars = element('#goal-stars');
   private won = 0;
+  private reach = 0;
   private challenge: Challenge | null = null;
   /** Two big callouts take turns, so a new one never waits for the last to leave. */
-  private readonly shouts: { readonly node: HTMLElement; readonly label: Readout; readonly points: Readout }[] = [];
+  private readonly shouts: { readonly node: HTMLElement; readonly label: Readout; readonly points: Readout; readonly room: Readout }[] = [];
   private nextShout = 0;
   private readonly calls: { node: HTMLElement; label: Readout; points: Readout }[] = [];
   private nextCall = 0;
@@ -130,11 +140,13 @@ export class Hud {
 
   constructor() {
     for (let i = 0; i < 2; i++) {
-      const node = document.createElement('div'), label = document.createElement('b'), points = document.createElement('span');
-      node.addEventListener('animationend', () => node.className = '');
-      node.append(label, points);
+      const node = document.createElement('div'), label = document.createElement('b'), points = document.createElement('span'), room = document.createElement('i');
+      node.addEventListener('animationend', (event) => {
+        if (event.target === node) node.className = '';
+      });
+      node.append(label, points, room);
       element('#callouts').append(node);
-      this.shouts.push({ node, label: new Readout(label), points: new Readout(points) });
+      this.shouts.push({ node, label: new Readout(label), points: new Readout(points), room: new Readout(room) });
     }
     const list = element('#calls');
     for (let i = 0; i < CALLS; i++) {
@@ -166,22 +178,41 @@ export class Hud {
     this.gap.set('');
   }
 
+  /** Light the camera in use. */
+  view(mode: CameraMode): void {
+    const at = CAMERA_MODES.indexOf(mode), box = element('#views');
+    box.style.setProperty('--at', String(at));
+    [...box.querySelectorAll('button')].forEach((button, i) => { button.ariaPressed = String(i === at); });
+    this.viewName.set(CAMERA_NAMES[mode]);
+  }
+
   /** Put a challenge's goal where the score usually leads, or take it away. */
   setGoal(challenge: Challenge | null): void {
     this.challenge = challenge;
     this.goalBox(!!challenge);
     this.root.classList.toggle('trial', !!challenge);
     if (!challenge) return;
-    this.goalTask.set(challenge.name);
+    this.goalTask.set(COUNTS[challenge.goal.measure]);
     this.goalStars.replaceChildren(...starRow(0));
-    this.won = 0;
+    this.won = this.reach = 0;
+    this.ahead(false);
+    this.late(false);
   }
 
   /** Where the challenge stands. True when another star has just been won. */
-  judge({ value, stars, clock, progress, over }: Verdict): boolean {
+  judge({ value, stars, clock, progress, target, reach, split, over }: Verdict): boolean {
     const challenge = this.challenge!, sprint = challenge.goal.measure === 'sprint', tenths = Math.floor(clock * 10) / 10;
-    // A sprint counts its own clock up, and its value is the road left to cover.
-    this.goalValue.set(sprint ? `${Math.floor(progress * 100)}%` : goalText(challenge, Math.floor(value), this.metric));
+    // A sprint counts its own clock up and leads with the gap to the star's pace, the way a split board does.
+    if (sprint) {
+      const gap = Math.round(split * 10) / 10;
+      this.goalValue.set(target === null ? 'Too late' : `${gap > 0 ? '+' : '−'}${Math.abs(gap).toFixed(1)}`);
+      this.ahead(target !== null && gap <= 0);
+      this.late(target === null || gap > 0);
+      // The stars start in hand and go out as the clock runs past each one.
+      if (reach !== this.reach) [...this.goalStars.children].forEach((star, i) => star.classList.toggle('held', i < reach));
+      this.reach = reach;
+    } else this.goalValue.set(goalText(challenge, Math.floor(value), this.metric));
+    this.goalNext.set(target === null ? '' : goalText(challenge, target, this.metric));
     this.goalClock.set(`${Math.floor(tenths / 60)}:${(tenths % 60).toFixed(1).padStart(4, '0')}`);
     this.hurry(!sprint && clock < 10);
     this.goalFill(progress);
@@ -203,6 +234,8 @@ export class Hud {
     this.revs[1](slides[500 - shift]!);
     this.redlining(rpm >= redline);
     this.boost(player.boost);
+    this.pedal(player.boost);
+    this.primed(player.boosting || player.boost >= BOOST_READY);
     this.boosting(player.boosting);
     this.spent(!player.boosting && player.boost < BOOST_READY);
     this.shown += (scoring.score - this.shown) * Math.min(1, dt * 9);
@@ -280,7 +313,7 @@ export class Hud {
 
   event(e: ScoreEvent | Extract<SimEvent, { kind: 'route' }>): void {
     switch (e.kind) {
-      case 'near-miss': return this.shout(e.combo > 1 ? `${GRADE[e.grade]} ×${e.combo}` : GRADE[e.grade], e.points, `${e.grade} ${e.side < 0 ? 'left' : 'right'}`);
+      case 'near-miss': return this.shout(GRADE[e.grade], e.points, `${e.grade} ${e.side < 0 ? 'left' : 'right'}`, this.metric ? centimetres[Math.ceil(e.room * 100)] : inches[Math.ceil(e.room * 39.37)]);
       case 'needle': return this.shout('Thread the needle!', e.points, 'needle');
       case 'slipstream': return this.call('Slipstream', e.points, '');
       case 'flyover': return this.shout('Flyover clear', e.points, 'needle');
@@ -292,13 +325,14 @@ export class Hud {
   }
 
   /** Big, brief and in the middle of the road, thrown in from the side it happened on. */
-  private shout(label: string, points: number, tone: string): void {
+  shout(label: string, points: number, tone: string, room = ''): void {
     const last = this.shouts[this.nextShout]!;
     this.nextShout ^= 1;
     const slot = this.shouts[this.nextShout]!;
     last.node.className = '';
     slot.label.set(label);
-    slot.points.set(`+${points.toLocaleString('en-US')}`);
+    slot.points.set(points ? `+${points.toLocaleString('en-US')}` : '');
+    slot.room.set(room);
     slot.node.className = tone;
     replay(slot.node, 'on');
   }
@@ -323,10 +357,24 @@ function replay(node: HTMLElement, name: string): void {
   }
 }
 
-/** Thumb steering on the left, brake and boost on the right. The throttle is always open. */
-export function bindTouch(input: Input, onFlash: () => void): void {
-  const pad = element('#steer-pad'), knob = element('#steer-knob');
-  let origin = 0, reach = 0;
+/** The camera switch on the driving display. A click goes straight to a view. */
+export function bindViews(pick: (mode: CameraMode) => void): void {
+  element('#views').replaceChildren(icon('view-icon'), h('div', {}, ...CAMERA_MODES.map((mode) => {
+    const button = h('button', { text: CAMERA_NAMES[mode], data: { view: mode }, onclick: () => pick(mode) });
+    // Leave the keyboard with the car.
+    button.tabIndex = -1;
+    button.addEventListener('pointerdown', (e) => e.preventDefault());
+    return button;
+  })), h('kbd', { text: 'C' }));
+}
+
+/** Widest a thumb slides from where it lands to full lock, and the clear space round the knob, px. */
+const SLIDE = 74, KNOB = 36;
+
+/** Thumb steering on the left, pedals and switches under the right thumb. */
+export function bindTouch(input: Input, act: (action: Action) => void): void {
+  const pad = element('#steer-pad'), rail = element('#steer-rail'), knob = element('#steer-knob');
+  let left = 0, origin = 0, reach = 0;
   const move = (x: number) => {
     const t = Math.max(-1, Math.min(1, (x - origin) / reach));
     input.touch.steer = Math.sign(t) * Math.pow(Math.abs(t), 1.3);
@@ -334,23 +382,29 @@ export function bindTouch(input: Input, onFlash: () => void): void {
   };
   pad.addEventListener('pointerdown', (e) => {
     pad.setPointerCapture(e.pointerId);
-    reach = Math.min(90, pad.clientWidth * 0.3);
-    origin = e.clientX;
+    const width = pad.clientWidth;
+    left = pad.getBoundingClientRect().left;
+    reach = Math.min(SLIDE, width / 2 - KNOB);
+    // The rail comes to the thumb, so nobody has to look for it.
+    origin = Math.max(left + reach + KNOB, Math.min(left + width - reach - KNOB, e.clientX));
+    rail.style.transform = `translateX(${origin - left - width / 2}px)`;
+    pad.classList.add('held');
     input.touch.used = true;
     move(e.clientX);
   });
   pad.addEventListener('pointermove', (e) => {
     if (pad.hasPointerCapture(e.pointerId)) move(e.clientX);
   });
-  const lift = () => {
+  pad.addEventListener('lostpointercapture', () => {
     input.touch.steer = 0;
-    knob.style.transform = '';
-  };
-  pad.addEventListener('lostpointercapture', lift);
-  for (const key of ['brake', 'boost'] as const) {
+    pad.classList.remove('held');
+    knob.style.transform = rail.style.transform = '';
+  });
+  for (const key of ['brake', 'boost', 'gas'] as const) {
     const button = element(`#touch-${key}`);
     const set = (on: boolean) => {
       input.touch[key] = on;
+      button.classList.toggle('held', on);
       if (on) input.touch.used = true;
     };
     button.addEventListener('pointerdown', (e) => {
@@ -359,6 +413,9 @@ export function bindTouch(input: Input, onFlash: () => void): void {
     });
     button.addEventListener('lostpointercapture', () => set(false));
   }
-  element('#touch-flash').addEventListener('pointerdown', onFlash);
+  // Switches answer the thumb landing. The two that stop the game wait for it to lift, so a brush does nothing.
+  element('#touch-flash').addEventListener('pointerdown', () => act('flash'));
+  element('#touch-camera').addEventListener('pointerdown', () => act('camera'));
+  element('#touch-skip').addEventListener('click', () => act('track'));
+  element('#touch-pause').addEventListener('click', () => act('pause'));
 }
-

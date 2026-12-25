@@ -5,7 +5,7 @@ export interface Ware { readonly name: string; readonly price: number; readonly 
 type Rgb = readonly [r: number, g: number, b: number];
 
 /** How paint takes the light. The order is the number the shader reads. */
-export const FINISHES = ['gloss', 'flake', 'matte', 'mirror', 'shift'] as const;
+export const FINISHES = ['gloss', 'flake', 'matte', 'mirror', 'shift', 'pearl', 'candy'] as const;
 export type Finish = (typeof FINISHES)[number];
 
 /** `factory` is whatever colour and livery the car left the line in. */
@@ -13,8 +13,8 @@ export const PAINTS = {
   factory: { name: 'Factory', price: 0, level: 1, css: '', color: [0, 0, 0], finish: 'gloss' },
   graphite: { name: 'Graphite', price: 0, level: 1, css: '#4a5058', color: [.034, .039, .048], finish: 'gloss' },
   lake: { name: 'Lake blue', price: 400, level: 1, css: '#1d5a96', color: [.018, .085, .22], finish: 'gloss' },
-  ember: { name: 'Ember red', price: 400, level: 1, css: '#b3231e', color: [.40, .020, .016], finish: 'gloss' },
-  pearl: { name: 'Pearl', price: 700, level: 2, css: '#e4e6e4', color: [.68, .69, .68], finish: 'gloss' },
+  ember: { name: 'Ember red', price: 400, level: 1, css: '#b3231e', color: [.40, .020, .016], finish: 'candy' },
+  pearl: { name: 'Pearl', price: 700, level: 2, css: '#e4e6e4', color: [.68, .69, .68], finish: 'pearl' },
   sodium: { name: 'Sodium gold', price: 1200, level: 3, css: '#e59a2a', color: [.60, .25, .02], finish: 'flake' },
   violet: { name: 'Ultraviolet', price: 1500, level: 4, css: '#6a35d8', color: [.12, .025, .46], finish: 'flake' },
   blackout: { name: 'Blackout', price: 1800, level: 5, css: '#17181b', color: [.016, .017, .019], finish: 'matte' },

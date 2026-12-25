@@ -8,11 +8,11 @@ void main() {
   if (along < .1) discard;
   float jitter = texture(uNoise, gl_FragCoord.xy / 256.).b;
   for (int i = 0; i < 9; i++) {
-    float k = (float(i) + jitter) / 9., reach = k * k * 42.;
+    float k = (float(i) + jitter) / 9., reach = .4 + k * k * 74.;
     vec3 off = ray * ((start + reach) / along) - lamps;
-    vec2 q = vec2(abs(dot(off, uHeadRight)) - .72, dot(off, up)) / (.09 + reach * vec2(.17, .11));
-    sum += exp(-dot(q, q)) * sq(1. - k) * (.12 + k);
+    vec2 q = vec2(abs(dot(off, uHeadRight)) - .72, dot(off, up)) / (.10 + reach * vec2(.105, .052));
+    sum += exp(-dot(q, q)) * (1. - k) * k;
   }
   float drops = texture(uNoise, vec2(vAt.x + vAt.z, vAt.y * 2.6 + uTime * 5.) * .19).a;
-  outColor = vec4(vec3(.74, .87, 1.1) * sum * (.6 + .8 * drops) * (uHeadPower - 1.25) * .085, 0.);
+  outColor = vec4(vec3(.74, .87, 1.1) * sum * (.6 + .8 * drops) * (uHeadPower - 1.25) * .024, 0.);
 }

@@ -8,6 +8,8 @@ import { MOODS } from './moods';
 import type { LampField } from './lamps';
 
 const STEP = 4;
+/** Brightest light a vertex can hold. The shader scales it back up. */
+const BRIGHT = 16;
 /** Extra rows past the seam, so any window along the loop is one unbroken index range. */
 const OVERLAP = 2000;
 const OUT = [0, 0.5, 0.75, 3, 8, 18, 42, 100, 200, 330] as const;
@@ -29,7 +31,7 @@ class Sheet {
   private readonly normal: Int8Array;
   private readonly road: Float32Array;
   private readonly shape: Uint8Array;
-  private readonly light: Float32Array;
+  private readonly light: Int16Array;
   private readonly side: Int16Array;
   private i = 0;
   /** What every vertex of the current row shares. */
@@ -47,7 +49,7 @@ class Sheet {
     this.normal = new Int8Array(n * 4);
     this.road = new Float32Array(n * 4);
     this.shape = new Uint8Array(n * 4);
-    this.light = new Float32Array(n * 4);
+    this.light = new Int16Array(n * 4);
     this.side = new Int16Array(n * 4);
   }
 
@@ -82,10 +84,11 @@ class Sheet {
     shape[q + 3] = this.slab * 255;
     // Water runs down a grade and collects on the low side of banked turns.
     const fall = (kind === ONCOMING ? -f.ry : f.ry) * (x - lanes * LANE * .5);
-    light[q] = lit * tint[0];
-    light[q + 1] = lit * tint[1];
-    light[q + 2] = lit * tint[2];
-    light[q + 3] = Math.min(1, Math.abs(f.fy) * 45) + Math.max(-1, Math.min(1, fall * 1.7));
+    const unit = 32767 / BRIGHT;
+    light[q] = lit * tint[0] * unit;
+    light[q + 1] = lit * tint[1] * unit;
+    light[q + 2] = lit * tint[2] * unit;
+    light[q + 3] = (Math.min(1, Math.abs(f.fy) * 45) + Math.max(-1, Math.min(1, fall * 1.7))) * unit;
     side[q] = hx * 32767;
     side[q + 1] = hz * 32767;
     side[q + 2] = this.roof * 32767;
@@ -110,7 +113,7 @@ class Sheet {
     geometry.setAttribute('normal', new BufferAttribute(this.normal, 4, true));
     geometry.setAttribute('aRoad', new BufferAttribute(this.road, 4));
     geometry.setAttribute('aShape', new BufferAttribute(this.shape, 4, true));
-    geometry.setAttribute('aLight', new BufferAttribute(this.light, 4));
+    geometry.setAttribute('aLight', new BufferAttribute(this.light, 4, true));
     geometry.setAttribute('aSide', new BufferAttribute(this.side, 4, true));
     geometry.setIndex(new BufferAttribute(index, 1));
     return geometry;
@@ -144,9 +147,9 @@ export class RoadMesh {
       const town = Math.max(0, Math.min(1, (s - CANYON.from + 90) / 60, (TUNNEL.to + 60 - s) / 60));
       const kind: Rgb = town > 0.5 ? [0.6, 0, 0] : VERGE;
       const verge = (edge: number, side: 1 | -1, k: number) => {
-        // The tunnel's walls stand between the road and the bank.
-        const out = OUT[k]! + (k && s >= TUNNEL.from && s <= TUNNEL.to ? 1 : 0);
-        // Deck fascia or trench wall sits at half a metre out; beyond it is open ground.
+        // The walls of the tunnel and the trench stand between the road and the bank.
+        const out = OUT[k]! + (k ? (s >= TUNNEL.from && s <= TUNNEL.to ? 1 : .42 * c.trench) : 0);
+        // Deck fascia sits at half a metre out; beyond it is open ground.
         const roll = Math.sin(s * 0.013 + out * 0.09 + side) * Math.min(1, out / 60) * 2.2 + Math.min(out, 60) * 0.012;
         const ditch = -0.55 * Math.exp(-(((out - 8) / 5) ** 2)) * wild;
         // Drop the embankment below the independent water surface.

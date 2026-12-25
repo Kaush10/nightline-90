@@ -1,0 +1,110 @@
+import { PerspectiveCamera, Vector3 } from 'three';
+import { describe, expect, it } from 'vitest';
+import { CAMERA_MODES, type CameraMode, CameraRig } from '../src/render/cameraRig';
+import type { Hero } from '../src/render/hero';
+import { makeControls } from '../src/sim/player';
+import { autopilot, Sim } from '../src/sim/sim';
+import { DISTRICTS } from '../src/world/corridor';
+import { pavement } from '../src/world/fork';
+import { makeFrame, makeSection, sectionAt, Track } from '../src/world/track';
+
+const track = new Track(), FRAME = 1 / 120;
+
+/** The simulation and its camera, with the car placed as the game places it. */
+function road(mode: CameraMode, s: number, lane: number, speed: number) {
+  const sim = new Sim(track), camera = new PerspectiveCamera(60, 16 / 9), rig = new CameraRig(track, camera), f = makeFrame();
+  const body = { position: new Vector3(), right: new Vector3(), up: new Vector3(), fwd: new Vector3() };
+  const hero = { eye: new Vector3(-.37, 1.12, -.1), bonnet: new Vector3(0, 1.05, -1.02), body } as unknown as Hero;
+  const place = () => {
+    const { pose: { s, d, psi } } = sim, c = Math.cos(psi), n = Math.sin(psi);
+    track.sampleAt(s, d, f);
+    body.position.set(f.px + f.rx * d, f.py + f.ry * d, f.pz + f.rz * d);
+    body.fwd.set(f.fx * c + f.rx * n, f.fy * c + f.ry * n, f.fz * c + f.rz * n);
+    body.up.set(f.ux, f.uy, f.uz);
+    body.right.crossVectors(body.fwd, body.up);
+  };
+  const controls = makeControls();
+  const step = (drive = true) => {
+    sim.advance(FRAME, drive ? autopilot(sim, speed, controls) : makeControls());
+    place();
+    rig.update(sim, hero, FRAME);
+  };
+  /** The lens from the middle of the car: right, up, ahead. */
+  const lens = () => {
+    const away = camera.position.clone().sub(body.position);
+    return new Vector3(away.dot(body.right), away.dot(body.up), away.dot(body.fwd));
+  };
+  sim.reset(s, lane, speed);
+  rig.mode = mode;
+  rig.cut(sim, 'drive');
+  step();
+  return { sim, camera, rig, body, step, lens };
+}
+
+describe('changing views', () => {
+  it.each(CAMERA_MODES.flatMap((from) => CAMERA_MODES.filter((to) => to !== from).map((to) => [from, to] as const)))('moves from %s to %s without a jump, even after crossing the road', (from, to) => {
+    const { sim, camera, rig, step, lens } = road(from, 3000, 0, 60);
+    for (let i = 0; i < 90; i++) step();
+    // Three lanes over since the boom last moved.
+    sim.player.d += 11;
+    for (let i = 0; i < 90; i++) step();
+    rig.view(to);
+    let before = lens(), looking = camera.quaternion.clone(), fov = camera.fov;
+    for (let i = 0; i < 72; i++) {
+      step();
+      const at = lens();
+      expect(at.distanceTo(before)).toBeLessThan(.4);
+      expect(looking.angleTo(camera.quaternion)).toBeLessThan(.03);
+      expect(Math.abs(camera.fov - fov)).toBeLessThan(1);
+      expect(Math.abs(at.x)).toBeLessThan(.7);
+      before = at;
+      looking = camera.quaternion.clone();
+      fov = camera.fov;
+    }
+    expect(rig.settled).toBe(true);
+    expect(rig.seated).toBe(to === 'cockpit');
+    expect(before.z).toBeCloseTo({ close: -6, far: -9.1, cockpit: .1, hood: 1.02 }[to], 0);
+  });
+
+  it('stays smooth when the key is pressed faster than the camera can move', () => {
+    const { rig, step, lens } = road('close', 3000, 2, 60);
+    let before = lens();
+    for (let i = 0; i < 240; i++) {
+      if (i % 13 === 0) rig.view(CAMERA_MODES[(CAMERA_MODES.indexOf(rig.mode) + 1) % 4]!);
+      step();
+      expect(lens().distanceTo(before)).toBeLessThan(.4);
+      before = lens();
+    }
+  });
+});
+
+describe('the view of a wreck', () => {
+  it.each(DISTRICTS.flatMap(({ id, start }) => (['close', 'cockpit'] as const).map((mode) => [id, mode, start] as const)))('keeps the car in frame and the lens on the road in %s, from %s', (id, mode, start) => {
+    const edges = { left: 0, right: 0 }, section = makeSection();
+    for (const [lane, turn] of [[0, -.1], [1, .1]] as const) {
+      const { sim, camera, rig, body, step } = road(mode, track.wrap(start + 620), lane, 62);
+      for (let i = 0; i < 120; i++) step();
+      sim.player.damage = 1;
+      sim.player.psi = turn;
+      step();
+      expect(sim.wrecked).toBe(true);
+      rig.go('wreck', 1.6);
+      step(false);
+      const looking = camera.quaternion.clone();
+      for (let i = 0; i < 960; i++) {
+        step(false);
+        expect(looking.angleTo(camera.quaternion)).toBeLessThan(.035);
+        looking.copy(camera.quaternion);
+        const at = body.position.clone().project(camera);
+        expect(Math.max(Math.abs(at.x), Math.abs(at.y))).toBeLessThan(.9);
+        const away = camera.position.clone().sub(body.position), f = track.sampleAt(sim.pose.s, sim.pose.d, makeFrame());
+        const s = track.wrap(sim.pose.s + away.x * f.fx + away.y * f.fy + away.z * f.fz), { left, right } = pavement(s, sim.pose.d, sectionAt(s, section), edges);
+        const d = sim.pose.d + away.x * f.rx + away.y * f.ry + away.z * f.rz;
+        expect(d).toBeGreaterThan(left);
+        expect(d).toBeLessThan(right);
+        expect(away.y).toBeLessThan(5);
+      }
+      expect(id).toBeTruthy();
+    }
+  });
+});

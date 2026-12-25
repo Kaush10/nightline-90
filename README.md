@@ -25,13 +25,13 @@ Credits buy it. Leaving a run part way still pays. Progress is saved in the brow
 
 | Car | Level | Credits | Top speed | Character |
 | --- | --- | --- | --- | --- |
-| GT-90 Fastback | 1 | Yours | 201 mph | Balanced |
-| Halsted Hot Hatch | 2 | 2,500 | 184 mph | Darts between lanes |
-| K-Spec Aero Saloon | 4 | 6,000 | 189 mph | Hard launch, most grip in rain |
-| Stateline V8 | 6 | 9,500 | 209 mph | All engine, light on grip |
-| Wangan Midwest Interceptor | 8 | 15,000 | 223 mph | Strong boost, loose tail |
-| Meridian Wedge | 11 | 26,000 | 229 mph | Low, wide and planted in the dry |
-| Zephyr LM | 15 | 48,000 | 237 mph | An endurance prototype |
+| GT-90 Fastback | 1 | Yours | 201 mph | Balanced, digital cockpit |
+| Halsted Hot Hatch | 2 | 2,500 | 184 mph | First across a lane, tucks in when you lift |
+| K-Spec Aero Saloon | 4 | 6,000 | 189 mph | Eight quick gears, most grip in rain |
+| Stateline V8 | 6 | 9,500 | 209 mph | Five long gears, steers with the throttle, leans |
+| Wangan Midwest Interceptor | 8 | 15,000 | 223 mph | Waits for its turbo, then runs, with a loose tail |
+| Meridian Wedge | 11 | 26,000 | 229 mph | Low, stiff and mid-engined, speed on the glass |
+| Zephyr LM | 15 | 48,000 | 237 mph | An endurance prototype that grips harder the faster it goes |
 
 Each car takes three stages of turbo, wet tires, brakes, aero and boost tank. Paint, wheels, underglow and the
 neon round the cabin fit any car, and you can try anything on before you buy it.
@@ -40,16 +40,20 @@ neon round the cabin fit any car, and you can try anything on before you buy it.
 
 | | Keyboard | Gamepad | Touch |
 | --- | --- | --- | --- |
-| Steer | A D or arrows | Left stick | Left thumb |
+| Steer | A D or arrows | Left stick | Slide the left thumb |
 | Gas, brake | W S or arrows | Triggers | Automatic gas, Brake |
 | Boost | Shift | A | Boost |
 | Steady the car | Space | B | |
-| Flash slower cars aside | H | X | Flash |
-| Camera | C | Y | Camera |
+| Flash slower cars aside | H | X | Lights |
+| Camera | C, or click a view | Y | View |
 | Restart | R | View | In the pause menu |
 | Pause | Esc | Menu | Pause |
 | Photo Mode | P | | Photo |
-| Next track | N | RB | In the pause menu |
+| Next track | N | RB | Skip |
+
+The bar at the top right switches between the four views: chase, far, cockpit and hood. On a phone the View button above
+the pedals goes round them. The steering rail starts wherever your thumb lands. To work the gas yourself,
+set **Gas** to **Pedal** in Settings.
 
 In Photo Mode, drag to orbit and scroll to move the camera. Adjust exposure from −2 to +2 EV
 and focal length from 16 to 90 mm. Turn off **Freeze rain** to let the rain move while the cars
@@ -98,9 +102,12 @@ The station is `public/audio/radio/manifest.json`. To add songs, put the files i
 ```
 
 Tracks load one at a time as they are played and crossfade into each other. `loops` is how many times a track plays
-before the next one, and a file plays once unless it says otherwise. An entry with `synth` in place of `file` is
-composed in the browser by `src/audio/synth.ts`. A file that will not load is skipped. To turn down a louder
-recording, set `trimDb` to a negative number. For example, `-3` lowers that track by 3 dB.
+before the next one, and a file plays once unless it says otherwise. A file that will not load is skipped. To turn
+down a louder recording, set `trimDb` to a negative number. For example, `-3` lowers that track by 3 dB.
+
+An entry with `synth` in place of `file` is composed in the browser from a score in `src/audio/scores.ts`. There are
+six: outrun, noir bass, hardwave, darkwave, darksynth and late house, each about a minute round and levelled to
+-15 LUFS. A score is patterns of sixteen steps, so a new one is a page of text and needs no recording.
 
 ## Resolution
 
@@ -136,7 +143,8 @@ resource counts stay flat. Chromium also reports heap use after collection. Resu
 or substitute `chromium`.
 
 Models and sounds are committed. To rebuild them, use `npm run models` with Blender 5.3 (`BLENDER` names the
-executable) and `npm run audio` with a sound generation key.
+executable) and `npm run audio` with a sound generation key. After changing a player car, run `npm run build` and
+`npm run portraits` to photograph the cars for the garage again.
 
 ## Layout
 
@@ -162,5 +170,8 @@ road falls back to a cube of the district around the car for whatever is off scr
 Menus and instruments are set in Archivo, whose width and weight carry the hierarchy. Overpass is kept for road signs.
 
 Downtown and the three newest traffic vehicles are built in code, in `src/render/cityKit.ts` and
-`src/render/fleetKit.ts`. A model of the same name in one of the `.glb` kits replaces the built one. The other six
-player cars are reshaped from the first at load, in `src/render/garage.ts`. Their handling is in `src/sim/cars.ts`.
+`src/render/fleetKit.ts`. A model of the same name in one of the `.glb` kits replaces the built one.
+
+Each player car has its own body and cabin in `public/models/player.glb`. `src/render/garage.ts` adds its wheels and
+colours, `src/render/dash.ts` its instruments, `src/sim/cars.ts` its handling and `ENGINES` in `src/audio/levels.ts`
+its engine. Only the car on show is held on the graphics card.

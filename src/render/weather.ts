@@ -1,7 +1,6 @@
 import {
   BufferAttribute, BufferGeometry, InstancedBufferAttribute, InstancedBufferGeometry, InterleavedBufferAttribute, type Mesh, Vector3, Vector4,
 } from 'three';
-import type { CarId } from '../sim/cars';
 import { FLEET } from '../sim/fleet';
 import { MAX_ONCOMING, MAX_TRAFFIC } from '../sim/traffic';
 import { CONTACTS } from './fleetKit';
@@ -10,7 +9,6 @@ import type { Windshield } from '../sim/storm';
 import { rng } from '../sim/rng';
 import { LANE, TUNNEL } from '../world/corridor';
 import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
-import { LOOKS } from './garage';
 import { plainMesh, shader, shared } from './shaders';
 import { InstanceStream } from './stream';
 
@@ -102,11 +100,11 @@ export class Spray {
   }
 
   /** Reuse the unsprung wheel axes so body roll never lifts a wake. */
-  player({ wheels, body }: Hero, car: CarId, speed: number, strength: number): void {
-    const m = wheels.elements, p = body.position, axle = .832 + LOOKS[car].track;
-    for (let side = -1; side <= 1; side += 2) {
-      const x = side * axle;
-      this.tyre(p.x + m[8] * 1.32 + m[0] * x, p.y + m[9] * 1.32 + m[1] * x, p.z + m[10] * 1.32 + m[2] * x,
+  player({ wheels, body, fittings: { hubs } }: Hero, speed: number, strength: number): void {
+    const m = wheels.elements, p = body.position;
+    for (let i = 2; i < 4; i++) {
+      const x = hubs[i]![0]!, z = hubs[i]![2]!;
+      this.tyre(p.x + m[8] * z + m[0] * x, p.y + m[9] * z + m[1] * x, p.z + m[10] * z + m[2] * x,
         -m[8], -m[9], -m[10], speed, strength, .59, .48);
     }
   }
@@ -150,13 +148,13 @@ export class Decals {
     data[o + 12] = contact[0]; data[o + 13] = contact[1]; data[o + 14] = contact[2]; data[o + 15] = heavy ? .30 : .21;
   }
 
-  end({ wheels, body }: Hero, car: CarId): void {
-    const m = wheels.elements;
+  end({ wheels, body, fittings: { hubs } }: Hero): void {
+    const m = wheels.elements, front = hubs[1]!, rear = hubs[3]!;
     const { geometry, buffer, data } = this.marks, o = this.count * 16;
     body.position.toArray(data, o); data[o + 3] = 0;
     data[o + 4] = -m[8]; data[o + 5] = -m[9]; data[o + 6] = -m[10]; data[o + 7] = 2.6;
     data[o + 8] = m[0]; data[o + 9] = m[1]; data[o + 10] = m[2]; data[o + 11] = 1.18;
-    data[o + 12] = 1.46; data[o + 13] = 1.32; data[o + 14] = .832 + LOOKS[car].track; data[o + 15] = .21;
+    data[o + 12] = -front[2]!; data[o + 13] = rear[2]!; data[o + 14] = (front[0]! + rear[0]!) / 2; data[o + 15] = .21;
     upload(geometry, buffer, this.count + 1);
   }
 }

@@ -1,5 +1,5 @@
 import { BufferAttribute, BufferGeometry, Matrix4, type TypedArray } from 'three';
-import { type KitData, mapValues, type MeshData, type Model } from './assets';
+import type { KitData, MeshData, Model } from './assets';
 import { shared } from './shaders';
 import { tile } from './tiles';
 
@@ -12,7 +12,7 @@ export async function loadModels() {
     worker.onmessageerror = () => reject(new Error('The scene could not be transferred'));
     worker.postMessage(new URL(`${import.meta.env.BASE_URL}models/`, document.baseURI).href);
   }).finally(() => worker.terminate());
-  // The two GT glazing passes share vertices. Keep one GPU upload per store.
+  // Parts that share vertices share one upload.
   const attributes = new Map<TypedArray, BufferAttribute>();
   function mesh(data: MeshData): BufferGeometry {
     const g = new BufferGeometry();
@@ -36,9 +36,6 @@ export async function loadModels() {
     uNoise: { value: tile(kit.noise) }, uAggregate: { value: tile(kit.aggregate) }, uDrops: { value: tile(kit.drops, false) },
   });
   return {
-    track: kit.track, wheels: kit.wheels, models, scene: kit.scene, skyline: mesh(kit.skyline), road: mesh(kit.road), ramp: mesh(kit.ramp), upper: mesh(kit.upper),
-    shells: mapValues(kit.shells, ([body, panes]) => [mesh(body), mesh(panes)] as const),
-    outlines: mapValues(kit.outlines, mesh),
-    rims: mapValues(kit.rims, (set) => set.map(mesh)),
+    track: kit.track, cars: kit.cars, models, scene: kit.scene, skyline: mesh(kit.skyline), road: mesh(kit.road), ramp: mesh(kit.ramp), upper: mesh(kit.upper),
   };
 }

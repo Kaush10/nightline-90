@@ -4,7 +4,7 @@ import type { Shot } from '../render/cameraRig';
 import { LOOKS, type RimId } from '../render/garage';
 import { type CarId, carOf, fitted, type PartId, PARTS, STAGES, topSpeed, type Tune } from '../sim/cars';
 import { MPH } from '../sim/player';
-import { element, figures, h, icon, price, speedText } from './dom';
+import { element, figures, h, icon, portrait, price } from './dom';
 import type { Saved } from './settings';
 
 type Tab = Shelf | 'parts';
@@ -15,6 +15,8 @@ const TABS: readonly { readonly id: Tab; readonly name: string; readonly shot: S
 
 export interface GarageActions {
   frame(shot: Shot): void;
+  /** The click under anything picked up or put down. */
+  press(): void;
   /** Dress the car on the road for a look, without buying anything. */
   preview(style: Style): void;
   buy<S extends Shelf>(shelf: S, id: Style[S]): boolean;
@@ -40,14 +42,17 @@ function rim(id: RimId): SVGSVGElement {
   return svg;
 }
 
+interface Unit { readonly text: string; readonly digits: number; readonly times: number }
+const G: Unit = { text: 'g', digits: 2, times: 1 / 9.81 }, SHARE: Unit = { text: '%', digits: 0, times: 100 };
+const pace = (metric: boolean): Unit => metric ? { text: 'km/h', digits: 0, times: 3.6 } : { text: 'mph', digits: 0, times: MPH };
 /** What to say about a car, as figures and as a share of the best on sale. */
-const SPECS: readonly { readonly name: string; read(t: Tune): number; readonly from: number; readonly to: number; text(x: number, metric: boolean): string }[] = [
-  { name: 'Top speed', read: (t) => topSpeed(t) * MPH, from: 150, to: 250, text: speedText },
-  { name: 'Launch', read: (t) => t.traction, from: 6, to: 12, text: (x) => `${(x / 9.81).toFixed(2)} g` },
-  { name: 'Grip', read: (t) => t.grip, from: 11, to: 21.5, text: (x) => `${(x / 9.81).toFixed(2)} g` },
-  { name: 'In the wet', read: (t) => 1 - t.wetLoss, from: .6, to: .92, text: (x) => `${Math.round(x * 100)}%` },
-  { name: 'Brakes', read: (t) => t.brakes, from: 8, to: 17.5, text: (x) => `${(x / 9.81).toFixed(2)} g` },
-  { name: 'Boost', read: (t) => t.overdrive * t.tank, from: 8, to: 50, text: (x, metric) => speedText(x * MPH, metric) },
+const SPECS: readonly { readonly name: string; read(t: Tune): number; readonly from: number; readonly to: number; unit(metric: boolean): Unit }[] = [
+  { name: 'Top speed', read: topSpeed, from: 67, to: 112, unit: pace },
+  { name: 'Launch', read: (t) => t.traction, from: 6, to: 12, unit: () => G },
+  { name: 'Grip', read: (t) => t.grip, from: 11, to: 21.5, unit: () => G },
+  { name: 'In the wet', read: (t) => 1 - t.wetLoss, from: .6, to: .92, unit: () => SHARE },
+  { name: 'Brakes', read: (t) => t.brakes, from: 8, to: 17.5, unit: () => G },
+  { name: 'Boost', read: (t) => t.overdrive * t.tank, from: 8, to: 50, unit: pace },
 ];
 
 /** The garage: six shelves down the left, the car itself on the road beside them wearing whatever is picked. */
@@ -60,7 +65,10 @@ export class GarageScreen {
 
   constructor(private readonly saved: Saved, private readonly actions: GarageActions) {
     for (const { id, name } of TABS) {
-      const button = h('button', { text: name, data: { tab: id }, onclick: () => this.turn(id) });
+      const button = h('button', { text: name, data: { tab: id }, onclick: () => {
+        actions.press();
+        this.turn(id);
+      } });
       button.role = 'tab';
       element('#shelves').append(button);
     }
@@ -84,7 +92,7 @@ export class GarageScreen {
     this.actions.frame(TABS.find((t) => t.id === tab)!.shot);
     for (const node of element('#shelves').children) node.ariaSelected = String((node as HTMLElement).dataset.tab === tab);
     const selected = this.shelf.querySelector<HTMLElement>('[aria-pressed=true]');
-    this.shelf.scrollTop = selected ? selected.offsetTop - (this.shelf.clientHeight - selected.offsetHeight) / 2 : 0;
+    this.shelf.scrollTo(selected ? selected.offsetLeft - (this.shelf.clientWidth - selected.offsetWidth) / 2 : 0, selected ? selected.offsetTop - (this.shelf.clientHeight - selected.offsetHeight) / 2 : 0);
   }
 
   private try(style: Style): void {
@@ -107,9 +115,13 @@ export class GarageScreen {
     return Object.keys(SHELVES[shelf]).map((id) => {
       const key = id as Style[typeof shelf], { name, level } = wareOf(shelf, key), state = offer(career, shelf, key);
       const on = this.style[shelf] === id, worn = this.saved[shelf] === id;
-      const tag = worn ? h('span', { class: 'tag', text: 'On' }) : state === 'owned' ? h('span', { class: 'tag quiet', text: 'Owned' })
+      const tag = worn ? h('span', { class: 'tag', text: shelf === 'car' ? 'Driving' : 'On' }) : state === 'owned' ? h('span', { class: 'tag quiet', text: 'Owned' })
         : state === 'level' ? h('span', { class: 'tag quiet' }, icon('lock'), `Level ${level}`) : price(wareOf(shelf, key).price);
-      const node = h('button', { data: { ware: id }, onclick: () => this.try({ ...this.style, [shelf]: id }) }, ...this.face(shelf, id), h('b', { text: name }), tag);
+      const node = h('button', { class: 'card', data: { ware: id }, onclick: () => {
+        this.actions.press();
+        this.try({ ...this.style, [shelf]: id });
+        this.shelf.querySelector('[aria-pressed=true]')!.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+      } }, ...this.face(shelf, id), h('b', { text: name }), ...shelf === 'car' ? [h('small', { text: carOf(id as CarId).make })] : [], tag);
       node.ariaPressed = String(on);
       node.classList.toggle('locked', state === 'level');
       return node;
@@ -117,7 +129,7 @@ export class GarageScreen {
   }
 
   private face(shelf: Shelf, id: string): Node[] {
-    if (shelf === 'car') return [h('i', { class: 'chip', style: `--c:${LOOKS[id as CarId].body.css}` })];
+    if (shelf === 'car') return [Object.assign(h('img'), { src: portrait(id), alt: '' })];
     if (shelf === 'wheels') return [rim(id === 'factory' ? LOOKS[this.style.car].rim : id as keyof typeof WHEELS & RimId)];
     const css = shelf === 'paint' ? (id === 'factory' ? LOOKS[this.style.car].body.css : PAINTS[id as keyof typeof PAINTS].css)
       : shelf === 'glow' ? GLOWS[id as keyof typeof GLOWS].css : ACCENTS[id as keyof typeof ACCENTS].css;
@@ -130,9 +142,12 @@ export class GarageScreen {
     const pips = h('i', { class: 'pips', label: `Stage ${at} of ${STAGES}` }, ...Array.from({ length: STAGES }, (_, i) => h('i', { class: i < at ? 'lit' : '' })));
     const button = cost === null ? h('span', { class: 'tag', text: 'Best there is' })
       : h('button', { data: { ware: id }, label: `Fit ${name} stage ${at + 1}`, disabled: career.credits < cost, onclick: () => {
-        if (this.actions.upgrade(car, id)) this.draw();
+        if (!this.actions.upgrade(car, id)) return;
+        this.draw();
+        // Only the stage just fitted lights up.
+        this.shelf.children[PARTS.findIndex((p) => p.id === id)]!.querySelector(`.pips :nth-child(${at + 1})`)!.classList.add('fresh');
       } }, price(cost));
-    return h('div', {}, h('b', { text: name }), h('small', { text: line }), pips, button);
+    return h('div', { class: 'card' }, h('b', { text: name }), h('small', { text: line }), pips, button);
   }
 
   /** The strip under the shelf: what is picked, what it does and what it costs to keep. */
@@ -141,11 +156,17 @@ export class GarageScreen {
     const car = carOf(style.car), stages = stagesOf(career, style.car);
     element('#offer').classList.toggle('brief', tab !== 'car' && tab !== 'parts');
     element('#ware').textContent = car.name;
+    element('#ware-make').textContent = tab === 'car' ? car.make : '';
     element('#ware-line').textContent = tab === 'parts' ? 'Parts stay with the car they are fitted to.' : car.line;
     const now = fitted(carOf(saved.car).tune, stagesOf(career, saved.car)), then = fitted(car.tune, stages);
-    element('#specs').replaceChildren(...SPECS.map(({ name, read, from, to, text }) => {
+    element('#specs').replaceChildren(...SPECS.map(({ name, read, from, to, unit }) => {
       const share = (t: Tune) => Math.max(.04, Math.min(1, (read(t) - from) / (to - from)));
-      return h('div', {}, h('span', { text: name }), h('i', { class: 'bar', style: `--now:${share(now)};--then:${share(then)}` }), h('output', { text: text(read(then), saved.metric) }));
+      const { text, digits, times } = unit(saved.metric), figure = (t: Tune) => (read(t) * times).toFixed(digits);
+      // Against the car on the road, in the last digit shown.
+      const gain = Number(figure(then)) - Number(figure(now));
+      return h('div', {}, h('span', { text: name }), h('output', {}, h('b', { text: figure(then) }), text),
+        h('em', { class: gain > 0 ? 'up' : 'down', text: gain ? `${gain > 0 ? '+' : '−'}${Math.abs(gain).toFixed(digits)}` : '' }),
+        h('i', { class: 'bar', style: `--now:${share(now)};--then:${share(then)}` }));
     }));
     deal.hidden = tab === 'parts';
     if (tab === 'parts') return;
@@ -165,7 +186,8 @@ export class GarageScreen {
   private agree(): void {
     const { tab, style, saved } = this;
     if (tab === 'parts') return;
-    if (offer(saved.career, tab, style[tab]) !== 'owned' && !this.actions.buy(tab, style[tab])) return;
+    if (offer(saved.career, tab, style[tab]) === 'owned') this.actions.press();
+    else if (!this.actions.buy(tab, style[tab])) return;
     this.actions.wear(style);
     this.draw();
   }

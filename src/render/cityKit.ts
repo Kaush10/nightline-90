@@ -494,8 +494,8 @@ export function farTrench(wall: boolean): BufferGeometry {
 
 /** Infill beyond the street-level lots. Three bands behind the Loop, all on
  * one city grid. Reserve the approaches, including the Lower Wacker exit. */
-export function skyline(track: Track): BufferGeometry {
-  const f = new Forge(), random = rng(312606), frame = makeFrame();
+export function downtownBlocks(f: Forge, track: Track): void {
+  const random = rng(312606), frame = makeFrame();
   const occupied: [number, number][] = [];
   for (const depth of [245, 490, 900]) {
     for (const side of [-1, 1]) for (let s = 16520; s < 19700; s += 94 + 65 * random()) {
@@ -538,5 +538,4 @@ export function skyline(track: Track): BufferGeometry {
       }
     }
   }
-  return f.geometry();
 }

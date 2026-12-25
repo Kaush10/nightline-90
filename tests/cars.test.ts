@@ -53,6 +53,71 @@ describe('player cars', () => {
   });
 });
 
+describe('how each car feels', () => {
+  /** Turn hard for half a second at 134 mph in light rain, then hold the wheel straight. */
+  const swerve = (id: CarId, throttle: number) => {
+    const car = new Player(track), c = makeControls();
+    car.tune = carOf(id).tune;
+    car.reset(250, 9.25, 60);
+    c.throttle = throttle;
+    let across = 0, slip = 0, lean = 0;
+    for (let t = 0; t < 1.6; t += STEP) {
+      c.steer = t < .5 ? 1 : 0;
+      car.step(STEP, c, .5);
+      if (!across && car.d > 12.45) across = t;
+      slip = Math.max(slip, Math.abs(car.slip));
+      lean = Math.max(lean, Math.abs(car.roll));
+    }
+    return { across, slip, lean };
+  };
+  /** Seconds to go from one speed to another, flat out. */
+  const pull = (id: CarId, from: number, to: number) => {
+    const car = new Player(track), c = { ...makeControls(), throttle: 1 };
+    car.tune = carOf(id).tune;
+    car.reset(250, 9.25, from / MPH);
+    let t = 0;
+    for (; car.v < to / MPH; t += STEP) {
+      c.steer = Math.max(-1, Math.min(1, (9.25 - car.d) * .3 - car.lateral * .35));
+      car.step(STEP, c, .3);
+    }
+    return t;
+  };
+
+  it('steers the V8 with the throttle, and tucks the hatch in when the driver lifts', () => {
+    expect(swerve('stateline', 1).slip).toBeGreaterThan(swerve('stateline', 0).slip * 1.4);
+    expect(swerve('halsted', 1).slip).toBeLessThan(swerve('halsted', 0).slip);
+    expect(swerve('stateline', 1).slip).toBeGreaterThan(swerve('kspec', 1).slip * 1.7);
+  });
+
+  it('gets the hatch and the prototype across a lane before the fastback, and the V8 last off the throttle', () => {
+    expect(swerve('halsted', 0).across).toBeLessThan(swerve('gt90', 0).across - .05);
+    expect(swerve('zephyr', 0).across).toBeLessThan(swerve('gt90', 0).across - .05);
+    expect(swerve('stateline', 0).across).toBeGreaterThan(swerve('gt90', 0).across + .05);
+  });
+
+  it('leans the V8 over where the prototype stays flat', () => {
+    expect(swerve('stateline', 1).lean).toBeGreaterThan(swerve('gt90', 1).lean * 1.15);
+    expect(swerve('zephyr', 1).lean).toBeLessThan(swerve('gt90', 1).lean * .6);
+  });
+
+  it('has the V8 ahead from low revs and the turbo car ahead once it is spinning', () => {
+    expect(pull('stateline', 45, 80)).toBeLessThan(pull('interceptor', 45, 80));
+    expect(pull('interceptor', 150, 190)).toBeLessThan(pull('stateline', 150, 190));
+  });
+
+  it('gives the prototype more road to lean on the faster it goes', () => {
+    const brakes = (id: CarId, mph: number) => {
+      const car = new Player(track), c = { ...makeControls(), brake: 1 };
+      car.tune = carOf(id).tune;
+      car.reset(250, 9.25, mph / MPH);
+      car.step(STEP, c, 0);
+      return -car.ax;
+    };
+    const gain = (id: CarId) => brakes(id, 200) - brakes(id, 80);
+    expect(gain('zephyr')).toBeGreaterThan(gain('stateline') + 1.5);
+  });
+});
+
 describe('workshop parts', () => {
   const stock = carOf('gt90').tune;
   const full = (part: PartId) => fitted(stock, { ...STOCK, [part]: STAGES });

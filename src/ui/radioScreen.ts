@@ -22,6 +22,11 @@ export class RadioScreen {
     this.draw();
   }
 
+  /** Bring the track that is playing into the list's window. */
+  reveal(): void {
+    this.list.children[this.radio.index]!.scrollIntoView({ block: 'nearest' });
+  }
+
   private draw(): void {
     const { radio, list } = this, { station, track, on } = radio;
     if (this.station !== station) {
@@ -33,6 +38,7 @@ export class RadioScreen {
       if (i === radio.index) row.firstElementChild!.setAttribute('aria-current', 'true');
       else row.firstElementChild!.removeAttribute('aria-current');
     });
+    this.reveal();
     element('#station').textContent = station.name;
     element('#track-title').textContent = track.title;
     element('#track-artist').textContent = on ? track.artist : 'Off';

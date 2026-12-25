@@ -1,7 +1,7 @@
 import type { CarId } from '../sim/cars';
 import type { Windshield } from '../sim/storm';
 import type { SimEvent } from '../sim/sim';
-import { chime, graze, stalkClick, tunnelEcho, whip } from './effects';
+import { chime, crackle, dump, graze, slice, stalkClick, tunnelEcho, whip, whistle } from './effects';
 import { synthesise } from './fallback';
 import { doppler, ENGINES, makeLevels, mixLevels, passSound, type MixInput, type PassSound } from './levels';
 import { Radio } from './radio';
@@ -71,6 +71,11 @@ export class Mixer {
   private outside!: BiquadFilterNode;
   private echo!: GainNode;
   private intake!: BiquadFilterNode;
+  /** All of the engine, beating at idle with whatever `beat` lets through. */
+  private exhaust!: GainNode;
+  private beat!: GainNode;
+  private cam!: OscillatorNode;
+  private whine!: Loop;
   private glassRain!: GainNode;
   private blade!: GainNode;
   private storm!: GainNode;
@@ -78,7 +83,10 @@ export class Mixer {
   private click!: AudioBuffer;
   private graze!: AudioBuffer;
   private whip!: AudioBuffer;
+  private slice!: AudioBuffer;
   private chime!: AudioBuffer;
+  private dump!: AudioBuffer;
+  private crackle!: AudioBuffer;
   private readonly far = new Map<'train' | 'jet', { gain: GainNode; pan: StereoPannerNode }>();
   private volume = 0.8;
   private music = 0.6;
@@ -86,6 +94,8 @@ export class Mixer {
   private underpass = false;
   private jetWait = 0;
   private lastMix = -1;
+  private load = 0;
+  private lifted = 0;
   private wiperPhase = 0;
   private pass = 0;
   private links = 0;
@@ -158,6 +168,13 @@ export class Mixer {
       .connect(new GainNode(context, { gain: .32 })).connect(this.world);
     this.intake = new BiquadFilterNode(context, { type: 'peaking', Q: 1.4, gain: 3 });
     this.intake.connect(this.outside);
+    this.exhaust = new GainNode(context, { gain: 1 });
+    this.exhaust.connect(this.intake);
+    this.beat = new GainNode(context, { gain: 0 });
+    this.beat.connect(this.exhaust.gain);
+    this.cam = new OscillatorNode(context, { frequency: 6 });
+    this.cam.connect(this.beat);
+    this.cam.start();
     this.blade = new GainNode(context, { gain: 0 });
     this.blade.connect(this.world);
     this.glassRain = new GainNode(context, { gain: 0 });
@@ -174,14 +191,18 @@ export class Mixer {
     this.click = stalkClick(context);
     this.graze = graze(context);
     this.whip = whip(context);
+    this.slice = slice(context);
     this.chime = chime(context);
+    this.dump = dump(context);
+    this.crackle = crackle(context);
+    this.whine = this.loop(whistle(context), this.outside);
     this.world.connect(this.master);
     this.tone.connect(this.duck).connect(this.musicBus).connect(this.master);
     this.setScene(this.scene);
     this.setVolume(this.volume, this.music);
     void this.radio.connect(context, this.tone);
     // Leave 2 dB after the compressor for inter-sample peaks in impacts and crossfades.
-    this.master.connect(limiter).connect(new GainNode(context, { gain: .79 })).connect(context.destination);
+    this.master.connect(limiter).connect(new GainNode(context, { gain: .77 })).connect(context.destination);
     await Promise.all(NAMES.map(async (name) => {
       const bytes = await this.files.get(name)!;
       let buffer: AudioBuffer | null = null;
@@ -197,7 +218,7 @@ export class Mixer {
       this.buffers.set(name, stems[name].loop ? seamless(context, buffer) : buffer);
     }));
     this.files.clear();
-    for (const name of ['engine_low', 'engine_mid', 'engine_high'] as const) this.startLoop(name, this.intake);
+    for (const name of ['engine_low', 'engine_mid', 'engine_high'] as const) this.startLoop(name, this.exhaust);
     for (const name of ['tyre_hiss', 'rain_outside', 'scrape'] as const) this.startLoop(name, this.outside);
     // Split the sharp impacts off the exterior recording above the muffled roof bed.
     const taps = new BiquadFilterNode(context, { type: 'highpass', frequency: 2700 });
@@ -230,6 +251,11 @@ export class Mixer {
       this.glide('rain_cabin', m.rain_cabin, now);
       this.glide('tyre_hiss', m.tyre_hiss, now);
       this.glide('scrape', m.scrape, now);
+      this.beat.gain.setTargetAtTime(m.lope, now, .05);
+      this.cam.frequency.setTargetAtTime(m.lopeHz, now, .05);
+      // Slow to spin up, like the blades.
+      this.whine.gain.gain.setTargetAtTime(m.whine * .05, now, .22);
+      this.whine.source.playbackRate.setTargetAtTime(m.rateWhine, now, .18);
       this.loops.get('engine_low')!.source.playbackRate.setTargetAtTime(m.rateLow, now, 0.04);
       this.loops.get('engine_mid')!.source.playbackRate.setTargetAtTime(m.rateMid, now, 0.04);
       this.loops.get('engine_high')!.source.playbackRate.setTargetAtTime(m.rateHigh, now, 0.04);
@@ -238,6 +264,14 @@ export class Mixer {
       this.glide('train', Math.min(1, 18 / Math.max(train.distance, 12)) * (train.distance < 260 ? 1 : 0), now);
       this.far.get('train')!.pan.pan.setTargetAtTime(train.pan, now, 0.1);
     }
+    // Off the throttle at high revs, for a corner or for the next gear.
+    if (this.load > .6 && input.throttle < .2 && input.rpm > .5 && now - this.lifted > .5) {
+      this.lifted = now;
+      const engine = ENGINES[car];
+      this.sound(this.crackle, .15 * engine.crackle * input.presence, 0, .82 + .3 * engine.pitch * input.rpm, this.exhaust);
+      if (engine.whine === 'turbo') this.sound(this.dump, .20 * engine.shrill * input.presence, 0, .9 + .3 * input.rpm, this.outside);
+    }
+    this.load = input.throttle;
     if (!this.underpass && m.rush > .18) {
       this.play('pass_car_a', .32 * input.speed / 95, 0, 1.45 + .005 * input.speed);
       this.underpass = true;
@@ -298,18 +332,34 @@ export class Mixer {
         if (e.force > .35) this.dip(.45);
         return;
       }
+      case 'crunch':
+        this.sound(this.graze, .16 + .26 * e.force, e.side * .6, .74, this.outside);
+        return this.play('bump', .3 + .6 * e.force, e.side * .5, .84 - .14 * e.force);
       case 'barrel': return this.play('bump', 0.7, 0, 1.35);
       case 'wreck': return this.play('wreck', 1, 0, 1);
       case 'near-miss': {
-        const tight = e.grade === 'razor' ? 1 : e.grade === 'close' ? .72 : .46;
-        this.sound(this.whip, .30 + .5 * tight, e.side * .85, .8 + .42 * tight, this.outside);
-        this.sound(this.chime, .045 + .05 * tight, e.side * .3, CLIMB[Math.min(this.links++, CLIMB.length - 1)]!, this.world);
-        return;
+        // Each grade adds a layer: air, then a blade of it, then a chord. The bell climbs with the chain.
+        const step = CLIMB[Math.min(this.links++, CLIMB.length - 1)]!, pan = e.side * .85;
+        if (e.grade === 'razor') {
+          this.sound(this.slice, .62, pan, 1, this.outside);
+          this.sound(this.whip, .5, pan, 1.34, this.outside);
+          this.sound(this.chime, .085, e.side * .3, step, this.world);
+          this.sound(this.chime, .06, e.side * .3, step * 1.5, this.world);
+          return this.dip(.62);
+        }
+        const close = e.grade === 'close';
+        this.sound(this.whip, close ? .62 : .48, pan, close ? 1.12 : .96, this.outside);
+        if (close) this.sound(this.slice, .24, pan, 1.3, this.outside);
+        return this.sound(this.chime, close ? .075 : .055, e.side * .3, step, this.world);
       }
       case 'thunder': return this.play('thunder', .6, 0, .95, this.thunder);
       case 'needle':
+        // Both doors at once, a hair apart.
+        this.sound(this.slice, .5, -.9, .92, this.outside);
+        this.sound(this.slice, .5, .9, 1.04, this.outside);
         this.play('surge', .46, 0, 1.65);
-        return this.peal([0, 4, 7], .1);
+        this.dip(.55);
+        return this.peal([0, 4, 7, 12], .1);
       case 'slipstream': return this.play('pass_car_a', .22, 0, 1.24);
       case 'tier': case 'flyover': case 'route': return;
       case 'flash': return this.sound(this.click, 0.5, 0, 1, this.world);
@@ -372,14 +422,19 @@ export class Mixer {
   }
 
   private startLoop(name: StemName, to: AudioNode): Loop {
+    const loop = this.loop(this.buffers.get(name)!, to);
+    this.loops.set(name, loop);
+    return loop;
+  }
+
+  /** Something that never stops, silent for now. */
+  private loop(buffer: AudioBuffer, to: AudioNode): Loop {
     const context = this.context!;
-    const source = new AudioBufferSourceNode(context, { buffer: this.buffers.get(name)!, loop: true });
+    const source = new AudioBufferSourceNode(context, { buffer, loop: true });
     const gain = new GainNode(context, { gain: 0 });
     source.connect(gain).connect(to);
     source.start();
-    const loop = { source, gain };
-    this.loops.set(name, loop);
-    return loop;
+    return { source, gain };
   }
 
   private play(name: StemName, level: number, pan: number, rate: number, to: AudioNode = this.outside): void {

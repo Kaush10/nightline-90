@@ -19,12 +19,14 @@ import type { Decals, Spray } from './weather';
 
 const STRIDE = 20;
 const LOD_FAR = 52, SILHOUETTE = 225;
+/** Both signals at once, in a slot that otherwise holds -1 for left and 1 for right. */
+const HAZARDS = 2;
 const MAX_VISIBLE = MAX_TRAFFIC + MAX_ONCOMING;
 
 /** Muted real-world car colours, weighted by repetition. */
 const PAINTS: readonly (readonly [number, number, number])[] = [
-  [0.62, 0.64, 0.66], [0.055, 0.058, 0.065], [0.20, 0.21, 0.23], [0.34, 0.36, 0.39], [0.055, 0.058, 0.065], [0.70, 0.70, 0.68],
-  [0.24, 0.018, 0.022], [0.028, 0.06, 0.13], [0.09, 0.10, 0.095], [0.16, 0.13, 0.10], [0.20, 0.21, 0.23], [0.02, 0.09, 0.10],
+  [0.68, 0.70, 0.72], [0.045, 0.048, 0.055], [0.24, 0.25, 0.27], [0.42, 0.44, 0.47], [0.74, 0.74, 0.71], [0.36, 0.022, 0.024],
+  [0.018, 0.075, 0.22], [0.030, 0.034, 0.040], [0.34, 0.28, 0.20], [0.012, 0.12, 0.125], [0.42, 0.13, 0.022], [0.05, 0.12, 0.075],
 ];
 const TRAILERS: readonly (readonly [number, number, number])[] = [[0.75, 0.76, 0.78], [0.42, 0.44, 0.46], [0.62, 0.60, 0.55], [0.12, 0.20, 0.30], [0.72, 0.73, 0.75]];
 
@@ -142,7 +144,7 @@ export class Vehicles {
       const rel = track.delta(pose.s, s);
       if (rel > reach || rel < behind) continue;
       const kind = cars.kind[car]!, seed = cars.seed[car]!, v = cars.v[car]!;
-      let d = cars.d[car]!, brake = 0, turn = 0, drift = 0, rock = 0, yields = 0;
+      let d = cars.d[car]!, brake = 0, turn = 0, drift = 0, rock = 0, yields = 0, startled = 0;
       if (way > 0) {
         const delta = d - traffic.prevD[car]!;
         d = traffic.prevD[car]! + delta * alpha;
@@ -154,6 +156,10 @@ export class Vehicles {
         }
         rock = traffic.rock[car]!;
         yields = traffic.yielding[car]! > 0 ? 1 : 0;
+        // A driver passed within a hair's breadth stabs at the brakes. One who has been hit puts the hazards on.
+        startled = traffic.startled[car]!;
+        if (startled || traffic.struck[car]) brake = 1;
+        if (traffic.struck[car]) turn = (sim.time * 1.55) % 1 < .5 ? HAZARDS : 0;
       }
       const f = this.frame;
       f.s = s;
@@ -210,7 +216,7 @@ export class Vehicles {
       for (let i = 0; i < count; i++) {
         const k = i * L.Stride, lampKind = data[k + L.Kind]!;
         if (lampKind === 0 ? rearVisible : !rearVisible && lampKind !== 4) continue;
-        if (lampKind === 2 && turn >= 0) continue;
+        if (lampKind === 2 && turn !== -1 && turn !== HAZARDS) continue;
         if (lampKind === 3 && turn <= 0) continue;
         if (lampKind === 4 && Math.abs(rel) > 420) continue;
         const right = data[k]!, up = data[k + L.Up]!, fwd = data[k + L.Fwd]!;
@@ -218,7 +224,7 @@ export class Vehicles {
         const look = lampKind === 0 ? LIGHT_LOOKS.head! : lampKind === 1 ? LIGHT_LOOKS.tail! : lampKind === 4 ? LIGHT_LOOKS.marker! : LIGHT_LOOKS.turn_l!;
         // A car that has been flashed answers with a signal nobody could miss.
         const answer = lampKind === 2 || lampKind === 3 ? yields : 0;
-        const power = spill * (lampKind === 1 ? .88 + brake * 1.45 : 1 + 1.6 * answer), size = 1 + .5 * (data[k + L.Width]! - 1);
+        const power = spill * (lampKind === 1 ? .88 + brake * 1.45 + startled * 5 : 1 + 1.6 * answer), size = 1 + .5 * (data[k + L.Width]! - 1);
         const j = slot++ * LIGHT_STRIDE;
         lights[j] = lx + f.ux * up; lights[j + 1] = ly + f.uy * up; lights[j + 2] = lz + f.uz * up;
         lights[j + 3] = look.width * size;

@@ -1,18 +1,16 @@
 import { type Mesh, NoToneMapping, PerspectiveCamera, Scene, Vector3, WebGLRenderer, type IUniform } from 'three';
-import { ACCENTS, GLOWS, type Style, type Wheels } from '../career/shop';
-import { carOf, CARS, fitted, type Stages } from '../sim/cars';
+import { ACCENTS, GLOWS, type Style } from '../career/shop';
+import { carOf, fitted, type Stages } from '../sim/cars';
 import { Sim } from '../sim/sim';
 import { DECK, tunnelAt, upperDeck } from '../world/fork';
 import { FORK, TUNNEL } from '../world/corridor';
 import { Track } from '../world/track';
-import { need } from './assets';
 import { loadModels } from './load';
 import { setAtmosphere } from './atmosphere';
 import { Backdrop } from './backdrop';
 import { CameraRig } from './cameraRig';
 import { Dash } from './dash';
 import { Effects } from './effects';
-import { LOOKS, RIMS } from './garage';
 import { Hero } from './hero';
 import { LampField } from './lamps';
 import { LightField } from './lightField';
@@ -89,10 +87,10 @@ export class Stage {
     renderer.toneMapping = NoToneMapping;
     renderer.info.autoReset = false;
     renderer.setPixelRatio(1);
-    this.pipeline = new Pipeline(renderer);
     this.dash = new Dash(track);
+    this.pipeline = new Pipeline(renderer);
     const uniforms: Record<string, IUniform> = {
-      uSigns: { value: signs.texture }, uSignRects: { value: signs.rects }, uCluster: { value: this.dash.texture }, ...this.dash.uniforms, uStrip: this.strip,
+      uSigns: { value: signs.texture }, uSignRects: { value: signs.rects }, ...this.dash.uniforms, uStrip: this.strip,
     };
     this.tables = [materialUniforms.uMatColor, materialUniforms.uMatEmit, materialUniforms.uMatFx, uniforms.uSignRects!];
     const field = this.field = new LampField(track, kits.scene.street);
@@ -100,14 +98,14 @@ export class Stage {
     this.scenery = new Scenery(track, kits.scene, kits.models, uniforms);
     this.lights = new LightField(this.scenery.lights, MAX_RANGE + BACK);
     this.vehicles = new Vehicles(kits.models, field, uniforms);
-    this.hero = new Hero(need(kits.models, 'cockpit'), kits.wheels, kits, kits.outlines, track, field, uniforms);
+    this.hero = new Hero(kits.cars, track, field, uniforms);
     this.movers = new Movers(track, kits.models, this.scenery.material);
     this.backdrop = new Backdrop(track, kits.skyline);
     this.rig = new CameraRig(track, this.camera);
     this.rain = new Rain(track);
     this.surf = breakers(track);
     this.skyways = new SkywayTraffic(track);
-    this.effects = new Effects(track, this.strip, this.hero.wheels);
+    this.effects = new Effects(track, this.hero);
     this.pipeline.reflections.add(this.lights.pillars);
     const pavement = { vert: 'road', defines: routeDefines, doubleSided: true, uniforms: { uStreaks: this.pipeline.roadLight, uMirror: this.pipeline.roadMirror, uHistory: this.pipeline.history } };
     const ramp = shader({ ...pavement, onTop: true });
@@ -134,7 +132,6 @@ export class Stage {
     this.hero.wear(style);
     this.sim.player.tune = fitted(carOf(style.car).tune, stages);
     this.effects.setGlow(GLOWS[style.glow].color, style.glow === 'spectrum');
-    this.strip.value.fromArray(ACCENTS[style.accent].glow);
   }
 
   get level() {
@@ -186,11 +183,11 @@ export class Stage {
     this.scenery.knock(hazard, this.windowS ?? this.sim.pose.s);
   }
 
-  /** Bring the picture up to date with the simulation. `dt` is game time. */
-  update(dt: number): void {
+  /** Bring the picture up to date with the simulation. `dt` is game time, and `gap` the time on the clock when the two part company. */
+  update(dt: number, gap = dt): void {
     const { sim, track, hero, rig, camera } = this, { pose } = sim;
     hero.place(sim, dt);
-    rig.update(sim, hero, dt);
+    rig.update(sim, hero, gap);
     hero.pose(sim, camera.position);
     hero.trace(sim, camera.position);
 
@@ -224,11 +221,12 @@ export class Stage {
     slot = this.skyways.write(pose.s, sim.time, camera.position, data, slot);
     if (!rig.rigid) slot = hero.writeLights(data, slot, sim);
     const { position: p, fwd, right } = hero.body;
-    if (pose.v > 14 && !rig.rigid) this.spray.player(hero, this.style.car, pose.v, .59 * (1 - .93 * tunnelAt(pose.s, pose.d)));
-    this.decals.end(hero, this.style.car);
+    if (pose.v > 14 && !rig.rigid) this.spray.player(hero, pose.v, .59 * (1 - .93 * tunnelAt(pose.s, pose.d)));
+    this.decals.end(hero);
     this.spray.end();
     this.lights.end(slot);
-    this.effects.update(sim, hero.body, dt);
+    this.effects.update(sim, hero.body, dt, rig.driving);
+    this.strip.value.fromArray(ACCENTS[this.style.accent].glow).multiplyScalar(1 + 1.5 * this.effects.thrill);
 
     shared.uFlash.value = sim.storm.flash;
     const { wind, bearing } = sim.storm, gust = shared.uGust.value;
@@ -250,7 +248,7 @@ export class Stage {
     shared.uCamFoot.value.copy(camera.position).addScaledVector(hero.body.up, -lift);
     shared.uVelocity.value.copy(fwd).multiplyScalar(pose.v);
     shared.uPixel.value = (2 * Math.tan((camera.fov * Math.PI) / 360)) / this.pipeline.height;
-    if (rig.seated) this.dash.update(sim, LOOKS[this.style.car], ACCENTS[this.style.accent].css, this.metric);
+    if (rig.seated) this.dash.update(sim, this.style.car, ACCENTS[this.style.accent].css, this.metric);
   }
   private readonly up = new Vector3();
 
@@ -281,15 +279,12 @@ export class Stage {
       const geometry = mesh.geometry as { instanceCount?: number };
       if (geometry.instanceCount === 0) geometry.instanceCount = 1;
     });
-    const { mode } = rig, { style } = this;
-    CARS.forEach(({ id: car }, i) => {
-      this.hero.wear({ ...style, car, wheels: RIMS[i % RIMS.length] as Exclude<Wheels, 'factory'> });
-      this.render();
-    });
-    this.hero.wear(style);
+    const { mode } = rig;
+    this.render();
     rig.mode = 'cockpit';
     rig.cut(sim, 'drive');
-    this.dash.update(sim, LOOKS[style.car], ACCENTS[style.accent].css, this.metric);
+    // The lens reaches the driver's seat in the update.
+    this.update(0);
     this.render();
     rig.mode = mode;
     rig.cut(sim, 'hub');

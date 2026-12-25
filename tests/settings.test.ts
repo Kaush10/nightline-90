@@ -7,10 +7,10 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('saved settings', () => {
   it('keeps the good fields of a damaged save and drops the rest', () => {
-    stored(JSON.stringify({ quality: 9, camera: 'cockpit', car: 'kspec', accent: 'plaid', volume: 4, music: 0.2, metric: true, track: 7, best: { score: 'lots' }, career: { owned: ['car:kspec'] } }));
+    stored(JSON.stringify({ quality: 9, camera: 'cockpit', car: 'kspec', accent: 'plaid', volume: 4, music: 0.2, metric: true, autoGas: 'no', track: 7, best: { score: 'lots' }, career: { owned: ['car:kspec'] } }));
     expect(loadSaved(5)).toEqual({
-      quality: null, native4K: false, camera: 'cockpit', car: 'kspec', accent: 'magenta', paint: 'factory', wheels: 'factory', glow: 'none', volume: 0.8, music: 0.2, metric: true, track: null, best: null,
-      career: { credits: 0, rep: 0, owned: ['car:kspec'], stages: {}, stars: {} },
+      quality: null, native4K: false, camera: 'cockpit', car: 'kspec', accent: 'magenta', paint: 'factory', wheels: 'factory', glow: 'none', volume: 0.8, music: 0.2, metric: true, autoGas: true, track: null, best: null,
+      career: { credits: 0, rep: 0, owned: ['car:kspec'], stages: {}, stars: {}, marks: {} },
     });
   });
 
@@ -30,7 +30,7 @@ describe('saved settings', () => {
   it('keeps the equipped car, finish, cabin and best drive from before the garage on the next visit', () => {
     const old = {
       quality: 2, native4K: true, camera: 'cockpit', car: 'interceptor', paint: 'pearl', accent: 'ice',
-      volume: .55, music: .3, metric: true,
+      volume: .55, music: .3, metric: true, autoGas: false,
       best: { score: 4800, combo: 8, topMph: 175, miles: 4, replay: { car: 'kspec', speed: 44, path: [100, 925, 0, 540, 925, 0] } },
     };
     let disk = JSON.stringify(old);
@@ -50,6 +50,7 @@ describe('saved settings', () => {
     expect(buy(career, 'paint', 'ember')).toBe(true);
     expect(upgrade(career, 'gt90', 'tyres')).toBe(true);
     career.stars['first-shift'] = 2;
+    career.marks['clean-sprint'] = 47.3;
     Object.assign(saved, { paint: 'ember', car: 'halsted' });
     store(saved);
     const back = loadSaved(5);
@@ -59,9 +60,9 @@ describe('saved settings', () => {
   });
 
   it('throws out what a hand-edited career could not hold', () => {
-    stored(JSON.stringify({ career: { credits: -5, rep: 1.5, owned: ['car:zephyr', 'car:zephyr', 'car:tank', 'toString:x', 9], stages: { gt90: { turbo: 2, tyres: 40 }, tank: { turbo: 1 } }, stars: { 'first-shift': 3, 'loop-trap': 12, nowhere: 3 } } }));
+    stored(JSON.stringify({ career: { credits: -5, rep: 1.5, owned: ['car:zephyr', 'car:zephyr', 'car:tank', 'toString:x', 9], stages: { gt90: { turbo: 2, tyres: 40 }, tank: { turbo: 1 } }, stars: { 'first-shift': 3, 'loop-trap': 12, nowhere: 3 }, marks: { 'first-shift': 18, 'loop-trap': 'fast', runway: -4, nowhere: 9 } } }));
     expect(loadSaved(5).career).toEqual({
-      credits: 0, rep: 0, owned: ['car:zephyr'], stages: { gt90: { turbo: 2, tyres: 0, brakes: 0, aero: 0, tank: 0 } }, stars: { 'first-shift': 3 },
+      credits: 0, rep: 0, owned: ['car:zephyr'], stages: { gt90: { turbo: 2, tyres: 0, brakes: 0, aero: 0, tank: 0 } }, stars: { 'first-shift': 3 }, marks: { 'first-shift': 18 },
     });
   });
 

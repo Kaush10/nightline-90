@@ -150,4 +150,14 @@ describe('scenery', () => {
       expect(track.length - covered, 'hole at the seam').toBeLessThan(0.1);
     }
   });
+
+  it('stands the buildings over Lower Wacker clear of the tunnel, growing away from it', () => {
+    const over = buildLayout(track, new LaneSchedule(track)).placements.filter((p) => /^(slab|tower)_/.test(p.asset) && p.s > TUNNEL.from + 130 && p.s < TUNNEL.to - 60);
+    expect(over.length).toBeGreaterThan(30);
+    for (const { s, d, yaw, asset } of over) {
+      expect(d > TUNNEL_SHAPE.right || d < TUNNEL_SHAPE.left, `${asset} at ${s.toFixed(0)} m stands ${d.toFixed(0)} m out`).toBe(true);
+      // A building's origin is its front wall, and its floors run back from there.
+      expect(Math.cos(yaw) * d, `${asset} at ${s.toFixed(0)} m faces out over the road`).toBeGreaterThan(0);
+    }
+  });
 });

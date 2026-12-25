@@ -5,10 +5,6 @@ uniform vec4 uMatEmit[MATERIALS];
 uniform int uMatFx[MATERIALS];
 
 in float aMat;
-#ifdef CABIN
-in float aCabin;
-flat out float vCabin;
-#endif
 
 out vec3 vWorld;
 out vec3 vNormal;
@@ -51,6 +47,9 @@ uniform mat4 modelMatrix;
 uniform vec4 uState;
 uniform vec4 uTint;
 uniform vec4 uLamp;
+#ifndef CABIN
+uniform vec4 uCrush; // side, metres ahead, and how far in the bodywork has gone
+#endif
 #endif
 
 void main() {
@@ -96,17 +95,29 @@ void main() {
   vec3 rel = iPos.xyz - uCam + right * vLocal.x + iUp.xyz * vLocal.y - iFwd.xyz * vLocal.z;
   vNormal = vBasis * (normal * vec3(1., 1., -1.));
   vLight = iLamp.w;
-  vState = vec4(iPos.w, iFwd.w < -.5 ? 1. : 0., iFwd.w > .5 ? 1. : 0., 1.);
+  vState = vec4(iPos.w, iFwd.w < -.5 || iFwd.w > 1.5 ? 1. : 0., iFwd.w > .5 ? 1. : 0., 1.);
   vTint = iTint;
   if (id == TRAILER) vTint.w += 1.;
   vLamp = iLamp;
 #else
   vBasis = mat3(modelMatrix[0].xyz, modelMatrix[1].xyz, -modelMatrix[2].xyz);
-  vec3 rel = (modelMatrix * vec4(position, 1.)).xyz;
-  vNormal = mat3(modelMatrix) * normal;
-#ifdef CABIN
-  vCabin = aCabin;
+  vec3 local = position, bent = normal;
+#ifndef CABIN
+  if (uCrush.z > 0.) {
+    // The nose folds back and the hood rides up. A blow to one side pushes that flank and corner in.
+    // Sheet metal folds along straight creases, and each facet between them faces its own way.
+    vec3 sheet = vec3(dot(position, vec3(2.1, 1.3, 1.7)), dot(position, vec3(-1.6, 2.4, .9)), dot(position, vec3(.8, -1.9, 2.6)));
+    vec3 buckle = abs(fract(sheet) - .5) * 4. - 1., facet = fract(sin(floor(sheet * 2.) * 12.9898 + floor(sheet.yzx * 2.) * 78.233) * 43758.5) - .5;
+    float nose = smoothstep(-1.05, -2.3, position.z) * smoothstep(-.5, 1., uCrush.y) * (.72 + .45 * uCrush.x * position.x);
+    float flank = smoothstep(.45, 1., position.x * uCrush.x) * exp(-sq((position.z + uCrush.y) * .8));
+    local.z += uCrush.z * nose * (.40 + .13 * buckle.x);
+    local.y += uCrush.z * (.11 * exp(-sq((position.z + 1.45) * 2.6)) * smoothstep(.62, .86, position.y) + nose * (.05 * buckle.y - .04));
+    local.x -= uCrush.z * uCrush.x * flank * (.17 + .06 * buckle.z);
+    bent = normalize(normal + uCrush.z * (nose + flank) * .95 * facet);
+  }
 #endif
+  vec3 rel = (modelMatrix * vec4(local, 1.)).xyz;
+  vNormal = mat3(modelMatrix) * bent;
   vLight = uLamp.w;
   vState = uState;
   vTint = uTint;

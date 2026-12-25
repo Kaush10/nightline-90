@@ -10,6 +10,9 @@ uniform vec4 uWiperA;
 uniform vec4 uWiperB;
 uniform vec4 uWater; // sweep, outside film, truck wash, motor speed
 uniform float uFlow;
+#include digits
+uniform vec4 uHud;  // straight ahead is zero: right, up, size of one sheet unit, brightness
+uniform mat3 uAhead; // the car's right, up and forward
 
 /* Read the last pass of the blade. The unswept edges retain their own film. */
 void blade(vec2 g, vec4 w, inout float wet, inout float ridge) {
@@ -30,12 +33,36 @@ vec3 beads(vec2 uv, float wet) {
   return vec3(sampleDrop.rg * 2. - 1., 1.) * mask;
 }
 
+/* Speed, gear and revs thrown on the glass and focused far down the road, so they move with the car and not the head. */
+vec3 projection(vec3 ray) {
+  vec3 r = ray * uAhead;
+  vec2 q = (vec2(r.x, -r.y) / r.z - vec2(uHud.x, -uHud.y)) / uHud.z;
+  vec2 footprint = fwidth(q);
+  if (abs(q.x) > 260. || abs(q.y) > 190.) return vec3(0.);
+  vec3 c = number(uGauges.x, q, footprint).rgb;
+  vec2 gear = (q - vec2(-222., 0.)) / .52;
+  if (abs(gear.x) < 62. && gear.y > -155. && gear.y < 18.) c += digit(uGauges.y, gear, footprint / .52) * .8;
+  // Revs: a shallow arc of ticks that fills from the left and ends in red.
+  vec2 bar = vec2(q.x + 190., q.y - 46. - q.x * q.x * .00042);
+  float i = floor(bar.x / 11.9), lit = step(i * 1.344, uGauges.z), aa = footprint.y;
+  if (bar.x >= 0. && i < 32.) {
+    float tick = step(fract(bar.x / 11.9), .60) * smoothstep(-aa, aa, bar.y) * (1. - smoothstep(20. - aa, 20. + aa, bar.y));
+    c += (i > 27. ? vec3(1., .10, .04) : uInk) * tick * mix(.10, .85, lit);
+  }
+  // Boost: a hairline that empties as it burns.
+  float left = step(0., bar.x) * step(bar.x, 380. * abs(uGauges.w));
+  c += uInk * left * .7 * (1. - smoothstep(2.5, 2.5 + aa * 1.5, abs(bar.y - 32.)));
+  // The image has an edge, and a combiner lights up a little inside it.
+  return c + uInk * .010 * smoothstep(260., 200., abs(q.x)) * smoothstep(190., 120., abs(q.y));
+}
+
 void windshield(inout vec2 uv, out float transmission, out vec3 flare) {
   transmission = 1.;
   flare = vec3(0.);
   if (textureLod(uDepth, uv, 0.).r <= .25) return;
   vec3 n = vGlassNormal, ray = normalize(vDir);
   vec3 ghost = textureLod(uDistrict, reflect(ray, n), 2.).rgb * (.017 + .034 * sq(1. - abs(dot(ray,n))));
+  if (uHud.w > 0.) ghost += projection(ray) * uHud.w;
   if (uWater.y < .002) {
     flare = ghost;
     return;
@@ -57,6 +84,6 @@ void windshield(inout vec2 uv, out float transmission, out vec3 flare) {
   float glint = max(0., dot(lens.xy, vec2(.42, -.88)));
   float haze = wet * (.04 + .18 * uWater.z);
   transmission = (1. - haze) * (1. - .63 * rim);
-  flare = soft * haze * (1. - .63 * rim) + ghost * (1. + 3. * rim);
+  flare = soft * haze * (1. - .63 * rim) + ghost;
   flare += (soft + uFogLow) * (.11 * lens.z + .48 * ridge + 1.95 * glint * glint);
 }

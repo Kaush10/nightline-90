@@ -31,8 +31,9 @@ const FIREWORKS = () => {
   setInterval(() => {
     if (qa.game.paused) return;
     side = -side;
-    effects.gust(side, 1);
+    effects.gust(sim, hero.body, side, 1);
     effects.impact(sim, hero.body, side, 1, 1);
+    effects.break(sim, hero.body, side, 1, 18, 1);
     rig.kick(2);
     hero.flash();
   }, 220);
@@ -344,7 +345,11 @@ async function play(url, engine) {
     cars.push(await page.evaluate((from) => {
       const { sim, stage, game } = qa, { info } = stage.renderer;
       return {
-        car: stage.style.car, power: sim.player.tune.power, shape: stage.hero.exterior.map((m) => m.geometry.getAttribute('position').count).join(),
+        car: stage.style.car, power: sim.player.tune.power, shape: stage.hero.exterior.map(({ geometry: { index, drawRange, attributes: { position } } }) => {
+          let size = 0;
+          for (let i = drawRange.start; i < drawRange.start + drawRange.count; i++) size += position.getY(index.getX(i)) ** 2;
+          return size.toFixed(1);
+        }).join(),
         live: game.phase === 'title' && sim.pose.s > from.s && sim.pose.s < from.s + 60, resident: info.programs.length === from.programs && info.memory.geometries === from.geometries,
       };
     }, from));

@@ -38,7 +38,7 @@ function headwayRatio(v: number, headway: number, strong: number, gap: number, l
 const TOTAL_SHARE = FLEET.reduce((sum, f) => sum + f.share, 0);
 const isHeavy = (kind: number) => FLEET[kind]!.heavy;
 
-export interface PlayerView { s: number; d: number; v: number }
+export interface PlayerView { s: number; d: number; v: number; sprawl: number }
 
 /** Same-direction traffic in flat arrays. When a vehicle leaves, the last one takes over its index. */
 export class Traffic {
@@ -69,9 +69,13 @@ export class Traffic {
   /** How far the body is leaning on its springs from passing air or a knock, positive to the right, and how fast. */
   readonly rock = new Float32Array(MAX_TRAFFIC);
   private readonly rockV = new Float32Array(MAX_TRAFFIC);
+  /** 1 once the wreck has hit this vehicle. Its driver brakes to a stop with the hazards on. */
+  readonly struck = new Uint8Array(MAX_TRAFFIC);
+  /** Seconds a driver who has just been passed too close stays on the brake lights. */
+  readonly startled = new Float32Array(MAX_TRAFFIC);
   private readonly patience = new Float32Array(MAX_TRAFFIC);
   private readonly columns = [this.s, this.d, this.prevS, this.prevD, this.v, this.accel, this.cruise, this.lane, this.target,
-    this.move, this.moveT, this.kind, this.seed, this.length, this.width, this.ahead, this.nudge, this.yielding, this.clearance, this.rock, this.rockV, this.patience];
+    this.move, this.moveT, this.kind, this.seed, this.length, this.width, this.ahead, this.nudge, this.yielding, this.clearance, this.rock, this.rockV, this.struck, this.startled, this.patience];
 
   /** How much busier than usual the road is. */
   crowd = 1;
@@ -119,6 +123,7 @@ export class Traffic {
       this.nudge[i] = Math.sign(this.nudge[i]!) * Math.max(0, Math.abs(this.nudge[i]!) - dt);
       if (this.move[i] !== Move.Change) this.yielding[i] = Math.max(0, this.yielding[i]! - dt);
       this.patience[i] = Math.max(0, this.patience[i]! - dt);
+      this.startled[i] = Math.max(0, this.startled[i]! - dt);
       this.steer(i, dt);
       this.rockV[i]! -= (this.rock[i]! * 58 + this.rockV[i]! * 2.6) * dt;
       this.rock[i]! += this.rockV[i]! * dt;
@@ -153,6 +158,12 @@ export class Traffic {
   /** Set vehicle i rocking away from whatever went past or hit it. */
   shove(i: number, side: -1 | 1, strength: number): void {
     this.rockV[i]! += side * strength * (isHeavy(this.kind[i]!) ? 3.2 : 6.4);
+  }
+
+  /** Bring vehicle i to a halt where it is, for good. */
+  stop(i: number): void {
+    this.struck[i] = 1;
+    if (this.move[i] === Move.Signal) this.move[i] = Move.Cruise;
   }
 
   private changeTime(i: number): number {
@@ -203,7 +214,8 @@ export class Traffic {
     this.prepareGaps(player);
     for (let rank = 0; rank < this.count; rank++) {
       const i = order[rank]!;
-      this.accel[i] = this.follow(i, rank, player);
+      this.accel[i] = this.struck[i] ? -6.5 : this.follow(i, rank, player);
+      if (this.struck[i]) continue;
       if (this.move[i] === Move.Cruise) this.considerLane(i, player);
       else if (this.move[i] === Move.Signal && this.moveT[i]! >= (this.yielding[i]! > 0 ? YIELD_LEAD : SIGNAL_LEAD)) this.finishSignal(i, player);
     }
@@ -235,7 +247,7 @@ export class Traffic {
       seen++;
     }
     const toPlayer = -this.rel[i]! - (this.length[i]! + PLAYER_LENGTH) / 2;
-    if (toPlayer > -2 && toPlayer < 120 && Math.abs(player.d - this.d[i]!) < 1.9) worst = Math.max(worst, headwayRatio(v, headway, strong, toPlayer, player.v));
+    if (toPlayer > -2 && toPlayer < 120 && Math.abs(player.d - this.d[i]!) < 1.9 + player.sprawl) worst = Math.max(worst, headwayRatio(v, headway, strong, toPlayer, player.v));
     const open = this.lanes.openAhead(lane, this.s[i]!);
     if (open < 170 && this.move[i] !== Move.Change) worst = Math.max(worst, headwayRatio(v, headway, strong, Math.max(1, open - 25), 0));
     const a = strong * (1 - (v / wish) ** 4 - worst * worst);
@@ -507,7 +519,7 @@ export class Traffic {
     this.width[i] = width;
     this.ahead[i] = at > 0 ? 1 : 0;
     this.clearance[i] = NEEDLE_ROOM;
-    this.nudge[i] = this.yielding[i] = this.rock[i] = this.rockV[i] = 0;
+    this.nudge[i] = this.yielding[i] = this.rock[i] = this.rockV[i] = this.struck[i] = this.startled[i] = 0;
     this.patience[i] = this.random() * 6;
   }
 }

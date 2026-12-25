@@ -54,7 +54,7 @@
   { "name": "facade_hall",      "color": [0.030, 0.034, 0.038], "rough": 0.15, "metal": 0.3, "fx": "facade_hall" },
   { "name": "window_cabin",     "color": [0.05, 0.05, 0.05], "rough": 0.1, "metal": 0.0, "fx": "window_cabin" },
 
-  { "name": "dash",             "color": [0.022, 0.020, 0.022], "rough": 0.78, "metal": 0.0 },
+  { "name": "dash",             "color": [0.034, 0.033, 0.035], "rough": 0.60, "metal": 0.0, "fx": "plastic" },
   { "name": "dash_soft",        "color": [0.060, 0.050, 0.046], "rough": 0.88, "metal": 0.0, "fx": "upholstery" },
   { "name": "leather",          "color": [0.018, 0.016, 0.018], "rough": 0.55, "metal": 0.0, "fx": "upholstery" },
   { "name": "piano",            "color": [0.004, 0.004, 0.005], "rough": 0.08, "metal": 0.0, "fx": "gloss" },
@@ -79,5 +79,12 @@
   { "name": "bolster",         "color": [0.096, 0.088, 0.081], "rough": 0.56, "metal": 0.0, "fx": "upholstery" },
   { "name": "truss_steel",     "color": [0.083, 0.152, 0.135], "rough": 0.5, "metal": 0.48, "fx": "weathered" },
   { "name": "stack_steel",     "color": [0.20, 0.16, 0.124], "rough": 0.58, "metal": 0.33, "fx": "stack" },
-  { "name": "hazard_red",       "color": [0.75, 0.025, 0.012], "rough": 0.5, "metal": 0.0, "fx": "retro" }
+  { "name": "hazard_red",       "color": [0.75, 0.025, 0.012], "rough": 0.5, "metal": 0.0, "fx": "retro" },
+  { "name": "mirror",          "color": [0.006, 0.008, 0.010], "rough": 0.05, "metal": 0.0, "fx": "mirror" },
+  { "name": "liner",           "color": [0.046, 0.044, 0.047], "rough": 0.86, "metal": 0.0, "fx": "liner" },
+  { "name": "grip",            "color": [0.036, 0.034, 0.036], "rough": 0.50, "metal": 0.0, "fx": "grip" },
+  { "name": "stitch",          "color": [0.70, 0.70, 0.70], "rough": 0.60, "metal": 0.0, "fx": "stitch" },
+  { "name": "wood",            "color": [0.150, 0.050, 0.016], "rough": 0.24, "metal": 0.0, "fx": "wood" },
+  { "name": "carbon",          "color": [0.040, 0.042, 0.047], "rough": 0.20, "metal": 0.3, "fx": "carbon" },
+  { "name": "brushed",         "color": [0.40, 0.41, 0.43], "rough": 0.34, "metal": 0.45, "fx": "brushed" }
 ]

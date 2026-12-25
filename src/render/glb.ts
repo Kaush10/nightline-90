@@ -78,6 +78,8 @@ function toModel(root: Object3D): Model {
   const parts = new Map<string, Part>();
   let lod0: BufferGeometry | null = null, lod1: BufferGeometry | null = null;
   for (const child of root.children) {
+    // Blender numbers the second object of a name, and every car has its own `steering`.
+    const name = child.name.replace(/\d{3}$/, '');
     const emitter = /^emit_([a-z]+(?:_[lr])?)/.exec(child.name);
     if (emitter) {
       const f = child.userData.facing as [number, number, number] | undefined;
@@ -87,7 +89,7 @@ function toModel(root: Object3D): Model {
       });
     } else if (child.name.endsWith('_LOD0')) lod0 = merge(child);
     else if (child.name.endsWith('_LOD1')) lod1 = merge(child);
-    else parts.set(child.name, { geometry: merge(child), matrix: child.matrix.clone(), extras: child.userData });
+    else parts.set(name, { geometry: merge(child), matrix: child.matrix.clone(), extras: child.userData });
   }
   if (!lod0) throw new Error(`Model ${root.name} has no LOD0`);
   return { name: root.name, lod0, lod1, length: (root.userData.length as number | undefined) ?? 1, emitters: cluster(raw), parts };

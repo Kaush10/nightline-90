@@ -177,9 +177,10 @@ function wacker({ at, edgeR, farL, put, lamp, building, run, cover }: Yard): voi
     put('lamp_arm', s, edgeR(at(s)) + 1.5, { upper: true, variant: 1 });
     lamp(s, edgeR(at(s)) - 2.4, 13, 1);
   }
-  for (let s = TUNNEL.from + 144, i = 0; s < TUNNEL.to - 60; s += 73, i++) {
+  // Frontages face the upper street, so the left row turns round and its floors stay off the tunnel roof.
+  for (let s = TUNNEL.from + 144, i = 0; s < TUNNEL.to - 60; s += 56, i++) {
     const side = i % 2 ? -1 : 1;
-    put(BACK_ROW[i % BACK_ROW.length]!, s, side > 0 ? 56 : -43, { h: 6, tall: .8 + (i % 5) * .16 });
+    put(BACK_ROW[i % BACK_ROW.length]!, s, side > 0 ? 33 : -25, { h: 6, yaw: side > 0 ? 0 : HALF_TURN, tall: .8 + (i % 5) * .16 });
   }
   put('tunnel_portal', TUNNEL.from, 0);
   put('tunnel_portal', TUNNEL.to, -2.9, { yaw: HALF_TURN });

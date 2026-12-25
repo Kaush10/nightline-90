@@ -1,6 +1,6 @@
 import { type CarId, type PartId, STAGES, type Stages, STOCK } from '../sim/cars';
 import { DISTRICTS, LOOP_LENGTH } from '../world/corridor';
-import { type Challenge, CHALLENGES, type ChallengeId, gateOf, type Reading } from './challenges';
+import { type Challenge, CHALLENGES, type ChallengeId, gateOf, type Reading, type Verdict } from './challenges';
 import { type Shelf, type Style, wareOf } from './shop';
 
 /** What a driver has earned and bought. Changed only by the functions here. */
@@ -11,9 +11,14 @@ export interface Career {
   owned: string[];
   stages: Partial<Record<CarId, Stages>>;
   stars: Partial<Record<ChallengeId, number>>;
+  /** Best figure at each challenge, in its own unit. */
+  marks: Partial<Record<ChallengeId, number>>;
 }
 
-export const newCareer = (): Career => ({ credits: 0, rep: 0, owned: [], stages: {}, stars: {} });
+/** One go at a challenge and how it went. */
+export interface Attempt { readonly challenge: Challenge; readonly verdict: Verdict }
+
+export const newCareer = (): Career => ({ credits: 0, rep: 0, owned: [], stages: {}, stars: {}, marks: {} });
 
 /** Rep it takes to reach a level. Each asks for more than the last. */
 export const repFor = (level: number): number => 200 * (level - 1) * (level + 2);
@@ -96,15 +101,22 @@ export interface Settlement {
   readonly level: number;
   /** Stars won for the first time. */
   readonly newStars: number;
+  /** The driver's best at this challenge before the run, and whether the run beat it. */
+  readonly mark?: number;
+  readonly beaten: boolean;
 }
 
-/** Bank a finished run: pay it, count new stars, and report what changed. */
-export function settle(career: Career, run: Reading, start: number, challenge?: Challenge, stars = 0): Settlement {
+/** Bank a finished run: pay it, count new stars, keep a new best, and report what changed. */
+export function settle(career: Career, run: Reading, start: number, attempt?: Attempt): Settlement {
   const lines = tally(run, start), before = { rep: career.rep, level: levelOf(career.rep) };
   const earned = lines.reduce((sum, line) => sum + line.pay, 0);
-  let prize = 0, newStars = 0;
-  if (challenge) {
-    const id = challenge.id as ChallengeId, held = career.stars[id] ?? 0;
+  let prize = 0, newStars = 0, mark: number | undefined, beaten = false;
+  if (attempt) {
+    const { challenge, verdict: { stars, value, over } } = attempt, id = challenge.id as ChallengeId, held = career.stars[id] ?? 0;
+    mark = career.marks[id];
+    // A sprint has to be finished to count, and the lower time is the better one.
+    beaten = challenge.goal.measure === 'sprint' ? over && value < (mark ?? Infinity) : value > (mark ?? 0);
+    if (beaten) career.marks[id] = value;
     for (let star = held + 1; star <= stars; star++) prize += starPay(challenge, star);
     newStars = Math.max(0, stars - held);
     if (newStars) career.stars[id] = stars;
@@ -113,7 +125,7 @@ export function settle(career: Career, run: Reading, start: number, challenge?: 
   const rep = earned + newStars * STAR_REP;
   career.credits += earned + prize;
   career.rep += rep;
-  return { lines, credits: earned + prize, rep, before, level: levelOf(career.rep), newStars };
+  return { lines, credits: earned + prize, rep, before, level: levelOf(career.rep), newStars, mark, beaten };
 }
 
 export const MOST_STARS = CHALLENGES.length * 3;

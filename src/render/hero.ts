@@ -1,14 +1,14 @@
 import { BackSide, LineSegments, type BufferGeometry, type IUniform, Matrix4, type Mesh, type RawShaderMaterial, Vector3, Vector4 } from 'three';
 import { FINISHES, PAINTS, type Style } from '../career/shop';
-import type { CarId } from '../sim/cars';
 import { replayAt, type Replay } from '../sim/replay';
 import type { Sim } from '../sim/sim';
 import { makeFrame, type Track } from '../world/track';
-import type { KitData, Model } from './assets';
-import { type Garage, type Look, LOOKS, type RimId } from './garage';
+import type { CarData, Fittings } from './assets';
+import { LOOKS, WHEELS } from './garage';
 import type { LampField } from './lamps';
 import { LIGHT_LOOKS, LIGHT_STRIDE, type LightLook } from './lightRecord';
-import { handOver, materialDefines, materialUniforms, plainMesh, shader, shared } from './shaders';
+import { materialDefines, materialUniforms, plainMesh, shader, shared } from './shaders';
+import { Slot } from './slot';
 
 /** The hero car's place in the world this frame: ground contact point and body axes. */
 export interface CarBody {
@@ -24,13 +24,7 @@ const WHEEL_RADIUS = 0.35;
 /** Two pulls on the high-beam stalk, seconds on and off, and how much brighter they are than the low beams. */
 const PULL = 0.13, FLASH = 9;
 
-const mark = (model: Model, name: string): Vector3 => {
-  const part = model.parts.get(name);
-  if (!part) throw new Error(`Model ${model.name} has no "${name}" mark`);
-  return new Vector3().setFromMatrixPosition(part.matrix);
-};
-
-/** Windshield plane and wiper arcs in cockpit space, read from the model's marks. */
+/** Windshield plane and wiper arcs in cockpit space, read from the marks on the car being driven. */
 export interface Windshield {
   readonly origin: Vector3;
   readonly x: Vector3;
@@ -43,27 +37,40 @@ export interface Windshield {
 export class Hero {
   readonly exterior: Mesh<BufferGeometry, RawShaderMaterial>[] = [];
   readonly ghost: (Mesh<BufferGeometry, RawShaderMaterial> | LineSegments<BufferGeometry, RawShaderMaterial>)[] = [];
-  replay?: Replay;
   /** Metres ahead of the ghost, or null with none on the road. */
   lead: number | null = null;
   private readonly ghostPose = { s: 0, d: 0, psi: 0 };
   private readonly strength = { value: 0 };
   readonly interior: Mesh<BufferGeometry, RawShaderMaterial>[] = [];
   readonly body: CarBody = { position: new Vector3(), right: new Vector3(1, 0, 0), up: new Vector3(0, 1, 0), fwd: new Vector3(0, 0, -1) };
-  readonly eye: Vector3;
-  readonly windshield: Windshield;
+  /** The driver's eye and the hood camera, from the middle of the car: right, up, and back. */
+  readonly eye = new Vector3();
+  readonly bonnet = new Vector3();
+  readonly windshield: Windshield = { origin: new Vector3(), x: new Vector3(), y: new Vector3(), wipers: [new Vector4(), new Vector4()] };
+  /** Where everything is on the car being driven. */
+  fittings!: Fittings;
   /** Colour, then the finish in the whole part and how dirty it is in the fraction. */
-  private readonly paint = new Vector4(0.05, 0.055, 0.065, 0.3);
+  readonly paint = new Vector4(0.05, 0.055, 0.065, 0.3);
+  /** Seconds since something last went past close on the left, and how close, then the same on the right. */
+  readonly glint = { value: new Vector4(9, 0, 9, 0) };
+  /** Where the last blow landed, side and metres ahead, and how much of the bodywork has folded so far. */
+  private readonly crush = { value: new Vector4() };
   /** Studio lamps over the car while it is on show, 0 to 1. */
   readonly show = { value: 0 };
   private readonly livery = new Vector4();
-  private look: Look = LOOKS.gt90;
+  /** Hide, thread, and the middle of the instruments, whose light falls on the dash around them. */
+  private readonly trim = { uTrim: { value: new Vector3() }, uStitch: { value: new Vector3() }, uDials: { value: new Vector3() } };
+  /** How hot the brakes are, 0 to 1. */
+  private readonly heat = { value: 0 };
   flow = 0;
   private readonly state = new Vector4(0, 0, 0, 1);
   private readonly lamp = new Float32Array(4);
   private readonly cabinLamp = new Float32Array(4);
   private readonly parts: HeroPart[] = [];
-  private readonly sweeps: readonly [number, number];
+  private readonly slots;
+  private readonly ghostSlots;
+  private readonly ghostHubs = WHEELS.map(() => new Matrix4());
+  private chased?: Replay;
   private spin = 0;
   private flashT = Number.POSITIVE_INFINITY;
   /** 1 with the high beams on, dying away as they cool. */
@@ -74,91 +81,91 @@ export class Hero {
   private readonly turn = new Matrix4();
   private readonly roll = new Matrix4();
 
-  constructor(
-    cabin: Model, wheels: KitData['wheels'], private readonly garage: Garage, private readonly outlines: Record<CarId, BufferGeometry>,
-    private readonly track: Track, private readonly field: LampField, uniforms: Record<string, IUniform>,
-  ) {
+  constructor(private readonly cars: CarData, private readonly track: Track, private readonly field: LampField, uniforms: Record<string, IUniform>) {
     // Three binds matrixWorld per draw. All the parts of each finish
     // share one material, including the lamp and instrument uniforms.
     const finish = (inside: boolean, pane = false) => shader({
       vert: 'solid', defines: inside ? { ...materialDefines, CABIN: 1 } : pane ? { ...materialDefines, GLAZING: 1 } : materialDefines,
       doubleSided: !pane, blend: pane ? 'over' : 'opaque',
-      uniforms: { ...materialUniforms, ...uniforms, uState: { value: this.state }, uTint: { value: this.paint }, uLivery: { value: this.livery }, uShow: this.show, uLamp: { value: inside ? this.cabinLamp : this.lamp } },
+      uniforms: {
+        ...materialUniforms, ...uniforms, ...this.trim, uState: { value: this.state }, uTint: { value: this.paint }, uLivery: { value: this.livery }, uShow: this.show, uGlint: this.glint, uCrush: this.crush, uHeat: this.heat,
+        uLamp: { value: inside ? this.cabinLamp : this.lamp },
+      },
     });
-    const body = finish(false), trim = finish(true), glass = finish(false, true);
-    const add = (list: Hero['exterior'], name: string, geometry: BufferGeometry, rest: Matrix4, material: RawShaderMaterial) => {
-      const mesh = plainMesh(geometry, material, material === glass ? 52 : 2);
+    const outside = () => ({ body: new Slot(cars.bodies, 'gt90'), rims: new Slot(cars.rims, 'split') });
+    this.slots = { ...outside(), cabin: new Slot(cars.cabins, 'gt90') };
+    this.ghostSlots = outside();
+    const add = (list: Hero['exterior'], name: string, geometry: BufferGeometry, material: RawShaderMaterial, order = 2) => {
+      const mesh = plainMesh(geometry, material, order);
       mesh.matrixWorldAutoUpdate = false;
       list.push(mesh);
-      this.parts.push({ name, matrix: mesh.matrixWorld, rest });
+      this.parts.push({ name, matrix: mesh.matrixWorld, rest: new Matrix4() });
     };
-    const still = new Matrix4();
-    const { shells, rims } = garage;
-    for (const set of [...Object.values(shells), ...Object.values(rims)]) for (const part of set) handOver(part);
-    add(this.exterior, 'body', shells.gt90[0], still, body);
-    wheels.forEach(({ name, matrix }, i) => add(this.exterior, name, rims.split[i]!, new Matrix4().fromArray(matrix), body));
-    add(this.exterior, 'glazing', shells.gt90[1], still, glass);
-    const ghost = shader({ vert: 'ghost', blend: 'add', uniforms: { uStrength: this.strength } });
-    for (const { geometry } of this.exterior) {
-      const part = plainMesh(geometry, ghost, 55);
-      part.matrixWorldAutoUpdate = part.visible = false;
-      this.ghost.push(part);
-    }
-    const lines = new LineSegments(this.outlines.gt90, shader({
-      vert: 'ghost', defines: { OUTLINE: 1 }, blend: 'add', uniforms: ghost.uniforms,
-    }));
-    lines.matrixWorld = this.ghost[0]!.matrixWorld;
-    lines.matrixWorldAutoUpdate = lines.frustumCulled = lines.visible = false;
-    lines.renderOrder = 56;
-    this.ghost.push(lines);
+    const { body, rims, cabin } = this.slots, bodywork = finish(false), glass = finish(false, true), inside = finish(true);
+    add(this.exterior, 'body', body.parts.shell, bodywork);
+    for (const name of WHEELS) add(this.exterior, name, rims.parts[name], bodywork);
+    add(this.exterior, 'panes', body.parts.panes, glass, 52);
     // Two fixed faces keep the glass sorted without invalidating the program twice a frame.
-    const pane = this.exterior.at(-1)!;
-    const back = plainMesh(pane.geometry, finish(false, true), 51);
+    const pane = this.exterior.at(-1)!, back = plainMesh(pane.geometry, finish(false, true), 51);
     back.material.side = BackSide;
     back.matrixWorld = pane.matrixWorld;
     back.matrixWorldAutoUpdate = false;
     this.exterior.push(back);
-    add(this.interior, 'cabin', cabin.lod0, still, trim);
-    for (const [name, part] of cabin.parts) if (part.geometry) add(this.interior, name, part.geometry, part.matrix, trim);
+    for (const name of ['cabin', 'steering', 'wiper_l', 'wiper_r'] as const) add(this.interior, name, cabin.parts[name], inside);
 
-    this.eye = mark(cabin, 'eye');
-    const bl = mark(cabin, 'glass_bl'), br = mark(cabin, 'glass_br'), tl = mark(cabin, 'glass_tl');
-    const x = br.clone().sub(bl), y = tl.clone().sub(bl);
-    x.normalize();
-    y.addScaledVector(x, -y.dot(x));
-    y.normalize();
-    const wiper = (name: 'wiper_l' | 'wiper_r'): [Vector4, number] => {
-      const part = cabin.parts.get(name), sweep = part?.extras.sweep;
-      if (!part || typeof sweep !== 'number') throw new Error(`Cockpit model has no ${name}`);
-      const pivot = new Vector3().setFromMatrixPosition(part.matrix).sub(bl);
-      part.geometry!.computeBoundingBox();
-      return [new Vector4(pivot.dot(x), pivot.dot(y), part.geometry!.boundingBox!.max.x, Math.abs(sweep)), sweep];
-    };
-    const [l, lSweep] = wiper('wiper_l'), [r, rSweep] = wiper('wiper_r');
-    this.windshield = { origin: bl, x, y, wipers: [l, r] };
-    this.sweeps = [lSweep, rSweep];
+    const { body: shade, rims: shadeRims } = this.ghostSlots;
+    const ghost = shader({ vert: 'ghost', blend: 'add', uniforms: { uStrength: this.strength } });
+    for (const geometry of [shade.parts.shell, ...WHEELS.map((name) => shadeRims.parts[name]), shade.parts.panes]) this.ghost.push(plainMesh(geometry, ghost, 55));
+    const lines = new LineSegments(shade.parts.outline, shader({ vert: 'ghost', defines: { OUTLINE: 1 }, blend: 'add', uniforms: ghost.uniforms }));
+    lines.frustumCulled = false;
+    lines.renderOrder = 56;
+    this.ghost.push(lines);
+    for (const part of this.ghost) part.matrixWorldAutoUpdate = part.visible = false;
+    this.wear({ car: 'gt90', paint: 'factory', wheels: 'factory' });
   }
 
   /** Change cars where they stand. The meshes, and so the draw calls, stay the same. */
-  wear({ car, paint, wheels }: Style): void {
-    const look = LOOKS[car], { color, finish } = PAINTS[paint], factory = paint === 'factory';
-    this.dress(this.exterior, car, wheels === 'factory' ? look.rim : wheels);
-    this.exterior.at(-1)!.geometry = this.garage.shells[car][1];
-    for (const { name, rest } of this.parts) if (name.startsWith('wheel_')) rest.elements[12]! += (look.track - this.look.track) * Math.sign(rest.elements[12]!);
-    const [r, g, b] = factory ? look.body.color : color;
-    this.paint.set(r, g, b, FINISHES.indexOf(finish) + .3);
+  wear({ car, paint, wheels }: Pick<Style, 'car' | 'paint' | 'wheels'>): void {
+    const look = LOOKS[car], factory = paint === 'factory', { color, finish } = factory ? look.body : PAINTS[paint];
+    const { slots, windshield: { origin, x, y, wipers } } = this, fit = this.fittings = this.cars.fittings[car];
+    slots.body.fill(car);
+    slots.cabin.fill(car);
+    slots.rims.fill(wheels === 'factory' ? look.rim : wheels);
+    for (const { name, rest } of this.parts) {
+      const wheel = (WHEELS as readonly string[]).indexOf(name);
+      if (wheel >= 0) rest.makeTranslation(this.scratch.fromArray(fit.hubs[wheel]!));
+      else if (name === 'steering') rest.fromArray(fit.steering);
+      else if (name.startsWith('wiper')) rest.fromArray(fit.wipers[Number(name === 'wiper_r')]!.matrix);
+    }
+    this.eye.fromArray(fit.eye);
+    this.bonnet.fromArray(fit.bonnet);
+    const [bl, br, tl] = fit.glass;
+    origin.fromArray(bl);
+    x.fromArray(br).sub(origin).normalize();
+    y.fromArray(tl).sub(origin);
+    y.addScaledVector(x, -y.dot(x)).normalize();
+    fit.wipers.forEach(({ matrix, reach, sweep }, i) => {
+      const pivot = this.scratch.fromArray(matrix, 12).sub(origin);
+      wipers[i]!.set(pivot.dot(x), pivot.dot(y), reach, Math.abs(sweep));
+    });
+
+    this.paint.set(...color, FINISHES.indexOf(finish) + .3);
     this.livery.fromArray(look.livery);
-    // A respray covers the stripes. The cabin keeps its trim.
-    if (!factory) this.livery.w = -Math.abs(this.livery.w);
-    this.look = look;
+    // A respray covers the stripes.
+    if (!factory) this.livery.w = 0;
+    this.trim.uTrim.value.fromArray(look.trim);
+    this.trim.uStitch.value.fromArray(look.stitch);
+    this.trim.uDials.value.fromArray(fit.dials);
   }
 
-  /** Body, four wheels and panes, in the order both the car and its ghost keep them. */
-  private dress(parts: Hero['ghost'], car: CarId, rim: RimId): void {
-    const [body, panes] = this.garage.shells[car], set = this.garage.rims[rim];
-    parts[0]!.geometry = body;
-    for (let i = 0; i < 4; i++) parts[i + 1]!.geometry = set[i]!;
-    parts[5]!.geometry = panes;
+  /** The run to chase, in the car that drove it. */
+  get replay(): Replay | undefined { return this.chased; }
+  set replay(replay: Replay | undefined) {
+    this.chased = replay;
+    if (!replay) return;
+    this.ghostSlots.body.fill(replay.car);
+    this.ghostSlots.rims.fill(LOOKS[replay.car].rim);
+    this.ghostHubs.forEach((rest, i) => rest.makeTranslation(this.scratch.fromArray(this.cars.fittings[replay.car].hubs[i]!)));
   }
 
   /** A non-colliding replay on the original road, including the elevated fork and lap seam. */
@@ -178,16 +185,26 @@ export class Hero {
       f.ry, f.uy, -f.fy, f.py + f.ry * d - camera.y,
       f.rz, f.uz, -f.fz, f.pz + f.rz * d - camera.z, 0, 0, 0, 1);
     this.chassis.multiply(this.turn.makeRotationY(-pose.psi));
-    this.ghost.at(-1)!.geometry = this.outlines[replay.car];
-    this.dress(this.ghost, replay.car, LOOKS[replay.car].rim);
-    for (let i = 0; i < this.ghost.length - 1; i++) {
-      const part = this.parts[i]!, matrix = this.ghost[i]!.matrixWorld;
-      matrix.multiplyMatrices(this.chassis, part.rest);
-      if (part.name.startsWith('wheel_')) {
-        const offset = (LOOKS[replay.car].track - this.look.track) * Math.sign(part.rest.elements[12]!);
-        for (let j = 0; j < 3; j++) matrix.elements[12 + j]! += this.chassis.elements[j]! * offset;
-      }
+    for (let i = 0; i < this.ghost.length; i++) {
+      const { matrixWorld } = this.ghost[i]!, hub = this.ghostHubs[i - 1];
+      if (hub) matrixWorld.multiplyMatrices(this.chassis, hub);
+      else matrixWorld.copy(this.chassis);
     }
+  }
+
+  /** Fold the bodywork in where it was hit, or knock it all straight again. */
+  crumple(side: number, along: number): void {
+    this.crush.value.set(side, along, 1e-3, 0);
+  }
+
+  mend(): void {
+    this.crush.value.set(0, 0, 0, 0);
+  }
+
+  /** What is left of the headlights after a wreck: one lamp, on a bad connection, and then nothing. */
+  private get dying(): number {
+    const t = this.crush.value.w;
+    return Math.max(0, 1 - t / 5.5) * (Math.sin(t * 47) + Math.sin(t * 19.3) + Math.sin(t * 7.1) > -.4 ? 1 : .06);
   }
 
   /** Flash the high beams twice. */
@@ -221,7 +238,15 @@ export class Hero {
     this.flashT += dt;
     const on = this.flashT < PULL || (this.flashT > PULL * 1.8 && this.flashT < PULL * 2.8);
     this.beams = on ? 1 : this.beams * Math.exp(-dt * 22);
-    shared.uHeadPower.value = sim.wrecked ? 0 : 1.25 + FLASH * this.beams;
+    const { value: crush } = this.crush;
+    if (crush.z) {
+      // It goes in within a tenth of a second.
+      crush.z = Math.min(1, crush.z + dt * 14);
+      crush.w += dt;
+    }
+    // The discs come up to a dull glow in a second or two of hard braking, and take several to fade.
+    this.heat.value += (player.braking * Math.min(1, pose.v / 45) - this.heat.value) * (1 - Math.exp(-dt * (player.braking > .05 ? .9 : .28)));
+    shared.uHeadPower.value = sim.wrecked ? .8 * this.dying : 1.25 + FLASH * this.beams;
     this.field.overhead(f, this.lamp);
     this.cabinLamp.set(this.lamp);
     this.cabinLamp[3]! *= 0.55;
@@ -248,20 +273,23 @@ export class Hero {
       }
       out.multiplyMatrices(this.chassis, rest);
       if (name === 'steering') out.multiply(this.turn.makeRotationZ(-pose.steer * 1.15));
-      else if (name === 'wiper_l') out.multiply(this.turn.makeRotationY(this.sweeps[0] * wipe));
-      else if (name === 'wiper_r') out.multiply(this.turn.makeRotationY(this.sweeps[1] * wipe));
+      else if (name === 'wiper_l') out.multiply(this.turn.makeRotationY(this.fittings.wipers[0]!.sweep * wipe));
+      else if (name === 'wiper_r') out.multiply(this.turn.makeRotationY(this.fittings.wipers[1]!.sweep * wipe));
     }
   }
   private readonly scratch = new Vector3();
 
-  /** The car's own lamps: a tail bar that streaks on the wet road behind it. */
+  /** The car's own lamps: tail lamps that streak on the wet road behind it, and the headlights. */
   writeLights(lights: Float32Array, slot: number, sim: Sim): number {
-    const { fwd } = this.body;
+    const { fwd } = this.body, { lamps } = this.fittings;
     const heading = Math.atan2(fwd.x, -fwd.z);
-    const { tails } = this.look;
-    for (let i = 0; i < tails.length; i++) this.lampAt(lights, slot++, tails[i]!, .86, -2.3, LIGHT_LOOKS.tail!, 1.32 + this.state.x * 2.1, .35, heading + Math.PI, .3);
-    if (!sim.wrecked) for (let side = -1; side <= 1; side += 2) {
-      this.lampAt(lights, slot++, side * .72, .62, 2.25, LIGHT_LOOKS.head!, 1 + 3 * this.beams, .12 + .2 * this.beams, heading);
+    for (let i = 0; i < lamps.length; i++) {
+      const { kind, right: x, up: h, fwd: z } = lamps[i]!;
+      if (kind === 'tail') this.lampAt(lights, slot++, x, h, z, LIGHT_LOOKS.tail!, 1.6 + this.state.x * 2.6, .35, heading + Math.PI, .3);
+      if (kind !== 'head') continue;
+      // The lamp on the side that took the blow is gone.
+      const power = !sim.wrecked ? 1 + 3 * this.beams : Math.sign(x) === (this.crush.value.x || 1) ? 0 : this.dying;
+      if (power) this.lampAt(lights, slot++, x, h, z, LIGHT_LOOKS.head!, power, .12 + .2 * this.beams, heading);
     }
     return slot;
   }

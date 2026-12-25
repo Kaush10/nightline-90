@@ -36,6 +36,9 @@ export const starRow = (n: number): SVGSVGElement[] => [0, 1, 2].map((i) => {
   return star;
 });
 
+/** Where the photograph of a car is. */
+export const portrait = (car: string): string => `${import.meta.env.BASE_URL}cars/${car}.webp`;
+
 export const price = (credits: number): HTMLElement => h('span', { class: 'price' }, icon('coin'), figures(credits));
 
 const KM_PER_MILE = 1.609344;

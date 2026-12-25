@@ -78,6 +78,23 @@ describe('mix levels', () => {
   });
 });
 
+describe('engine character', () => {
+  const at = (car: CarId, over: Partial<MixInput>) => mixLevels(input(over), makeLevels(), car);
+
+  it('beats like a big cam at idle in the V8 and smooths out with revs', () => {
+    expect(at('stateline', { rpm: .2 }).lope).toBeGreaterThan(at('gt90', { rpm: .2 }).lope * 3);
+    expect(at('stateline', { rpm: .9 }).lope).toBe(0);
+    expect(at('zephyr', { rpm: .2 }).lope).toBe(0);
+  });
+
+  it('whistles with the throttle in a turbo car and with the road in the prototype', () => {
+    expect(at('interceptor', { rpm: .8 }).whine).toBeGreaterThan(.5);
+    expect(at('interceptor', { rpm: .8, throttle: 0 }).whine).toBe(0);
+    expect(at('zephyr', { throttle: 0, speed: 90 }).whine).toBeGreaterThan(at('zephyr', { throttle: 0, speed: 30 }).whine * 2);
+    expect(at('stateline', { rpm: .9 }).whine).toBe(0);
+  });
+});
+
 describe('pass-by sound', () => {
   it('stays quiet for slow or distant vehicles', () => {
     expect(passSound(1, 3, 1, false, 0)).toBeNull();
