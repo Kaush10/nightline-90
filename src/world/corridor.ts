@@ -31,6 +31,8 @@ const SKYWAY = [leg(1080, 90), leg(3409), leg(1300, 90), leg(1720), leg(1710, -1
 export const LEGS: readonly Leg[] = [...ADDAMS, ...OHARE, ...KENNEDY, ...BYRNE, ...LOOP, ...WACKER, ...LAKE, ...SKYWAY];
 
 const total = (legs: readonly Leg[]) => legs.reduce((sum, l) => sum + l.len, 0);
+/** One lap, metres. */
+export const LOOP_LENGTH = total(LEGS);
 const OHARE_START = total(ADDAMS);
 const KENNEDY_START = OHARE_START + total(OHARE);
 const BYRNE_START = KENNEDY_START + total(KENNEDY);
@@ -43,24 +45,33 @@ export type DistrictId = 'addams' | 'ohare' | 'kennedy' | 'byrne' | 'loop' | 'wa
 export interface District {
   readonly id: DistrictId;
   readonly name: string;
+  /** On a route strip, where space is short. */
+  readonly short: string;
   readonly detail: string;
   readonly start: number;
 }
 export const DISTRICTS: readonly District[] = [
-  { id: 'addams', name: 'Jane Addams Tollway', detail: 'I-90, Schaumburg', start: 0 },
-  { id: 'ohare', name: "O'Hare Approach", detail: 'I-90 and I-190', start: OHARE_START },
-  { id: 'kennedy', name: 'Kennedy Expressway', detail: 'I-90 and I-94', start: KENNEDY_START },
-  { id: 'byrne', name: 'Jane Byrne Interchange', detail: 'I-90/94 and I-290', start: BYRNE_START },
-  { id: 'loop', name: 'The Loop', detail: 'Downtown Chicago', start: LOOP_START },
-  { id: 'wacker', name: 'Lower Wacker Drive', detail: 'Clearance 13 ft 6 in', start: WACKER_START },
-  { id: 'lake', name: 'Lake Shore Drive', detail: 'DuSable • Stormfront Causeway', start: LAKE_START },
-  { id: 'skyway', name: 'Calumet Skyway', detail: 'I-90 • Industrial Horizon', start: LAKE_START - 220 + total(LAKE) },
+  { id: 'addams', name: 'Jane Addams Tollway', short: 'Jane Addams', detail: 'I-90, Schaumburg', start: 0 },
+  { id: 'ohare', name: "O'Hare Approach", short: 'O’Hare', detail: 'I-90 and I-190', start: OHARE_START },
+  { id: 'kennedy', name: 'Kennedy Expressway', short: 'Kennedy', detail: 'I-90 and I-94', start: KENNEDY_START },
+  { id: 'byrne', name: 'Jane Byrne Interchange', short: 'Jane Byrne', detail: 'I-90/94 and I-290', start: BYRNE_START },
+  { id: 'loop', name: 'The Loop', short: 'The Loop', detail: 'Downtown Chicago', start: LOOP_START },
+  { id: 'wacker', name: 'Lower Wacker Drive', short: 'Lower Wacker', detail: 'Clearance 13 ft 6 in', start: WACKER_START },
+  { id: 'lake', name: 'Lake Shore Drive', short: 'Lake Shore', detail: 'DuSable • Stormfront Causeway', start: LAKE_START },
+  { id: 'skyway', name: 'Calumet Skyway', short: 'Calumet Skyway', detail: 'I-90 • Industrial Horizon', start: LAKE_START - 220 + total(LAKE) },
 ];
 
+/** Where the tall lighting outside the tunnel gives way to the tollway's. */
+export const RETURN_LIGHTS = 36700;
+/** Whose street lamps stand here. The tollway's begin before the lap does. */
+export const lampsAt = (s: number): DistrictId => (s > RETURN_LIGHTS ? 'addams' : districtAt(s).id);
+/** Districts relit with LED luminaires. The others still burn sodium. */
+export const LED_LIT: ReadonlySet<DistrictId> = new Set<DistrictId>(['addams', 'ohare', 'loop']);
+
 export function districtAt(s: number): District {
-  let found = DISTRICTS[0]!;
-  for (const district of DISTRICTS) if (s >= district.start) found = district;
-  return found;
+  let i = DISTRICTS.length - 1;
+  while (i > 0 && s < DISTRICTS[i]!.start) i--;
+  return DISTRICTS[i]!;
 }
 
 /** Elevation keys [s, metres]. The spline smooths between them. */

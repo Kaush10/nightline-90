@@ -92,7 +92,7 @@ async function endurance(url, engine) {
   const times = [], samples = [];
   let measured = 0;
   const inspect = async () => {
-    // Allocate both buffers before taking the census, even in a chase segment.
+    // Draw the windscreen's passes before taking the census, even in a chase segment.
     const textures = await page.evaluate(() => {
       const { stage } = qa, previous = stage.rig.mode;
       stage.rig.mode = 'cockpit';
@@ -117,8 +117,8 @@ async function endurance(url, engine) {
   };
   const resize = async (width, height) => {
     await page.evaluate(() => {
-      const { world, cabin } = qa.stage.pipeline;
-      run.old.push(new WeakRef(world), new WeakRef(cabin));
+      const { world } = qa.stage.pipeline;
+      run.old.push(new WeakRef(world), new WeakRef(world.depthTexture));
     });
     await page.setViewportSize({ width, height });
     await page.waitForFunction(w => qa.stage.renderer.getContext().drawingBufferWidth === w, width);

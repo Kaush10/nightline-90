@@ -62,12 +62,13 @@ function truss(): Model {
     }
     // Flanges, stiffeners and a suspended maintenance walk inside the chord.
     for (const y of [7.3, 7.7]) f.use('truss_steel').beam([x, y, 0], [x, y, -32], .82, .085);
-    f.use('steel').beam([inside, 1.45, 0], [inside, 1.45, -32], .085);
+    f.use('accent_warm').beam([inside, 1.45, 0], [inside, 1.45, -32], .085);
     for (let z = 0; z > -32; z -= 4) {
       f.use('truss_steel').beam([inside, -.6, z], [inside, 1.45, z], .11);
       f.box(x - 1.09, -3.45, z - .07, x + 1.09, -.54, z + .07, 'tb');
     }
     f.use('steel_rust').beam([x, .6, 0], [x, .6, -32], .12);
+    // Edge lighting catches the gussets along the maintenance walk.
     f.lamp('warm', x, 12, 1);
   }
   f.use('truss_steel').beam([-25, 15, 0], [25, 15, 0], .93)
@@ -150,6 +151,7 @@ function refinery(): Model {
         .beam([x, top, z * .55], [x, 15, z * .55], .85);
       f.use('accent_warm').prism(round(3, 9, x, z), top - 2, top - 1.6);
     }
+    f.lamp('steam', 0, 60 + z * .35, -z);
   }
   f.use('stack_steel').loft(round(2.15, 12), 0, round(1.53, 12), 92);
   for (const x of [-3, 3]) {
@@ -160,14 +162,15 @@ function refinery(): Model {
   for (const y of [39, 66, 85]) {
     f.use('steel_dark').prism(round(4.4, 16), y, y + .32);
     f.use('steel').loft(round(4.35, 16), y + 1.2, round(4.35, 16), y + 1.35);
-    for (const x of [-4.3, 4.3]) f.beam([x, y, 0], [x, y + 1.35, 0], .13);
+    for (const x of [-4.3, 4.3]) {
+      f.use('steel').beam([x, y, 0], [x, y + 1.35, 0], .13);
+      f.use('lamp_sodium').box(x - .4, y + 1.35, -.4, x + .4, y + 1.8, .4).lamp('warm', x, y + 1.6, 0);
+    }
   }
-  // Several tapered tongues peel off the stack in the wind.
-  for (const z of [-1.5, -.7, 0, .65, 1.45]) {
-    const height = z === 0 ? 110 : 104 + z * 2;
-    const middle = round(2.2, 6, 1.6, z);
-    f.use('flare').loft(round(.95, 6, 0, z), 92, middle, 98)
-      .loft(middle, 98, round(.12, 6, 6 + z, z * 2), height);
+  // Tongues swell off the tip, then thin out as they lean into the wind.
+  for (const [z, reach, lean] of [[-.6, 13, 5], [.1, 18, 8], [.7, 10, 3]] as const) {
+    const ring = (t: number) => round(.12 + 6.1 * t ** .55 * (1 - t) ** 1.25, 10, lean * t * t, z + z * 2.4 * t);
+    for (let i = 0; i < 6; i++) f.use('flare').loft(ring(i / 6), 91.5 + reach * i / 6, ring((i + 1) / 6), 91.5 + reach * (i + 1) / 6);
   }
   return f.lamp('flare', 1, 98, 0).model('refinery');
 }

@@ -1,4 +1,4 @@
-import { CanvasTexture, Color, LinearFilter, SRGBColorSpace, Vector4 } from 'three';
+import { CanvasTexture, Color, LinearMipmapLinearFilter, SRGBColorSpace, Vector4 } from 'three';
 import { FLEET } from '../sim/fleet';
 import { MPH } from '../sim/player';
 import { routeDistrict, splitAt, tunnelAt } from '../world/fork';
@@ -10,8 +10,7 @@ import { wetGlass } from './weather';
 
 /** Layout units, and canvas pixels per unit. */
 const W = 1024, H = 640, HALF = H / 2, DENSITY = 1;
-const FONT = 'Overpass, Arial, sans-serif';
-const EVERY = 1 / 15;
+const FONT = 'Archivo, Arial, sans-serif';
 const INK = '#eef4f8', DIM = '#bccdd6', UNLIT = '#151b21';
 const BARS = 44;
 /** Top left corner of the route map. */
@@ -33,7 +32,7 @@ export class Dash {
   readonly texture: CanvasTexture;
   private readonly c = sheet();
   readonly uniforms = {
-    uRear: { value: new Vector4() },
+    uRear: { value: new Vector4() }, uTurn: { value: 0 },
     uBehind: { value: Array.from({ length: 6 }, () => new Vector4()) },
     uGauges: { value: new Vector4() }, uRadio: { value: new Vector4() }, uAccent: { value: new Color() },
   };
@@ -41,7 +40,6 @@ export class Dash {
   private look?: Look;
   private accent = '';
   private metric = false;
-  private wait = 0;
   private readonly route = new Path2D();
   private readonly bounds: { x: number; z: number; k: number };
   private readonly here = makeFrame();
@@ -49,9 +47,9 @@ export class Dash {
   constructor(private readonly track: Track) {
     this.texture = new CanvasTexture(this.c.canvas);
     this.texture.colorSpace = SRGBColorSpace;
-    this.texture.generateMipmaps = false;
+    this.texture.generateMipmaps = true;
     this.texture.flipY = false;
-    this.texture.minFilter = LinearFilter;
+    this.texture.minFilter = LinearMipmapLinearFilter;
     const points = Array.from({ length: 220 }, (_, i) => track.sample((i / 220) * track.length, makeFrame()));
     const xs = points.map((p) => p.px), zs = points.map((p) => p.pz);
     const x = Math.min(...xs), z = Math.min(...zs), k = Math.min(380 / (Math.max(...xs) - x), 236 / (Math.max(...zs) - z));
@@ -60,12 +58,9 @@ export class Dash {
     this.route.closePath();
   }
 
-  update(sim: Sim, dt: number, look: Look, accent: string, metric: boolean): void {
+  update(sim: Sim, look: Look, accent: string, metric: boolean): void {
     wetGlass(sim.windshield);
     this.reflect(sim);
-    this.wait -= dt;
-    if (this.wait > 0) return;
-    this.wait = EVERY;
     const { player, pose, scoring } = sim, district = routeDistrict(pose.s, pose.d);
     if (district !== this.district || look !== this.look || accent !== this.accent || metric !== this.metric) {
       this.district = district;
@@ -76,6 +71,8 @@ export class Dash {
       this.uniforms.uAccent.value.set(accent);
       this.texture.needsUpdate = true;
     }
+    const split = splitAt(pose.s, 1150);
+    this.uniforms.uTurn.value = split && pose.s < split.from ? (pose.d > split.divider ? 1 : -1) : 0;
     const at = this.track.sample(pose.s, this.here), { x, z, k } = this.bounds;
     this.uniforms.uGauges.value.set(Math.round(pose.v * (metric ? 3.6 : MPH)), player.gear,
       Math.floor(Math.min(1, player.rpm) * (BARS - 1)), player.boosting ? -player.boost : player.boost);
@@ -119,13 +116,12 @@ export class Dash {
     };
     c.fillStyle = '#030507';
     c.fillRect(0, 0, W, W);
-    for (let i = 0; i < 10; i++) label(String(i), (i % 5 + 0.5) * 200, H + 160 + Math.floor(i / 5) * 192, 186, 'center', INK);
-    label(metric ? 'KM/H' : 'MPH', W / 2, HALF * 0.80, 36, 'center');
-    label('GEAR', 104, HALF * 0.69, 29, 'center');
-    label(badge, W / 2, 50, 24, 'center', INK, 700);
-    label('10:47', 62, 58, 24);
-    label('BOOST', W - 62, HALF * 0.69, 29, 'right');
-    label('38°F  RAIN', W - 62, 58, 24, 'right');
+    for (let i = 0; i < 10; i++) label(String(i), (i % 5 + 0.5) * 200, H + 160 + Math.floor(i / 5) * 192, 186, 'center', INK, 800);
+    label(metric ? 'km/h' : 'mph', W / 2, HALF * 0.775, 34, 'center');
+    label('Gear', 112, HALF * 0.69, 34, 'center');
+    label(badge, W / 2, 50, 33, 'center', INK, 700);
+    label('Boost', W - 62, HALF * 0.69, 34, 'right');
+    label('rpm', 45, 271, 29);
     c.fillStyle = UNLIT;
     c.fillRect(W - 250, HALF * 0.40, 188, 26);
     for (let i = 0; i < BARS; i++) {

@@ -166,13 +166,17 @@ export class Forge {
   }
 
   model(name: string, length = 1): Model {
+    return { name, lod0: this.geometry(), lod1: null, length, emitters: this.emitters, parts: new Map() };
+  }
+
+  geometry(): BufferGeometry {
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(new Float32Array(this.position), 3));
     g.setAttribute('normal', new BufferAttribute(new Int8Array(this.normal), 4, true));
     g.setAttribute('uv', new BufferAttribute(new Float32Array(this.uv), 2));
     g.setAttribute('aMat', new BufferAttribute(new Uint8Array(this.mat), 1));
     g.setIndex(new BufferAttribute(this.mat.length > 65535 ? new Uint32Array(this.index) : new Uint16Array(this.index), 1));
-    return { name, lod0: g, lod1: null, length, emitters: this.emitters, parts: new Map() };
+    return g;
   }
 }
 

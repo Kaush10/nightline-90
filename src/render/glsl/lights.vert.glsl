@@ -5,14 +5,16 @@ in vec4 iPos;
 in vec4 iColor;
 in vec4 iFoot;
 
-uniform vec3 uCamFoot;
-uniform float uPixel;
-
 out vec2 vUv;
 flat out vec3 vColor;
+#ifdef PILLAR
 out float vAlong;
 flat out vec3 vGeom;
 out vec3 vWorld;
+#else
+flat out vec4 vGeom;
+flat out float vCone;
+#endif
 
 const float OMNI = -9.;
 
@@ -25,7 +27,6 @@ float facingGain(vec3 toCam) {
 
 #ifdef PILLAR
 uniform highp samplerCube uDistrict;
-uniform vec3 uProbe;
 /* A strip on the road from under the camera to the foot of the light. */
 void main() {
   vec3 toCam = uCam - iPos.xyz;
@@ -65,30 +66,31 @@ void main() {
   vWorld = at;
   vColor = iColor.rgb * gain * iPos.w / (iPos.w + .22);
   gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * (at - uCam), 1.);
-  // Reject strips hidden by nearby cars and the dashboard before blending.
-  // Leave room for a chord spanning a bank or a crest above the lamp foot.
-  gl_Position.z += projectionMatrix[3][2];
 }
 #else
 /* A camera-facing glow. Never smaller than a couple of pixels, so distant lamps stay lit. */
 void main() {
   vec3 toCam = uCam - iPos.xyz;
   float dist = length(toCam);
+  float facing = facingGain(toCam);
+  if (iColor.w == 0. || dist > 1700. || facing == 0.) {
+    gl_Position = vec4(2., 2., 2., 1.);
+    return;
+  }
   float size = abs(iColor.w);
   float radius = max(size * (1. + dist * .0011), dist * uPixel * 2.6);
   vec3 at = iPos.xyz + toCam / dist * min(iPos.w * 2. + .25, dist * .5);
   vec4 clip = projectionMatrix * viewMatrix * vec4(at, 1.);
-  float cone = iColor.w < 0. ? 1. : 0.;
-  vec2 corner = position.xy * vec2(1., 1. + cone * .325) - vec2(0., cone * .325);
+  // All pixels in a halo share the same falloff. Skip the extra strip
+  // below the bulb once the camera is too close to see the rain cone.
+  vCone = iColor.w < 0. ? (.011 + .016 * uStorm) * smoothstep(12., 75., dist) : 0.;
+  vec2 corner = position.xy;
+  if (vCone > 0. && corner.y < 0.) corner.y = -1.65;
   clip.xy += corner * radius * vec2(projectionMatrix[0][0], projectionMatrix[1][1]);
   vUv = corner;
-  vAlong = cone;
-  vGeom = vec3(iPos.w / radius, dist, hash(iPos.xz));
-  vWorld = at;
+  vGeom = vec4(iPos.w / radius, .16 + .84 * smoothstep(4., 60., dist), hash(iPos.xz), .72 * smoothstep(60., 180., dist));
   float tiny = min(1., size / (dist * uPixel * 2.6));
-  float facing = facingGain(toCam);
   vColor = iColor.rgb * facing * exp(-pow(dist * uFogDensity * .72, 1.35)) * mix(tiny, 1., .35);
   gl_Position = clip;
-  if (iColor.w == 0. || dist > 1700. || facing == 0.) gl_Position = vec4(2., 2., 2., 1.);
 }
 #endif

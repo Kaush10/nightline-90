@@ -130,7 +130,10 @@ export class Game {
   act(action: Action): void {
     if (this.stage.rig.photo.active) {
       if (action === 'photo' || action === 'pause') this.setPaused(false);
-      if (action === 'confirm') savePhoto(this.stage);
+      if (action === 'confirm') {
+        savePhoto(this.stage);
+        this.menu.toast('Saved 3840 × 2160 PNG');
+      }
       if (action === 'flash') document.body.classList.toggle('clean');
       return;
     }
@@ -188,20 +191,22 @@ export class Game {
     const goal = this.phase === 'wrecked' && this.wreckT < 0.9 ? 0.28 : 1;
     this.tempo += (goal - this.tempo) * Math.min(1, gap * 7);
     const dt = Math.min(gap, 0.1) * this.tempo;
-    sim.advance(dt, this.controls(gap));
-    this.drainEvents();
+    // The elapsed interval belongs to the previous frame. A collision
+    // detected below starts its results delay at this frame's timestamp.
     if (this.phase === 'wrecked') {
       const before = this.wreckT;
       this.wreckT += gap;
       if (before < RESULTS_AFTER && this.wreckT >= RESULTS_AFTER) this.menu.results(this.outcome!);
     }
+    sim.advance(dt, this.controls(gap));
+    this.drainEvents();
     this.scrape();
     stage.pipeline.shock.value *= Math.exp(-gap * 3.2);
     stage.pipeline.rush.value = Math.pow(Math.min(1.1, sim.pose.v / 92), 2.2) + .16 * sim.player.draft + (sim.player.boosting ? 0.45 : 0);
     stage.pipeline.fade.value = Math.min(1, stage.pipeline.fade.value + gap * 4.5);
     stage.update(dt, this.phase !== 'title');
     stage.render();
-    if (this.phase === 'drive') this.hud.update(sim, gap, stage.rig.seated);
+    if (this.phase === 'drive') this.hud.update(sim, gap, stage.rig.seated, stage.hero.lead);
     this.listen(gap);
     this.cpu = performance.now() - begun;
   }

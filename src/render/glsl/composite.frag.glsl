@@ -1,4 +1,7 @@
-precision highp float;
+#include common
+#ifdef WINDSHIELD
+#include glass
+#endif
 uniform sampler2D uScene;
 uniform sampler2D uBloom;
 uniform float uBloomGain;
@@ -6,16 +9,9 @@ uniform float uExposure;
 uniform float uRush;
 uniform float uShock;
 uniform float uFadeOut;
-uniform float uTime;
 uniform float uAspect;
 in vec2 vUv;
 layout(location = 0) out vec4 outColor;
-
-float hash(vec2 p) {
-  vec3 q = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973));
-  q += dot(q, q.yzx + 33.33);
-  return fract((q.x + q.y) * q.z);
-}
 
 /* ACES filmic curve (Hill's fit of the RRT and ODT). */
 vec3 aces(vec3 c) {
@@ -26,31 +22,69 @@ vec3 aces(vec3 c) {
   return clamp(back * c, 0., 1.);
 }
 
+// Resolve short edges in linear light. Follow the tangent on high-contrast
+// diagonals, retaining fine strokes and stationary horizontal instruments.
+vec3 resolve(vec2 uv, vec2 pixel) {
+  vec3 c = texture(uScene, uv).rgb;
+  if (uOutputScale > 1.) {
+    // Reconstruct detail along the more continuous axis. Limit the correction
+    // at emissive edges so a lamp never draws a dark outline on the asphalt.
+    vec3 l = texture(uScene, uv - vec2(pixel.x, 0.)).rgb;
+    vec3 r = texture(uScene, uv + vec2(pixel.x, 0.)).rgb;
+    vec3 t = texture(uScene, uv + vec2(0., pixel.y)).rgb;
+    vec3 b = texture(uScene, uv - vec2(0., pixel.y)).rgb;
+    vec3 weights = vec3(.25, .65, .10);
+    float dx = dot(abs(r - l), weights), dy = dot(abs(t - b), weights);
+    vec3 low = .5 * mix(l + r, t + b, (dx + .01) / (dx + dy + .02));
+    vec3 limit = c * .18 + .001;
+    return c + clamp(.46 * (c - low), -limit, limit);
+  }
+  float luma = dot(c, vec3(.25, .65, .10));
+  vec2 gradient = vec2(dFdx(luma), dFdy(luma));
+  float strength = dot(gradient, gradient);
+  if (strength < .045 * (luma + .035) * (luma + .035)) return c;
+  vec2 tangent = vec2(-gradient.y, gradient.x) * inversesqrt(strength) * pixel;
+  vec3 pair = texture(uScene, uv + tangent * .67).rgb + texture(uScene, uv - tangent * .67).rgb;
+  return mix(c, pair * .5, .56);
+}
+
 void main() {
   vec2 fromCentre = vUv - vec2(.5, .46);
   float edge = dot(fromCentre, fromCentre) * 4.;
   vec3 c;
+  vec2 uv = vUv;
+#ifdef WINDSHIELD
+  float transmission;
+  vec3 flare;
+  windshield(uv, transmission, flare);
+#endif
   float amount = uRush * smoothstep(.10, 1.3, edge) * .040 + uShock * .02;
   vec2 spread = fromCentre * amount;
-  vec2 pixels = spread * vec2(textureSize(uScene, 0));
+  float grain = hash(gl_FragCoord.xy + fract(uTime * 7.) * 97.);
+  vec2 pixels = spread / uInvSize;
   float span2 = dot(pixels, pixels);
   if (span2 > 25.) {
     /* Radial smear towards the screen edge as speed builds. */
-    float jitter = hash(gl_FragCoord.xy + fract(uTime) * 61.);
     c = vec3(0.);
-    for (int i = 0; i < 6; i++) c += texture(uScene, vUv - spread * (float(i) + jitter) / 6.).rgb;
-    c /= 6.;
+    for (int i = 0; i < 3; i++) c += texture(uScene, uv - spread * ((float(i) + grain) / 3.)).rgb;
+    c *= 1. / 3.;
   } else if (span2 > 1.) {
-    c = (texture(uScene, vUv - spread * .25).rgb + texture(uScene, vUv - spread * .75).rgb) * .5;
-  } else c = texture(uScene, vUv - spread * .5).rgb;
-  c += texture(uBloom, vUv).rgb * uBloomGain;
+    c = (texture(uScene, uv - spread * .25).rgb + texture(uScene, uv - spread * .75).rgb) * .5;
+  } else c = resolve(uv - spread * .5, uInvSize);
+  c += texture(uBloom, uv).rgb * uBloomGain;
+#ifdef WINDSHIELD
+  c = c * transmission + flare;
+#endif
   c *= uExposure * (1. - .40 * smoothstep(.35, 1.9, edge * mix(1., uAspect * .6, .3)));
   // Compress bright sources by a common factor to preserve lamp colour through the shoulder.
   float peak = max(c.r, max(c.g, c.b));
   float excess = max(peak - 1.15, 0.);
   c *= (peak - excess + excess / (1. + .105 * excess)) / max(peak, .00001);
   c = aces(c);
+  // Print stock: cool in the shadows, warm where the lamps are.
+  float tone = dot(c, vec3(.25, .65, .10));
+  c *= mix(vec3(.90, .985, 1.13), vec3(1.025, 1., .955), smoothstep(.0, .22, tone));
   c = mix(c * 12.92, 1.055 * pow(max(c, 1e-5), vec3(1. / 2.4)) - .055, step(.0031308, c));
-  c += (hash(gl_FragCoord.xy + fract(uTime * 7.) * 97.) - .5) * (.018 + 1. / 255.);
+  c += (grain - .5) * (.018 + 1. / 255.);
   outColor = vec4(c * uFadeOut, 1.);
 }

@@ -24,8 +24,8 @@ export interface Look {
 
 export const LOOKS: Record<CarId, Look> = {
   gt90: { badge: 'GT-90', paint: 'graphite', accent: 'magenta', livery: [0, 0, 0, 0], tach: { foot: 26, bend: 1, wide: 12, red: 0.88 }, tails: [-0.66, 0, 0.66], track: 0 },
-  kspec: { badge: 'K-SPEC', paint: 'pearl', accent: 'cyan', livery: [0.01, 0.30, 0.42, 1], tach: { foot: 48, bend: 1, wide: 17, red: 0.92 }, tails: [-0.6, 0.6], track: 0.025 },
-  interceptor: { badge: 'INTERCEPTOR', paint: 'lake', accent: 'amber', livery: [0.62, 0.55, 0.42, 2], tach: { foot: 16, bend: 2, wide: 9, red: 0.82 }, tails: [-0.56, 0.56], track: 0.045 },
+  kspec: { badge: 'K-Spec', paint: 'pearl', accent: 'cyan', livery: [0.01, 0.30, 0.42, 1], tach: { foot: 48, bend: 1, wide: 17, red: 0.92 }, tails: [-0.6, 0.6], track: 0.025 },
+  interceptor: { badge: 'Interceptor', paint: 'lake', accent: 'amber', livery: [0.62, 0.55, 0.42, 2], tach: { foot: 16, bend: 2, wide: 9, red: 0.82 }, tails: [-0.56, 0.56], track: 0.045 },
 };
 
 /** Body, four wheels, then the separate glazing pass. */
@@ -149,7 +149,7 @@ function prepareCockpit(cabin: Model): void {
   for (const [name, { geometry, matrix }] of cabin.parts) {
     if (!geometry) continue;
     if (name === 'steering') matrix.elements[13]! -= .021;
-    geometry.setAttribute('aCabin', new BufferAttribute(new Float32Array(geometry.getAttribute('position').count), 1));
+    geometry.setAttribute('aCabin', new BufferAttribute(new Float32Array(geometry.getAttribute('position').count).fill(name === 'steering' ? 3 : 0), 1));
   }
 }
 
@@ -273,9 +273,11 @@ function undertray(f: Forge, id: CarId, rear: number): void {
     for (const x of aero ? [.65] : gt ? [.56, .69] : [.58, .73]) {
       const pipe = (r: number) => Array.from({ length: 18 }, (_, i) => [x * k + Math.cos(i * Math.PI / 9) * r, .27 + Math.sin(i * Math.PI / 9) * r * (aero ? .64 : 1)] as const);
       const r = aero ? .10 : .055;
-      f.use('steel_dark').skin(pipe(r), rear - .34, pipe(r), rear + .026);
-      f.use('chrome').skin(pipe(r), rear + .026, pipe(r - .007), rear + .026);
-      f.use('trim').cap(pipe(r - .007), rear + .016, -1);
+      // A rolled lip, then a bore deep enough to go dark.
+      f.use('steel_dark').skin(pipe(r), rear - .34, pipe(r), rear + .016);
+      f.use('chrome').skin(pipe(r), rear + .016, pipe(r - .005), rear + .027);
+      f.use('steel_dark').skin(pipe(r - .005), rear + .027, pipe(r - .013), rear + .021).skin(pipe(r - .013), rear + .021, pipe(r - .016), rear - .10);
+      f.use('trim').cap(pipe(r - .016), rear - .10, -1);
     }
   }
 }

@@ -19,7 +19,7 @@ void main() {
     float lit = smoothstep(.59, .68, floorId * .42 + suite * .58) * (.24 + .7 * hash(id));
     // Shared tenants and blinds within a floor, occasional dark plant rooms.
     lit *= 1. - .89 * step(.94, floorId);
-    vec3 lamp = mix(vec3(.95,.56,.28), vec3(.54,.74,.94), step(.58, hash(vec2(block, floor(id.y * .2)))));
+    vec3 lamp = mix(vec3(.95,.62,.34), vec3(.72,.80,.88), step(.64, hash(vec2(block, floor(id.y * .2)))));
     c += lamp * mix(lit * pane.x * pane.y, .048, smoothstep(.42, 1.45, fwidth(bay.x)));
   }
   vec3 sky = skyColor(vRay / d);
@@ -35,6 +35,7 @@ void main() {
 #else
   float veil = max(haze, smoothstep(6400., 7900., d));
   veil += (1. - veil) * .62 * (1. - smoothstep(-20., 48., vRay.y));
+  veil = max(veil, cloudBase(vRay.y + uCam.y, vRay.xz + uCam.xz) * .8);
   outColor = vec4(mix(c, sky, veil), 0.);
 #endif
 }

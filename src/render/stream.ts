@@ -27,16 +27,22 @@ export class View {
 export class InstanceStream extends InstancedInterleavedBuffer {
   private readonly range = { start: 0, count: 0 };
 
+  // Each upload replaces the entire active interval. Keep its single slot
+  // alive when the renderer acknowledges it, including on the first draw.
+  override clearUpdateRanges(): void {
+    this.range.count = 0;
+  }
+
   constructor(data: Float32Array, stride: number) {
     super(data, stride, 1);
     this.setUsage(DynamicDrawUsage);
+    this.updateRanges.push(this.range);
   }
 
   upload(end: number, start = 0): void {
     if (start === end) return;
     this.range.start = start * this.stride;
     this.range.count = (end - start) * this.stride;
-    this.updateRanges[0] = this.range;
     this.needsUpdate = true;
   }
 }

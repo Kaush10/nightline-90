@@ -2,7 +2,10 @@ import {
   BufferAttribute, BufferGeometry, DataTexture, InstancedBufferAttribute, InstancedBufferGeometry, InterleavedBufferAttribute, LinearFilter, type Mesh, RepeatWrapping, Vector3, Vector4,
 } from 'three';
 import type { CarId } from '../sim/cars';
-import type { Sim } from '../sim/sim';
+import { FLEET } from '../sim/fleet';
+import { MAX_ONCOMING, MAX_TRAFFIC } from '../sim/traffic';
+import { CONTACTS } from './fleetKit';
+import type { Hero } from './hero';
 import type { Windshield } from '../sim/storm';
 import { rng } from '../sim/rng';
 import { LANE, TUNNEL } from '../world/corridor';
@@ -116,10 +119,11 @@ const SPRAY_SOURCES = 90, PUFFS = 6;
 /** Six puffs at each rear tyre, staggered across both wakes. */
 export class Spray {
   readonly mesh: Mesh;
-  private readonly quads = quads(12, SPRAY_SOURCES * PUFFS, ['iPos', 'iFwd', 'iTint']);
+  private readonly quads = quads(12, SPRAY_SOURCES, ['iPos', 'iFwd', 'iTint']);
   private count = 0;
 
   constructor() {
+    this.quads.buffer.meshPerAttribute = PUFFS;
     const phase = Float32Array.from({ length: SPRAY_SOURCES * PUFFS }, (_, i) => ((i % PUFFS) + ((i * 0.618) % 1)) / PUFFS);
     this.quads.geometry.setAttribute('iPhase', new InstancedBufferAttribute(phase, 1));
     this.mesh = plainMesh(this.quads.geometry, shader({ vert: 'spray', blend: 'over', depthWrite: false }), 70);
@@ -129,87 +133,64 @@ export class Spray {
     this.count = 0;
   }
 
-  private readonly frame = makeFrame();
-  private readonly rear = new Vector3();
-  private readonly right = new Vector3();
-  private readonly forward = new Vector3();
-
-  /** The sprung body pitches on the brakes. The tyre contacts stay in the road plane. */
-  align({ track, pose }: Sim, car: CarId): void {
-    const f = track.sampleAt(pose.s, pose.d, this.frame);
-    const cos = Math.cos(pose.psi), sin = Math.sin(pose.psi);
-    this.forward.set(f.fx * cos + f.rx * sin, f.fy * cos + f.ry * sin, f.fz * cos + f.rz * sin);
-    this.right.set(f.rx * cos - f.fx * sin, f.ry * cos - f.fy * sin, f.rz * cos - f.fz * sin);
-    this.right.multiplyScalar(.832 + LOOKS[car].track);
-    this.rear.set(f.px + f.rx * pose.d, f.py + f.ry * pose.d, f.pz + f.rz * pose.d).addScaledVector(this.forward, -1.32);
-  }
-
-  /** Snap each player wake to the rear tyre on that side of the body. */
-  emit(x: number, y: number, z: number, _fx: number, _fy: number, _fz: number, speed: number, strength: number, size: number, red: number): void {
-    const { rear, right, forward } = this;
-    const k = Math.sign((x - rear.x) * right.x + (y - rear.y) * right.y + (z - rear.z) * right.z);
-    this.tyre(rear.x + k * right.x, rear.y + k * right.y, rear.z + k * right.z, forward.x, forward.y, forward.z, speed, strength, size, red);
-  }
-
-  tyre(x: number, y: number, z: number, fx: number, fy: number, fz: number, speed: number, strength: number, size: number, red: number): void {
-    if (strength === 0 || this.count + PUFFS > SPRAY_SOURCES * PUFFS) return;
-    const { data } = this.quads;
-    const power = strength * Math.min(1, (speed - 8) / 22);
-    for (let k = 0; k < PUFFS; k++) {
-      const o = this.count++ * 12;
-      data[o] = x; data[o + 1] = y; data[o + 2] = z; data[o + 3] = power * .59;
-      data[o + 4] = fx; data[o + 5] = fy; data[o + 6] = fz; data[o + 7] = speed;
-      data[o + 8] = 0.55 * red + 0.05; data[o + 9] = 0.05; data[o + 10] = 0.05; data[o + 11] = size;
+  /** Reuse the unsprung wheel axes so body roll never lifts a wake. */
+  player({ wheels, body }: Hero, car: CarId, speed: number, strength: number): void {
+    const m = wheels.elements, p = body.position, axle = .832 + LOOKS[car].track;
+    for (let side = -1; side <= 1; side += 2) {
+      const x = side * axle;
+      this.tyre(p.x + m[8] * 1.32 + m[0] * x, p.y + m[9] * 1.32 + m[1] * x, p.z + m[10] * 1.32 + m[2] * x,
+        -m[8], -m[9], -m[10], speed, strength, .59, .48);
     }
   }
 
+  tyre(x: number, y: number, z: number, fx: number, fy: number, fz: number, speed: number, strength: number, size: number, red: number): void {
+    if (strength === 0 || this.count === SPRAY_SOURCES) return;
+    const { data } = this.quads;
+    const power = strength * Math.min(1, (speed - 8) / 22);
+    const o = this.count++ * 12;
+    data[o] = x; data[o + 1] = y; data[o + 2] = z; data[o + 3] = power * .59;
+    data[o + 4] = fx; data[o + 5] = fy; data[o + 6] = fz; data[o + 7] = speed;
+    data[o + 8] = 0.55 * red + 0.05; data[o + 9] = 0.05; data[o + 10] = 0.05; data[o + 11] = size;
+  }
+
   end(): void {
-    upload(this.quads.geometry, this.quads.buffer, this.count);
+    this.quads.geometry.instanceCount = this.count * PUFFS;
+    this.quads.buffer.upload(this.count);
   }
 }
 
-const MAX_DECALS = 256;
-
-/** Flat marks on the road under and ahead of vehicles: contact shadows and pools of headlight. */
+/** The same road-plane transform drives the headlight pool and the contact
+ * shadow. The full footprint, including all four tyres, fits in one quad. */
 export class Decals {
-  readonly shadows: Mesh;
-  readonly pools: Mesh;
-  private readonly dark = quads(12, MAX_DECALS, ['iPos', 'iFwd', 'iRight']);
-  private readonly light = quads(12, MAX_DECALS, ['iPos', 'iFwd', 'iRight']);
-  private darkCount = 0;
-  private lightCount = 0;
-
-  constructor() {
-    this.shadows = plainMesh(this.dark.geometry, shader({ vert: 'decal', blend: 'darken', depthWrite: false, defines: { SHADOW: 1 }, doubleSided: true }), 30);
-    this.pools = plainMesh(this.light.geometry, shader({ vert: 'decal', blend: 'add', depthWrite: false, doubleSided: true }), 31);
-  }
+  private readonly marks = quads(16, MAX_TRAFFIC + MAX_ONCOMING + 1, ['iPos', 'iFwd', 'iRight', 'iAxles']);
+  readonly shadows = plainMesh(this.marks.geometry, shader({ vert: 'decal', blend: 'darken', depthWrite: false, defines: { SHADOW: 1 }, doubleSided: true }), 30);
+  readonly pools = plainMesh(this.marks.geometry, shader({ vert: 'decal', blend: 'add', depthWrite: false, doubleSided: true }), 31);
+  private count = 0;
 
   begin(): void {
-    this.darkCount = this.lightCount = 0;
+    this.count = 0;
   }
 
-  shadow(x: number, y: number, z: number, fx: number, fy: number, fz: number, rx: number, ry: number, rz: number, halfLength: number, halfWidth: number, strength: number): void {
-    if (this.darkCount < MAX_DECALS) write(this.dark.data, this.darkCount++, x, y, z, fx, fy, fz, rx, ry, rz, halfLength, halfWidth, strength);
+  traffic(pose: Float32Array, at: number, kind: number, pool: number): void {
+    const { length, width, heavy, id } = FLEET[kind]!, contact = CONTACTS[id];
+    const { data } = this.marks, o = this.count++ * 16;
+    const x = pose[at + 4]!, y = pose[at + 5]!, z = pose[at + 6]!;
+    const ux = pose[at + 8]!, uy = pose[at + 9]!, uz = pose[at + 10]!;
+    data[o] = pose[at]!; data[o + 1] = pose[at + 1]!; data[o + 2] = pose[at + 2]!; data[o + 3] = pool;
+    data[o + 4] = x; data[o + 5] = y; data[o + 6] = z; data[o + 7] = length * .5 + .35;
+    data[o + 8] = y * uz - z * uy; data[o + 9] = z * ux - x * uz; data[o + 10] = x * uy - y * ux; data[o + 11] = width * .5 + .3;
+    data[o + 12] = contact[0]; data[o + 13] = contact[1]; data[o + 14] = contact[2]; data[o + 15] = heavy ? .30 : .21;
   }
 
-  pool(x: number, y: number, z: number, fx: number, fy: number, fz: number, rx: number, ry: number, rz: number, halfLength: number, halfWidth: number, strength: number): void {
-    if (this.lightCount < MAX_DECALS) write(this.light.data, this.lightCount++, x, y, z, fx, fy, fz, rx, ry, rz, halfLength, halfWidth, strength);
+  end({ wheels, body }: Hero, car: CarId): void {
+    const m = wheels.elements;
+    const { geometry, buffer, data } = this.marks, o = this.count * 16;
+    body.position.toArray(data, o); data[o + 3] = 0;
+    data[o + 4] = -m[8]; data[o + 5] = -m[9]; data[o + 6] = -m[10]; data[o + 7] = 2.6;
+    data[o + 8] = m[0]; data[o + 9] = m[1]; data[o + 10] = m[2]; data[o + 11] = 1.18;
+    data[o + 12] = 1.46; data[o + 13] = 1.32; data[o + 14] = .832 + LOOKS[car].track; data[o + 15] = .21;
+    upload(geometry, buffer, this.count + 1);
   }
-
-  end(): void {
-    upload(this.dark.geometry, this.dark.buffer, this.darkCount);
-    upload(this.light.geometry, this.light.buffer, this.lightCount);
-  }
-}
-
-function write(
-  out: Float32Array, i: number, x: number, y: number, z: number, fx: number, fy: number, fz: number, rx: number, ry: number, rz: number,
-  halfLength: number, halfWidth: number, strength: number,
-): void {
-  const o = i * 12;
-  out[o] = x; out[o + 1] = y + 0.025; out[o + 2] = z; out[o + 3] = strength;
-  out[o + 4] = fx; out[o + 5] = fy; out[o + 6] = fz; out[o + 7] = halfLength;
-  out[o + 8] = rx; out[o + 9] = ry; out[o + 10] = rz; out[o + 11] = halfWidth;
 }
 
 const MAX_SPARKS = 160;
@@ -268,22 +249,27 @@ export const SURF = { start: 23000, end: 30400, step: 1 } as const;
 /** Spray breaks over the seawall. The lower edge follows the bank and the upper edge blows inland. */
 export function breakers(track: Track): Mesh {
   const f = makeFrame(), section = makeSection(), geometry = new BufferGeometry();
-  const points = [], normals = [], uv = [], indices = [];
-  for (let s: number = SURF.start; s <= SURF.end; s += SURF.step) {
+  const rows = (SURF.end - SURF.start) / SURF.step + 1;
+  const points = new Float32Array(rows * 6), normals = new Float32Array(rows * 6), uv = new Float32Array(rows * 4), indices = new Uint16Array((rows - 1) * 6);
+  for (let row = 0; row < rows; row++) {
+    const along = row * SURF.step, s = SURF.start + along;
     track.sample(s, f);
-    const c = sectionAt(s, section), edge = c.lanes * LANE + c.shoulderR, i = points.length / 3;
-    for (const t of [0, 1]) {
-      const d = edge + 4.1;
-      normals.push(-f.rx, 0, -f.rz);
-      points.push(f.px + f.rx * d, f.py + f.ry * d - .3, f.pz + f.rz * d);
-      uv.push(s - SURF.start, t);
+    const c = sectionAt(s, section), d = c.lanes * LANE + c.shoulderR + 4.1;
+    for (let i = row * 2; i < row * 2 + 2; i++) {
+      points[i * 3] = f.px + f.rx * d;
+      points[i * 3 + 1] = f.py + f.ry * d - .3;
+      points[i * 3 + 2] = f.pz + f.rz * d;
+      normals[i * 3] = -f.rx;
+      normals[i * 3 + 2] = -f.rz;
+      uv[i * 2] = along;
+      uv[i * 2 + 1] = i & 1;
     }
-    if (i) indices.push(i - 2, i - 1, i, i, i - 1, i + 1);
+    if (row) indices.set([row * 2 - 2, row * 2 - 1, row * 2, row * 2, row * 2 - 1, row * 2 + 1], row * 6 - 6);
   }
-  geometry.setAttribute('position', new BufferAttribute(new Float32Array(points), 3));
-  geometry.setAttribute('normal', new BufferAttribute(new Float32Array(normals), 3));
-  geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
-  geometry.setIndex(indices);
+  geometry.setAttribute('position', new BufferAttribute(points, 3));
+  geometry.setAttribute('normal', new BufferAttribute(normals, 3));
+  geometry.setAttribute('uv', new BufferAttribute(uv, 2));
+  geometry.setIndex(new BufferAttribute(indices, 1));
   return plainMesh(geometry, shader({ vert: 'breakers', blend: 'over', doubleSided: true }), 65);
 }
 

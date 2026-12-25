@@ -2,11 +2,6 @@
 in vec4 iSeed;
 uniform vec3 uVelocity;
 uniform vec4 uGust;
-uniform float uRainTime;
-uniform vec3 uLampColor;
-uniform vec3 uHeadPos;
-uniform vec3 uHeadDir;
-uniform float uHeadPower;
 /* Plane across the mouth of the tunnel, relative to the camera. Rain falls on its positive side. */
 uniform vec4 uMouth;
 centroid out vec2 vUv;

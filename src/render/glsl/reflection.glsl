@@ -1,12 +1,11 @@
 uniform highp samplerCube uDistrict;
-uniform vec3 uProbe;
 
 /* Project from the surface into the depth captured at roof height. At grazing
  * angles only the perpendicular component of the displacement changes the ray. */
 vec3 environment(vec3 p, vec3 ray, float rough, vec3 horizon) {
   vec3 delta = p - uProbe;
   vec3 lateral = delta - ray * dot(delta, ray);
-  float lod = clamp(log2(1. + rough * rough * 105.), 0., 5.);
+  float lod = min(log2(1. + rough * rough * 105.), 5.);
   vec3 guess = ray + lateral * .045;
   float range = textureLod(uDistrict, guess, 0.).a * 200.;
   // Intersect the reflected ray with the captured radial depth, not a

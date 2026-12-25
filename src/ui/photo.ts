@@ -7,11 +7,19 @@ export function bindPhoto(stage: Stage, toggle: () => void, capture: () => void)
   const exposure = document.querySelector<HTMLInputElement>('#photo-ev')!;
   const lens = document.querySelector<HTMLInputElement>('#photo-mm')!;
   const freeze = document.querySelector<HTMLButtonElement>('#photo-freeze')!;
+  const mark = (input: HTMLInputElement) => {
+    const min = Number(input.min);
+    input.style.setProperty('--level', `${(input.valueAsNumber - min) / (Number(input.max) - min) * 100}%`);
+  };
+  mark(exposure);
+  mark(lens);
   exposure.addEventListener('input', () => {
+    mark(exposure);
     photo.ev = exposure.valueAsNumber;
     document.querySelector<HTMLOutputElement>('[for=photo-ev]')!.value = `${photo.ev > 0 ? '+' : ''}${photo.ev.toFixed(1)} EV`;
   });
   lens.addEventListener('input', () => {
+    mark(lens);
     photo.mm = lens.valueAsNumber;
     document.querySelector<HTMLOutputElement>('[for=photo-mm]')!.value = `${photo.mm} mm`;
   });

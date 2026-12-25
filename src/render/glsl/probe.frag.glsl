@@ -21,7 +21,7 @@ void main() {
     float storey, wide, shift, suite;
     float id = tenant(floor(vUv / bay), seed, storey, wide, shift, suite);
     float on = step(shop ? .2 : vFx == FX_FACADE_CURTAIN ? .64 : .60, mix(id, storey, .35));
-    c += (id > .8 ? vec3(.28, .38, .46) : vec3(.45, .31, .17)) * on * step(.2, fract(vUv.y / bay.y));
+    c += (id > .84 ? vec3(.38, .44, .50) : vec3(.52, .32, .16)) * on * step(.2, fract(vUv.y / bay.y));
     if (shop) c += shopBand(vUv, seed);
   } else if (vFx == FX_FACADE_OFFICE || vFx == FX_FACADE_GLASS) {
     vec2 window = vUv / vec2(2.4, 3.9);

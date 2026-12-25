@@ -1,6 +1,6 @@
 import {
-  type BufferGeometry, type CubeTexture, CustomBlending, DoubleSide, FrontSide, GLSL3, type IUniform, Mesh, RawShaderMaterial, type Blending, NoBlending,
-  AddEquation, DstAlphaFactor, OneFactor, OneMinusSrcAlphaFactor, ZeroFactor, Vector3, Vector4,
+  type BufferAttribute, type BufferGeometry, type CubeTexture, CustomBlending, DoubleSide, FrontSide, GLSL3, type InterleavedBuffer, type IUniform, Mesh, RawShaderMaterial, type Blending, NoBlending,
+  AddEquation, OneFactor, OneMinusSrcAlphaFactor, ZeroFactor, Vector3, Vector4,
 } from 'three';
 import registry from '../../assets/materials.json';
 import { FORK, TUNNEL_SHAPE } from '../world/corridor';
@@ -14,6 +14,7 @@ const glsl = (name: string): string => sources[`./glsl/${name}.glsl`]!.replace(/
 
 /** Values every shader reads. Each is one shared object, so setting it once updates every material. */
 export const shared = {
+  uFrame: { value: new Float32Array(48) },
   uTime: { value: 0 },
   uDistrict: { value: null as CubeTexture | null },
   uProbe: { value: new Vector3() },
@@ -39,6 +40,31 @@ export const shared = {
   uVelocity: { value: new Vector3() },
   uPixel: { value: 0.001 },
 } satisfies Record<string, IUniform>;
+
+/** One typed upload per program for the shared lighting and weather state.
+ * Keep the lanes in the same order as the declarations in common.glsl. */
+export function packFrame(): void {
+  const v = shared.uFrame.value;
+  shared.uCam.value.toArray(v, 0);
+  v[3] = shared.uTime.value;
+  shared.uCamFoot.value.toArray(v, 4);
+  v[7] = shared.uPixel.value;
+  shared.uFogLow.value.toArray(v, 8);
+  v[11] = shared.uFogDensity.value;
+  shared.uFogHigh.value.toArray(v, 12);
+  v[15] = shared.uStorm.value;
+  shared.uGlowColor.value.toArray(v, 16);
+  v[19] = shared.uFlash.value;
+  shared.uGlowDir.value.toArray(v, 20);
+  v[23] = shared.uRainTime.value;
+  shared.uHeadPos.value.toArray(v, 24);
+  v[27] = shared.uHeadPower.value;
+  shared.uHeadDir.value.toArray(v, 28);
+  shared.uHeadRight.value.toArray(v, 32);
+  shared.uCell.value.toArray(v, 36);
+  shared.uLampColor.value.toArray(v, 40);
+  // The probe position follows the swap at the end of a six-face capture.
+}
 
 /** Numbers from the route that shaders work light and paint out from. */
 const float = (x: number) => x.toFixed(2);
@@ -68,7 +94,7 @@ export const materialDefines: Record<string, string | number> = {
   ...Object.fromEntries(effects.map((fx, i) => [`FX_${fx.toUpperCase()}`, i])),
 };
 
-export type Blend = 'opaque' | 'add' | 'wet' | 'over' | 'darken';
+export type Blend = 'opaque' | 'add' | 'over' | 'darken';
 
 interface ShaderOptions {
   readonly vert: string;
@@ -83,7 +109,7 @@ interface ShaderOptions {
   readonly onTop?: boolean;
 }
 
-/** Material for one of our GLSL programs. All blends leave destination alpha alone: it holds road wetness. */
+/** Material for one of our GLSL programs. */
 export function shader({ vert, frag = vert, uniforms = {}, defines = {}, blend = 'opaque', depthTest = true, depthWrite, doubleSided = false, onTop = false }: ShaderOptions): RawShaderMaterial {
   const blending: Blending = blend === 'opaque' ? NoBlending : CustomBlending;
   const material = new RawShaderMaterial({
@@ -105,10 +131,8 @@ export function shader({ vert, frag = vert, uniforms = {}, defines = {}, blend =
   material.forceSinglePass = vert !== 'solid';
   if (blend !== 'opaque') {
     material.blendEquation = AddEquation;
-    material.blendSrc = blend === 'wet' ? DstAlphaFactor : blend === 'darken' ? ZeroFactor : OneFactor;
+    material.blendSrc = blend === 'darken' ? ZeroFactor : OneFactor;
     material.blendDst = blend === 'over' || blend === 'darken' ? OneMinusSrcAlphaFactor : OneFactor;
-    material.blendSrcAlpha = ZeroFactor;
-    material.blendDstAlpha = blend === 'over' || blend === 'darken' ? OneMinusSrcAlphaFactor : OneFactor;
   }
   return material;
 }
@@ -120,4 +144,9 @@ export function plainMesh(geometry: BufferGeometry, material: RawShaderMaterial,
   mesh.matrixAutoUpdate = false;
   mesh.renderOrder = order;
   return mesh;
+}
+
+/** Drop the page's copy of data that never changes once the driver holds it. A lost context asks for a reload, so nothing reads it again. */
+export function handOver(data: BufferAttribute | InterleavedBuffer): void {
+  data.onUpload(() => { data.array = new Uint8Array(0); });
 }

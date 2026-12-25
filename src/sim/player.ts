@@ -43,6 +43,8 @@ export class Player {
   psi = 0;
   /** Forward speed along the car, m/s. */
   v = 0;
+  /** 0 to 1 as the tyres begin to ride up on standing water. */
+  standing = 0;
   /** Sideways slip of the body, m/s, positive to the right. */
   slip = 0;
   yawRate = 0;
@@ -111,7 +113,7 @@ export class Player {
     // The tread clears a thin film. At speed the deeper pools between
     // wheel tracks lift one side first. Sample by road position for replays.
     const fast = ramp(v, 50, 96);
-    const standing = ramp(rain, .55, 1) * ramp(v, 26, 68);
+    const standing = this.standing = ramp(rain, .55, 1) * ramp(v, 26, 68);
     const pool = standing * (.5 + .5 * Math.sin(this.s * .37 + this.d * 1.8));
     const lift = tune.wetLoss * (standing * .48 + pool * .76);
     const contact = (1 - tune.wetLoss * rain - lift) * (onShoulder ? .86 : 1);

@@ -1,4 +1,4 @@
-uniform vec3 uProbe;
+uniform vec3 uOrigin;
 uniform int uMatFx[MATERIALS];
 uniform vec4 uMatEmit[MATERIALS];
 uniform vec4 uMatColor[MATERIALS];
@@ -14,7 +14,7 @@ void main() {
   vFx = uMatFx[id];
   vVariant = aSurface.y;
   vColor = uMatColor[id].rgb * .25 + uMatEmit[id].rgb;
-  vRay = position - uProbe;
+  vRay = position - uOrigin;
   vUv = uv;
   gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * vRay, 1.);
 }

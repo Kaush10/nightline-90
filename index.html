@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="Drive I-90 into Chicago at night, in the rain. A browser highway game.">
-<meta name="theme-color" content="#090e13">
+<meta name="theme-color" content="#07090c">
 <title>Nightline 90</title>
 <link rel="icon" href="%BASE_URL%icon.svg" type="image/svg+xml">
 </head>
@@ -15,19 +15,14 @@
   <symbol id="rain" viewBox="0 0 24 24"><path d="M5 15a4.5 4.5 0 0 1 1-9 6 6 0 0 1 11 1 4 4 0 0 1 2 8M10 13l-3 6m8-6-4 8m7-4-2 4"/></symbol>
   <symbol id="keys" viewBox="0 0 24 24"><rect x="1.5" y="5" width="21" height="14" rx="2"/><path d="M5 9h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1M19 9h.1M5 12h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1M19 12h.1M8 15h8"/></symbol>
   <symbol id="adjust" viewBox="0 0 24 24"><path d="M3 5h3m4 0h11M3 12h11m4 0h3M3 19h5m4 0h9"/><circle cx="8" cy="5" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="19" r="2"/></symbol>
-  <symbol id="ghost" viewBox="0 0 24 24"><path d="M4 21V11a8 8 0 0 1 16 0v10l-4-3-4 3-4-3zM9 10v2m6-2v2"/></symbol>
   <symbol id="forward" viewBox="0 0 24 24"><path d="m4 4 7 8-7 8m9-16 7 8-7 8" stroke-width="3"/></symbol>
-  <symbol id="again" viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 1 7M3 4v6h6"/></symbol>
-  <symbol id="arrow" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></symbol>
   <symbol id="camera" viewBox="0 0 24 24"><path d="M2 7h5l2-3h6l2 3h5v13H2z"/><circle cx="12" cy="13" r="4"/></symbol>
-  <symbol id="bolt" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 1h9l-7 9h6L5 24l4-11H3z"/></symbol>
-  <symbol id="grid" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="2"/><path d="M9 3v18m6-18v18M2 9h20M2 15h20"/></symbol>
 </svg>
 
 <main id="menu">
   <section id="loading" class="screen on" role="status">
     <img src="%BASE_URL%icon.svg" alt="I-90">
-    <strong>Nightline</strong><span>Loading the expressway</span><i></i>
+    <strong>Nightline 90</strong><span>Loading the expressway</span><i></i>
   </section>
 
   <section id="title" class="screen" aria-label="Showroom">
@@ -51,46 +46,45 @@
         <button data-open="settings" aria-label="Settings"><svg><use href="#adjust"/></svg><span>Settings</span></button>
       </nav>
     </header>
+    <div class="model" aria-live="polite">
+      <h2 id="model-name"></h2>
+      <p id="handling"></p>
+      <div id="specs">
+        <div><output></output><i></i><span>Top speed</span></div>
+        <div><output></output><i></i><span>Launch</span></div>
+        <div><output></output><i></i><span>Grip</span></div>
+      </div>
+    </div>
     <div class="dock">
       <div id="cars" role="radiogroup" aria-label="Car"></div>
-      <div class="model" aria-live="polite">
-        <h2 id="model-name"></h2>
-        <p id="handling"></p>
-        <div id="specs">
-          <div>Top speed <output></output><i></i></div>
-          <div>Launch <output></output><i></i></div>
-          <div>Grip <output></output><i></i></div>
-        </div>
-      </div>
       <div class="ignition">
+        <button id="race">Race best</button>
         <button class="go" id="play">Drive <svg><use href="#forward"/></svg></button>
-        <button id="race"><svg><use href="#ghost"/></svg>Race best</button>
       </div>
-      <div class="corridor">
-        <span class="east">I-90 East <svg><use href="#forward"/></svg></span>
-        <span class="start">Start at</span>
-        <div id="route" role="radiogroup" aria-label="Starting district"></div>
-      </div>
+      <div id="route" role="radiogroup" aria-label="Starting district"></div>
     </div>
   </section>
 
-  <section id="settings" class="screen rail" aria-labelledby="settings-head">
+  <section id="settings" class="screen sheet" aria-labelledby="settings-head">
     <h2 id="settings-head">Settings</h2>
     <form>
-      <div class="group"><span id="quality-label">Graphics</span><div class="segments" id="quality" role="radiogroup" aria-labelledby="quality-label"></div></div>
-      <div class="group"><span id="camera-label">Camera</span><div class="segments" id="cameras" role="radiogroup" aria-labelledby="camera-label"></div></div>
-      <div class="finish">
-        <div class="group"><span id="paint-label">Paint</span><div id="paints" class="swatches" role="radiogroup" aria-labelledby="paint-label"></div></div>
-        <div class="group"><span id="accent-label">Cabin light</span><div id="accents" class="swatches" role="radiogroup" aria-labelledby="accent-label"></div></div>
+      <div class="field"><span id="quality-label">Graphics</span><div class="segments" id="quality" role="radiogroup" aria-labelledby="quality-label"></div></div>
+      <div class="field" id="output" hidden>
+        <span id="output-label">4K driving</span>
+        <div class="segments" id="render-size" role="radiogroup" aria-labelledby="output-label" aria-describedby="source-size"></div>
+        <small id="source-size"></small>
       </div>
-      <div class="units"><span id="units-label">Speed</span><div class="segments" id="units" role="radiogroup" aria-labelledby="units-label"></div></div>
-      <div class="fader"><label for="volume">Sound</label><input type="range" name="volume" id="volume" min="0" max="1" step=".01"><output for="volume"></output></div>
-      <div class="fader"><label for="music">Music</label><input type="range" name="music" id="music" min="0" max="1" step=".01"><output for="music"></output></div>
+      <div class="field"><span id="camera-label">Camera</span><div class="segments" id="cameras" role="radiogroup" aria-labelledby="camera-label"></div></div>
+      <div class="field"><span id="paint-label">Paint</span><div id="paints" class="swatches" role="radiogroup" aria-labelledby="paint-label"></div></div>
+      <div class="field"><span id="accent-label">Cabin light</span><div id="accents" class="swatches" role="radiogroup" aria-labelledby="accent-label"></div></div>
+      <div class="field"><span id="units-label">Speed</span><div class="segments" id="units" role="radiogroup" aria-labelledby="units-label"></div></div>
+      <div class="field fader"><label for="volume">Sound</label><input type="range" name="volume" id="volume" min="0" max="1" step=".01"><output for="volume"></output></div>
+      <div class="field fader"><label for="music">Music</label><input type="range" name="music" id="music" min="0" max="1" step=".01"><output for="music"></output></div>
     </form>
     <button class="go" data-back>Done</button>
   </section>
 
-  <section id="controls" class="screen panel" role="dialog" aria-labelledby="controls-head">
+  <section id="controls" class="screen sheet" role="dialog" aria-labelledby="controls-head">
     <h2 id="controls-head">Controls</h2>
     <div class="segments" role="radiogroup" aria-label="Input">
       <label><input type="radio" name="device" value="keys" checked>Keyboard</label>
@@ -100,7 +94,7 @@
     <div class="bindings keyboard">
       <p>Steer <span><kbd>A</kbd><kbd>D</kbd></span></p><p>Accelerate <kbd>W</kbd></p>
       <p>Brake <kbd>S</kbd></p><p>Steady <kbd>Space</kbd></p>
-      <p>Overdrive <kbd>Shift</kbd></p><p>Flash lights <kbd>H</kbd></p>
+      <p>Boost <kbd>Shift</kbd></p><p>Flash lights <kbd>H</kbd></p>
       <p>Camera <kbd>C</kbd></p><p>Photo mode <kbd>P</kbd></p>
       <p>Restart <kbd>R</kbd></p><p>Pause <kbd>Esc</kbd></p>
     </div>
@@ -108,32 +102,34 @@
     <div class="bindings gamepad">
       <p>Steer <kbd>Left stick</kbd></p><p>Accelerate <kbd>RT</kbd></p>
       <p>Brake <kbd>LT</kbd></p><p>Steady <kbd>B</kbd></p>
-      <p>Overdrive <kbd>A</kbd></p><p>Flash lights <kbd>X</kbd></p>
+      <p>Boost <kbd>A</kbd></p><p>Flash lights <kbd>X</kbd></p>
       <p>Camera <kbd>Y</kbd></p><p>Start drive <kbd>A</kbd></p>
       <p>Restart <kbd>View</kbd></p><p>Pause <kbd>Menu</kbd></p>
     </div>
     <div class="touch-help">
       <p><b>Steer</b>Slide your left thumb across the steering pad. The car accelerates automatically once you touch it.</p>
-      <p><b>Brake or boost</b>Hold the right pedals to slow down or use overdrive.</p>
+      <p><b>Brake or boost</b>Hold the right pedals to slow down or boost.</p>
       <p><b>Flash headlights</b>Tap the headlight button to ask traffic to move over.</p>
       <p><b>Photo mode</b>Tap the camera and drag to orbit. Tap the road to restore hidden controls.</p>
     </div>
     <button class="go" data-back>Done</button>
   </section>
 
-  <section id="pause" class="screen rail" aria-label="Paused">
+  <section id="pause" class="screen sheet" aria-label="Paused">
     <h2>Paused</h2>
     <p id="pause-car"></p>
-    <button id="resume" class="go"><svg><use href="#forward"/></svg>Resume <kbd>Esc</kbd></button>
-    <button data-restart><svg><use href="#again"/></svg>Restart <kbd>R</kbd></button>
-    <button data-open="controls"><svg><use href="#keys"/></svg>Controls</button>
-    <button data-open="settings"><svg><use href="#adjust"/></svg>Settings</button>
-    <button data-title><svg><use href="#arrow"/></svg>Back to title</button>
+    <div class="menu">
+      <button id="resume" class="go">Resume <kbd>Esc</kbd></button>
+      <button data-restart>Restart <kbd>R</kbd></button>
+      <button data-open="controls">Controls</button>
+      <button data-open="settings">Settings</button>
+      <button data-title>Back to title</button>
+    </div>
   </section>
 
-  <section id="results" class="screen rail" aria-label="Run results">
+  <section id="results" class="screen sheet" aria-label="Run results">
     <h2 id="result-head"></h2>
-    <p id="result-score"><small>Score</small><output></output><span></span></p>
+    <p id="result-score"><output></output><span></span></p>
     <div class="stats">
       <div>Driving time<b id="result-time"></b></div>
       <div>Distance<b id="result-distance"></b></div>
@@ -142,14 +138,14 @@
       <div>Near misses<b id="result-misses"></b></div>
       <div>Best chain<b id="result-chain"></b></div>
     </div>
-    <button class="go" data-restart>Drive again <svg><use href="#forward"/></svg></button>
     <div class="row">
-      <button id="result-race"><svg><use href="#ghost"/></svg>Race best</button>
-      <button data-title><svg><use href="#arrow"/></svg>Title</button>
+      <button class="go" data-restart>Drive again <svg><use href="#forward"/></svg></button>
+      <button id="result-race">Race best</button>
+      <button data-title>Back to title</button>
     </div>
   </section>
 
-  <section id="failure" class="screen panel" role="alert">
+  <section id="failure" class="screen sheet" role="alert">
     <h2 id="failure-head"></h2><p id="failure-text"></p>
     <button class="go" onclick="location.reload()">Try again</button>
   </section>
@@ -157,8 +153,10 @@
 
 <div id="hud" aria-hidden="true">
   <div class="tally">
-    <small>Score</small><output id="score">0</output>
-    <div class="damage"><span>Chassis</span><div class="bar"><i id="damage-fill"></i></div></div>
+    <output id="score">0</output>
+    <div id="combo"><b id="multiplier"></b><span id="chain"></span><i class="bar"><i id="combo-time"></i></i></div>
+    <div class="damage">Chassis<i class="bar"><i id="damage-fill"></i></i></div>
+    <div id="calls"></div>
   </div>
   <div id="district" class="sign">
     <img src="%BASE_URL%icon.svg" alt=""><b id="district-name"></b><span id="district-detail"></span>
@@ -168,49 +166,44 @@
     <div class="sign"><svg><use href="#fork-arrow"/></svg><b>Skyline Flyover</b><span>I-290 · Right</span></div>
     <output id="fork-distance"></output>
   </div>
-  <div class="awards">
-    <div id="combo">
-      <div class="ring"><span><i></i></span><span><i></i></span><b id="multiplier"></b></div>
-      <span id="chain"></span>
-    </div>
-    <div id="calls"></div>
+  <div class="route">
+    <b id="route-name"></b><output id="run-time"></output>
+    <div class="strip"><i id="route-here"></i></div>
+    <span id="route-next"></span><span id="ghost-gap"></span>
   </div>
   <div class="drive">
-    <div class="tach">
-      <svg class="ticks" viewBox="-120 -120 240 240"></svg><i id="needle"></i>
-      <div class="gear"><small>Gear</small><b id="gear">1</b></div>
-      <output id="speed">0</output><span id="unit">mph</span>
-    </div>
-    <div class="overdrive"><svg><use href="#bolt"/></svg>Overdrive<output id="charge"></output></div>
-    <div class="bar boost"><i id="boost-fill"></i></div>
+    <div class="tells"><span id="wash">Hydroplaning</span><span id="draft">Slipstream<i class="bar"><i id="draft-fill"></i></i></span></div>
+    <div class="tach"><svg class="ticks" viewBox="0 0 300 40"></svg><div id="revs"><svg class="ticks" viewBox="0 0 300 40"></svg></div></div>
+    <div class="figures"><b id="gear">1</b><output id="speed">0</output><span id="unit">mph</span></div>
+    <div class="boost">Boost<output id="charge"></output><i class="bar"><i id="boost-fill"></i></i></div>
   </div>
-  <span id="draft">Slipstream<i></i></span>
 </div>
 <div id="touch">
   <div id="steer-pad"><i id="steer-knob"></i></div>
   <div class="pedals">
     <button id="touch-brake">Brake</button>
-    <button id="touch-boost"><svg><use href="#bolt"/></svg>Boost</button>
+    <button id="touch-boost">Boost</button>
   </div>
 </div>
 <div class="corner">
   <button id="touch-flash" aria-label="Flash headlights"><svg viewBox="0 0 24 24"><path d="M10 5Q26 5 21 16Q19 19 10 19Q7 12 10 5ZM2 7h4m-5 5h5m-4 5h4"/></svg></button>
   <button id="touch-camera" aria-label="Switch camera"><svg viewBox="0 0 24 24"><path d="M2 7h18l-4-4M22 17H4l4 4"/></svg></button>
   <button id="touch-photo" aria-label="Photo mode"><svg><use href="#camera"/></svg></button>
-  <button id="touch-pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4"/></svg></button>
+  <button id="touch-pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="3"/></svg></button>
 </div>
 <p id="toast" role="status"></p>
 
 <div id="photo" role="group" aria-label="Photo mode">
+  <p>Photo mode<span>Saves a native 3840 × 2160 PNG</span></p>
   <div class="lens-controls">
-    <label>Exposure <output for="photo-ev">0.0 EV</output><input id="photo-ev" type="range" min="-2" max="2" step=".1" value="0"></label>
     <label>Lens <output for="photo-mm">26 mm</output><input id="photo-mm" type="range" min="16" max="90" value="26"></label>
-    <button id="photo-freeze" aria-pressed="true">Freeze rain</button>
+    <label>Exposure <output for="photo-ev">0.0 EV</output><input id="photo-ev" type="range" min="-2" max="2" step=".1" value="0"></label>
   </div>
-  <button id="photo-grid" aria-label="Rule of thirds" aria-pressed="false"><svg><use href="#grid"/></svg></button>
+  <button id="photo-freeze" aria-pressed="true">Freeze rain</button>
+  <button id="photo-grid" aria-pressed="false">Thirds</button>
   <button id="photo-hide">Hide <kbd>H</kbd></button>
-  <button id="photo-save" class="go">Save 4K <kbd>Enter</kbd></button>
   <button id="photo-exit">Resume <kbd>P</kbd></button>
+  <button id="photo-save" class="go">Save 4K <kbd>Enter</kbd></button>
 </div>
 <div id="thirds"></div>
 <script type="module" src="/src/main.ts"></script>

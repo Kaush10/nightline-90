@@ -1,4 +1,3 @@
-import '@fontsource/overpass/latin-500.css';
 import '@fontsource/overpass/latin-600.css';
 import '@fontsource/overpass/latin-700.css';
 import '@fontsource/overpass/latin-800.css';
@@ -6,7 +5,7 @@ import '@fontsource/overpass/latin-900.css';
 import './ui/style.css';
 import { Mixer } from './audio/mixer';
 import { Game } from './game';
-import { LEVELS } from './render/quality';
+import { largeOutput, LEVELS } from './render/quality';
 import { ACCENTS, Stage } from './render/stage';
 import { Sim } from './sim/sim';
 import { bindTouch, Hud } from './ui/hud';
@@ -38,6 +37,7 @@ function applySettings(): void {
   mixer.setVolume(saved.volume, saved.music);
   if (!stage || !hud) return;
   stage.manual = saved.quality;
+  stage.native4K = saved.native4K;
   stage.setCar(saved.car);
   stage.setPaint(saved.paint);
   stage.setAccent(saved.accent);
@@ -47,7 +47,17 @@ function applySettings(): void {
 }
 
 function fit(): void {
-  stage?.resize(innerWidth, innerHeight, devicePixelRatio);
+  if (!stage) return;
+  stage.resize(innerWidth, innerHeight, devicePixelRatio);
+  const { width, height } = canvas;
+  const output = document.querySelector<HTMLElement>('#output')!;
+  output.hidden = !largeOutput(width, height);
+  if (!output.hidden) {
+    const { pipeline } = stage;
+    document.querySelector('#output-label')!.textContent = width === 3840 && height === 2160 ? '4K driving' : 'Driving resolution';
+    document.querySelector('#source-size')!.textContent =
+      `${pipeline.width} × ${pipeline.height} source · ${width} × ${height} output`;
+  }
 }
 
 async function boot(): Promise<void> {

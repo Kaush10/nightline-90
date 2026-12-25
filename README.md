@@ -20,7 +20,7 @@ Pick one on the title screen while it drives. The swap is live, and Drive carrie
 | --- | --- | --- |
 | GT-90 Fastback | 201 mph | Balanced |
 | K-Spec Aero Saloon | 189 mph | Hardest launch, most grip, quickest to turn in |
-| Wangan Midwest Interceptor | 219 mph | Strongest overdrive, and a tail that slides if you rush it |
+| Wangan Midwest Interceptor | 219 mph | Strongest boost, and a tail that slides if you rush it |
 
 ## Controls
 
@@ -28,7 +28,7 @@ Pick one on the title screen while it drives. The swap is live, and Drive carrie
 | --- | --- | --- | --- |
 | Steer | A D or arrows | Left stick | Left thumb |
 | Gas, brake | W S or arrows | Triggers | Automatic gas, Brake |
-| Overdrive | Shift | A | Boost |
+| Boost | Shift | A | Boost |
 | Steady the car | Space | B | |
 | Flash slower cars aside | H | X | Flash |
 | Camera | C | Y | Camera |
@@ -56,21 +56,38 @@ both speed and pass points until the roads rejoin.
 | Split | Left | Right |
 | --- | --- | --- |
 | Kennedy | Express · ×1.5 | Local · extra passing lane |
-| Jane Byrne | Loop expressway · ×1.25 | Skyline Flyover · bonus and half a tank of overdrive on exit |
+| Jane Byrne | Loop expressway · ×1.25 | Skyline Flyover · bonus and half a tank of boost on exit |
 | Wacker | Lower Wacker tunnel · ×1.5 | Upper Wacker · open deck |
 
 A driver you flash signals and moves over once the next lane is clear. The slipstream bar
 shows how much drag you save behind another car. The faster you go, the more grip standing
-water takes away. Ease off and let the wheel unwind to settle the car.
+water takes away. When **Hydroplaning** lights up, ease off and let the wheel unwind to settle the car.
+
+## Display
+
+The rev scale turns red where the chosen car's engine runs out, and the gear turns red with it.
+Bottom left is the loop drawn to scale: the district you are in, the run time and the distance to
+the next district. Against a ghost it also shows the gap in seconds. Before a split, a gantry shows
+both roads and lights the one your lane leads to. In the cockpit, the car's own cluster takes over
+from the speed and rev readouts.
+
+## Resolution
+
+At 1920 × 1080, Ultra renders the scene at native resolution. At 3840 × 2160, Ultra defaults
+to **Reconstructed** driving. It renders the scene at 1920 × 1080, restores edge detail in
+the final 4K pass, and draws the HUD at display resolution. On displays with at least six
+million output pixels, Settings shows the source and output sizes and offers **Native**.
+Scenes up to 1080p, reconstructed 4K included, get 4× multisampling. 1440p gets 2×, and native 4K
+none. Photo exports always render at 3840 × 2160 with 4× multisampling.
 
 ## Develop
 
 ```sh
 npm install
-npm run dev          # http://localhost:5173/nightline-90/
+npm run dev          # http://localhost:5173/
 npm run typecheck
 npm test
-npm run build        # static site in dist/
+npm run build        # static site in dist/, for any folder of any host
 npm run verify       # plays and measures the build in Chromium and WebKit
 npm run endurance    # two continuous laps per browser at Ultra
 ```
@@ -105,6 +122,12 @@ The legs, elevations and lane widths in `src/world/corridor.ts` define the close
 Scenery and signs follow the road in `src/world/layout.ts`, `src/world/downtown.ts` and
 `src/world/shore.ts`. The lakeside bridges, trusses, pylons and port structures are built in
 `src/render/shoreKit.ts`. Weather advances in `src/sim/storm.ts` and lighting follows it in `src/render/atmosphere.ts`.
+That table also sets each district's lamp colour: LED on the tollway, at O'Hare and in the Loop, sodium elsewhere.
+
+The wet road mirrors the previous frame. `mirror.frag.glsl` traces it from the road plane at quarter size, and the
+road falls back to a cube of the district around the car for whatever is off screen.
+
+Menus and instruments are set in Archivo, whose width and weight carry the hierarchy. Overpass is kept for road signs.
 
 Downtown and the three newest traffic vehicles are built in code, in `src/render/cityKit.ts` and
 `src/render/fleetKit.ts`. A model of the same name in one of the `.glb` kits replaces the built one. The second and

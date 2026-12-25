@@ -20,11 +20,11 @@ const BYRNE = { ...FORK, divider: GORE_D, left: 'expressway', right: 'flyover' }
 export type Split = typeof KENNEDY_SPLIT | typeof DECK | typeof BYRNE;
 export type Branch = Split['left' | 'right'];
 export const ROUTES = {
-  express: { name: 'Express', detail: '2 lanes · ×1.5', factor: 1.5 },
+  express: { name: 'Express', detail: '2 lanes, ×1.5', factor: 1.5 },
   local: { name: 'Local', detail: '3 lanes', factor: 1 },
-  expressway: { name: 'The Loop', detail: '3 lanes · ×1.25', factor: 1.25 },
-  flyover: { name: 'Skyline Flyover', detail: '2 lanes · Boost', factor: 1 },
-  lower: { name: 'Lower Wacker', detail: 'Tunnel · ×1.5', factor: 1.5 },
+  expressway: { name: 'The Loop', detail: '3 lanes, ×1.25', factor: 1.25 },
+  flyover: { name: 'Skyline Flyover', detail: '2 lanes, boost', factor: 1 },
+  lower: { name: 'Lower Wacker', detail: 'Tunnel, ×1.5', factor: 1.5 },
   upper: { name: 'Upper Wacker', detail: 'Open deck', factor: 1 },
 } as const;
 
@@ -39,7 +39,7 @@ export const branchAt = (split: Split, d: number): Branch => d > split.divider ?
 export const upperDeck = (s: number, d: number) => s > DECK.from && s < DECK.to && d > DECK.divider && d < 21;
 export const tunnelAt = (s: number, d: number) => upperDeck(s, d) ? 0 : indoors(s);
 
-const UPPER: District = { id: 'wacker', name: 'Upper Wacker Drive', detail: 'Open deck', start: DECK.from };
+const UPPER: District = { id: 'wacker', name: 'Upper Wacker Drive', short: 'Upper Wacker', detail: 'Open deck', start: DECK.from };
 export function routeDistrict(s: number, d: number): District {
   const district = districtAt(s);
   return district.id === 'wacker' && upperDeck(s, d) ? UPPER : district;

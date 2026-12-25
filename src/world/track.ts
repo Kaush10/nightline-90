@@ -3,6 +3,8 @@ import { onRamp, peelOff, raiseDeck, upperDeck } from './fork';
 
 /** Orthonormal road frame at one point of the centreline, plus what the driver feels there. */
 export interface Frame {
+  /** Wrapped distance and lateral offset of the sample. */
+  s: number; d: number;
   px: number; py: number; pz: number;
   /** forward */
   fx: number; fy: number; fz: number;
@@ -21,7 +23,7 @@ export interface Frame {
 }
 
 export const makeFrame = (): Frame => ({
-  px: 0, py: 0, pz: 0, fx: 0, fy: 0, fz: -1, rx: 1, ry: 0, rz: 0, ux: 0, uy: 1, uz: 0, kappa: 0, grade: 0, bank: 0, run: 1,
+  s: 0, d: 0, px: 0, py: 0, pz: 0, fx: 0, fy: 0, fz: -1, rx: 1, ry: 0, rz: 0, ux: 0, uy: 1, uz: 0, kappa: 0, grade: 0, bank: 0, run: 1,
 });
 
 const STRIDE = 15;
@@ -176,7 +178,20 @@ export class Track {
   }
 
   sample(s: number, out: Frame): Frame {
-    const u = this.wrap(s) / this.spacing;
+    return this.sampleAt(s, 0, out);
+  }
+
+  /** The frame under road coordinates (s, d), including either branch of a split. */
+  sampleAt(s: number, d: number, out: Frame): Frame {
+    out.s = this.wrap(s);
+    out.d = d;
+    return this.resolve(out);
+  }
+
+  /** Traffic already has wrapped coordinates. Keep them in the same record as the basis. */
+  resolve(out: Frame): Frame {
+    const { s, d } = out;
+    const u = s / this.spacing;
     const i = Math.floor(u), t = u - i;
     const a = (i % this.count) * STRIDE, b = ((i + 1) % this.count) * STRIDE;
     const D = this.data;
@@ -186,15 +201,8 @@ export class Track {
     out.ux = mix(D, a, b, t, 9); out.uy = mix(D, a, b, t, 10); out.uz = mix(D, a, b, t, 11);
     out.kappa = mix(D, a, b, t, 12); out.grade = mix(D, a, b, t, 13); out.bank = mix(D, a, b, t, 14);
     out.run = 1;
-    return out;
-  }
-
-  /** The frame under road coordinates (s, d), which is the ramp's own frame for a car that took the flyover. */
-  sampleAt(s: number, d: number, out: Frame): Frame {
-    this.sample(s, out);
-    const at = this.wrap(s);
-    if (onRamp(at, d)) peelOff(at, out);
-    else if (upperDeck(at, d)) raiseDeck(at, out);
+    if (onRamp(s, d)) peelOff(s, out);
+    else if (upperDeck(s, d)) raiseDeck(s, out);
     return out;
   }
 }

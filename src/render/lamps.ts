@@ -1,24 +1,23 @@
 import { FORK } from '../world/corridor';
 import { DECK, peeled, upperDeck } from '../world/fork';
 import type { Lamp, Layout } from '../world/layout';
-import type { Track } from '../world/track';
+import type { Frame, Track } from '../world/track';
 
 const REACH = 95;
 const CELL = 10;
-
-/** The closest street lamp as seen from a car: metres right, up and ahead, and its power. */
-export interface Overhead { right: number; up: number; ahead: number; power: number }
 
 /** Street-lamp light at any point of the corridor, for baking the road and lighting moving cars. */
 export class LampField {
   private readonly nearestIndex: Int16Array;
   private readonly lamps: readonly Lamp[];
+  private readonly covers: Layout['covers'];
   private readonly coverStart: Uint16Array;
   private readonly crossings: Float32Array;
   private readonly first: Int32Array;
 
-  constructor(private readonly track: Track, private readonly layout: Layout) {
+  constructor(private readonly track: Track, layout: Layout) {
     this.lamps = layout.lamps;
+    this.covers = layout.covers;
     const crossings = layout.covers.filter(c => !c.span || Math.abs(c.span[0].d - 9) < 12).map(c => c.from);
     for (const p of layout.placements) {
       if (p.asset.startsWith('gantry_') || p.asset === 'toll_arch') crossings.push(p.s);
@@ -48,26 +47,22 @@ export class LampField {
     }
   }
 
-  overhead(s: number, d: number, out: Overhead): Overhead {
-    if (upperDeck(s, d)) {
-      out.right = 14.2 - d;
-      out.up = 13;
-      out.ahead = Math.round((s - DECK.from - 40) / 43) * 43 + DECK.from + 40 - s;
-      out.power = 1;
-      return out;
+  /** Nearest lamp in road coordinates as `way` faces it, plus irradiance at vehicle height, written to `out` from `o`. */
+  overhead({ s, d }: Frame, out: Float32Array, o = 0, way = 1): void {
+    const upper = upperDeck(s, d);
+    out[o + 3] = this.at(s, d, 1, upper);
+    if (upper) {
+      out[o] = (14.2 - d) * way; out[o + 1] = 13; out[o + 2] = (Math.round((s - DECK.from - 40) / 43) * 43 + DECK.from + 40 - s) * way;
+      return;
     }
-    const lamp = this.lamps[this.nearestIndex[Math.min(this.nearestIndex.length - 1, Math.floor(s / CELL))]!]!, aside = peeled(s, d);
-    out.right = lamp.d - d - aside * FORK.spread;
-    out.up = lamp.h - aside * FORK.lift;
-    out.ahead = this.track.delta(s, lamp.s);
-    out.power = lamp.power * (lamp.under ? 1 : this.open(s, d));
-    return out;
+    const lamp = this.lamps[this.nearestIndex[Math.floor(s / CELL)]!]!, aside = peeled(s, d);
+    out[o] = (lamp.d - d - aside * FORK.spread) * way; out[o + 1] = lamp.h - aside * FORK.lift; out[o + 2] = this.track.delta(s, lamp.s) * way;
   }
 
   /** Sky-side occlusion: 1 in the open, falling to 0 under a bridge deck. */
   open(s: number, d = 9): number {
     let light = 1;
-    const covers = this.layout.covers;
+    const covers = this.covers;
     for (let i = this.coverStart[Math.floor(s / CELL)]!; i < covers.length; i++) {
       const { from, to, span } = covers[i]!;
       if (from >= s + 7) break;
@@ -75,7 +70,8 @@ export class LampField {
         const [a, b] = span, ds = b.s - a.s, dd = b.d - a.d;
         const roadD = d + peeled(s, d) * FORK.spread;
         const t = Math.max(0, Math.min(1, ((s - a.s) * ds + (roadD - a.d) * dd) / (ds * ds + dd * dd)));
-        const distance = Math.hypot(s - a.s - ds * t, roadD - a.d - dd * t);
+        const x = s - a.s - ds * t, y = roadD - a.d - dd * t;
+        const distance = Math.sqrt(x * x + y * y);
         const softness = Math.max(1.5, a.h * .16);
         light = Math.min(light, Math.max(0, (distance - 4.9 + softness) / (2 * softness)));
         continue;
@@ -118,7 +114,7 @@ export class LampField {
       // Luminaires throw sideways along the road, so falloff is gentler than a bare bulb.
       const light = (lamp.power * up * lamp.h * 9) / (r2 * Math.sqrt(r2) * 0.55 + 260);
       // Recessed luminaires have a narrow distribution along the ceiling.
-      if (lamp.under) roof += light * 1.45 / (1 + ds * ds / 48);
+      if (lamp.under) roof += light * 2.1 / (1 + ds * ds / 30);
       else sky += light;
     }
     return roof + sky * (0.055 + 0.945 * open);

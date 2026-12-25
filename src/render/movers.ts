@@ -1,10 +1,10 @@
-import { type InstancedBufferGeometry, type IUniform, MathUtils, type Mesh, Vector3 } from 'three';
+import { type InstancedBufferGeometry, MathUtils, type Mesh, type RawShaderMaterial, Vector3 } from 'three';
 import { AIRFIELD, RAIL_LINES } from '../world/layout';
 import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
 import { need, type Model } from './assets';
-import { LIGHT_LOOKS, writeLight } from './lightField';
-import { instanced, writeRigid } from './scenery';
-import { materialDefines, materialUniforms, plainMesh, shader } from './shaders';
+import { LIGHT_LOOKS, LIGHT_STRIDE, OMNI, writeLight } from './lightField';
+import { INSTANCE_STRIDE, instanced, writeRigid } from './scenery';
+import { plainMesh } from './shaders';
 import type { InstanceStream } from './stream';
 
 const CAR = 15.2, CARS = 6, SPACING = 640;
@@ -14,6 +14,8 @@ const LEAD = 105;
 const TRAIN_CAPACITY = 40;
 
 const JET_SPEED = 74;
+
+type Kit = Parameters<typeof need>[0];
 
 interface Mover { readonly mesh: Mesh; readonly geometry: InstancedBufferGeometry; readonly buffer: InstanceStream; readonly model: Model; count: number }
 
@@ -27,10 +29,11 @@ class Nearest {
   }
 
   offer(x: number, y: number, z: number, camera: Vector3): void {
-    const distance = Math.hypot(x - camera.x, y - camera.y, z - camera.z);
+    const dx = x - camera.x, dy = y - camera.y, dz = z - camera.z;
+    const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
     if (distance >= this.distance) return;
     this.distance = distance;
-    this.offset.set(x - camera.x, y - camera.y, z - camera.z);
+    this.offset.set(dx, dy, dz);
   }
 
   /** -1 hard left to 1 hard right. */
@@ -58,10 +61,7 @@ export class Movers {
   private readonly near = RAIL_LINES.map(() => false);
   private readonly departure = RAIL_LINES.map(() => 0);
 
-  constructor(private readonly track: Track, highway: ReadonlyMap<string, Model>, architecture: ReadonlyMap<string, Model>, uniforms: Record<string, IUniform>) {
-    const material = shader({
-      vert: 'solid', uniforms: { ...materialUniforms, ...uniforms, uLength: { value: 1 }, uFade: { value: 0 } }, defines: { ...materialDefines, STATIC: 1 }, doubleSided: true,
-    });
+  constructor(private readonly track: Track, highway: Kit, architecture: Kit, material: RawShaderMaterial) {
     const make = (model: Model, capacity: number): Mover => {
       const { geometry, buffer } = instanced(model.lod0, capacity);
       const mesh = plainMesh(geometry, material, 8);
@@ -107,6 +107,8 @@ export class Movers {
         const speed = way > 0 ? RACING : AGAINST;
         for (let k = 0; k < n; k++) {
           const nose = MathUtils.euclideanModulo(this.time * speed + this.departure[i]! + k * gap, length);
+          const offset = (way > 0 ? line.from + nose : line.to - nose) - playerS;
+          if (offset > 1250 + CAR * CARS || offset < -120 - CAR * CARS) continue;
           for (let c = 0; c < CARS; c++) {
             const along = nose - c * CAR;
             if (along < 0) continue;
@@ -114,26 +116,49 @@ export class Movers {
             const rel = this.track.delta(playerS, s);
             const train = Math.abs(rel) > 160 ? this.farTrains : this.trains;
             if (rel > 1250 || rel < -120 || train.count >= TRAIN_CAPACITY) continue;
-            const f = this.track.sample(s, this.frame), g = this.track.sample(this.track.wrap(s + 4), this.ahead);
+            const f = this.frame;
+            f.s = s;
+            this.track.resolve(f);
             const d = this.track.medianAt(s) + line.gauge * way;
-            const x = f.px + f.rx * d, y = f.py + f.ry * d + line.rail, z = f.pz + f.rz * d;
-            const heading = Math.atan2(g.px - f.px, f.pz - g.pz) + (way > 0 ? 0 : Math.PI);
-            const pitch = Math.atan((g.py - f.py) / 4) * way;
-            this.train.offer(x, y, z, camera);
+            const x = f.px + f.rx * d, floor = f.py + f.ry * d, y = floor + line.rail, z = f.pz + f.rz * d;
+            // Only a train close by is loud enough to place.
+            if (rel < 400) this.train.offer(x, y, z, camera);
             if (forward && rel < -18) continue;
-            writeRigid(train.buffer.array as Float32Array, train.count++, x, y, z, heading, pitch, 1, 1, 0.13 * c + 0.05, 0.5);
-            const sin = Math.sin(heading), cos = Math.cos(heading);
-            // Window light spilling along the car, and end lamps on the first and last.
-            const warm = LIGHT_LOOKS.warm!;
-            for (let o = -4.5; o <= 4.5; o += 4.5) {
-              writeLight(lights, slot++, x + sin * o + cos * 1.45 * way, y + 2.1, z - cos * o + sin * 1.45 * way, x + sin * o + cos * 1.45, f.py + f.ry * d, z - cos * o + sin * 1.45,
-                0.9, warm.color[0], warm.color[1], warm.color[2], 0.9, null);
+            const flat = Math.sqrt(f.fx * f.fx + f.fz * f.fz);
+            const sin = f.fx * way / flat, cos = -f.fz * way / flat;
+            // Written straight into the batch. Fractions handed to a call are boxed on the heap, and this runs for every car.
+            const out = train.buffer.array as Float32Array, o = train.count++ * INSTANCE_STRIDE;
+            out[o] = x; out[o + 1] = y; out[o + 2] = z; out[o + 3] = 1;
+            out[o + 4] = x + f.fx * way; out[o + 5] = y + f.fy * way; out[o + 6] = z + f.fz * way; out[o + 7] = 0.13 * c + 0.05;
+            out[o + 8] = out[o + 12] = cos; out[o + 9] = out[o + 13] = 0;
+            out[o + 10] = out[o + 14] = sin; out[o + 11] = out[o + 15] = 0.5;
+            // A third-rail joint throws a brief arc just behind the pickup shoe.
+            if (Math.abs(rel) < 125 && c % 2 === 0) {
+              const pulse = Math.max(0, 1 - Math.abs(s % 41 - 20) * .59);
+              if (pulse > 0) {
+                const ax = x + cos * 1.64 * way - sin * 4, az = z + sin * 1.64 * way + cos * 4;
+                writeLight(lights, slot++, ax, y + .27, az, ax, y, az, .34, 19 * pulse, 48 * pulse, 88 * pulse, 1.75, null);
+              }
+            }
+            // Window spill is only visible up close. Keep the end lamps at distance.
+            for (let side = -4.5; rel <= 325 && side <= 4.5; side += 4.5) {
+              const j = slot++ * LIGHT_STRIDE, { color } = LIGHT_LOOKS.warm!;
+              lights[j] = lights[j + 8] = x + sin * side + cos * 1.45 * way;
+              lights[j + 2] = lights[j + 10] = z - cos * side + sin * 1.45 * way;
+              lights[j + 1] = y + 2.1; lights[j + 9] = floor;
+              lights[j + 3] = lights[j + 7] = .9; lights[j + 11] = OMNI;
+              lights[j + 4] = color[0]; lights[j + 5] = color[1]; lights[j + 6] = color[2];
             }
             if (c !== 0 && c !== CARS - 1) continue;
-            const front = c === 0, look = front ? LIGHT_LOOKS.head! : LIGHT_LOOKS.red!, tip = front ? 7.6 : -7.6;
+            const front = c === 0, { color } = front ? LIGHT_LOOKS.head! : LIGHT_LOOKS.red!, tip = front ? 7.6 : -7.6;
+            const facing = Math.atan2(sin, cos) + (front ? 0 : Math.PI);
             for (let side = -0.95; side <= 0.95; side += 1.9) {
-              const lx = x + sin * tip + cos * side, lz = z - cos * tip + sin * side;
-              writeLight(lights, slot++, lx, y + 1.0, lz, lx, f.py + f.ry * d, lz, 0.2, look.color[0] * 1.3, look.color[1] * 1.3, look.color[2] * 1.3, front ? 3 : 1.4, heading + (front ? 0 : Math.PI));
+              const j = slot++ * LIGHT_STRIDE;
+              lights[j] = lights[j + 8] = x + sin * tip + cos * side;
+              lights[j + 2] = lights[j + 10] = z - cos * tip + sin * side;
+              lights[j + 1] = y + 1; lights[j + 9] = floor;
+              lights[j + 3] = .2; lights[j + 7] = front ? 3 : 1.4; lights[j + 11] = facing;
+              lights[j + 4] = color[0] * 1.3; lights[j + 5] = color[1] * 1.3; lights[j + 6] = color[2] * 1.3;
             }
           }
         }

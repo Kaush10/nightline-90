@@ -78,5 +78,6 @@
   { "name": "caliper",         "color": [0.62, 0.043, 0.016], "rough": 0.27, "metal": 0.16, "fx": "gloss" },
   { "name": "bolster",         "color": [0.096, 0.088, 0.081], "rough": 0.56, "metal": 0.0, "fx": "upholstery" },
   { "name": "truss_steel",     "color": [0.083, 0.152, 0.135], "rough": 0.5, "metal": 0.48, "fx": "weathered" },
-  { "name": "stack_steel",     "color": [0.20, 0.16, 0.124], "rough": 0.58, "metal": 0.33, "fx": "stack" }
+  { "name": "stack_steel",     "color": [0.20, 0.16, 0.124], "rough": 0.58, "metal": 0.33, "fx": "stack" },
+  { "name": "hazard_red",       "color": [0.75, 0.025, 0.012], "rough": 0.5, "metal": 0.0, "fx": "retro" }
 ]

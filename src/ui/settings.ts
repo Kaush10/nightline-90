@@ -12,6 +12,7 @@ export interface BestRun { readonly score: number; readonly combo: number; reado
 export interface Saved {
   /** Quality level index, or null for Auto. */
   quality: number | null;
+  native4K: boolean;
   camera: CameraMode;
   car: CarId;
   accent: Accent;
@@ -22,7 +23,7 @@ export interface Saved {
   best: BestRun | null;
 }
 
-const fallback = (): Saved => ({ quality: null, camera: 'close', car: 'gt90', accent: 'magenta', paint: 'graphite', volume: 0.8, music: 0.6, metric: false, best: null });
+const fallback = (): Saved => ({ quality: null, native4K: false, camera: 'close', car: 'gt90', accent: 'magenta', paint: 'graphite', volume: 0.8, music: 0.6, metric: false, best: null });
 
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null;
 const isKey = <T extends object>(table: T, x: unknown): x is keyof T => typeof x === 'string' && Object.hasOwn(table, x);
@@ -59,6 +60,7 @@ export function loadSaved(levels: number): Saved {
   if (!isRecord(raw)) return saved;
   const camera = CAMERA_MODES.find((m) => m === raw.camera), car = CARS.find((c) => c.id === raw.car);
   if (typeof raw.quality === 'number' && Number.isInteger(raw.quality) && raw.quality >= 0 && raw.quality < levels) saved.quality = raw.quality;
+  saved.native4K = raw.native4K === true;
   if (camera) saved.camera = camera;
   if (car) saved.car = car.id;
   if (isKey(ACCENTS, raw.accent)) saved.accent = raw.accent;
