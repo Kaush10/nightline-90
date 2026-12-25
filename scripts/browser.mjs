@@ -1,4 +1,4 @@
-/** Headless browsers on the real GPU, and a page that reports every problem it hits. */
+/** Headless, silent browsers on the real GPU, and a page that reports every problem it hits. */
 import { chromium, webkit } from 'playwright';
 
 const browsers = new Set();
@@ -11,6 +11,19 @@ const FLAGS = ['--ignore-gpu-blocklist', '--enable-gpu', '--mute-audio', '--auto
 
 if (process.platform === 'win32') FLAGS.push('--use-angle=d3d11');
 if (process.platform === 'darwin') FLAGS.push('--use-angle=metal');
+
+/** WebKit has no flag to mute it, so its sound stops one step short of the speakers. The whole mix still runs. */
+function hush() {
+  const speakers = Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, 'destination').get, ends = new WeakMap();
+  Object.defineProperty(AudioContext.prototype, 'destination', { get() {
+    if (!ends.has(this)) {
+      const end = new GainNode(this, { gain: 0 });
+      end.connect(speakers.call(this));
+      ends.set(this, end);
+    }
+    return ends.get(this);
+  } });
+}
 
 export async function openGame(url, { engine = 'chromium', width = 1920, height = 1080, scale = 1, touch = false, uncapped = false, held = false, prepare = async () => {} } = {}) {
   const browser = engine === 'webkit' ? await webkit.launch() : await chromium.launch({
@@ -29,6 +42,7 @@ export async function openGame(url, { engine = 'chromium', width = 1920, height 
   page.on('response', (r) => {
     if (r.status() >= 400) problems.push(`HTTP ${r.status()}: ${r.url()}`);
   });
+  if (engine === 'webkit') await page.addInitScript(hush);
   await prepare(page);
   await page.goto(`${url}?qa${held ? "=held" : ""}`);
   await page.waitForFunction(() => window.qa || document.querySelector('#failure.on'), null, { timeout: 60_000 });
