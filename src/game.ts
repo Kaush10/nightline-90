@@ -454,7 +454,7 @@ export class Game {
     const { sim, stage, mix, mixer } = this, { player, pose } = sim, { rig, movers, hero } = stage;
     mix.speed = pose.v;
     mix.rpm = player.rpm;
-    mix.throttle = player.throttle;
+    mix.throttle = player.shifting ? .1 : player.throttle;
     mix.slide = player.slide;
     mix.boosting = player.boosting;
     mix.scraping = player.contact.side !== 0 && pose.v > 4;

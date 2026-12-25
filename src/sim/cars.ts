@@ -13,6 +13,17 @@ export interface Tune {
   readonly bite: number;
   /** How quickly the nose answers the wheel, 1/s. */
   readonly turnIn: number;
+  /** What the throttle does in a corner: above 0 the tail comes round, below 0 the nose washes wide. */
+  readonly swing: number;
+  /** Extra grip and braking from the air at 200 mph, as a share of the standing figure. */
+  readonly downforce: number;
+  /** Lean and dive against the fastback's. Over 1 wallows, under 1 is stiff and picks up every joint. */
+  readonly soft: number;
+  /** Share of full power on hand at the bottom of the revs. A big V8 has it all, a turbo waits. */
+  readonly low: number;
+  /** Top speed of each gear, m/s, and how long the drive goes missing on the way up, s. */
+  readonly gears: readonly number[];
+  readonly shift: number;
   /** Extra shove of overdrive, m/s2, and how long a full tank of it burns, s. */
   readonly overdrive: number;
   readonly tank: number;
@@ -34,31 +45,38 @@ const stock = { tank: 5.5, tow: .42 };
 export const CARS = [
   {
     id: 'gt90', name: 'GT-90 Fastback', line: 'Balanced and honest. It goes where you point it.', price: 0, level: 1,
-    tune: { ...stock, power: 520, traction: 9.5, drag: 6.7e-4, brakes: 12.5, wetLoss: .21, grip: 16.2, bite: 7.2, turnIn: 19, overdrive: 3.4 },
+    tune: { ...stock, power: 520, traction: 9.5, drag: 6.7e-4, brakes: 12.5, wetLoss: .21, grip: 16.2, bite: 7.2, turnIn: 19, overdrive: 3.4,
+      swing: 0, downforce: 0, soft: 1, low: 1, gears: [17, 29, 42, 56, 71, 88, 118], shift: .06 },
   },
   {
-    id: 'halsted', name: 'Halsted Hot Hatch', line: 'Darts between lanes. Runs out of road speed first.', price: 2500, level: 2,
-    tune: { ...stock, power: 455, traction: 11.4, drag: 7.7e-4, brakes: 13.6, wetLoss: .165, grip: 18.2, bite: 9.8, turnIn: 25.5, overdrive: 3.7 },
+    id: 'halsted', name: 'Halsted Hot Hatch', line: 'Darts between lanes. Lift off and it tucks its nose in.', price: 2500, level: 2,
+    tune: { ...stock, power: 455, traction: 11.4, drag: 7.7e-4, brakes: 13.6, wetLoss: .165, grip: 18.4, bite: 10.4, turnIn: 30, overdrive: 3.7,
+      swing: -.07, downforce: 0, soft: 1.12, low: .84, gears: [16, 26, 37, 50, 66, 104], shift: .08 },
   },
   {
     id: 'kspec', name: 'K-Spec Aero Saloon', line: 'Quick off the line with the most grip in rain.', price: 6000, level: 4,
-    tune: { ...stock, power: 500, traction: 11.2, drag: 7.8e-4, brakes: 13.35, wetLoss: .15, grip: 18.6, bite: 9.6, turnIn: 23, overdrive: 3.2 },
+    tune: { ...stock, power: 500, traction: 11.2, drag: 7.8e-4, brakes: 13.35, wetLoss: .15, grip: 18.6, bite: 9.6, turnIn: 23, overdrive: 3.2,
+      swing: 0, downforce: .06, soft: .82, low: .94, gears: [14, 22, 31, 42, 54, 67, 82, 112], shift: .03 },
   },
   {
     id: 'stateline', name: 'Stateline V8', line: 'All engine. Steer it with the throttle.', price: 9500, level: 6,
-    tune: { ...stock, power: 640, traction: 9, drag: 7.4e-4, brakes: 11.7, wetLoss: .26, grip: 14.6, bite: 5.7, turnIn: 16, overdrive: 4.3 },
+    tune: { ...stock, power: 640, traction: 9, drag: 7.4e-4, brakes: 11.7, wetLoss: .26, grip: 14.6, bite: 5.7, turnIn: 16, overdrive: 4.3,
+      swing: .30, downforce: 0, soft: 1.38, low: 1.22, gears: [24, 41, 61, 84, 118], shift: .16 },
   },
   {
     id: 'interceptor', name: 'Wangan Midwest Interceptor', line: 'Long legs and a strong boost, with a loose rear end.', price: 15000, level: 8,
-    tune: { ...stock, power: 610, traction: 8.6, drag: 5.8e-4, brakes: 12.1, wetLoss: .25, grip: 15, bite: 5.8, turnIn: 17, overdrive: 4.1 },
+    tune: { ...stock, power: 610, traction: 8.6, drag: 5.8e-4, brakes: 12.1, wetLoss: .25, grip: 15, bite: 5.8, turnIn: 17, overdrive: 4.1,
+      swing: .20, downforce: 0, soft: 1.16, low: .70, gears: [20, 34, 50, 69, 91, 124], shift: .12 },
   },
   {
     id: 'meridian', name: 'Meridian Wedge', line: 'Knee high and nearly 230. Planted when it is dry.', price: 26000, level: 11,
-    tune: { ...stock, power: 700, traction: 10.4, drag: 6.2e-4, brakes: 13.6, wetLoss: .22, grip: 17.8, bite: 8.2, turnIn: 21.5, overdrive: 3.9 },
+    tune: { ...stock, power: 700, traction: 10.4, drag: 6.2e-4, brakes: 13.6, wetLoss: .22, grip: 17.8, bite: 8.2, turnIn: 21.5, overdrive: 3.9,
+      swing: .10, downforce: .10, soft: .62, low: .86, gears: [21, 35, 51, 68, 88, 122], shift: .07 },
   },
   {
     id: 'zephyr', name: 'Zephyr LM', line: 'An endurance prototype with plates on it.', price: 48000, level: 15,
-    tune: { ...stock, power: 790, traction: 11.8, drag: 6.3e-4, brakes: 14.8, wetLoss: .17, grip: 20, bite: 9.6, turnIn: 24, overdrive: 4.4 },
+    tune: { ...stock, power: 790, traction: 11.8, drag: 6.3e-4, brakes: 14.8, wetLoss: .17, grip: 18.8, bite: 9.6, turnIn: 24, overdrive: 4.4,
+      swing: 0, downforce: .26, soft: .36, low: .78, gears: [23, 36, 49, 63, 78, 95, 124], shift: .025 },
   },
 ] as const satisfies readonly Car[];
 /** Tyres and bearings, m/s2. The same on every car. */

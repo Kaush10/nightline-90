@@ -74,6 +74,33 @@ export function slice(context: BaseAudioContext): AudioBuffer {
   });
 }
 
+/** One second of whistle that loops without a seam, for a turbo or a set of straight-cut gears. */
+export const whistle = (context: BaseAudioContext): AudioBuffer => tone(context, 1, (t) =>
+  (Math.sin(t * 2100 * Math.PI * 2) + .34 * Math.sin(t * 4200 * Math.PI * 2 + 1) + .22 * Math.sin(t * 2107 * Math.PI * 2)) * (.86 + .14 * Math.sin(t * 9 * Math.PI * 2)) * .5);
+
+/** Boost let go: a hiss that flutters as the blades stall. */
+export function dump(context: BaseAudioContext): AudioBuffer {
+  let low = 0, band = 0;
+  return tone(context, .55, (t, noise) => {
+    const f = .20 + .52 * Math.exp(-t * 8);
+    low += f * band;
+    band += f * (noise - low - .9 * band);
+    return band * (1 - .55 * Math.max(0, Math.sin(t * (34 - 14 * t) * Math.PI * 2))) * Math.min(1, t * 220) * Math.exp(-t * 7.5) * .7;
+  });
+}
+
+/** Fuel going off in a hot exhaust: a ragged run of pops, each its own size. */
+export function crackle(context: BaseAudioContext): AudioBuffer {
+  const pops = [[.03, 1], [.085, .55], [.16, .8], [.21, .36], [.31, .5], [.45, .24]] as const;
+  let dull = 0;
+  return tone(context, .7, (t, noise) => {
+    dull += (noise - dull) * .30;
+    let out = 0;
+    for (const [at, size] of pops) if (t > at) out += size * (dull * 2.1 * Math.exp((at - t) * 95) + Math.sin((t - at) * 92 * Math.PI * 2) * Math.exp((at - t) * 44));
+    return Math.tanh(out * 1.3) * .8;
+  });
+}
+
 /** A struck bell with a short tail. Played faster it climbs the scale. */
 export const chime = (context: BaseAudioContext): AudioBuffer => tone(context, .7, (t) =>
   (Math.sin(t * 587.33 * Math.PI * 2) + .45 * Math.sin(t * 587.33 * 2.004 * Math.PI * 2) * Math.exp(-t * 9) + .16 * Math.sin(t * 587.33 * 5.4 * Math.PI * 2) * Math.exp(-t * 26))

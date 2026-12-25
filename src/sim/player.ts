@@ -26,8 +26,10 @@ const WALL_SLAM = 17;
 /** Seconds after a knock in which nothing else can hurt the car. */
 export const GRACE = 1.2;
 
-/** Top speed of each gear in m/s. */
-const GEARS = [17, 29, 42, 56, 71, 88, 118] as const;
+/** Cornering force full lock asks for, m/s2, so a grippy car keeps some in hand. A loose one asks for this share of what it has. */
+const LOCK = 14.5, LOOSE = .92;
+/** Share of the revs by which every engine is making all it has. */
+const FULL = .75;
 
 export const MPH = 2.236936;
 
@@ -98,8 +100,9 @@ export class Player {
     this.boost = 1;
     this.boosting = false;
     this.gear = 1;
-    while (this.gear < GEARS.length && v >= GEARS[this.gear - 1]! * 0.92) this.gear++;
-    this.rpm = Math.max(0.16, Math.min(1.02, v / GEARS[this.gear - 1]!));
+    const { gears } = this.tune;
+    while (this.gear < gears.length && v >= gears[this.gear - 1]! * 0.92) this.gear++;
+    this.rpm = Math.max(0.16, Math.min(1.02, v / gears[this.gear - 1]!));
     this.contact.wall = this.contact.hit = 0;
     this.contact.side = 0;
   }
@@ -152,7 +155,8 @@ export class Player {
     this.grace = this.grace > 1.5 * dt ? this.grace - dt : 0;
 
     const quick = Math.sign(input.steer) !== Math.sign(this.steer) || Math.abs(input.steer) < Math.abs(this.steer);
-    this.steer += clamp(input.steer - this.steer, -dt * (quick ? 10 : 7), dt * (quick ? 10 : 7));
+    const rack = dt * tune.turnIn * (quick ? .53 : .37);
+    this.steer += clamp(input.steer - this.steer, -rack, rack);
 
     const right = cross.lanes * LANE;
     const onShoulder = this.d < 0.4 || this.d > right - 0.4;
@@ -166,22 +170,25 @@ export class Player {
     const bankLoad = v * v * road.kappa * Math.sin(road.bank) / G;
     this.braking = Math.max(input.brake, input.stabilise ? .35 : 0);
     // ABS leaves steering authority. Cornering also reduces usable braking below.
-    const grip = tune.grip * (1 + bankLoad) * (.55 + .45 * contact) * (1 - .22 * this.braking ** 2);
+    const air = 1 + tune.downforce * (v / 89) ** 2;
+    const grip = tune.grip * air * (1 + bankLoad) * (.55 + .45 * contact) * (1 - .22 * this.braking ** 2);
 
     // Steering lock shrinks with speed so full lock always asks for about the same cornering force.
-    const lock = Math.min(0.5, (WHEELBASE * 14.5) / Math.max(v * v, 1));
+    const lock = Math.min(0.5, (WHEELBASE * Math.min(LOCK, LOOSE * tune.grip) * air) / Math.max(v * v, 1));
     const along = v * Math.cos(this.psi) - this.slip * Math.sin(this.psi);
     const ds = along / (road.run - road.kappa * this.d);
     const hands = 1 - Math.min(1, Math.abs(input.steer) * 1.6);
     // Steering into the slide, the way out of it. The nose comes back with the wheel instead of whipping past straight.
     const counter = clamp(input.steer * this.slip * .55, 0, 1) * this.slide;
     const settle = (input.stabilise ? 4.6 : 1.5 + .42 * fast) * Math.max(hands, .12 * counter, input.stabilise ? 1 : 0);
-    const wanted = (v * lock * shape(this.steer)) / WHEELBASE + road.kappa * ds * 0.93 - this.psi * settle;
+    // Drive to the rear wheels swings the tail out of a corner. Drive to the front pulls the nose wide of one.
+    const swing = tune.swing * input.throttle;
+    const wanted = (v * lock * shape(this.steer) * (1 + swing)) / WHEELBASE + road.kappa * ds * 0.93 - this.psi * settle;
     this.yawRate += (wanted - this.yawRate) * Math.min(1, dt * tune.turnIn * (1 - .12 * fast));
 
     // Tyres regain bite as the driver unwinds the wheel after a slide, or turns into it.
     const recovery = Math.max(hands, counter) * this.slide * (1 - .5 * input.throttle);
-    const stiffness = (input.stabilise ? Math.max(11, tune.bite) : tune.bite + 3.4 * recovery) * this.slip * (1 - lift * (1 - .6 * recovery));
+    const stiffness = (input.stabilise ? Math.max(11, tune.bite) : tune.bite * (1 - Math.max(0, swing)) + 3.4 * recovery) * this.slip * (1 - lift * (1 - .6 * recovery));
     const side = -grip * Math.tanh(stiffness / grip);
     this.slide = Math.max(this.slide - dt * 3, ramp(Math.abs(stiffness), grip * 0.85, grip * 1.6));
     const gravity = G * Math.sin(road.bank);
@@ -196,10 +203,10 @@ export class Player {
     this.shiftT = Math.max(0, this.shiftT - dt);
 
     let a = -tune.drag * v * v - ROLLING - G * road.grade;
-    if (this.shiftT === 0) a += input.throttle * Math.min(tune.traction * (1 - .46 * (1 - contact)), tune.power / Math.max(v, 8));
+    if (this.shiftT === 0) a += input.throttle * Math.min(tune.traction * (1 - .46 * (1 - contact)), tune.power * this.pull / Math.max(v, 8));
     if (input.throttle < 0.05) a -= 0.9;
     if (this.boosting) a += tune.overdrive;
-    const brakeLimit = tune.brakes * contact * Math.sqrt(1 - .56 * (side / grip) ** 2);
+    const brakeLimit = tune.brakes * air * contact * Math.sqrt(1 - .56 * (side / grip) ** 2);
     a += this.draft * tune.drag * v * v * tune.tow - this.braking * Math.min(1, v / 4) * brakeLimit - this.slide * 1.8;
     if (onShoulder) a -= Math.min(v * 0.02, 1.3);
     this.ax = a;
@@ -213,6 +220,11 @@ export class Player {
 
     this.shiftGears(dt);
     this.spring(dt);
+  }
+
+  /** Between gears, with the drive cut. */
+  get shifting(): boolean {
+    return this.shiftT > 0;
   }
 
   private touchWalls(dt: number, min: number, max: number): void {
@@ -245,27 +257,34 @@ export class Player {
     this.v = Math.max(0, this.v - 5 * dt);
   }
 
+  /** Share of full power the engine has at these revs. */
+  private get pull(): number {
+    const { low } = this.tune;
+    return low + (1 - low) * Math.min(1, this.rpm / FULL);
+  }
+
   private shiftGears(dt: number): void {
-    const top = GEARS[this.gear - 1]!;
-    if (this.v > top * 0.97 && this.gear < GEARS.length) {
+    const { gears, shift } = this.tune;
+    if (this.v > gears[this.gear - 1]! * 0.97 && this.gear < gears.length) {
       this.gear++;
-      this.shiftT = 0.06;
-    } else if (this.gear > 1 && this.v < GEARS[this.gear - 2]! * 0.8) this.gear--;
-    const goal = Math.max(0.16, Math.min(1.02, this.v / GEARS[this.gear - 1]!)) + (this.boosting ? 0.03 : 0);
+      this.shiftT = shift;
+    } else if (this.gear > 1 && this.v < gears[this.gear - 2]! * 0.8) this.gear--;
+    const goal = Math.max(0.16, Math.min(1.02, this.v / gears[this.gear - 1]!)) + (this.boosting ? 0.03 : 0);
     this.rpm += (goal - this.rpm) * Math.min(1, dt * 14);
   }
 
   /** Critically-ish damped springs carry the weight transfer the camera and the body show. */
   spring(dt: number): void {
-    const pitchGoal = clamp(this.ax, -13, 10) * .0039;
-    this.pitchV += ((pitchGoal - this.pitch) * 110 - this.pitchV * 13) * dt;
+    const { soft } = this.tune, damp = 13 / Math.sqrt(soft);
+    const pitchGoal = clamp(this.ax, -13, 10) * .0039 * soft;
+    this.pitchV += ((pitchGoal - this.pitch) * 110 / soft - this.pitchV * damp) * dt;
     this.pitch += this.pitchV * dt;
-    const rollGoal = clamp(this.ay, -17, 17) * -.0041;
-    this.rollV += ((rollGoal - this.roll) * 93 - this.rollV * 13) * dt;
+    const rollGoal = clamp(this.ay, -17, 17) * -.0041 * soft;
+    this.rollV += ((rollGoal - this.roll) * 93 / soft - this.rollV * damp) * dt;
     this.roll += this.rollV * dt;
     // Slab joints every 6 m come up through the suspension.
     const joint = Math.max(0, Math.sin((this.s * Math.PI * 2) / 6) - 0.96) * 25;
-    this.heaveV += (-this.heave * 900 - this.heaveV * 26 + joint * Math.min(this.v, 60) * 0.028) * dt;
+    this.heaveV += (-this.heave * 900 - this.heaveV * 26 + joint * Math.min(this.v, 60) * 0.028 / Math.sqrt(soft)) * dt;
     this.heave += this.heaveV * dt;
   }
 }
