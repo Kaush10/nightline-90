@@ -1,5 +1,6 @@
 import {
-  type BufferGeometry, InstancedBufferGeometry, InterleavedBufferAttribute, type IUniform, type Mesh, type RawShaderMaterial, type Vector3, Vector4,
+  type BufferGeometry, DynamicDrawUsage, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute,
+  type IUniform, type Mesh, type RawShaderMaterial, type Vector3, Vector4,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FLEET } from '../sim/fleet';
@@ -13,7 +14,7 @@ import { Forge } from './forge';
 import type { LampField } from './lamps';
 import { LIGHT_LOOKS, LIGHT_STRIDE, OMNI } from './lightField';
 import { materialIndex, materialDefines, materialUniforms, plainMesh, shader } from './shaders';
-import { InstanceStream, type View } from './stream';
+import type { View } from './stream';
 import type { Decals, Spray } from './weather';
 
 const STRIDE = 20;
@@ -27,7 +28,7 @@ const PAINTS: readonly (readonly [number, number, number])[] = [
 ];
 const TRAILERS: readonly (readonly [number, number, number])[] = [[0.75, 0.76, 0.78], [0.42, 0.44, 0.46], [0.62, 0.60, 0.55], [0.12, 0.20, 0.30], [0.72, 0.73, 0.75]];
 
-interface Batch { readonly mesh: Mesh; readonly geometry: InstancedBufferGeometry; readonly buffer: InstanceStream; count: number }
+interface Batch { readonly mesh: Mesh; readonly geometry: InstancedBufferGeometry; readonly buffer: InstancedInterleavedBuffer; count: number }
 
 /** Emitters flattened per archetype, so the light loop touches no objects. */
 interface Lamps { readonly data: Float32Array; readonly n: number }
@@ -39,7 +40,9 @@ function batch(base: BufferGeometry, material: RawShaderMaterial, scaled = false
   geometry.setIndex(base.index);
   for (const [name, attribute] of Object.entries(base.attributes)) geometry.setAttribute(name, attribute);
   const stride = scaled ? STRIDE + 3 : STRIDE;
-  const buffer = new InstanceStream(new Float32Array(MAX_VISIBLE * stride), stride);
+  // Each active batch fits in 14 KiB. A single full upload skips the
+  // renderer's range sort and merge on every traffic draw.
+  const buffer = new InstancedInterleavedBuffer(new Float32Array(MAX_VISIBLE * stride), stride, 1).setUsage(DynamicDrawUsage);
   if (scaled) geometry.setAttribute('iDimensions', new InterleavedBufferAttribute(buffer, 3, STRIDE));
   ['iPos', 'iFwd', 'iUp', 'iLamp', 'iTint'].forEach((name, k) => geometry.setAttribute(name, new InterleavedBufferAttribute(buffer, 4, k * 4)));
   geometry.instanceCount = 0;
@@ -107,7 +110,7 @@ export class Vehicles {
       const b = this.batches[i]!;
       b.geometry.instanceCount = b.count;
       b.mesh.visible = b.count > 0;
-      if (b.count) b.buffer.upload(b.count);
+      if (b.count) b.buffer.needsUpdate = true;
     }
     return slot;
   }

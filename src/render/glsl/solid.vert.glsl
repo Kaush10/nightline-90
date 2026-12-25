@@ -18,12 +18,16 @@ out float vLight;
 flat out vec4 vColor;
 flat out vec4 vEmit;
 flat out int vFx;
+flat out vec4 vTint;
+#ifdef STATIC
+out vec3 vLocalNormal;
+#else
 /* brake, left signal, right signal, lamps on */
 flat out vec4 vState;
-flat out vec4 vTint;
 /* nearest street lamp relative to the vehicle (right, up, forward) and total irradiance */
 flat out vec4 vLamp;
 flat out mat3 vBasis;
+#endif
 
 #if defined(STATIC)
 /* Two road frames per instance. The mesh is bent between them, so segments follow curve and bank. */
@@ -76,13 +80,12 @@ void main() {
     local.y += smoothstep(13.1, 14.3, position.y) * 7. * (1. - span * span);
   }
   vec3 rel = origin + right * local.x + up * local.y * iFrom.w;
-  vBasis = mat3(normalize(right), up, fwd);
-  vNormal = vBasis * (normal * vec3(1., 1., -1.));
+  // Only tunnel fixtures need a local direction in the fragment stage.
+  vLocalNormal = normal * vec3(1., 1., -1.);
+  vNormal = mat3(normalize(right), up, fwd) * vLocalNormal;
   vLight = mix(iRightFrom.w, iRightTo.w, clamp(t, 0., 1.));
   /* iTo.w packs the variant (whole part) and a random seed (fraction). */
   vTint = vec4(floor(iTo.w), fract(iTo.w), iSpan.y, 0.);
-  vState = vec4(0.);
-  vLamp = vec4(0., 9., 0., 0.);
 #elif defined(VEHICLE)
   vec3 right = normalize(cross(iFwd.xyz, iUp.xyz));
   vBasis = mat3(right, iUp.xyz, iFwd.xyz);

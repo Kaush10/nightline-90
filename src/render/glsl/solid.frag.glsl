@@ -30,10 +30,15 @@ in float vLight;
 flat in vec4 vColor;
 flat in vec4 vEmit;
 flat in int vFx;
-flat in vec4 vState;
 flat in vec4 vTint;
+#ifdef STATIC
+in vec3 vLocalNormal;
+const vec4 vState = vec4(0.);
+#else
+flat in vec4 vState;
 flat in vec4 vLamp;
 flat in mat3 vBasis;
+#endif
 
 layout(location = 0) out vec4 outColor;
 
@@ -503,7 +508,7 @@ void main() {
     }
     case FX_TUNNEL: {
       /* Walls and steel are lit by the four tubes along the ceiling, worked out here because they are so close. */
-      vec3 n = vec3(dot(N, vBasis[0]), dot(N, vBasis[1]), dot(N, vBasis[2]));
+      vec3 n = normalize(gl_FrontFacing ? vLocalNormal : -vLocalNormal);
       float sum = 0.;
       for (int i = 0; i < 4; i++) {
         vec2 to = vec2(TUBES[i], TUBE_H) - vLocal.xy;

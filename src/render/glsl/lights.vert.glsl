@@ -7,9 +7,14 @@ in vec4 iFoot;
 
 out vec2 vUv;
 flat out vec3 vColor;
+#ifdef PILLAR
 out float vAlong;
 flat out vec3 vGeom;
 out vec3 vWorld;
+#else
+flat out vec4 vGeom;
+flat out float vCone;
+#endif
 
 const float OMNI = -9.;
 
@@ -76,13 +81,14 @@ void main() {
   float radius = max(size * (1. + dist * .0011), dist * uPixel * 2.6);
   vec3 at = iPos.xyz + toCam / dist * min(iPos.w * 2. + .25, dist * .5);
   vec4 clip = projectionMatrix * viewMatrix * vec4(at, 1.);
-  float cone = iColor.w < 0. ? 1. : 0.;
-  vec2 corner = position.xy * vec2(1., 1. + cone * .325) - vec2(0., cone * .325);
+  // All pixels in a halo share the same falloff. Skip the extra strip
+  // below the bulb once the camera is too close to see the rain cone.
+  vCone = iColor.w < 0. ? (.011 + .016 * uStorm) * smoothstep(12., 75., dist) : 0.;
+  vec2 corner = position.xy;
+  if (vCone > 0. && corner.y < 0.) corner.y = -1.65;
   clip.xy += corner * radius * vec2(projectionMatrix[0][0], projectionMatrix[1][1]);
   vUv = corner;
-  vAlong = cone;
-  vGeom = vec3(iPos.w / radius, dist, hash(iPos.xz));
-  vWorld = at;
+  vGeom = vec4(iPos.w / radius, .16 + .84 * smoothstep(4., 60., dist), hash(iPos.xz), .72 * smoothstep(60., 180., dist));
   float tiny = min(1., size / (dist * uPixel * 2.6));
   vColor = iColor.rgb * facing * exp(-pow(dist * uFogDensity * .72, 1.35)) * mix(tiny, 1., .35);
   gl_Position = clip;
