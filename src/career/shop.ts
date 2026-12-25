@@ -5,7 +5,7 @@ export interface Ware { readonly name: string; readonly price: number; readonly 
 type Rgb = readonly [r: number, g: number, b: number];
 
 /** How paint takes the light. The order is the number the shader reads. */
-export const FINISHES = ['gloss', 'flake', 'matte', 'mirror', 'shift', 'pearl', 'candy'] as const;
+export const FINISHES = ['gloss', 'flake', 'matte', 'mirror', 'shift', 'pearl', 'candy', 'steel'] as const;
 export type Finish = (typeof FINISHES)[number];
 
 /** `factory` is whatever colour and livery the car left the line in. */

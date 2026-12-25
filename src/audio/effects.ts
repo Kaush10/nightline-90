@@ -78,6 +78,14 @@ export function slice(context: BaseAudioContext): AudioBuffer {
 export const whistle = (context: BaseAudioContext): AudioBuffer => tone(context, 1, (t) =>
   (Math.sin(t * 2100 * Math.PI * 2) + .34 * Math.sin(t * 4200 * Math.PI * 2 + 1) + .22 * Math.sin(t * 2107 * Math.PI * 2)) * (.86 + .14 * Math.sin(t * 9 * Math.PI * 2)) * .5);
 
+/** One second of electric drive that loops without a seam: a hum from each of two motors a shade apart, and the teeth of their gears singing above it. */
+export const motor = (context: BaseAudioContext): AudioBuffer => tone(context, 1, (t, noise) => {
+  const hum = (hz: number, turn = 0) => Math.sin((t * hz + turn) * Math.PI * 2);
+  const low = .50 * hum(118) + .34 * hum(236, .2) + .20 * hum(121, .5);
+  const teeth = .42 * hum(944, .1) + .32 * hum(968, .6) + .20 * hum(1888, .3) + .10 * hum(2904);
+  return Math.tanh((low + teeth * (.84 + .16 * hum(7)) + noise * .012) * .9) * .6;
+});
+
 /** Boost let go: a hiss that flutters as the blades stall. */
 export function dump(context: BaseAudioContext): AudioBuffer {
   let low = 0, band = 0;

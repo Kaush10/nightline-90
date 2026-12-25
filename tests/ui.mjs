@@ -9,6 +9,23 @@ const seed = () => {
   localStorage.nightline90 ??= JSON.stringify({ career: { credits: 3400, rep: 9000, owned: [], stages: {}, stars: {} } });
 };
 
+/** In the page: show each car in the garage and report any corner of it that the panel covers or the screen cuts off. */
+const clearOfPanel = () => {
+  const { stage, step, cars } = qa, panel = document.querySelector('#garage .panel').getBoundingClientRect(), lost = [];
+  for (const id of cars) {
+    document.querySelector(`[data-ware=${id}]`).click();
+    step(1.6, 1 / 30);
+    const { length, width } = qa.sim.player.tune, { position, right, fwd, up } = stage.hero.body;
+    for (const [side, end] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      const point = position.clone().addScaledVector(right, side * width / 2).addScaledVector(fwd, end * length / 2).addScaledVector(up, .3).project(stage.camera);
+      const x = (point.x + 1) / 2 * innerWidth, y = (1 - point.y) / 2 * innerHeight;
+      if (x < 0 || x > innerWidth || y < 0 || (x > panel.left && x < panel.right && y > panel.top && y < panel.bottom)) lost.push(`${id} at ${x.toFixed()}, ${y.toFixed()}`);
+    }
+  }
+  document.querySelector('[data-ware=halsted]').click();
+  return lost;
+};
+
 async function checkUI(url, engine) {
   const { browser, page, problems } = await openGame(url, { engine, width: 390, height: 844, touch: true, scale: 2, prepare: (page) => page.addInitScript(seed) });
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -46,7 +63,7 @@ async function checkUI(url, engine) {
   await tap('[data-go=garage]');
   await shown('#garage');
   await fits('#shelves button, #deal, #specs');
-  assert.equal(await page.locator('#shelf [data-ware]').count(), 7);
+  assert.equal(await page.locator('#shelf [data-ware]').count(), 12);
   await tap('[data-ware=zephyr]');
   assert.equal(await page.evaluate(() => qa.stage.style.car), 'zephyr', 'A locked car can still be looked at');
   assert.match(await text('#deal'), /Opens at level 15/);
@@ -118,6 +135,7 @@ async function checkUI(url, engine) {
       await tap(`[data-go=${screen}]`);
       await fits(`#${screen} .back, #${screen} .wallet, #cards .slab, #deal, .transport button`);
       if (screen === 'garage') {
+        assert.deepEqual(await page.evaluate(clearOfPanel), [], `The car stays in view at ${width}×${height}`);
         for (const tab of ['paint', 'wheels']) {
           await tap(`[data-tab=${tab}]`);
           const clipped = await page.locator('#shelf button').evaluateAll(items =>

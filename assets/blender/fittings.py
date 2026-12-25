@@ -42,7 +42,7 @@ def mirror_glass(corners):
     return ob
 
 
-def door_mirror(style, at):
+def door_mirror(style, at, shell="paint"):
     """Right door mirror. `at` is where it meets the body: x, y and height of the belt."""
     x0, y0, z0 = at
     parts = []
@@ -55,7 +55,7 @@ def door_mirror(style, at):
     else:
         c = Vector((x0 + (.150 if style == "box" else .175), y0, z0 + (.085 if style == "box" else .098)))
         foot = [(x0 - .015, y0 - .01, z0 + .005), (x0 + .035, y0 - .012, z0 + .030), (x0 + .075, y0 - .012, z0 + .055)]
-        parts.append(strip(spline(foot, .02), [(-.036, -.012), (.030, -.012), (.040, 0), (.030, .012), (-.036, .012)], "piano" if style != "box" else "paint", up=(-.6, 0, .8)))
+        parts.append(strip(spline(foot, .02), [(-.036, -.012), (.030, -.012), (.040, 0), (.030, .012), (-.036, .012)], "piano" if style != "box" else shell, up=(-.6, 0, .8)))
         half, tall, deep, corner = (.090, .056, .085, .016) if style == "box" else (.092, .044, .105, .030)
     out = rounded([(-half * .96, -tall), (half * .92, -tall * .90), (half, tall * .80), (-half * .90, tall)], corner, 4)
     rake = -.28 if style != "box" else -.10
@@ -63,13 +63,13 @@ def door_mirror(style, at):
     steps = [(-.045, .95), (-.052, .975), (-.049, .995), (-.037, 1), (deep * .10, .985), (deep * .45, .90), (deep * .72, .72), (deep * .92, .42), (deep, .06)]
     if style == "box":
         steps = [(-.045, .95), (-.052, .975), (-.049, .995), (-.037, 1), (deep * .45, .98), (deep * .80, .88), (deep * .96, .66), (deep, .30)]
-    shell = outward(nl.loft([ring(y, k) for y, k in steps], "paint"))
-    shell.data.materials.append(nl.mat("piano"))
+    case = outward(nl.loft([ring(y, k) for y, k in steps], shell))
+    case.data.materials.append(nl.mat("piano"))
     n = len(out)
-    for f in shell.data.polygons:
+    for f in case.data.polygons:
         if f.index < n * 2 or (style != "box" and out[f.index % n][1] < -tall * .5):
             f.material_index = 1
-    parts += [shell, mirror_glass(ring(-.0455, .955))]
+    parts += [case, mirror_glass(ring(-.0455, .955))]
     if style != "stalk":
         parts.append(strip([c + Vector((half * u, deep * d + rake * half * u, 0)) for u, d in ((-.2, .93), (.35, .74), (.82, .28), (.98, -.05))],
                            [(-.004, -.0022), (.004, -.0022), (.004, .0022), (-.004, .0022)], "lamp_turn_r"))
@@ -79,9 +79,9 @@ def door_mirror(style, at):
 class Car:
     """One car being built: its sheet, the trim cut into it, and the loose parts of its right half."""
 
-    def __init__(self, name, sheet, front, rear, axles, hub_x=(.838, .832), arch=ARCH_R):
-        self.name, self.sheet, self.front, self.rear, self.axles, self.hub_x, self.arch_r = name, sheet, front, rear, axles, hub_x, arch
-        self.trim = Trim(sheet, front, rear)
+    def __init__(self, name, sheet, front, rear, axles, hub_x=(.838, .832), arch=ARCH_R, hub=HUB_Z):
+        self.name, self.sheet, self.front, self.rear, self.axles, self.hub_x, self.arch_r, self.hub = name, sheet, front, rear, axles, hub_x, arch, hub
+        self.trim = Trim(sheet, front, rear, hub)
         self.parts, self.whole, self.lamps, self.marks = [], [], [], []
         # Outlines of the glass, windshield then door, that the cabin is built up to.
         self.panes = []
@@ -245,12 +245,12 @@ class Car:
     def arch(self, y, lip, proud, liner):
         """Lip, returned flange and liner of one wheel opening."""
         r0, pts, out = self.arch_r, [], []
-        for yy, z in arc(y, r0, -30, 210, 56):
+        for yy, z in arc(y, r0, -30, 210, 56, self.hub):
             h = self.sheet.cast((3, yy, z), (-1, 0, 0))
             if h is not None and (not proud or z > .185):
                 pts.append((self.sheet.at(h)[0][0], yy, z))
-        ring = lambda dx, r: [(p[0] + dx, y + (p[1] - y) * r / r0, HUB_Z + (p[2] - HUB_Z) * r / r0) for p in pts]
-        flat = lambda x, r: [(x, y + (p[1] - y) * r / r0, HUB_Z + (p[2] - HUB_Z) * r / r0) for p in pts]
+        ring = lambda dx, r: [(p[0] + dx, y + (p[1] - y) * r / r0, self.hub + (p[2] - self.hub) * r / r0) for p in pts]
+        flat = lambda x, r: [(x, y + (p[1] - y) * r / r0, self.hub + (p[2] - self.hub) * r / r0) for p in pts]
         if proud:
             # A bolted-on flare standing clear of the panel.
             out.append(nl.loft([ring(-.004, r0 + .066), ring(proud * .55, r0 + .058), ring(proud, r0 + .034), ring(proud * 1.1, r0 + .004), ring(proud * 1.05, r0 - .008), ring(-.035, r0 - .010)],
@@ -258,7 +258,7 @@ class Car:
         else:
             out.append(nl.loft([ring(-.0005, r0 + .001), ring(.0035, r0 - .001), ring(.0035, r0 - .006), ring(-.004, r0 - .010), ring(-.035, r0 - .010)], lip, closed_ring=False, caps=False))
         out.append(nl.loft([ring(-.035, r0 - .010), flat(max(.80, liner + .01), r0 - .004), flat(liner, r0 - .006), flat(liner, .02)], "trim", closed_ring=False, caps=False))
-        c = Vector((.75, y, HUB_Z))
+        c = Vector((.75, y, self.hub))
         for ob in out:
             away = sum(1 if (c - f.center).dot(f.normal) > 0 else -1 for f in ob.data.polygons)
             if away < 0:
@@ -267,11 +267,12 @@ class Car:
 
     def calipers(self, material="caliper"):
         """Brake calipers stay with the body so they do not spin."""
+        k = self.hub / HUB_Z
         for y, x, a0 in ((self.axles[0], self.hub_x[0], 150), (self.axles[1], self.hub_x[1], 30)):
             ring = []
             for a in np.radians(np.linspace(a0 - 27, a0 + 27, 9)):
                 f = 1 - .175 * abs(math.degrees(a) - a0) / 27
-                ring.append([(x + dx, y + r * math.cos(a), HUB_Z + r * math.sin(a)) for dx, r in
+                ring.append([(x + dx, y + k * r * math.cos(a), self.hub + k * r * math.sin(a)) for dx, r in
                              ((-.075, .118), (-.004, .118), (.008, .130), (.008, .118 + .080 * f), (-.004, .211 * (.94 + .06 * f)), (-.075, .211 * (.94 + .06 * f)))])
             self.parts.append(outward(nl.loft(ring, material)))
 
@@ -408,7 +409,8 @@ class Car:
 
     # -- putting it together
 
-    def finish(self, step=.075):
+    def finish(self, step=.075, perch=.27):
+        """Join everything up. `perch` is how far over the foot of the glass the hood camera rides."""
         t = self.trim
         s = t.build("paint", *t.divisions(step))
         # What each triangle belongs to, for the cabin to choose from: 0 bodywork, 1 a loose part, 2 the simple interior.
@@ -424,8 +426,8 @@ class Car:
             s.add(ob)
             kinds += [2 if i in self.inner[1] else 1] * (len(s.p) - len(kinds))
         self.skin, self.kinds = s, np.array(kinds)
-        hubs = [nl.mark(f"wheel_{axle}{side}", (k * x, y, HUB_Z)) for axle, y, x in zip("fr", self.axles, self.hub_x) for side, k in (("l", -1), ("r", 1))]
+        hubs = [nl.mark(f"wheel_{axle}{side}", (k * x, y, self.hub)) for axle, y, x in zip("fr", self.axles, self.hub_x) for side, k in (("l", -1), ("r", 1))]
         glass = Vector(self.panes[0][0])
-        self.marks.append(nl.mark("bonnet", glass + Vector((0, .05, .27))))
+        self.marks.append(nl.mark("bonnet", glass + Vector((0, .05, perch))))
         self.root = nl.asset(self.name, s.shade().object(f"{self.name}_LOD0"), nodes=[*hubs, *self.marks], emitters=self.lamps)
         return self

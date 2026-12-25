@@ -222,7 +222,7 @@ export class Stage {
     if (!rig.rigid) slot = hero.writeLights(data, slot, sim);
     const { position: p, fwd, right } = hero.body;
     if (pose.v > 14 && !rig.rigid) this.spray.player(hero, pose.v, .59 * (1 - .93 * tunnelAt(pose.s, pose.d)));
-    this.decals.end(hero);
+    this.decals.end(hero, sim.player.tune);
     this.spray.end();
     this.lights.end(slot);
     this.effects.update(sim, hero.body, dt, rig.driving);

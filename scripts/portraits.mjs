@@ -9,7 +9,7 @@ try {
   const { browser, page } = await openGame(server.resolvedUrls.local[0], { width: 1120, height: 460, held: true, scale: 1 });
   await page.waitForSelector('#hub.on');
   mkdirSync(OUT, { recursive: true });
-  for (const car of ['gt90', 'halsted', 'kspec', 'stateline', 'interceptor', 'meridian', 'zephyr']) {
+  for (const car of await page.evaluate(() => qa.cars)) {
     const data = await page.evaluate(async (car) => {
       const { game, stage, sim } = qa, { hero, rig, camera, renderer } = stage;
       stage.manual = 0;
@@ -22,11 +22,14 @@ try {
       rig.update = () => {};
       camera.position.copy(body.position).addScaledVector(body.right, 9.6).addScaledVector(body.fwd, 5.4).addScaledVector(body.up, 1.35);
       camera.up.copy(body.up);
-      camera.lookAt(body.position.clone().addScaledVector(body.up, .60).addScaledVector(body.fwd, .10));
-      camera.fov = 12;
+      camera.lookAt(body.position.clone().addScaledVector(body.up, .68).addScaledVector(body.fwd, .10));
+      // One lens for the whole garage, so the pickup towers over the wedge. It just takes in the longest.
+      camera.fov = 13.4;
       camera.updateProjectionMatrix();
       camera.updateMatrixWorld();
       stage.update(0);
+      // Nobody's lamps are running down its side.
+      hero.glint.value.set(9, 0, 9, 0);
       const own = new Set(hero.exterior), world = hero.exterior[0].parent, seen = world.children.map((node) => node.visible);
       const shoot = (ground) => {
         renderer.setClearColor(ground);

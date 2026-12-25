@@ -23,7 +23,7 @@ function start() {
     metres: 0, frames: 0, calls: 0, cycles: 0, switches: 0, cuts: 0, old: [],
     districts: [new Set(), new Set()], pixel: new Uint8Array(4),
     programs: renderer.info.programs.length, geometry: renderer.info.memory.geometries,
-    cars: ['gt90', 'halsted', 'kspec', 'stateline', 'interceptor', 'meridian', 'zephyr'], cameras: ['close', 'far', 'cockpit', 'hood'],
+    cars: qa.cars, cameras: ['close', 'far', 'cockpit', 'hood'],
   };
 }
 
@@ -49,7 +49,7 @@ function drive({ sync, count, width, height }) {
   const done = () => i >= count || run.metres >= sim.track.length * 2;
   const sample = () => ({
     metres: run.metres, length: sim.track.length, frames: run.frames, calls: run.calls,
-    cycles: run.cycles, cuts: run.cuts, switches: run.switches, districts: run.districts.map(set => [...set]),
+    cycles: run.cycles, cuts: run.cuts, switches: run.switches, cars: run.cars.length, districts: run.districts.map(set => [...set]),
     error: gl.getError(), compiles, links, ...renderer.info.memory, programs: renderer.info.programs.length,
     times: [...gaps.subarray(0, i)],
   });
@@ -143,7 +143,7 @@ async function endurance(url, engine) {
   // Allow the first quarter for caches to warm. Keep the first census in the report.
   const growth = cdp ? samples.at(-1).heapBytes - samples[1].heapBytes : null;
   const ok = stable && (growth === null || growth < 1024 ** 2) && state.calls <= 90 && state.metres >= state.length * 2 &&
-    state.districts.every(d => d.length === initial.districts) && state.cycles >= 2 && state.switches >= 7 && state.cuts >= 4 &&
+    state.districts.every(d => d.length === initial.districts) && state.cycles >= 2 && state.switches >= state.cars && state.cuts >= 4 &&
     totals.fps >= 120 && totals.p95 <= 8.33 && !problems.length;
   const result = { engine, ok, ...totals, stable, growth, initial, samples, problems };
   writeFileSync(join(folder, engine + '.json'), JSON.stringify(result, null, 2));

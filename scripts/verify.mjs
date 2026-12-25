@@ -239,7 +239,7 @@ async function measureWebKit(url) {
 /** Runs in the page: pass the nearest suitable vehicle with a set clearance, for real, and let the simulation score it. */
 const PASS = async ({ clearance, heavy, stopShort }) => {
   const { sim, stage, game } = qa, { traffic, player, track } = sim;
-  const width = 1.98, road = 3.7 * 5;
+  const { width } = player.tune, road = 3.7 * 5;
   let pick = -1, nearest = Infinity, d = 0;
   for (let i = 0; i < traffic.count; i++) {
     const rel = track.delta(player.s, traffic.s[i]);
@@ -345,18 +345,29 @@ async function play(url, engine) {
     cars.push(await page.evaluate((from) => {
       const { sim, stage, game } = qa, { info } = stage.renderer;
       return {
-        car: stage.style.car, power: sim.player.tune.power, shape: stage.hero.exterior.map(({ geometry: { index, drawRange, attributes: { position } } }) => {
+        car: stage.style.car, tune: JSON.stringify(sim.player.tune), shape: stage.hero.exterior.map(({ geometry: { index, drawRange, attributes: { position } } }) => {
           let size = 0;
           for (let i = drawRange.start; i < drawRange.start + drawRange.count; i++) size += position.getY(index.getX(i)) ** 2;
           return size.toFixed(1);
         }).join(),
+        // How far the drawn body is from the box that hits things, with the mirrors left out.
+        misfit: ((tune, { index, drawRange, attributes: { position } }) => {
+          let wide = 0, long = 0;
+          for (let i = drawRange.start; i < drawRange.start + drawRange.count; i++) {
+            const at = index.getX(i);
+            long = Math.max(long, Math.abs(position.getZ(at)));
+            if (position.getY(at) < .7) wide = Math.max(wide, Math.abs(position.getX(at)));
+          }
+          return Math.max(Math.abs(long - tune.length / 2), Math.abs(wide - tune.width / 2));
+        })(sim.player.tune, stage.hero.exterior[0].geometry),
         live: game.phase === 'title' && sim.pose.s > from.s && sim.pose.s < from.s + 60, resident: info.programs.length === from.programs && info.memory.geometries === from.geometries,
       };
     }, from));
     await shot(`1-garage-${id}`);
   }
   const all = (key) => new Set(cars.map((c) => c[key])).size === cars.length;
-  check('seven cars, swapped live with nothing left to load', cars.length === 7 && cars.every((c) => c.live && c.resident) && ['car', 'power', 'shape'].every(all), cars.map((c) => c.car).join(', '));
+  check('twelve cars, swapped live with nothing left to load', cars.length === 12 && cars.every((c) => c.live && c.resident) && ['car', 'tune', 'shape'].every(all), cars.map((c) => c.car).join(', '));
+  check('every car hits things where it is drawn', cars.every((c) => c.misfit < .06), cars.map((c) => `${c.car} ${(c.misfit * 100).toFixed(1)} cm`).join(', '));
   for (const tab of ['parts', 'paint', 'wheels', 'glow', 'accent']) {
     await page.click(`[data-tab=${tab}]`);
     await page.waitForTimeout(1500);

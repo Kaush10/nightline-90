@@ -228,7 +228,8 @@ article .gate { display: flex; align-items: center; gap: .6em; min-height: 3.3re
 #shelf button:not(.card) { box-shadow: inset 0 0 0 1px var(--hair); }
 #shelf .locked:not([aria-pressed=true]) b { color: var(--soft); }
 #shelf .locked .tag { color: #c1c8d0; }
-.cars { display: grid; grid-template-columns: minmax(0, 1fr); gap: .4rem; }
+.cars { display: grid; grid-template-columns: minmax(0, 1fr); gap: .4rem; scroll-padding-block: .5rem 2.4rem; mask: linear-gradient(transparent, #000 .5rem calc(100% - 2.4rem), transparent); }
+.cars::after { content: ''; height: 1.6rem; }
 .cars button { display: grid; grid-template-columns: 7rem 1fr auto; justify-items: start; align-content: center; gap: 0 .9rem; min-height: 4.2rem; padding: .2rem 1.1rem .2rem .6rem; }
 .cars img { grid-row: span 2; width: 100%; }
 .cars .locked:not([aria-pressed=true]) img { filter: brightness(.55) saturate(.6); }
@@ -731,6 +732,31 @@ input[type=range]::-moz-range-thumb { width: 9px; height: 22px; border: 0; borde
   #callouts i { font-size: 16px; }
   #cards > .sign { display: none; }
 }
+/* Held upright, the car takes the top of the picture and the shelf the foot of it. */
+@media (max-width: 760px) and (min-height: 561px), (max-aspect-ratio: 1) and (min-height: 561px) {
+  :is(#garage, #radio) { background: linear-gradient(#04060ab3, transparent 14%, transparent 34%, #04060ae0 48%, #04060af5); }
+  :is(#garage, #radio) .panel { width: 100%; }
+  #garage .panel { flex: none; height: 44%; margin-top: auto; }
+  .tabs { margin-right: calc(-1 * var(--right)); overflow-x: auto; scrollbar-width: none; flex: none; }
+  #shelf { flex: 1; }
+  /* Cars go by sideways, under a thumb, and leave the road above clear for the one picked. */
+  .cars::after { content: none; }
+  #garage .panel:has(.cars) { height: auto; }
+  #shelf.cars { display: flex; flex: none; margin-inline: calc(-1 * var(--left)); padding: .5rem var(--left); overflow: auto hidden; scroll-snap-type: x proximity; scroll-padding-inline: var(--left); mask: none; }
+  .cars button { flex: 0 0 12.5rem; grid-template-columns: 1fr; align-content: space-between; gap: 2px; min-height: 9.4rem; padding: .7rem 1rem .9rem; scroll-snap-align: start; }
+  .cars img { grid-row: auto; }
+  .cars small { display: none; }
+  .cars button > :last-child { grid-area: auto; }
+  #offer { flex: none; }
+  .brief { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+  .brief #deal { margin: 0 6px 0 0; }
+  #radio .panel { justify-content: flex-end; }
+  #tracks { flex: 0 1 auto; }
+}
+/* Tablet upright */
+@media (min-width: 761px) and (max-aspect-ratio: 1) {
+  #radio .panel { flex: none; height: 58%; margin-top: auto; }
+}
 /* Phone upright */
 @media (max-width: 760px) and (min-height: 561px) {
   #hub { background: linear-gradient(#04060ab3, transparent 16%, transparent 46%, #04060ad1 68%, #04060af0); }
@@ -771,38 +797,29 @@ input[type=range]::-moz-range-thumb { width: 9px; height: 22px; border: 0; borde
   article li { padding: 5px 0 9px 11px; }
   article li b { font-size: 18px; }
   article .slab { min-height: 50px; flex: 1; margin-left: 6px; }
-  /* The car takes the top of the picture and the shelf the foot of it. */
-  :is(#garage, #radio) { background: linear-gradient(#04060ab3, transparent 14%, transparent 34%, #04060ae0 48%, #04060af5); gap: 0; }
-  #garage .panel { flex: none; width: 100%; height: 56%; margin-top: auto; }
-  .tabs { gap: 20px; margin: 0 calc(-1 * var(--right)) 4px 0; overflow-x: auto; scrollbar-width: none; flex: none; }
-  /* Cars go by sideways, under a thumb, and leave the road above clear for the one picked. */
-  #garage .panel:has(.cars) { height: auto; }
-  #shelf.cars { display: flex; flex: none; gap: 8px; margin-inline: calc(-1 * var(--left)); padding: 6px var(--left); overflow: auto hidden; scroll-snap-type: x proximity; scroll-padding-inline: var(--left); }
-  .cars button { flex: 0 0 136px; grid-template-columns: 1fr; align-content: space-between; gap: 2px; min-height: 124px; padding: 8px 12px 11px; scroll-snap-align: start; }
-  .cars img { grid-row: auto; width: 128px; margin: 0 -8px; }
-  .cars small { display: none; }
-  .cars button > :last-child { grid-area: auto; }
+  :is(#garage, #radio) { gap: 0; }
+  #garage .panel { height: 56%; }
+  .tabs { gap: 20px; margin-bottom: 4px; }
+  #shelf.cars { gap: 8px; padding-block: 6px; }
+  .cars button { flex-basis: 136px; min-height: 124px; padding: 8px 12px 11px; }
+  .cars img { width: 128px; margin: 0 -8px; }
   .cars b, .parts b { font-size: 16px; }
-  #shelf { flex: 1; }
   .swatch { width: 44px; height: 44px; }
   .rim { width: 52px; height: 52px; }
   .swatches button, .chips button { padding: 10px 2px 9px; }
   :is(.swatches, .chips) b { font-size: 12.5px; }
   .parts > div { padding: 9px 13px; }
-  #offer { margin-top: 6px; padding-top: 10px; flex: none; }
+  #offer { margin-top: 6px; padding-top: 10px; }
   #ware { font-size: 21px; }
   #ware-line { display: none; }
   #specs { gap: 8px 18px; margin: 10px 0 14px; }
   #specs div { font-size: 12.5px; }
   #specs b { font-size: 19px; }
-  .brief { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
-  .brief #deal { margin: 0 6px 0 0; }
   #offer:not(.brief) #deal { width: calc(100% - 12px); margin-inline: 6px; }
-  #radio .panel { width: 100%; justify-content: flex-end; }
   #playing { margin: 8px 0; }
   #playing h3 { font-size: 27px; }
   #playing .eq { font-size: 30px; }
-  #tracks { margin-top: 6px; flex: 0 1 auto; }
+  #tracks { margin-top: 6px; }
   #results { background: linear-gradient(#04060ae0, #04060ab8); }
   #pause { background: linear-gradient(90deg, #04060ad9, #04060a94); }
   #result-score output { font-size: 17vw; }

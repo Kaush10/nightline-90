@@ -13,6 +13,7 @@ uniform float uFlow;
 #include digits
 uniform vec4 uHud;  // straight ahead is zero: right, up, size of one sheet unit, brightness
 uniform mat3 uAhead; // the car's right, up and forward
+uniform vec3 uForce; // right and forward, then what shows it: 0 nothing, 1 a ring in g, 2 a bar of torque
 
 /* Read the last pass of the blade. The unswept edges retain their own film. */
 void blade(vec2 g, vec4 w, inout float wet, inout float ridge) {
@@ -40,12 +41,27 @@ vec3 projection(vec3 ray) {
   vec2 footprint = fwidth(q);
   if (abs(q.x) > 260. || abs(q.y) > 190.) return vec3(0.);
   vec3 c = number(uGauges.x, q, footprint).rgb;
-  vec2 gear = (q - vec2(-222., 0.)) / .52;
-  if (abs(gear.x) < 62. && gear.y > -155. && gear.y < 18.) c += digit(uGauges.y, gear, footprint / .52) * .8;
-  // Revs: a shallow arc of ticks that fills from the left and ends in red.
-  vec2 bar = vec2(q.x + 190., q.y - 46. - q.x * q.x * .00042);
+  vec2 gear = (q - vec2(-222., 0.)) / .52, bar = vec2(q.x + 190., q.y - 46. - q.x * q.x * .00042);
   float i = floor(bar.x / 11.9), lit = step(i * 1.344, uGauges.z), aa = footprint.y;
-  if (bar.x >= 0. && i < 32.) {
+  if (uForce.z > 1.5) {
+    // Motors: what they give runs right from a mark, and what they take back runs left of it in green.
+    float x = (q.x + 80.) / (q.x < -80. ? 110. : 270.);
+    float inside = smoothstep(-aa, aa, bar.y) * (1. - smoothstep(20. - aa, 20. + aa, bar.y)) * step(abs(x), 1.);
+    float on = step(0., x * uForce.y) * step(abs(x), abs(uForce.y));
+    c += (x < 0. ? vec3(.10, 1., .42) : mix(uInk, vec3(1., .62, .20), smoothstep(.55, 1., x))) * inside * mix(.14, 1.2, on);
+    c += uInk * (1. - smoothstep(1.4, 1.4 + footprint.x * 1.5, abs(q.x + 80.))) * step(-7., bar.y) * step(bar.y, 27.);
+  } else if (abs(gear.x) < 62. && gear.y > -155. && gear.y < 18.) c += digit(uGauges.y, gear, footprint / .52) * .8;
+  if (uForce.z == 1.) {
+    // Pull: a bead inside two rings, one g and two.
+    vec2 g = q - vec2(211., -36.);
+    float r = length(g), fine = aa * 1.4;
+    c += uInk * (.75 * (1. - smoothstep(1.6, 1.6 + fine, abs(r - 46.))) + .30 * (1. - smoothstep(1.2, 1.2 + fine, abs(r - 23.))));
+    c += uInk * .22 * step(r, 46.) * (1. - smoothstep(.8, .8 + fine, min(abs(g.x), abs(g.y))));
+    vec2 pull = vec2(uForce.x, -uForce.y) * 23.;
+    c += vec3(1., .42, .10) * 1.6 * (1. - smoothstep(8., 8. + fine, length(g - pull / max(1., length(pull) / 46.))));
+  }
+  // Revs: a shallow arc of ticks that fills from the left and ends in red.
+  if (uForce.z < 1.5 && bar.x >= 0. && i < 32.) {
     float tick = step(fract(bar.x / 11.9), .60) * smoothstep(-aa, aa, bar.y) * (1. - smoothstep(20. - aa, 20. + aa, bar.y));
     c += (i > 27. ? vec3(1., .10, .04) : uInk) * tick * mix(.10, .85, lit);
   }
