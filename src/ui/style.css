@@ -675,7 +675,8 @@ input[type=range]::-moz-range-thumb { width: 9px; height: 22px; border: 0; borde
   #line::before, #line::after { top: 13px; height: 6px; }
   #line button { min-height: 62px; font-size: 11.5px; padding-block: 4px; gap: 0; }
   #line button > i { width: 20px; height: 20px; border-width: 4px; }
-  #line button > b { margin-top: 5px; }
+  #line [aria-selected=true] > i { transform: none; box-shadow: 0 0 0 2px #fff, 0 0 0 5px var(--accent); }
+  #line button > b { margin-top: 7px; }
   #cards { margin-block: auto 0; min-height: 0; overflow: auto; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   article { padding: 10px 14px 12px; }
   article h3 { font-size: 17px; }
