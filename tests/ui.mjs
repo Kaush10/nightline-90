@@ -128,7 +128,7 @@ async function checkUI(url, engine) {
   assert.deepEqual([volume, metric], [.79, true]);
   assert.equal(await page.evaluate(() => localStorage.length), 1);
 
-  for (const [width, height] of [[390, 844], [844, 390], [375, 667], [667, 375], [820, 1180]]) {
+  for (const [width, height] of [[390, 844], [844, 390], [390, 664], [844, 340], [375, 667], [667, 375], [820, 1180]]) {
     await page.setViewportSize({ width, height });
     await fits('#hub button, #hub .wallet');
     for (const screen of ['career', 'garage', 'radio']) {
@@ -172,8 +172,9 @@ async function checkUI(url, engine) {
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.mouse.move(x + 40, y);
-    await page.evaluate(() => qa.step(.2));
-    assert.ok(await page.evaluate(() => qa.sim.player.steer > 0 && qa.sim.player.throttle > 0));
+    // Long enough for the autopilot of the title screen to hand over.
+    await page.evaluate(() => qa.step(.6));
+    assert.deepEqual(await page.evaluate(() => [qa.sim.player.steer > 0, qa.sim.player.throttle]), [true, 0], 'Steering leaves the gas alone');
     await page.mouse.up();
     // One tap a view, round all four, with the car's own dials showing from the seat.
     const views = [];
@@ -245,24 +246,21 @@ async function checkUI(url, engine) {
     await fits('#settings [data-back]');
     await key('Escape');
     await shown('#pause');
-    // With a gas pedal the car only goes when it is held.
+    // The car holds its own gas for anyone who asks, and the brake takes the room the pedal leaves.
     await tap('#pause [data-open=settings]');
-    await tap('#gas [value=pedal]');
+    assert.equal(await page.isChecked('#auto-gas [value=off]'), true, 'The gas pedal is the way it comes');
+    await tap('#auto-gas [value=on]');
     await key('Escape');
     await tap('#resume');
+    await page.evaluate(() => qa.step(.2));
+    assert.equal(await page.isVisible('#touch-gas'), false);
+    assert.equal(await page.evaluate(() => qa.sim.player.throttle), 1);
     await fits('#touch button, #steer-pad, .drive, .gauge');
     await apart('#touch button, .corner button, #steer-pad, .drive, .gauge, #score');
-    const gas = await page.locator('#touch-gas').boundingBox();
-    await page.evaluate(() => qa.step(.2));
-    assert.equal(await page.evaluate(() => qa.sim.player.throttle), 0);
-    await page.mouse.move(gas.x + gas.width / 2, gas.y + gas.height / 2);
-    await page.mouse.down();
-    await page.evaluate(() => qa.step(.2));
-    assert.ok(await page.evaluate(() => qa.sim.player.throttle > 0));
-    await page.mouse.up();
     await tap('#touch-pause');
     await tap('#pause [data-open=settings]');
-    await tap('#gas [value=auto]');
+    await tap('#auto-gas [value=off]');
+    assert.equal((await saved()).autoGas, false);
     await key('Escape');
     await tap('#pause [data-title]');
     await dip();
@@ -411,7 +409,6 @@ async function checkUI(url, engine) {
   assert.deepEqual(await resolution(), [1920, 1080, 1920, 1080, 0]);
   assert.deepEqual(problems, []);
   await browser.close();
-  await checkViews(url, engine);
   console.log(engine, 'passed garage, career, radio, settings, touch, cameras, photo, pause, results, challenge, reload and ghost');
 }
 
@@ -451,11 +448,296 @@ async function checkViews(url, engine) {
   }
   assert.deepEqual(problems, []);
   await browser.close();
+  console.log(engine, 'passed the camera switch');
+}
+
+/** Fingers on the glass. Chromium takes them through its own input queue. WebKit has no way in for a second finger, so its page is sent the same events. */
+async function fingers(page, engine) {
+  if (engine === 'chromium') {
+    const queue = await page.context().newCDPSession(page), down = new Map();
+    const send = (type, touchPoints) => queue.send('Input.dispatchTouchEvent', { type, touchPoints });
+    return {
+      land: (id, at) => send('touchStart', [...down.set(id, { ...at, id }).values()]),
+      slide: (id, at) => send('touchMove', [...down.set(id, { ...at, id }).values()]),
+      async lift(id) {
+        const finger = down.get(id);
+        down.delete(id);
+        await send('touchEnd', [finger]);
+      },
+      async cancel() {
+        down.clear();
+        await send('touchCancel', []);
+      },
+    };
+  }
+  const down = await page.evaluateHandle(() => new Map());
+  const send = (kind, id, at) => down.evaluate((down, [kind, id, at]) => {
+    if (kind === 'down') down.set(id, document.elementFromPoint(at.x, at.y));
+    const target = down.get(id), ends = kind === 'up' || kind === 'cancel';
+    target.dispatchEvent(new PointerEvent(`pointer${kind}`, { bubbles: true, pointerId: id, pointerType: 'touch', clientX: at?.x, clientY: at?.y }));
+    if (ends) down.delete(id);
+    // A made-up touch event cannot carry a list of fingers here, so only the last to leave sends its ending.
+    if (!ends || !down.size) target.dispatchEvent(new TouchEvent({ down: 'touchstart', move: 'touchmove', up: 'touchend', cancel: 'touchcancel' }[kind], { bubbles: true, cancelable: true }));
+  }, [kind, id, at]);
+  return {
+    land: (id, at) => send('down', id, at),
+    slide: (id, at) => send('move', id, at),
+    lift: (id) => send('up', id),
+    cancel: async () => { for (const id of await down.evaluate((down) => [...down.keys()])) await send('cancel', id); },
+  };
+}
+
+/** Both thumbs at work: what each pedal does, what the browser is not allowed to do, and how it all lets go. */
+async function checkThumbs(url, engine) {
+  const { browser, page, problems } = await openGame(url, { engine, width: 390, height: 844, touch: true, scale: 2, prepare: (page) => page.addInitScript(seed) });
+  await page.waitForSelector('#hub.on');
+  await page.evaluate(() => qa.hold(true));
+  const glass = await fingers(page, engine);
+  const middle = async (selector) => {
+    const { x, y, width, height } = await page.locator(selector).boundingBox();
+    return { x: x + width / 2, y: y + height / 2 };
+  };
+  /** What the car is told and does over the next moment, from a steady 40 m/s in a clear lane. */
+  const drive = () => page.evaluate(() => {
+    const { sim, step } = qa, { player } = sim;
+    sim.reset(250, 2, 40);
+    step(.5);
+    return { throttle: player.throttle, brake: player.braking > 0, boost: player.boosting, steer: Math.sign(player.steer), pull: Math.sign(player.v - 40) };
+  });
+  const held = () => page.locator('#touch .held').evaluateAll((nodes) => nodes.map((node) => node.id.replace(/^(touch|steer)-/, '')).sort());
+  const idle = { throttle: 0, brake: false, boost: false, steer: 0, pull: -1 };
+  await page.evaluate(() => {
+    window.leaks = [];
+    for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'gesturestart', 'gesturechange', 'contextmenu', 'selectstart']) {
+      addEventListener(type, (e) => { if (qa.game.phase === 'drive' && !qa.game.paused && e.cancelable && !e.defaultPrevented) leaks.push(`${type} on ${e.target.id}`); });
+    }
+  });
+  await page.tap('#play');
+  // Out of the autopilot's hands first.
+  await page.evaluate(() => qa.step(3, 1 / 30));
+
+  for (const [width, height] of [[390, 844], [844, 390], [820, 1180]]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => qa.step(.1));
+    const at = `at ${width}×${height}`, wheel = await middle('#steer-pad'), right = { x: wheel.x + 45, y: wheel.y };
+    const [gas, boost, brake] = [await middle('#touch-gas'), await middle('#touch-boost'), await middle('#touch-brake')];
+
+    // Nothing moves the car on but Gas.
+    assert.deepEqual(await drive(), idle, `Nobody on the pedals ${at}`);
+    await glass.land(1, wheel);
+    await glass.slide(1, right);
+    assert.deepEqual(await drive(), { ...idle, steer: 1 }, `Steering alone coasts ${at}`);
+    await glass.land(2, gas);
+    assert.deepEqual(await drive(), { throttle: 1, brake: false, boost: false, steer: 1, pull: 1 }, `Gas is only gas ${at}`);
+    assert.deepEqual(await held(), ['gas', 'pad']);
+    // One thumb: up from Gas into Boost and back, then across to Brake.
+    await glass.slide(2, boost);
+    assert.deepEqual(await drive(), { throttle: 1, brake: false, boost: true, steer: 1, pull: 1 }, `Boost comes on top of the gas ${at}`);
+    assert.deepEqual(await held(), ['boost', 'gas', 'pad']);
+    await glass.slide(2, gas);
+    assert.equal((await drive()).boost, false);
+    await glass.slide(2, brake);
+    assert.deepEqual(await drive(), { throttle: 0, brake: true, boost: false, steer: 1, pull: -1 });
+    await glass.lift(2);
+    assert.deepEqual(await drive(), { ...idle, steer: 1 }, `The other thumb goes on steering ${at}`);
+    // Boost by itself, with a tap.
+    await glass.land(2, boost);
+    assert.deepEqual(await drive(), { throttle: 1, brake: false, boost: true, steer: 1, pull: 1 });
+    await glass.lift(2);
+    await glass.lift(1);
+    assert.deepEqual(await drive(), idle, `Both thumbs up ${at}`);
+
+    // Three fingers down for longer than any long press, then taken away in each of the ways a phone can.
+    const grip = async () => {
+      await glass.land(1, wheel);
+      await glass.slide(1, right);
+      await glass.land(2, gas);
+      await glass.land(3, boost);
+      assert.deepEqual(await held(), ['boost', 'gas', 'pad']);
+    };
+    await grip();
+    await page.waitForTimeout(900);
+    assert.deepEqual(await drive(), { throttle: 1, brake: false, boost: true, steer: 1, pull: 1 });
+    assert.equal(await page.evaluate(() => getSelection().toString()), '');
+    await glass.cancel();
+    assert.deepEqual([await drive(), await held()], [idle, []], `A cancelled touch lets go ${at}`);
+    await grip();
+    await page.evaluate(() => dispatchEvent(new Event('blur')));
+    assert.deepEqual([await drive(), await held()], [idle, []], `Losing the window lets go ${at}`);
+    await glass.cancel();
+    await grip();
+    await page.evaluate(() => { qa.game.setPaused(true); qa.game.setPaused(false); });
+    assert.deepEqual([await drive(), await held()], [idle, []], `Pausing lets go ${at}`);
+    await glass.cancel();
+  }
+
+  // Boost says when it is ready, and an empty tank is only gas.
+  const tank = (level) => page.evaluate((level) => {
+    qa.sim.player.boost = level;
+    qa.step(.05);
+    return document.querySelector('#touch-boost').classList.contains('ready');
+  }, level);
+  assert.deepEqual([await tank(1), await tank(.02)], [true, false]);
+  await glass.land(1, await middle('#touch-boost'));
+  assert.equal(await tank(.02), false);
+  assert.deepEqual(await page.evaluate(() => [qa.sim.player.boosting, qa.sim.player.throttle]), [false, 1]);
+  await glass.lift(1);
+
+  // Every way in to the loupe, the callout, a selection or a zoom is shut, on the surfaces and on what is drawn over them.
+  assert.deepEqual(await page.evaluate(() => {
+    const open = [];
+    for (const node of document.querySelectorAll('#view, #touch, #touch *, .corner, .corner > button, .corner > button *')) {
+      const name = node.id || node.parentElement.id, { userSelect, touchAction, pointerEvents } = getComputedStyle(node);
+      if (userSelect !== 'none') open.push(`${name} can be selected`);
+      if (touchAction !== 'none') open.push(`${name} pans or zooms`);
+      if (node.matches('button *, #steer-pad *') && pointerEvents !== 'none') open.push(`${name} has something in the thumb's way`);
+      for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'gesturestart', 'gesturechange', 'contextmenu', 'selectstart']) {
+        const event = new (type.startsWith('touch') ? TouchEvent : Event)(type, { bubbles: true, cancelable: true });
+        // The end of a touch presses a corner button, so the taps in the other checks answer for that one.
+        if (type !== 'touchend' && node.dispatchEvent(event)) open.push(`${type} on ${name}`);
+      }
+    }
+    return [...open, ...leaks];
+  }), []);
+
+  // Menus are not shut in. A finger still moves every list that is longer than its screen.
+  await page.evaluate(() => qa.game.setPaused(true));
+  await page.tap('#pause [data-title]');
+  await page.evaluate(() => qa.step(.3));
+  // A double tap or a pinch zooms Safari from a menu too, and the zoom would come along for the drive. Only a control answers a tap.
+  assert.deepEqual(await page.evaluate(() => {
+    const refused = (type, selector) => !document.querySelector(selector).dispatchEvent(
+      new (type === 'touchend' ? TouchEvent : Event)(type, { bubbles: true, cancelable: true }));
+    return ['#hub', '#hub h1', '#cards', '#settings', '#play', '#play span', '#settings label'].map((selector) => [selector, refused('touchend', selector), refused('gesturestart', selector)]);
+  }), [['#hub', true, true], ['#hub h1', true, true], ['#cards', true, true], ['#settings', true, true],
+    ['#play', false, true], ['#play span', false, true], ['#settings label', false, true]]);
+  const scrolls = async (selector, along = 'y') => {
+    const list = page.locator(selector), box = await list.boundingBox();
+    const from = { x: box.x + box.width * .6, y: box.y + box.height * .7 }, to = (t) => ({ ...from, [along]: from[along] - 90 * t });
+    await list.evaluate((node) => node.scrollTo(0, 0));
+    if (engine === 'chromium') {
+      await glass.land(1, from);
+      for (let t = .1; t <= 1; t += .1) {
+        await glass.slide(1, to(t));
+        await page.waitForTimeout(16);
+      }
+      await glass.lift(1);
+      assert.ok(await list.evaluate((node, along) => node[along === 'y' ? 'scrollTop' : 'scrollLeft'], along) > 40, `${selector} scrolls under a finger`);
+    } else {
+      // No finger here can pan, so ask each thing a pan depends on: room to move, leave to move, and no one refusing the touch.
+      assert.deepEqual(await list.evaluate((node, [along, x, y]) => {
+        const leaf = document.elementFromPoint(x, y), style = getComputedStyle(node), long = along === 'y';
+        return [long ? node.scrollHeight > node.clientHeight : node.scrollWidth > node.clientWidth, long ? style.overflowY : style.overflowX, style.touchAction,
+          node.contains(leaf), ...['touchstart', 'touchmove'].map((type) => leaf.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true })))];
+      }, [along, from.x, from.y]), [true, 'auto', `pan-${along}`, true, true, true], selector);
+    }
+  };
+  // An iPhone SE with Safari's bars showing.
+  await page.setViewportSize({ width: 375, height: 553 });
+  await page.tap('[data-go=career]');
+  await scrolls('#line', 'x');
+  await scrolls('#cards');
+  await page.tap('#career .back');
+  await page.tap('[data-go=garage]');
+  await scrolls('#shelf', 'x');
+  await page.tap('[data-tab=parts]');
+  await scrolls('#shelf');
+  await page.tap('[data-tab=paint]');
+  await scrolls('#shelf');
+  await page.tap('#garage .back');
+  await page.tap('[data-go=radio]');
+  await scrolls('#tracks');
+  await page.tap('#radio .back');
+  await page.setViewportSize({ width: 320, height: 460 });
+  await page.tap('#hub [data-open=settings]');
+  await scrolls('#settings');
+  assert.deepEqual(problems, []);
+  await browser.close();
+  console.log(engine, 'passed both thumbs, letting go, the sealed surfaces and scrolling');
+}
+
+/** On the narrowest phones every word is on the glass, whole, and inside the control or card it belongs to. */
+async function checkWords(url, engine) {
+  const { browser, page, problems } = await openGame(url, { engine, width: 390, height: 844, touch: true, prepare: (page) => page.addInitScript(seed) });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.waitForSelector('#hub.on');
+  await page.evaluate(() => qa.hold(true));
+  await page.evaluate(() => document.fonts.ready);
+  for (const [width, height] of [[390, 844], [390, 664], [375, 553], [360, 640], [320, 568]]) {
+    await page.setViewportSize({ width, height });
+    const whole = async (screen) => assert.deepEqual(await page.evaluate(() => {
+      const text = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), range = document.createRange(), cut = [];
+      while (text.nextNode()) {
+        const { data, parentElement: home } = text.currentNode;
+        // Two lists go by sideways, so words there are cut until they are reached.
+        if (!data.trim() || !home.checkVisibility({ visibilityProperty: true }) || home.closest('#line, #shelf.cars, .tick')) continue;
+        range.selectNodeContents(text.currentNode);
+        const word = range.getBoundingClientRect(), frame = (home.closest('button, .segments label, .sign, .card') ?? document.body).getBoundingClientRect();
+        if (word.left < Math.max(0, frame.left) - 1 || word.right > Math.min(innerWidth, frame.right) + 1 || home.scrollWidth > home.clientWidth + 1 && getComputedStyle(home).overflowX === 'hidden') cut.push(data.trim());
+      }
+      return cut;
+    }), [], `${screen} at ${width}×${height}`);
+    await whole('Hub');
+    await page.tap('[data-go=career]');
+    for (let stop = 0; stop < 8; stop++) {
+      await page.evaluate((stop) => document.querySelectorAll('#line button')[stop].click(), stop);
+      await whole(`Career stop ${stop + 1}`);
+    }
+    await page.tap('#career .back');
+    await page.tap('[data-go=garage]');
+    for (const tab of ['car', 'parts', 'paint', 'wheels', 'glow', 'accent']) {
+      await page.tap(`[data-tab=${tab}]`);
+      await whole(`Garage ${tab}`);
+    }
+    await page.tap('#garage .back');
+    await page.tap('[data-go=radio]');
+    await whole('Radio');
+    await page.tap('#radio .back');
+    await page.tap('#hub [data-open=settings]');
+    await whole('Settings');
+    await page.tap('#settings [data-open=controls]');
+    for (const device of ['keys', 'pad', 'touch']) {
+      await page.tap(`#controls [value=${device}]`);
+      await whole(`Controls ${device}`);
+    }
+    await page.tap('#controls [data-back]');
+    await page.tap('#settings [data-back]');
+    await page.tap('#play');
+    await page.evaluate(() => {
+      qa.step(3, 1 / 30);
+      qa.sim.scoring.pass(.4, 30, 1, false);
+      qa.sim.scoring.score = 1234567;
+      qa.step(.1);
+    });
+    await whole('Driving');
+    await page.evaluate(() => { qa.sim.reset(15080, 4, 49); qa.stage.rig.cut(qa.sim); qa.step(.1); });
+    await whole('Fork');
+    await page.tap('#touch-photo');
+    await whole('Photo');
+    await page.tap('#photo-exit');
+    await page.tap('#touch-pause');
+    await whole('Paused');
+    await page.tap('#pause [data-title]');
+    await page.evaluate(() => qa.step(.3));
+    await page.tap('[data-go=career]');
+    await page.evaluate(() => { document.querySelector('#line button').click(); document.querySelector('[data-challenge=first-shift]').click(); qa.step(.3); });
+    await whole('Challenge');
+    await page.evaluate(() => { for (let i = 0; i < 17; i++) qa.sim.scoring.pass(.4, 30, 1, false); qa.step(1.6, 1 / 30); });
+    await page.waitForSelector('#results.on');
+    await whole('Results');
+    await page.tap('#result-back');
+    await page.evaluate(() => qa.step(.3));
+    await page.tap('#career .back');
+  }
+  assert.deepEqual(problems, []);
+  await browser.close();
+  console.log(engine, 'passed every word on every screen, down to 320 px');
 }
 
 const server = await preview({ logLevel: 'warn' });
 try {
-  await Promise.all(['chromium', 'webkit'].map((engine) => withSlot(() => checkUI(server.resolvedUrls.local[0], engine))));
+  const checks = [checkUI, checkThumbs, checkWords, checkViews].flatMap((check) => ['chromium', 'webkit'].map((engine) => () => check(server.resolvedUrls.local[0], engine)));
+  await Promise.all(checks.map((check) => withSlot(check)));
 } finally {
   await closeGames();
   await server.close();

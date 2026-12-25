@@ -46,19 +46,20 @@ neon round the cabin fit any car, and you can try anything on before you buy it.
 | | Keyboard | Gamepad | Touch |
 | --- | --- | --- | --- |
 | Steer | A D or arrows | Left stick | Slide the left thumb |
-| Gas, brake | W S or arrows | Triggers | Automatic gas, Brake |
-| Boost | Shift | A | Boost |
+| Gas, brake | W S or arrows | Triggers | Hold Gas or Brake with the right thumb |
+| Boost | Shift | A | Slide up from Gas, or tap Boost |
 | Steady the car | Space | B | |
 | Flash slower cars aside | H | X | Lights |
-| Camera | C, or click a view | Y | View |
+| Camera | C, or click a view | Y | The view's name |
 | Restart | R | View | In the pause menu |
 | Pause | Esc | Menu | Pause |
 | Photo Mode | P | | Photo |
 | Next track | N | RB | Skip |
 
-The bar at the top right switches between the four views: chase, far, cockpit and hood. On a phone the View button above
-the pedals goes round them. The steering rail starts wherever your thumb lands. To work the gas yourself,
-set **Gas** to **Pedal** in Settings.
+The bar at the top right switches between the four views: chase, far, cockpit and hood. On a phone the button named after
+the view goes round them. The steering rail starts wherever your thumb lands. Lift off the gas and the car coasts. The
+gas stays down while you boost, so one thumb does both. If you would rather only steer, brake and boost, turn on
+**Auto-gas** in Settings.
 
 In Photo Mode, drag to orbit and scroll to move the camera. Adjust exposure from −2 to +2 EV
 and focal length from 16 to 90 mm. Turn off **Freeze rain** to let the rain move while the cars
@@ -160,8 +161,8 @@ executable) and `npm run audio` with a sound generation key. After changing a pl
 | `src/career` | What the garage sells, the challenges, and how a run is paid. No rendering, no browser |
 | `src/render` | WebGL 2 renderer, shaders, cameras, automatic quality |
 | `src/audio` | Mixer, radio, sound loading, and synthesised stand-ins for any sound that fails to load |
-| `src/ui` | Driving display, menus, keyboard, gamepad and touch input, saved settings |
-| `assets` | Blender scripts for every model, and the shared material table |
+| `src/ui` | Driving display, menus, typefaces, keyboard, gamepad and touch input, saved settings |
+| `assets` | Blender scripts for every model, the shared material table, and the script that cuts the typefaces |
 
 The legs, elevations and lane widths in `src/world/corridor.ts` define the closed route.
 Scenery and signs follow the road in `src/world/layout.ts`, `src/world/downtown.ts` and
@@ -172,7 +173,9 @@ That table also sets each district's lamp colour: LED on the tollway, at O'Hare 
 The wet road mirrors the previous frame. `mirror.frag.glsl` traces it from the road plane at quarter size, and the
 road falls back to a cube of the district around the car for whatever is off screen.
 
-Menus and instruments are set in Archivo, whose width and weight carry the hierarchy. Overpass is kept for road signs.
+Names, figures and buttons are set in Big Shoulders, the City of Chicago's own typeface, leaned to match the wordmark and
+given figures of one width. Reading text and road signs are in Overpass, the lettering of the interstates. Both are under
+the SIL Open Font License and come with the game, 59 kB in all. `assets/fonts/build.py` cuts them from the originals.
 
 Downtown and the three newest traffic vehicles are built in code, in `src/render/cityKit.ts` and
 `src/render/fleetKit.ts`. A model of the same name in one of the `.glb` kits replaces the built one.

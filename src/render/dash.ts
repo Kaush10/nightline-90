@@ -12,7 +12,7 @@ import { wetGlass } from './weather';
 
 /** Layout units, and canvas pixels per unit. */
 const W = 1024, H = 640, HALF = H / 2, DENSITY = 1;
-const FONT = 'Archivo, Arial, sans-serif';
+const FONT = 'Overpass, Arial, sans-serif';
 const DIM = '#dce7ee', UNLIT = '#151b21';
 const BARS = 44;
 /** Top left corner of the route map. */

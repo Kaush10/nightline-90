@@ -1,17 +1,14 @@
-import '@fontsource/overpass/latin-600.css';
-import '@fontsource/overpass/latin-700.css';
-import '@fontsource/overpass/latin-800.css';
-import '@fontsource/overpass/latin-900.css';
 import './ui/style.css';
 import { Mixer } from './audio/mixer';
 import { ACCENTS } from './career/shop';
 import { Game } from './game';
 import { largeOutput, LEVELS } from './render/quality';
 import { Stage } from './render/stage';
-import { bindTouch, bindViews, Hud } from './ui/hud';
+import { bindViews, Hud } from './ui/hud';
 import { Input } from './ui/input';
 import { Menu } from './ui/menu';
 import { loadSaved } from './ui/settings';
+import { bindTouch } from './ui/touch';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
 const saved = loadSaved(LEVELS.length);
@@ -48,7 +45,7 @@ function applySettings(): void {
   stage.rig.mode = saved.camera;
   hud.view(saved.camera);
   input.touch.autoGas = saved.autoGas;
-  document.body.classList.toggle('manual', !saved.autoGas);
+  document.body.classList.toggle('auto-gas', saved.autoGas);
   hud.metric = stage.metric = saved.metric;
   fit();
 }

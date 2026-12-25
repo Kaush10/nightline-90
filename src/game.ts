@@ -1,4 +1,4 @@
-import { tunnelAt, upperDeck } from './world/fork';
+import { routeDistrict, tunnelAt, upperDeck } from './world/fork';
 import type { Mixer } from './audio/mixer';
 import type { MixInput } from './audio/levels';
 import { settle, stagesOf } from './career/career';
@@ -11,6 +11,7 @@ import { type Controls, makeControls, MPH } from './sim/player';
 import { autopilot, type Sim, STEP } from './sim/sim';
 import { DISTRICTS, districtAt, LANE } from './world/corridor';
 import { taskText } from './ui/careerScreen';
+import { distanceText, figures, speedText } from './ui/dom';
 import type { Hud } from './ui/hud';
 import type { Action, Input } from './ui/input';
 import { bindPhoto, savePhoto } from './ui/photo';
@@ -176,7 +177,11 @@ export class Game {
     }
     this.paused = paused;
     this.input.release();
-    if (paused) this.menu.pause(this.challenge ? `${this.challenge.name}. ${taskText(this.challenge, this.saved.metric)}.` : `${Math.round(this.sim.scoring.score).toLocaleString('en-US')} points so far`);
+    if (paused) {
+      const { challenge, saved: { metric }, sim: { pose, scoring } } = this;
+      this.menu.pause(challenge ? `${challenge.name}. ${taskText(challenge, metric)}.` : routeDistrict(pose.s, pose.d).name,
+        [['Score', figures(scoring.score)], ['Distance', distanceText(scoring.distance, metric)], ['Top speed', speedText(scoring.topSpeed * MPH, metric)]]);
+    }
     else this.menu.show(null);
     this.mixer.setScene(paused ? 'paused' : 'drive');
     if (!paused) void this.mixer.unlock();
