@@ -81,6 +81,9 @@ void main() {
   float excess = max(peak - 1.15, 0.);
   c *= (peak - excess + excess / (1. + .105 * excess)) / max(peak, .00001);
   c = aces(c);
+  // Print stock: cool in the shadows, warm where the lamps are.
+  float tone = dot(c, vec3(.25, .65, .10));
+  c *= mix(vec3(.90, .985, 1.13), vec3(1.025, 1., .955), smoothstep(.0, .22, tone));
   c = mix(c * 12.92, 1.055 * pow(max(c, 1e-5), vec3(1. / 2.4)) - .055, step(.0031308, c));
   c += (grain - .5) * (.018 + 1. / 255.);
   outColor = vec4(c * uFadeOut, 1.);

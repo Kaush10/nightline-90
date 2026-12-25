@@ -149,7 +149,7 @@ function prepareCockpit(cabin: Model): void {
   for (const [name, { geometry, matrix }] of cabin.parts) {
     if (!geometry) continue;
     if (name === 'steering') matrix.elements[13]! -= .021;
-    geometry.setAttribute('aCabin', new BufferAttribute(new Float32Array(geometry.getAttribute('position').count), 1));
+    geometry.setAttribute('aCabin', new BufferAttribute(new Float32Array(geometry.getAttribute('position').count).fill(name === 'steering' ? 3 : 0), 1));
   }
 }
 

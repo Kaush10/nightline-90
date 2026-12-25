@@ -1,5 +1,5 @@
 import { rng } from '../sim/rng';
-import { DISTRICTS, LAKE_START, LANE, type Section, TUNNEL } from './corridor';
+import { DISTRICTS, LAKE_START, lampsAt, LANE, LED_LIT, RETURN_LIGHTS, type Section, TUNNEL } from './corridor';
 import { layDowntown } from './downtown';
 import { KENNEDY_SPLIT } from './fork';
 import { HAZARDS } from './hazards';
@@ -100,8 +100,6 @@ export const RAIL_LINES: readonly RailLine[] = [
 export const AIRFIELD = { crossing: 7420, alongside: 5150 } as const;
 
 const HALF_TURN = Math.PI;
-/** Where the tall lighting outside the tunnel gives way to the tollway's. */
-const RETURN_LIGHTS_END = 36700;
 /** Lengths of the bend segments, as authored in the kit. */
 export const BEND: Partial<Record<AssetName, number>> = {
   barrier_jersey: 10, barrier_glare: 10, guardrail: 10, wall_trench: 12, wall_sound: 12, rail_viaduct: 24, rail_track: 12, rail_station: 48,
@@ -174,28 +172,29 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
   run('wall_sound', 9360, 9648, (c) => edgeR(c) + 6);
 
   /* Street lighting changes character with each district. */
+  const led = (s: number) => +LED_LIT.has(lampsAt(s));
   const inTrench = (s: number) => s > 9880 && s < 13360;
   for (let s = 20; s < END - 26; s += 52) {
     const c = at(s);
     if (inTrench(s) || (s > 4560 && s < 6540) || (s > LOOP - 30 && s < LAKE_START + 80)) continue;
-    if (s < OHARE || s > RETURN_LIGHTS_END) {
+    if (s < OHARE || s > RETURN_LIGHTS) {
       put('lamp_twin', s, edgeL(c) - c.median / 2, { h: 0.9 });
       lamp(s, edgeL(c) - c.median / 2 + 3.4, 14, 1.15);
       lamp(s, edgeL(c) - c.median / 2 - 3.4, 14, 1);
       if (c.raised < 0.1) {
-        put('lamp_arm', s + 26, edgeR(c) + 1.7);
+        put('lamp_arm', s + 26, edgeR(c) + 1.7, { variant: led(s) });
         lamp(s + 26, edgeR(c) - 2.2, 13, 1.1);
       }
     } else {
-      put('lamp_arm', s, edgeR(c) + 1.7, { h: c.raised > 0.3 ? 0.6 : 0 });
+      put('lamp_arm', s, edgeR(c) + 1.7, { h: c.raised > 0.3 ? 0.6 : 0, variant: led(s) });
       lamp(s, edgeR(c) - 2.2, 13, 1.25);
-      put('lamp_arm', s + 26, farL(c) - 1.7, { yaw: HALF_TURN, h: c.raised > 0.3 ? 0.6 : 0 });
+      put('lamp_arm', s + 26, farL(c) - 1.7, { yaw: HALF_TURN, h: c.raised > 0.3 ? 0.6 : 0, variant: led(s) });
       lamp(s + 26, farL(c) + 2.2, 13, 1.1);
     }
   }
   for (let s = 4580; s < 6540; s += 52) {
     const c = at(s);
-    put('lamp_arm', s, edgeR(c) + 1.7, { h: c.raised > 0.3 ? 0.6 : 0 });
+    put('lamp_arm', s, edgeR(c) + 1.7, { h: c.raised > 0.3 ? 0.6 : 0, variant: led(s) });
     lamp(s, edgeR(c) - 2.2, 13, 1.3);
   }
   for (let s = 9912; s < 13344; s += 36) {
@@ -206,7 +205,7 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
     lamp(s + 18, farL(c) + 1.8, 9, 0.6);
   }
   const mast = (s: number, d: number) => {
-    put('lamp_highmast', s, d, { h: groundBeside(at(s)) });
+    put('lamp_highmast', s, d, { h: groundBeside(at(s)), variant: led(s) });
     lamp(s, d, 30, 3.4);
   };
   for (const s of [1420, 1560, 1700, 3080, 3260, 5150, 5400, 6700, 6900, 7300, 7650, 7950, 8900, 9080]) mast(s, edgeR(at(s)) + 26 + random() * 14);

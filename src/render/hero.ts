@@ -206,7 +206,7 @@ export class Hero {
     this.beams = on ? 1 : this.beams * Math.exp(-dt * 22);
     shared.uHeadPower.value = sim.wrecked ? 0 : 1.25 + FLASH * this.beams;
     this.field.overhead(f, this.lamp);
-    this.cabinLamp.copy(this.lamp).w *= 0.3;
+    this.cabinLamp.copy(this.lamp).w *= 0.55;
 
     shared.uHeadPos.value.copy(position).addScaledVector(fwd, 2.15).addScaledVector(up, 0.66);
     shared.uHeadDir.value.copy(fwd).addScaledVector(up, -0.035).normalize();
@@ -241,17 +241,17 @@ export class Hero {
     const { fwd } = this.body;
     const heading = Math.atan2(fwd.x, -fwd.z);
     const { tails } = this.look;
-    for (let i = 0; i < tails.length; i++) this.lampAt(lights, slot++, tails[i]!, .86, -2.3, LIGHT_LOOKS.tail!, 1.32 + this.state.x * 2.1, .35, heading + Math.PI);
+    for (let i = 0; i < tails.length; i++) this.lampAt(lights, slot++, tails[i]!, .86, -2.3, LIGHT_LOOKS.tail!, 1.32 + this.state.x * 2.1, .35, heading + Math.PI, .3);
     if (!sim.wrecked) for (let side = -1; side <= 1; side += 2) {
       this.lampAt(lights, slot++, side * .72, .62, 2.25, LIGHT_LOOKS.head!, 1 + 3 * this.beams, .12 + .2 * this.beams, heading);
     }
     return slot;
   }
 
-  private lampAt(lights: Float32Array, slot: number, x: number, h: number, z: number, look: (typeof LIGHT_LOOKS)[string], power: number, width: number, facing: number): void {
+  private lampAt(lights: Float32Array, slot: number, x: number, h: number, z: number, look: (typeof LIGHT_LOOKS)[string], power: number, width: number, facing: number, halo = 1): void {
     const { position: p, right, up, fwd } = this.body;
     const gx = p.x + right.x * x + fwd.x * z, gy = p.y + right.y * x + fwd.y * z, gz = p.z + right.z * x + fwd.z * z;
     writeLight(lights, slot, gx + up.x * h, gy + up.y * h, gz + up.z * h, gx, gy, gz, width,
-      look.color[0] * power, look.color[1] * power, look.color[2] * power, look.halo * (.97 + .46 * this.state.x), facing);
+      look.color[0] * power, look.color[1] * power, look.color[2] * power, look.halo * halo * (.97 + .46 * this.state.x), facing);
   }
 }

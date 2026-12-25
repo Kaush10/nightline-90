@@ -115,7 +115,7 @@ export class LampField {
       // Luminaires throw sideways along the road, so falloff is gentler than a bare bulb.
       const light = (lamp.power * up * lamp.h * 9) / (r2 * Math.sqrt(r2) * 0.55 + 260);
       // Recessed luminaires have a narrow distribution along the ceiling.
-      if (lamp.under) roof += light * 1.45 / (1 + ds * ds / 48);
+      if (lamp.under) roof += light * 2.1 / (1 + ds * ds / 30);
       else sky += light;
     }
     return roof + sky * (0.055 + 0.945 * open);

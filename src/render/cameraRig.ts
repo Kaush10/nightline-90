@@ -130,7 +130,7 @@ export class CameraRig {
     // The driver looks into the bend, and down the road a little.
     const f = this.track.sampleAt(pose.s, pose.d, this.frame);
     const glance = Math.max(-0.12, Math.min(0.12, f.kappa * 26 + pose.steer * 0.022));
-    this.target.copy(this.position).addScaledVector(fwd, 10).addScaledVector(right, glance * 10).addScaledVector(up, inside ? -0.62 : -0.55);
+    this.target.copy(this.position).addScaledVector(fwd, 10).addScaledVector(right, glance * 10).addScaledVector(up, inside ? -0.94 : -0.55);
     this.up.copy(up).addScaledVector(right, this.sway * 0.0018);
     return this.aspectFov(inside ? 62 : 66) + this.rush * (inside ? 9 : 15);
   }
@@ -160,15 +160,15 @@ export class CameraRig {
     } else if (this.handover < 1) {
       const t = ease(this.handover), slow = this.titleT;
       const portrait = Math.max(1, .66 / this.camera.aspect);
-      orbit += (2.47 + .23 * Math.sin(slow * .075) - orbit) * (1 - t);
-      radius += ((6.35 + .36 * Math.sin(slow * .11 + 1)) * portrait - radius) * (1 - t);
-      height += (1.05 + .29 * Math.sin(slow * .09 + 2) - height) * (1 - t) + Math.sin(t * Math.PI) * .55;
+      orbit += (2.52 + .20 * Math.sin(slow * .075) - orbit) * (1 - t);
+      radius += ((8.3 + .4 * Math.sin(slow * .11 + 1)) * portrait - radius) * (1 - t);
+      height += (.80 + .16 * Math.sin(slow * .09 + 2) - height) * (1 - t) + Math.sin(t * Math.PI) * .55;
       ahead += (.1 - ahead) * (1 - t);
-      aim += (.85 - aim) * (1 - t);
-      fov += (43 - fov) * (1 - t);
+      aim += (.92 - aim) * (1 - t);
+      fov += (31 - fov) * (1 - t);
       // The menu takes the left of a wide title screen and the bottom of a tall one. The car stands clear of it.
       const { aspect } = this.camera;
-      aside = (1 - t) * 0.145 * radius * Math.max(-.18, Math.min(1, aspect - .9));
+      aside = (1 - t) * 0.105 * radius * Math.max(-.18, Math.min(1, aspect - .9));
       aim -= (1 - t) * 0.26 * radius * Math.max(0, Math.min(1, (1 - aspect) * 2));
     }
 

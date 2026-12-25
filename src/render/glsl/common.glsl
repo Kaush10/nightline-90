@@ -49,6 +49,16 @@ vec3 skyColor(vec3 dir) {
   return c;
 }
 
+/* Light from the weather alone: grey-blue cloud above, the glow of the horizon from the sides, little from below. */
+vec3 ambient(float up) {
+  return mix(uFogLow * .50, uFogHigh * 2.3 + uFogLow * .72, .5 + .5 * up);
+}
+
+/* The tops of the tallest towers stand in the cloud base. */
+float cloudBase(float height, vec2 at) {
+  return .86 * smoothstep(105., 390., height + 70. * (textureLod(uNoise, at * .0021 + uTime * .0021, 1.).r - .5));
+}
+
 float fogAmount(float dist) {
   return 1. - exp(-pow(dist * uFogDensity, 1.35));
 }

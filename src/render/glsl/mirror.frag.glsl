@@ -1,0 +1,73 @@
+#include common
+/* What the wet road mirrors: the last picture, traced from the road plane at a quarter of its size and
+ * drawn out along the view the way standing water draws out a light. Alpha tells the road how much was found. */
+uniform sampler2D uSoft;
+uniform highp sampler2D uDepth;
+uniform vec2 uLens; // half extents of the picture one metre away
+uniform vec3 uRoadUp; // road normal in view space
+in vec2 vUv;
+layout(location = 0) out vec4 outColor;
+
+const float NEAR = .12, FAR = 9200.;
+
+float depthAt(vec2 uv) {
+  float d = textureLod(uDepth, uv, 0.).r;
+  // The cabin keeps the near quarter of the range to itself.
+  return d <= .25 ? 0. : NEAR * FAR / (FAR - d * (FAR - NEAR));
+}
+vec2 project(vec3 p) { return .5 + .5 * p.xy / (-p.z * uLens); }
+
+void main() {
+  float z = depthAt(vUv);
+  outColor = vec4(0.);
+  if (z == 0. || z > 420.) return;
+  vec3 p = vec3((vUv * 2. - 1.) * uLens, -1.) * z;
+  vec3 n = normalize(cross(dFdx(p), dFdy(p)));
+  if (dot(n, uRoadUp) < .985) n = uRoadUp;
+  vec3 eye = normalize(p), ray = reflect(eye, n);
+  if (dot(ray, n) <= 0.) return;
+
+  float t = .32 + z * .02, back = 0., found = 0.;
+  vec2 at = vUv;
+  for (int i = 0; i < 15; i++) {
+    vec3 q = p + ray * t;
+    if (q.z > -NEAR) break;
+    at = project(q);
+    if (at.y > 1. || abs(at.x - .5) > .5) break;
+    float behind = -q.z - depthAt(at);
+    if (behind > 0. && behind < (t - back) * 1.3 + 1.2) {
+      float lo = back, hi = t;
+      for (int k = 0; k < 4; k++) {
+        float mid = .5 * (lo + hi);
+        vec3 m = p + ray * mid;
+        if (-m.z > depthAt(project(m))) hi = mid; else lo = mid;
+      }
+      t = hi;
+      at = project(p + ray * t);
+      found = 1.;
+      break;
+    }
+    back = t;
+    t *= 1.62;
+  }
+  if (found == 0. && ray.z < -.02) {
+    // Nothing in the way: the clouds and the far bank, at infinity.
+    at = project(ray);
+    t = 4000.;
+    found = step(420., depthAt(clamp(at, 0., 1.)));
+  }
+  vec2 rim = smoothstep(vec2(0.), vec2(.07, .10), min(at, 1. - at));
+  found *= rim.x * smoothstep(1., .90, at.y);
+  if (found <= .004) return;
+  // Reflections stay sharp at the foot of whatever casts them and stretch with distance.
+  float reach = .115 * t / (t + z);
+  vec3 sum = vec3(0.);
+  float total = 0.;
+  for (int i = 0; i < 9; i++) {
+    float o = float(i) / 4. - 1., w = exp(-o * o * 2.1);
+    vec3 c = textureLod(uSoft, vec2(at.x, min(at.y + o * reach, .995)), 0.).rgb;
+    sum += min(c, vec3(5.)) * w;
+    total += w;
+  }
+  outColor = vec4(sum / total, found);
+}

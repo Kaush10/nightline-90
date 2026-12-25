@@ -13,6 +13,7 @@ in vec4 vShape;
 in vec4 vSide;
 
 uniform sampler2D uStreaks;
+uniform sampler2D uMirror;
 layout(location = 0) out vec4 outColor;
 
 const float LANE = 3.7;
@@ -92,7 +93,7 @@ void main() {
   float split = abs(mid.g - .5 + (fine.r - .5) * .10 + (fine.a - .5) * .012);
   float crack = (1. - smoothstep(.009, .021, split)) * smoothstep(.62, .78, broad.b) * detail;
   float tar = max(crack, seal * detail);
-  float damp = mix(.35 + .65 * uStorm, .035 + .54 * smoothstep(.52, .74, broad.g) + .16 * rut, roof);
+  float damp = mix(.35 + .65 * uStorm, .24 + .62 * smoothstep(.42, .70, broad.g) + .20 * rut, roof);
   float basin = .44 * broad.r + .39 * mid.b + .17 * fine.r + .11 * rut + .19 * gutter - .085 * patchy;
   basin -= vDrainage * (.062 + .035 * gutter) * (1. - roof);
   float water = smoothstep(.55, .66, basin + (damp - 1.) * .4);
@@ -103,7 +104,7 @@ void main() {
   tone *= .72 + .42 * strip + .5 * (fine.a - .5) * detail + .58 * (mid.r - .5) + .89 * grain;
   tone *= (1. - .36 * rubber - .34 * patchy) * (1. - .46 * tar) * (1. - .53 * joint - .26 * seam);
   tone = mix(tone, vec3(.082, .074, .066), salt * .65);
-  tone *= (1. - .35 * water) * (1. - .45 * oil);
+  tone *= (1. - .62 * wet) * (1. - .45 * oil);
 
   float grit = 0.;
   bool plaza = !paved && vShape.x > .4 && vShape.x < .8 && vShape.y < .5;
@@ -168,7 +169,7 @@ void main() {
   float reach = max(vBeam.z, 0.), across = vBeam.x;
   float head = headlights(vBeam.y, reach, across);
   float beads = smoothstep(.65, .96, stone.a) * detail;
-  vec3 light = vLight + (uFogLow * 1.45 + uFlash * vec3(1.2, 1.4, 1.8)) * (.16 + .84 * openSky);
+  vec3 light = vLight + (ambient(1.) + uFlash * vec3(1.2, 1.4, 1.8)) * (.16 + .84 * openSky);
   vec3 color = tone * light;
   color += tone * head * vec3(.92, .97, 1.05) * .85;
   color = mix(color, paintColor * (light * .62 + head * vec3(1.0, 1.05, 1.1) * (.88 + .86 * beads)), clamp(paint, 0., 1.));
@@ -180,27 +181,33 @@ void main() {
   float high = max(uHeadPower - 1.25, 0.);
   if (high > 0.) color += vec3(.92, .97, 1.05) * high * exp(-sq(across / (1.6 + reach * .085))) * smoothstep(1., 9., reach) * exp(-reach * .013) * .045;
 
-  /* Sky mirrored in the film, stronger towards grazing angles. */
+  /* The film mirrors the scene, stronger towards grazing angles. Standing water is nearly a black mirror. */
   float facing = clamp(dot(N, V), .02, 1.);
   float ring = 0.;
   if (paved && dist < 26. && roof <= .5 && water > .04) ring = uStorm * ripples(q, uTime * 1.3) * (1. - dist / 26.) * (.25 + .95 * water);
-  float fresnel = .025 + .975 * sq(sq(1. - facing)) * (1. - facing);
-  float rough = mix(.40 - .19 * rut + .10 * patchy - .2 * max(tar, oil), .063, water);
+  float fresnel = .045 + .955 * sq(sq(1. - facing));
+  float rough = mix(.38 - .15 * rut + .10 * patchy - .16 * max(tar, oil) - .12 * wet, .06, water);
   vec2 bump = ((stone.rg - .5) * .38 + (fine.gb - .5) * .23) * rough * detail;
+  vec2 ripple = bump * vec2(.5, 1.) + ring * vec2(.05, .04) * water;
   bump = vec2(vSide.y, -vSide.x) * bump.x + vSide.xy * bump.y;
   vec3 R = reflect(-V, normalize(N + vec3(bump.x + ring * .09, 0., bump.y + ring * .07)));
   float mirror = wet * (1. - .78 * clamp(paint, 0., 1.)) * (1. - grit * .7) * (plaza ? .55 : 1.);
+  vec2 screen = gl_FragCoord.xy * uInvSize;
   vec3 horizon = skyColor(R);
   vec3 seen = horizon * (.15 + .85 * openSky);
-  if (dist < 94. && grit == 0.) {
+  vec4 image = grit == 0. ? textureLod(uMirror, screen + ripple * vec2(.10, .34), 2.6 * rough * (1. - .4 * water)) : vec4(0.);
+  if (image.a < .97 && dist < 94. && grit == 0.) {
     seen = mix(environment(vWorld, R, rough, horizon), seen, smoothstep(55., 94., dist));
   }
+  // Bright sources outrun the display by far more than the scene stores. Give their images that headroom back.
+  seen = mix(seen, image.rgb / max(image.a, .01), image.a);
+  seen *= 1. + 1.6 * smoothstep(.12, 1.4, max(seen.r, max(seen.g, seen.b))) * exp(-dist * .012);
   if (uFlash > 0.) {
     float wire = dot(R.xz, vec2(uCell.z, -uCell.x)) + .12 * ring + .035 * (fine.r - .5);
     float strike = exp(-abs(wire) * 48.) * smoothstep(.82, .97, dot(R,uCell));
     seen += uFlash * openSky * vec3(.68,.89,1.4) * (.35 + water) * (1. + strike * 12.);
   }
-  color += seen * fresnel * mirror * .82;
+  color += seen * fresnel * mirror * 1.5;
   color += (vLight / (1. + vLight * .42)) * mirror * fresnel * .13 + vLight * ring * .05 * mirror;
   color *= .55 + .45 * max(openSky, roof);
 
@@ -214,8 +221,9 @@ void main() {
 
   float fog = fogAmount(dist);
   float reflectance = clamp(mirror * (.63 + .71 * water + .22 * rut + grain * .78) * (.36 + .64 * max(openSky, roof)) + ring * .35, 0., 1.) * (1. - fog * .55);
-  vec2 screen = gl_FragCoord.xy * uInvSize;
+  // Dozens of far lamps share the last few rows. Let them merge without burning out.
   vec3 streaks = texture(uStreaks, screen).rgb;
+  streaks /= 1. + .34 * max(streaks.r, max(streaks.g, streaks.b));
   if (fog > .012) color = mix(color, skyColor(-V), fog);
   outColor = vec4(color + streaks * reflectance, 0.);
 }

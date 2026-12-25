@@ -3,15 +3,17 @@ export interface QualityLevel {
   readonly name: string;
   readonly pixels: number;
   readonly rain: number;
+  /** Most samples per pixel for smooth edges. */
+  readonly samples: number;
   /** How far vehicles and their lamps are drawn, metres. */
   readonly reach: number;
 }
 export const LEVELS: readonly QualityLevel[] = [
-  { name: 'Ultra', pixels: 8.3, rain: 1, reach: 1250 },
-  { name: 'High', pixels: 3.7, rain: 0.9, reach: 1150 },
-  { name: 'Medium', pixels: 2.1, rain: 0.7, reach: 1000 },
-  { name: 'Low', pixels: 1.25, rain: 0.5, reach: 850 },
-  { name: 'Lite', pixels: 0.75, rain: 0.35, reach: 700 },
+  { name: 'Ultra', pixels: 8.3, rain: 1, samples: 4, reach: 1250 },
+  { name: 'High', pixels: 3.7, rain: 0.9, samples: 4, reach: 1150 },
+  { name: 'Medium', pixels: 2.1, rain: 0.7, samples: 4, reach: 1000 },
+  { name: 'Low', pixels: 1.25, rain: 0.5, samples: 2, reach: 850 },
+  { name: 'Lite', pixels: 0.75, rain: 0.35, samples: 0, reach: 700 },
 ];
 
 /** Offer a twofold linear reconstruction on 4K-class displays. */

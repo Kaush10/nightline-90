@@ -1,4 +1,4 @@
-import { DISTRICTS, type DistrictId, TUNNEL } from '../world/corridor';
+import { DISTRICTS, type DistrictId, RETURN_LIGHTS, TUNNEL } from '../world/corridor';
 import type { Track } from '../world/track';
 import { shared } from './shaders';
 
@@ -12,21 +12,23 @@ interface Mood {
 }
 type Rgb = readonly [number, number, number];
 
-const MOODS: Record<DistrictId | 'emerald', Mood> = {
-  addams: { fogLow: [0.205, 0.148, 0.102], fogHigh: [0.088, 0.077, 0.075], glow: [0.12, 0.072, 0.036], density: 0.00140, lamp: [1.30, 0.78, 0.36] },
-  ohare: { fogLow: [0.144, 0.156, 0.163], fogHigh: [0.063, 0.075, 0.091], glow: [0.075, 0.075, 0.068], density: 0.00125, lamp: [1.18, 0.94, 0.66] },
-  kennedy: { fogLow: [0.220, 0.139, 0.090], fogHigh: [0.105, 0.077, 0.079], glow: [0.24, 0.130, 0.075], density: 0.00145, lamp: [1.34, 0.74, 0.32] },
-  byrne: { fogLow: [0.178, 0.150, 0.128], fogHigh: [0.080, 0.078, 0.090], glow: [0.25, 0.135, 0.085], density: 0.00112, lamp: [1.24, 1.06, 0.78] },
-  loop: { fogLow: [0.186, 0.124, 0.112], fogHigh: [0.094, 0.070, 0.088], glow: [0.10, 0.050, 0.048], density: 0.00150, lamp: [1.28, 0.90, 0.52] },
-  wacker: { fogLow: [0.118, 0.066, 0.026], fogHigh: [0.098, 0.054, 0.021], glow: [0, 0, 0], density: 0.00230, lamp: [1.45, 0.74, 0.24] },
-  emerald: { fogLow: [0.030, 0.104, 0.056], fogHigh: [0.026, 0.086, 0.048], glow: [0, 0, 0], density: 0.00210, lamp: [0.16, 1.30, 0.56] },
-  lake: { fogLow: [.076, .155, .213], fogHigh: [.028, .050, .092], glow: [.078, .114, .154], density: .00118, lamp: [.72, 1.02, 1.35] },
-  skyway: { fogLow: [.176, .106, .090], fogHigh: [.042, .054, .087], glow: [.28, .096, .048], density: .00136, lamp: [1.44, .75, .32] },
+/** Lamp colours match the luminaires: LED on the tollway and downtown, sodium everywhere else. */
+export const MOODS: Record<DistrictId | 'emerald', Mood> = {
+  addams: { fogLow: [.092, .092, .098], fogHigh: [.030, .037, .053], glow: [.120, .072, .038], density: .00128, lamp: [1.06, 1.08, 1.06] },
+  ohare: { fogLow: [.080, .095, .112], fogHigh: [.027, .038, .056], glow: [.070, .066, .058], density: .00120, lamp: [1.00, 1.09, 1.16] },
+  kennedy: { fogLow: [.122, .088, .072], fogHigh: [.044, .040, .051], glow: [.190, .100, .054], density: .00138, lamp: [1.42, .75, .28] },
+  byrne: { fogLow: [.100, .094, .096], fogHigh: [.034, .040, .057], glow: [.190, .106, .066], density: .00110, lamp: [1.24, 1.08, .84] },
+  loop: { fogLow: [.088, .080, .092], fogHigh: [.034, .037, .054], glow: [.088, .046, .048], density: .00142, lamp: [1.06, 1.05, 1.00] },
+  wacker: { fogLow: [.070, .038, .015], fogHigh: [.054, .030, .012], glow: [0, 0, 0], density: .00215, lamp: [1.50, .75, .22] },
+  emerald: { fogLow: [.018, .068, .038], fogHigh: [.015, .052, .030], glow: [0, 0, 0], density: .00205, lamp: [.16, 1.30, .56] },
+  lake: { fogLow: [.050, .094, .130], fogHigh: [.016, .030, .056], glow: [.060, .086, .116], density: .00116, lamp: [1.40, .80, .33] },
+  skyway: { fogLow: [.120, .078, .062], fogHigh: [.027, .034, .055], glow: [.230, .078, .036], density: .00130, lamp: [1.46, .77, .30] },
 };
 /** Where each mood starts to take over, and how far that takes. Under the roof it is quick. */
 const KEYS = [
   ...DISTRICTS.map(({ id, start }) => (id === 'wacker' ? { at: TUNNEL.from - 40, over: 130, mood: MOODS.wacker } : { at: start, over: id === 'lake' ? 130 : 420, mood: MOODS[id] })),
   { at: TUNNEL.emerald - 30, over: 90, mood: MOODS.emerald },
+  { at: RETURN_LIGHTS, over: 420, mood: MOODS.addams },
 ].sort((a, b) => a.at - b.at);
 
 function mix(a: Rgb, b: Rgb, t: number, out: { set(x: number, y: number, z: number): unknown }): void {
@@ -45,10 +47,6 @@ export function setAtmosphere(track: Track, s: number, storm: number, upper: boo
   mix(from.fogHigh, to.fogHigh, t, shared.uFogHigh.value);
   mix(from.glow, to.glow, t, shared.uGlowColor.value);
   mix(from.lamp, to.lamp, t, shared.uLampColor.value);
-  // Keep the horizon luminous without lifting the unlit side of every object.
-  shared.uFogLow.value.multiplyScalar(.73);
-  shared.uFogHigh.value.multiplyScalar(.65);
-  shared.uGlowColor.value.multiplyScalar(.78);
   shared.uStorm.value = storm;
   shared.uFogDensity.value = (from.density + (to.density - from.density) * t) * (1 + .32 * (1 - storm));
 }

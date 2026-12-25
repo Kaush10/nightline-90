@@ -143,9 +143,9 @@ function loop({ at, edgeR, farL, put, lamp, building, guide, arc, signals, cover
 
   for (let s = LOOP; s < TUNNEL.from - 220; s += 44) {
     const c = at(s);
-    put('lamp_arm', s, edgeR(c) + 1.7);
+    put('lamp_arm', s, edgeR(c) + 1.7, { variant: 1 });
     lamp(s, edgeR(c) - 2.2, 13, 1.1);
-    put('lamp_arm', s + 22, farL(c) - 1.7, { yaw: HALF_TURN });
+    put('lamp_arm', s + 22, farL(c) - 1.7, { yaw: HALF_TURN, variant: 1 });
     lamp(s + 22, farL(c) + 2.2, 13, 1);
   }
 }
@@ -174,7 +174,7 @@ function wacker({ at, edgeR, farL, put, lamp, building, run, cover }: Yard): voi
   run('barrier_jersey', DECK.from, DECK.to, c => edgeR(c) + .25, { upper: true });
   run('ramp_girder', DECK.from + 12, DECK.to - 12, () => 12, { upper: true, h: -.08 });
   for (let s = DECK.from + 40; s < DECK.to - 28; s += 43) {
-    put('lamp_arm', s, edgeR(at(s)) + 1.5, { upper: true });
+    put('lamp_arm', s, edgeR(at(s)) + 1.5, { upper: true, variant: 1 });
     lamp(s, edgeR(at(s)) - 2.4, 13, 1);
   }
   for (let s = TUNNEL.from + 144, i = 0; s < TUNNEL.to - 60; s += 73, i++) {

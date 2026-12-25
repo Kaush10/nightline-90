@@ -1,9 +1,10 @@
 import { BufferAttribute, BufferGeometry } from 'three';
-import { districtAt, type DistrictId, FORK, LANE, TUNNEL } from '../world/corridor';
+import { FORK, lampsAt, LANE, TUNNEL } from '../world/corridor';
 import { CANYON } from '../world/downtown';
 import { DECK, GORE_D, inFork } from '../world/fork';
 import { groundBeside } from '../world/layout';
 import { type Frame, makeFrame, makeSection, sectionAt, type Track } from '../world/track';
+import { MOODS } from './atmosphere';
 import type { LampField } from './lamps';
 
 const STEP = 4;
@@ -15,12 +16,8 @@ const MAIN = 9, FAR = 8, MEDIAN = 4, RAMP = 6;
 const NOSE = 0.35;
 
 type Rgb = readonly [number, number, number];
-const LAMP_TINT: Record<DistrictId, Rgb> = {
-  addams: [1.0, 0.70, 0.40], ohare: [1.0, 0.84, 0.64], kennedy: [1.0, 0.62, 0.30], byrne: [1.0, 0.90, 0.72], loop: [1.0, 0.74, 0.46], wacker: [1.0, 0.66, 0.34],
-  lake: [0.64, 0.90, 1.0], skyway: [1.0, 0.70, 0.40],
-};
-const SODIUM: Rgb = [1.2, 0.62, 0.20], EMERALD: Rgb = [0.14, 1.08, 0.46];
-const lampTint = (s: number): Rgb => (s < TUNNEL.from || s > TUNNEL.to ? LAMP_TINT[districtAt(s).id] : s < TUNNEL.emerald ? SODIUM : EMERALD);
+/** Street lighting at a point of the route, matched to the lamps standing beside it. */
+const lampTint = (s: number): Rgb => MOODS[s < TUNNEL.from || s > TUNNEL.to ? lampsAt(s) : s < TUNNEL.emerald ? 'wacker' : 'emerald'].lamp;
 
 const VERGE = [1, 0, 0] as const, BALLAST = [0, 1, 0] as const, ONCOMING = [0, 0, 1] as const, PAVED = [0, 0, 0] as const;
 
@@ -41,7 +38,7 @@ class Sheet {
   private roof = 0;
   private s = 0;
   private upper = false;
-  private tint: Rgb = SODIUM;
+  private tint: Rgb = MOODS.wacker.lamp;
 
   constructor(private readonly rows: number, private readonly columns: number, private readonly lamps: LampField) {
     const n = rows * columns;
@@ -58,7 +55,7 @@ class Sheet {
     this.f = f;
     this.along = along;
     this.slab = slab;
-    this.tint = upper ? LAMP_TINT.loop : lampTint(s);
+    this.tint = upper ? MOODS.loop.lamp : lampTint(s);
     this.roof = !upper && s >= TUNNEL.from && s <= TUNNEL.to ? 1 : 0;
     this.s = s;
   }

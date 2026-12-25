@@ -57,6 +57,13 @@ export const DISTRICTS: readonly District[] = [
   { id: 'skyway', name: 'Calumet Skyway', detail: 'I-90 • Industrial Horizon', start: LAKE_START - 220 + total(LAKE) },
 ];
 
+/** Where the tall lighting outside the tunnel gives way to the tollway's. */
+export const RETURN_LIGHTS = 36700;
+/** Whose street lamps stand here. The tollway's begin before the lap does. */
+export const lampsAt = (s: number): DistrictId => (s > RETURN_LIGHTS ? 'addams' : districtAt(s).id);
+/** Districts relit with LED luminaires. The others still burn sodium. */
+export const LED_LIT: ReadonlySet<DistrictId> = new Set<DistrictId>(['addams', 'ohare', 'loop']);
+
 export function districtAt(s: number): District {
   let found = DISTRICTS[0]!;
   for (const district of DISTRICTS) if (s >= district.start) found = district;

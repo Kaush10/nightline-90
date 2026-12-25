@@ -14,8 +14,8 @@ export type Rgb = readonly [number, number, number];
 export interface LightLook { readonly color: Rgb; readonly halo: number; readonly cone?: boolean; readonly width: number }
 export const LIGHT_LOOKS: Readonly<Record<string, LightLook>> = {
   flare: { color: [26, 4.8, .55], halo: 23, width: 0 },
-  sodium: { color: [13, 6.6, 2.0], halo: 6.4, cone: true, width: 0.75 },
-  led: { color: [9, 7.6, 5.6], halo: 5.4, cone: true, width: 0.6 },
+  sodium: { color: [13, 6.2, 1.55], halo: 6.4, cone: true, width: 0.75 },
+  led: { color: [7.7, 8.0, 8.1], halo: 4.6, cone: true, width: 0.6 },
   halogen: { color: [7.6, 6.9, 5.7], halo: 5.1, cone: true, width: 1 },
   emerald: { color: [1.2, 9, 3.6], halo: 5, cone: true, width: 0.9 },
   head: { color: [6.2, 7.3, 9.2], halo: 1.8, width: 0.16 },

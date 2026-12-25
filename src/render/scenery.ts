@@ -250,7 +250,9 @@ export class Scenery {
     const footY = road.py + road.ry * p.d - 0.02;
     const heading = Math.atan2(v(4) - v(0), v(2) - v(6));
     const facing = e.facing ? heading + Math.atan2(e.facing.right, e.facing.fwd) : null;
-    let look = LIGHT_LOOKS[e.kind], halo: number | undefined;
+    // Street lamps share one casting. Variant 1 has been refitted with LED.
+    const kind = e.kind === 'sodium' && p.variant === 1 ? 'led' : e.kind;
+    let look = LIGHT_LOOKS[kind], halo: number | undefined;
     if (e.kind === 'signal') {
       const colors = [[0.06, 7.6, 1.9], [10, 0.09, 0.18], [5.4, 2.2, 0.1]] as const;
       look = { color: colors[p.variant as 0 | 1 | 2], halo: 2.1, width: 0.52 };
@@ -264,7 +266,7 @@ export class Scenery {
     const boost = Math.min(2.6, Math.sqrt(e.count));
     const values = new Float32Array(LIGHT_STRIDE);
     writeLight(values, 0, x, y, z, x, footY, z, look.width * (e.count > 3 ? 1.7 : 1), look.color[0] * boost, look.color[1] * boost, look.color[2] * boost, halo, facing);
-    const bulb = e.kind === 'led' || e.kind === 'sodium' ? materialIndex.get(`lamp_${e.kind}`) : undefined;
+    const bulb = kind === 'led' || kind === 'sodium' ? materialIndex.get(`lamp_${kind}`) : undefined;
     lights.push({ s: p.s, values, flare: e.kind === 'flare', bulb });
   }
 }

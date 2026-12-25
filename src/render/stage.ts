@@ -29,6 +29,7 @@ import { SkywayTraffic } from './skywayTraffic';
 import { Vehicles } from './vehicles';
 import { breakers, Decals, lake, Rain, Sparks, Spray, SURF } from './weather';
 
+const EXPOSURE = 1.38;
 /** Scenery buffers refill each time the player has moved this far. */
 const WINDOW_STEP = 24;
 
@@ -41,7 +42,7 @@ export const ACCENTS = {
 export type Accent = keyof typeof ACCENTS;
 
 export const PAINTS = {
-  graphite: { css: '#3a3f46', color: [0.026, 0.030, 0.038] },
+  graphite: { css: '#3a3f46', color: [0.034, 0.039, 0.048] },
   lake: { css: '#1d4d7a', color: [0.018, 0.075, 0.17] },
   ember: { css: '#a3201c', color: [0.36, 0.020, 0.016] },
   pearl: { css: '#d9dde0', color: [0.66, 0.68, 0.70] },
@@ -125,7 +126,7 @@ export class Stage {
     this.surf = breakers(track);
     this.skyways = new SkywayTraffic(track);
     this.pipeline.reflections.add(this.lights.pillars);
-    const pavement = { vert: 'road', defines: routeDefines, doubleSided: true, uniforms: { uStreaks: this.pipeline.roadLight } };
+    const pavement = { vert: 'road', defines: routeDefines, doubleSided: true, uniforms: { uStreaks: this.pipeline.roadLight, uMirror: this.pipeline.roadMirror } };
     const ramp = shader({ ...pavement, onTop: true });
     this.ramp = plainMesh(this.road.ramp, ramp, 21);
     this.upper = plainMesh(this.road.upper, ramp, 21);
@@ -170,7 +171,9 @@ export class Stage {
     const wanted = cssWidth * cssHeight * density * density, k = Math.min(1, Math.sqrt((this.level.pixels * 1e6) / wanted)) * density;
     const width = Math.max(2, Math.round(cssWidth * k)), height = Math.max(2, Math.round(cssHeight * k));
     const scale = !exporting && !this.native4K && largeOutput(width, height) ? 2 : 1;
-    this.pipeline.resize(Math.round(width / scale), Math.round(height / scale), exporting ? 4 : 0);
+    // Four samples per pixel for a 1080p scene and two for 1440p. Finer pixels can do without.
+    const area = width * height / (scale * scale), most = area < 2.2e6 ? 4 : area < 3.8e6 ? 2 : 0;
+    this.pipeline.resize(Math.round(width / scale), Math.round(height / scale), exporting ? 4 : Math.min(this.level.samples, most));
     shared.uFrame.value[31] = 1 / this.pipeline.width;
     shared.uFrame.value[35] = 1 / this.pipeline.height;
     shared.uFrame.value[39] = scale;
@@ -187,9 +190,12 @@ export class Stage {
     const { width, height, manual } = this;
     try {
       this.manual = 0;
-      this.resize(3840, 2160, 1, true);
-      this.update(0, false);
-      this.render();
+      // The first pass at this shape fills the road's mirror. The second is the photograph.
+      for (let pass = 0; pass < 2; pass++) {
+        this.resize(3840, 2160, 1, true);
+        this.update(0, false);
+        this.render();
+      }
       this.renderer.domElement.toBlob(receive, 'image/png');
     } finally {
       this.manual = manual;
@@ -257,7 +263,7 @@ export class Stage {
     if (sim.storm.flash) shared.uCell.value.copy(fwd).addScaledVector(right, bearing).setY(.18).normalize();
     const { photo } = rig;
     shared.uRainTime.value = photo.active ? photo.rainTime : sim.time % 3600;
-    this.pipeline.exposure.value = photo.active ? 1.21 * 2 ** photo.ev : 1.21;
+    this.pipeline.exposure.value = EXPOSURE * (photo.active ? 2 ** photo.ev : 1);
     const storm = sim.storm.intensity;
     this.rain.setDensity(this.level.rain * storm);
     this.rain.shelter(pose.s, camera.position, upper);
