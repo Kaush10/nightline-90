@@ -116,6 +116,7 @@ describe('player car', () => {
   it('glances off a wall it leans on, and only gives out when aimed at it from across the road', () => {
     let scraped = false;
     const lean = drive(6, 60, (c, t, car) => {
+      c.throttle = 0.5;
       c.steer = t > 1 ? 0.3 : 0;
       scraped ||= car.contact.side === 1;
     });

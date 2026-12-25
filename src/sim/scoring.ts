@@ -11,7 +11,7 @@ export const TIERS = [
 
 export type NearGrade = 'near' | 'close' | 'razor';
 export type ScoreEvent =
-  | { readonly kind: 'near-miss'; readonly grade: NearGrade; readonly side: -1 | 1; readonly points: number }
+  | { readonly kind: 'near-miss'; readonly grade: NearGrade; readonly side: -1 | 1; readonly points: number; readonly combo: number }
   | { readonly kind: 'needle'; readonly points: number }
   | { readonly kind: 'slipstream'; readonly points: number }
   | { readonly kind: 'flyover'; readonly points: number }
@@ -40,6 +40,8 @@ export class Scoring {
   comboT = 0;
   nearMisses = 0;
   needles = 0;
+  /** Seconds spent in a slipstream. */
+  drafted = 0;
   /** Knocks taken. */
   hits = 0;
   tier = 0;
@@ -55,7 +57,7 @@ export class Scoring {
 
   reset(): void {
     this.score = this.distance = this.topSpeed = this.combo = this.bestCombo = this.comboT = 0;
-    this.nearMisses = this.needles = this.hits = this.tier = this.draft = this.draftHeld = this.calledTier = this.calledT = 0;
+    this.nearMisses = this.needles = this.drafted = this.hits = this.tier = this.draft = this.draftHeld = this.calledTier = this.calledT = 0;
     this.routeFactor = 1;
     this.lastSide = 0;
     this.sinceLast = 99;
@@ -91,8 +93,10 @@ export class Scoring {
     }
 
     this.draft += ((tucked ? 1 : 0) - this.draft) * Math.min(1, dt * (tucked ? 1.4 : 4));
-    if (tucked) this.draftHeld += dt;
-    else {
+    if (tucked) {
+      this.draftHeld += dt;
+      this.drafted += dt;
+    } else {
       if (this.draftHeld > 1) {
         const points = this.award(120 * Math.min(4, this.draftHeld));
         this.events.push({ kind: 'slipstream', points });
@@ -111,7 +115,7 @@ export class Scoring {
     const found = GRADES[clearance < GRADES[0]!.under ? 0 : clearance < GRADES[1]!.under ? 1 : 2]!;
     this.nearMisses++;
     const points = this.award(found.points * (heavy ? 1.5 : 1));
-    this.events.push({ kind: 'near-miss', grade: found.grade, side, points });
+    this.events.push({ kind: 'near-miss', grade: found.grade, side, points, combo: this.combo });
     if (this.lastSide === -side && this.sinceLast < NEEDLE_WINDOW) {
       this.needles++;
       this.events.push({ kind: 'needle', points: this.award(600) });

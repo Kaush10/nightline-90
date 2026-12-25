@@ -72,6 +72,9 @@ export class Traffic {
   private readonly columns = [this.s, this.d, this.prevS, this.prevD, this.v, this.accel, this.cruise, this.lane, this.target,
     this.move, this.moveT, this.kind, this.seed, this.length, this.width, this.ahead, this.nudge, this.yielding, this.struck, this.rock, this.rockV, this.patience];
 
+  /** How much busier than usual the road is. */
+  crowd = 1;
+
   /** Rows of clear line ahead of the player at the latest think, before the solver acts. */
   clearRows = ROWS;
 
@@ -431,7 +434,7 @@ export class Traffic {
       const at = s + BEHIND + ((AHEAD - BEHIND) * k) / samples;
       for (let l = 0; l < MAX_LANES; l++) if (this.lanes.openAhead(l, at) > 0) open++;
     }
-    return Math.min(MAX_TRAFFIC, Math.round(((open / samples) * DENSITY * (AHEAD - BEHIND)) / 1000));
+    return Math.min(MAX_TRAFFIC, Math.round(((open / samples) * DENSITY * this.crowd * (AHEAD - BEHIND)) / 1000));
   }
 
   private pickKind(): number {

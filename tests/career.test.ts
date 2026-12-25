@@ -1,0 +1,123 @@
+import { describe, expect, it } from 'vitest';
+import { buy, crossings, isOpen, levelOf, newCareer, nextStage, offer, owns, repFor, settle, stagesOf, starsOf, upgrade } from '../src/career/career';
+import { type Challenge, type ChallengeId, CHALLENGES, gateOf, judge, type Reading } from '../src/career/challenges';
+import { DISTRICTS, LOOP_LENGTH } from '../src/world/corridor';
+
+const challengeOf = (id: ChallengeId): Challenge => CHALLENGES.find((c) => c.id === id)!;
+const run = (over: Partial<Reading> = {}): Reading => ({ seconds: 60, metres: 3000, mph: 150, score: 9000, misses: 10, needles: 1, chain: 5, drafted: 0, hits: 0, ...over });
+
+describe('garage', () => {
+  it('starts with the fastback and nothing else worth money', () => {
+    const career = newCareer();
+    expect(owns(career, 'car', 'gt90')).toBe(true);
+    expect(owns(career, 'car', 'halsted')).toBe(false);
+    expect(owns(career, 'paint', 'graphite')).toBe(true);
+    expect(owns(career, 'glow', 'cyan')).toBe(false);
+  });
+
+  it('asks for the driver level first, then the money, then takes it once', () => {
+    const career = newCareer();
+    career.credits = 99999;
+    expect(offer(career, 'car', 'halsted')).toBe('level');
+    career.rep = repFor(2);
+    career.credits = 2499;
+    expect(offer(career, 'car', 'halsted')).toBe('credits');
+    expect(buy(career, 'car', 'halsted')).toBe(false);
+    career.credits = 3000;
+    expect(buy(career, 'car', 'halsted')).toBe(true);
+    expect(career.credits).toBe(500);
+    expect(buy(career, 'car', 'halsted')).toBe(false);
+    expect(career.credits).toBe(500);
+  });
+
+  it('fits parts to one car at a time, dearer each stage, and stops at three', () => {
+    const career = newCareer();
+    career.credits = 10000;
+    const paid: number[] = [];
+    for (let price = nextStage(career, 'gt90', 'turbo'); price !== null; price = nextStage(career, 'gt90', 'turbo')) {
+      paid.push(price);
+      expect(upgrade(career, 'gt90', 'turbo')).toBe(true);
+    }
+    expect(paid).toEqual([500, 1300, 2800]);
+    expect(career.credits).toBe(10000 - 4600);
+    expect(upgrade(career, 'gt90', 'turbo')).toBe(false);
+    expect(stagesOf(career, 'gt90').turbo).toBe(3);
+    expect(stagesOf(career, 'halsted').turbo).toBe(0);
+    expect(upgrade(career, 'halsted', 'turbo')).toBe(false);
+  });
+});
+
+describe('driver level', () => {
+  it('asks for more rep each time', () => {
+    expect(levelOf(0)).toBe(1);
+    for (let level = 2; level < 20; level++) {
+      expect(levelOf(repFor(level) - 1)).toBe(level - 1);
+      expect(levelOf(repFor(level))).toBe(level);
+      expect(repFor(level + 1) - repFor(level)).toBeGreaterThan(repFor(level) - repFor(level - 1));
+    }
+  });
+});
+
+describe('banking a run', () => {
+  it('pays for distance, misses, threads, chains and speed, in credits and rep alike', () => {
+    const career = newCareer(), result = settle(career, run(), 0);
+    expect(result.lines.map((l) => l.label)).toEqual(['Distance', 'Near misses', 'Gaps threaded', 'Best chain', 'Top speed']);
+    expect(result.credits).toBe(270 + 140 + 70 + 75 + 150);
+    expect(career).toMatchObject({ credits: 705, rep: 705 });
+  });
+
+  it('pays each star once, and only the better result counts', () => {
+    const career = newCareer(), challenge = challengeOf('first-shift');
+    expect(settle(career, run(), 0, challenge, 2).newStars).toBe(2);
+    expect(career.stars['first-shift']).toBe(2);
+    const { credits } = career;
+    const again = settle(career, run(), 0, challenge, 1);
+    expect(again.newStars).toBe(0);
+    expect(career.stars['first-shift']).toBe(2);
+    expect(career.credits - credits).toBe(again.lines.reduce((sum, l) => sum + l.pay, 0));
+    expect(settle(career, run(), 0, challenge, 3).newStars).toBe(1);
+    expect(starsOf(career)).toBe(3);
+  });
+
+  it('counts the district lines a run crosses, right round the loop', () => {
+    expect(crossings(0, 1000)).toBe(0);
+    expect(crossings(DISTRICTS[1]!.start - 100, 200)).toBe(1);
+    expect(crossings(LOOP_LENGTH - 100, 200)).toBe(1);
+    expect(crossings(50, LOOP_LENGTH)).toBe(8);
+  });
+});
+
+describe('challenges', () => {
+  it('puts at least one in every district, each harder than its own last star', () => {
+    for (const { id } of DISTRICTS) expect(CHALLENGES.some((c) => c.district === id), id).toBe(true);
+    for (const { goal, stars, id } of CHALLENGES) {
+      const [a, b, c] = goal.measure === 'sprint' ? [...stars].reverse() : stars;
+      expect(a! < b! && b! < c!, id).toBe(true);
+    }
+  });
+
+  it('can always be finished: no gate asks for more stars than the open districts hold', () => {
+    let reachable = 0;
+    for (const { id } of DISTRICTS) {
+      expect(gateOf(id), id).toBeLessThanOrEqual(reachable);
+      reachable += 3 * CHALLENGES.filter((c) => c.district === id).length;
+    }
+    const career = newCareer();
+    expect(isOpen(career, challengeOf('first-shift'))).toBe(true);
+    expect(isOpen(career, challengeOf('flat-out'))).toBe(false);
+  });
+
+  it('judges a count against the clock and calls it early at three stars', () => {
+    const challenge = challengeOf('first-shift');
+    expect(judge(challenge, run({ seconds: 20, misses: 7 }))).toMatchObject({ stars: 1, over: false, clock: 40, progress: 0.4 });
+    expect(judge(challenge, run({ seconds: 60, misses: 7 }))).toMatchObject({ stars: 1, over: true });
+    expect(judge(challenge, run({ seconds: 20, misses: 16 }))).toMatchObject({ stars: 3, over: true });
+  });
+
+  it('times a sprint, adds three seconds a knock, and gives nothing for stopping short', () => {
+    const challenge = challengeOf('clean-sprint');
+    expect(judge(challenge, run({ seconds: 39, metres: 2500 }))).toMatchObject({ stars: 3, over: true });
+    expect(judge(challenge, run({ seconds: 39, metres: 2500, hits: 2 }))).toMatchObject({ stars: 2, value: 45 });
+    expect(judge(challenge, run({ seconds: 20, metres: 1250 }))).toMatchObject({ stars: 0, over: false, progress: 0.5 });
+  });
+});
