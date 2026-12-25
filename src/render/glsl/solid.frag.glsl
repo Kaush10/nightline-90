@@ -20,6 +20,7 @@ uniform vec3 uTurnAt;
 uniform vec2 uBars; // top and bottom of the rev bars
 uniform vec2 uBand; // left and foot of the spectrum
 uniform vec3 uDials;
+uniform float uRed; // where the red begins, 0 to 1
 #endif
 #ifdef STATIC
 const float TUBES[4] = float[4](TUBE_LIST);
@@ -459,6 +460,14 @@ void main() {
     case FX_TURN_R: glow = vEmit.rgb * vState.z; break;
 #ifdef CABIN
     case FX_STRIP: glow = uStrip * .085; break;
+    case FX_SHIFT: {
+      // Lamps come on one by one, green to red, on the way up to the red line, and all flash past it.
+      float revs = uGauges.z / 43., on = step(uRed - .30 * (1. - vUv.x), revs) * (revs > uRed ? step(.5, fract(uTime * 9.)) : 1.);
+      vec3 hue = vUv.x < .45 ? vec3(.05, 1.6, .22) : vUv.x < .75 ? vec3(1.9, .80, .05) : vec3(2.4, .08, .05);
+      glow = hue * mix(.018, 1.5, on);
+      gloss = .8;
+      break;
+    }
     case FX_SCREEN_CLUSTER: glow = cluster(vec2(vUv.x * 1024., 320. - vUv.y * 320.)) * 1.4; gloss = .25; break;
     case FX_SCREEN_CENTER: glow = radio(vec2(vUv.x * 1024., 640. - vUv.y * 320.)) * .95; gloss = .25; break;
 #else
@@ -706,7 +715,7 @@ void main() {
 #endif
 #if !defined(STATIC) && !defined(VEHICLE)
   // How buried a point is comes baked with the mesh. Parts whose texture coordinates mean something else are never buried.
-  bool mapped = vFx == FX_GLOSS && metal == 0. || vFx == FX_PLATE || vFx == FX_MIRROR || vFx == FX_STRIP || vFx == FX_SCREEN_CLUSTER || vFx == FX_SCREEN_CENTER;
+  bool mapped = vFx == FX_GLOSS && metal == 0. || vFx == FX_PLATE || vFx == FX_MIRROR || vFx == FX_STRIP || vFx == FX_SHIFT || vFx == FX_SCREEN_CLUSTER || vFx == FX_SCREEN_CENTER;
   float open = mapped ? 1. : 1. - vUv.x;
   lit *= open * (.35 + .65 * open);
 #endif
@@ -834,6 +843,13 @@ void main() {
     } else if (finish == 3) {
       color += seen * base * 1.05;
       color -= diffuse * lit * .7;
+    } else if (finish == 7) {
+      // Bare steel, brushed along the panel. The grain smears every reflection, so sheets show their light in broad bands.
+      float grain = texture(uNoise, vec2(vLocal.z * .22 + vLocal.x * .35, vLocal.y * 21. + vLocal.x * 9.)).a - .5;
+      vec3 band = textureLod(uDistrict, normalize(R + vBasis[1] * grain * .5), 2.6).rgb;
+      color = color * .30 + (band * 1.9 + flake * .8) * base * (1. + 1.1 * grain) * (.55 + .75 * sq(1. - facing) + .35 * max(N.y, 0.));
+      color += min(seen, 2.5) * base * (.42 + .5 * grain);
+      coatF *= .16;
     }
 #endif
     color += seen * coatF * (1. - .83 * soil);

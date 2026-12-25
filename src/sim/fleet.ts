@@ -22,6 +22,3 @@ export const FLEET = [
   { id: 'box', length: 8.2, width: 2.4, height: 3.5, share: 6, heavy: true },
   { id: 'hauler', length: 17.4, width: 2.6, height: 3.9, share: 5, heavy: true },
 ] as const satisfies readonly Archetype[];
-
-export const PLAYER_LENGTH = 4.72;
-export const PLAYER_WIDTH = 1.98;

@@ -2,7 +2,6 @@ import { LANE } from '../world/corridor';
 import { pavement } from '../world/fork';
 import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
 import { CARS, ROLLING, type Tune } from './cars';
-import { PLAYER_WIDTH } from './fleet';
 
 /** Everything the driver can ask for, already merged from keyboard, gamepad and touch. */
 export interface Controls {
@@ -20,7 +19,6 @@ const G = 9.81;
 const WHEELBASE = 2.78;
 /** Charge overdrive needs before it fires. Once burning, it runs to empty. */
 export const BOOST_READY = 0.08;
-const HALF_WIDTH = PLAYER_WIDTH / 2;
 /** Sideways speed at which a car meets the wall nose first instead of glancing off, m/s. */
 const WALL_SLAM = 17;
 /** Seconds after a knock in which nothing else can hurt the car. */
@@ -204,7 +202,7 @@ export class Player {
 
     let a = -tune.drag * v * v - ROLLING - G * road.grade;
     if (this.shiftT === 0) a += input.throttle * Math.min(tune.traction * (1 - .46 * (1 - contact)), tune.power * this.pull / Math.max(v, 8));
-    if (input.throttle < 0.05) a -= 0.9;
+    if (input.throttle < 0.05) a -= tune.coast;
     if (this.boosting) a += tune.overdrive;
     const brakeLimit = tune.brakes * air * contact * Math.sqrt(1 - .56 * (side / grip) ** 2);
     a += this.draft * tune.drag * v * v * tune.tow - this.braking * Math.min(1, v / 4) * brakeLimit - this.slide * 1.8;
@@ -216,7 +214,7 @@ export class Player {
     this.d += this.lateral * dt;
     const { edges } = this;
     pavement(this.s, this.d, cross, edges);
-    this.touchWalls(dt, edges.left + HALF_WIDTH + 0.12, edges.right - HALF_WIDTH - 0.12);
+    this.touchWalls(dt, edges.left + tune.width / 2 + 0.12, edges.right - tune.width / 2 - 0.12);
 
     this.shiftGears(dt);
     this.spring(dt);
@@ -265,6 +263,8 @@ export class Player {
 
   private shiftGears(dt: number): void {
     const { gears, shift } = this.tune;
+    // The garage swaps cars on the move, and the next one may have fewer.
+    this.gear = Math.min(this.gear, gears.length);
     if (this.v > gears[this.gear - 1]! * 0.97 && this.gear < gears.length) {
       this.gear++;
       this.shiftT = shift;

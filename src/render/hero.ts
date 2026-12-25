@@ -4,7 +4,7 @@ import { replayAt, type Replay } from '../sim/replay';
 import type { Sim } from '../sim/sim';
 import { makeFrame, type Track } from '../world/track';
 import type { CarData, Fittings } from './assets';
-import { LOOKS, WHEELS } from './garage';
+import { LOOKS, WHEEL_RADIUS, WHEELS } from './garage';
 import type { LampField } from './lamps';
 import { LIGHT_LOOKS, LIGHT_STRIDE, type LightLook } from './lightRecord';
 import { materialDefines, materialUniforms, plainMesh, shader, shared } from './shaders';
@@ -20,7 +20,6 @@ export interface CarBody {
 
 interface HeroPart { readonly name: string; readonly matrix: Matrix4; readonly rest: Matrix4 }
 
-const WHEEL_RADIUS = 0.35;
 /** Two pulls on the high-beam stalk, seconds on and off, and how much brighter they are than the low beams. */
 const PULL = 0.13, FLASH = 9;
 
@@ -70,6 +69,8 @@ export class Hero {
   private readonly slots;
   private readonly ghostSlots;
   private readonly ghostHubs = WHEELS.map(() => new Matrix4());
+  /** Of the tyres on this car, metres. */
+  private radius = WHEEL_RADIUS;
   private chased?: Replay;
   private spin = 0;
   private flashT = Number.POSITIVE_INFINITY;
@@ -133,10 +134,11 @@ export class Hero {
     slots.rims.fill(wheels === 'factory' ? look.rim : wheels);
     for (const { name, rest } of this.parts) {
       const wheel = (WHEELS as readonly string[]).indexOf(name);
-      if (wheel >= 0) rest.makeTranslation(this.scratch.fromArray(fit.hubs[wheel]!));
+      if (wheel >= 0) this.mount(rest, fit.hubs[wheel]!);
       else if (name === 'steering') rest.fromArray(fit.steering);
       else if (name.startsWith('wiper')) rest.fromArray(fit.wipers[Number(name === 'wiper_r')]!.matrix);
     }
+    this.radius = fit.hubs[0]![1]!;
     this.eye.fromArray(fit.eye);
     this.bonnet.fromArray(fit.bonnet);
     const [bl, br, tl] = fit.glass;
@@ -165,7 +167,13 @@ export class Hero {
     if (!replay) return;
     this.ghostSlots.body.fill(replay.car);
     this.ghostSlots.rims.fill(LOOKS[replay.car].rim);
-    this.ghostHubs.forEach((rest, i) => rest.makeTranslation(this.scratch.fromArray(this.cars.fittings[replay.car].hubs[i]!)));
+    this.ghostHubs.forEach((rest, i) => this.mount(rest, this.cars.fittings[replay.car].hubs[i]!));
+  }
+
+  /** A wheel on its axle, as tall as the axle is high. */
+  private mount(rest: Matrix4, hub: Float64Array): void {
+    const tall = hub[1]! / WHEEL_RADIUS;
+    rest.makeScale(1, tall, tall).setPosition(this.scratch.fromArray(hub));
   }
 
   /** A non-colliding replay on the original road, including the elevated fork and lap seam. */
@@ -231,7 +239,7 @@ export class Hero {
     up.set(ux * cr + right.x * sr, uy * cr + right.y * sr, uz * cr + right.z * sr);
     right.set(right.x * cr - ux * sr, right.y * cr - uy * sr, right.z * cr - uz * sr);
 
-    this.spin = (this.spin + (pose.v / WHEEL_RADIUS) * dt) % (Math.PI * 2);
+    this.spin = (this.spin + (pose.v / this.radius) * dt) % (Math.PI * 2);
     this.flow += pose.v * dt * .0024;
     const hazards = sim.wrecked && (sim.time * 1.55) % 1 < .5 ? 1 : 0;
     this.state.set(player.braking > 0.05 || sim.wrecked ? 1 : 0, hazards, hazards, 1);

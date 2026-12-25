@@ -2,7 +2,8 @@ import { FORK, LANE } from '../world/corridor';
 import { branchMask, laneRank, lanesInReach, nearFork, splitAt } from '../world/fork';
 import { laneCentre, MAX_LANES, type LaneSchedule } from '../world/lanes';
 import { makeSection, sectionAt, type Track } from '../world/track';
-import { FLEET, PLAYER_LENGTH } from './fleet';
+import type { Tune } from './cars';
+import { FLEET } from './fleet';
 import { CHANGE_ROWS, ROWS, scanGaps, SLICE } from './gaps';
 import { rng } from './rng';
 import { NEEDLE_ROOM } from './scoring';
@@ -38,7 +39,7 @@ function headwayRatio(v: number, headway: number, strong: number, gap: number, l
 const TOTAL_SHARE = FLEET.reduce((sum, f) => sum + f.share, 0);
 const isHeavy = (kind: number) => FLEET[kind]!.heavy;
 
-export interface PlayerView { s: number; d: number; v: number; sprawl: number }
+export interface PlayerView { s: number; d: number; v: number; sprawl: number; tune: Pick<Tune, 'length'> }
 
 /** Same-direction traffic in flat arrays. When a vehicle leaves, the last one takes over its index. */
 export class Traffic {
@@ -246,7 +247,7 @@ export class Traffic {
       worst = Math.max(worst, headwayRatio(v, headway, strong, gap, this.v[j]!));
       seen++;
     }
-    const toPlayer = -this.rel[i]! - (this.length[i]! + PLAYER_LENGTH) / 2;
+    const toPlayer = -this.rel[i]! - (this.length[i]! + player.tune.length) / 2;
     if (toPlayer > -2 && toPlayer < 120 && Math.abs(player.d - this.d[i]!) < 1.9 + player.sprawl) worst = Math.max(worst, headwayRatio(v, headway, strong, toPlayer, player.v));
     const open = this.lanes.openAhead(lane, this.s[i]!);
     if (open < 170 && this.move[i] !== Move.Change) worst = Math.max(worst, headwayRatio(v, headway, strong, Math.max(1, open - 25), 0));
@@ -495,7 +496,7 @@ export class Traffic {
       const same = this.occupies(j, lane);
       if (!adjacent && !same) continue;
       const gap = Math.abs(this.track.delta(this.s[j]!, s)) - (length + this.length[j]!) / 2;
-      if (adjacent && gap < PLAYER_LENGTH + CHANGE_ROWS * SLICE * 50) return;
+      if (adjacent && gap < player.tune.length + CHANGE_ROWS * SLICE * 50) return;
       if (same && gap < (20 + this.random() * 24) * spread) return;
     }
     const i = this.count;

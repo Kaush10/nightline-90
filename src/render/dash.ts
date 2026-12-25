@@ -34,6 +34,8 @@ interface Panel {
   readonly kind: 'dials' | 'tubes' | 'screen';
   readonly ink: string;
   readonly needle?: string;
+  /** The last number on the rev counter, thousands. */
+  readonly revs?: number;
   readonly speed: Readout;
   readonly gear: Readout;
   /** Rev bars: height of the first, how the rest climb, width, and the line they stand on. */
@@ -42,16 +44,23 @@ interface Panel {
   readonly centre: 'map' | 'tuner' | 'deck';
   /** Readings thrown on the windshield: right of and above straight ahead as tangents, size, and brightness. */
   readonly glass?: readonly [right: number, up: number, size: number, gain: number];
+  /** What the windshield shows besides speed: the pull on the car in g, or what the motors are giving and taking back. */
+  readonly force?: 'pull' | 'torque';
 }
 
 const OFF: Readout = [0, 0, 0];
 const PANELS: Record<CarId, Panel> = {
   gt90: { kind: 'screen', ink: '#f3efe6', speed: [512, 226, 1], gear: [268, 226, .72], tach: { foot: 22, top: 46, bend: 1, wide: 12, base: 306 }, centre: 'map' },
   halsted: { kind: 'tubes', ink: '#54ffc4', speed: [452, 268, 1.05], gear: [850, 262, .82], tach: { foot: 22, top: 96, bend: 1.7, wide: 15, base: 122 }, centre: 'deck' },
+  cybertruck: { kind: 'screen', ink: '#eaf6ff', speed: OFF, gear: OFF, centre: 'map', glass: [0, -.108, .00056, 1.8], force: 'torque' },
   kspec: { kind: 'screen', ink: '#f4f8ff', speed: [512, 226, 1], gear: [268, 226, .72], tach: { foot: 46, top: 46, bend: 1, wide: 17, base: 306 }, centre: 'map' },
+  calumet: { kind: 'dials', ink: '#e6e2c6', needle: '#ff8a1f', revs: 7, speed: OFF, gear: OFF, centre: 'tuner' },
   stateline: { kind: 'dials', ink: '#c9f2dc', needle: '#ff5a1c', speed: OFF, gear: OFF, centre: 'tuner' },
+  kinzie: { kind: 'dials', ink: '#f2f4f2', needle: '#ff3b20', revs: 10, speed: OFF, gear: OFF, centre: 'deck' },
   interceptor: { kind: 'dials', ink: '#ff9b3a', needle: '#ff2c1a', speed: OFF, gear: OFF, centre: 'deck' },
+  cicero: { kind: 'dials', ink: '#ffc04a', needle: '#ff6a18', revs: 9, speed: OFF, gear: OFF, centre: 'deck' },
   meridian: { kind: 'screen', ink: '#ffc27a', speed: OFF, gear: [512, 248, .82], tach: { foot: 30, top: 30, bend: 1, wide: 14, base: 306 }, centre: 'map', glass: [0, -.150, .00042, 1.5] },
+  sheridan: { kind: 'screen', ink: '#d9ff8f', speed: OFF, gear: [512, 236, 1.1], tach: { foot: 24, top: 58, bend: 1.5, wide: 14, base: 306 }, centre: 'map', glass: [0, -.112, .00050, 1.6], force: 'pull' },
   zephyr: { kind: 'screen', ink: '#9fe4ff', speed: [812, 196, .8], gear: [512, 226, 1.15], tach: { foot: 34, top: 34, bend: 1, wide: 11, base: 306 }, centre: 'map', glass: [0, -.150, .00042, 1.5] },
 };
 
@@ -79,12 +88,15 @@ export class Dash {
     uRadio: { value: new Vector4() }, uAccent: { value: new Color() },
     uNeedles: { value: new Vector2() }, uNeedle: { value: new Color() },
     uSpeedAt: { value: new Vector3() }, uGearAt: { value: new Vector3() }, uTurnAt: { value: new Vector3() },
-    uBars: { value: new Vector2() }, uBand: { value: new Vector2() },
+    uBars: { value: new Vector2() }, uBand: { value: new Vector2() }, uRed: { value: 1 },
   };
   /** Read by the windshield as well. Speed, gear, lit bars, and boost, negative while it burns. */
   private readonly gauges = new Vector4();
   private readonly ink = new Color();
   private readonly glass = new Vector4();
+  /** Pull to the right and forward in g, or the share of the motors' torque, then which of the two the glass shows. */
+  private readonly force = new Vector3();
+  private clock = 0;
   private district?: District;
   private car?: CarId;
   private accent = '';
@@ -99,7 +111,7 @@ export class Dash {
     this.texture.generateMipmaps = true;
     this.texture.flipY = false;
     this.texture.minFilter = LinearMipmapLinearFilter;
-    Object.assign(shared, { uCluster: { value: this.texture }, uGauges: { value: this.gauges }, uInk: { value: this.ink }, uHud: { value: this.glass } });
+    Object.assign(shared, { uCluster: { value: this.texture }, uGauges: { value: this.gauges }, uInk: { value: this.ink }, uHud: { value: this.glass }, uForce: { value: this.force } });
     const points = Array.from({ length: 220 }, (_, i) => track.sample((i / 220) * track.length, makeFrame()));
     const xs = points.map((p) => p.px), zs = points.map((p) => p.pz);
     const x = Math.min(...xs), z = Math.min(...zs), k = Math.min(380 / (Math.max(...xs) - x), 236 / (Math.max(...zs) - z));
@@ -117,7 +129,7 @@ export class Dash {
       this.car = car;
       this.accent = accent;
       this.metric = metric;
-      this.lay(panel);
+      this.lay(panel, LOOKS[car]);
       this.drawInstruments(panel, LOOKS[car]);
       this.drawCentre(panel, district);
       this.drawDigits(panel);
@@ -128,13 +140,15 @@ export class Dash {
     const at = this.track.sample(pose.s, this.here), { x, z, k } = this.bounds, speed = pose.v * (metric ? 3.6 : MPH);
     this.gauges.set(Math.round(speed), player.gear,
       Math.floor(Math.min(1, player.rpm) * (BARS - 1)), player.boosting ? -player.boost : player.boost);
+    this.feel(sim, panel);
     uniforms.uNeedles.value.set(speed / (metric ? TOP.kph : TOP.mph), player.rpm * .94);
     uniforms.uRadio.value.set(panel.centre === 'map' ? MAP_X + (at.px - x) * k : -99, MAP_Y + (at.pz - z) * k, sim.time, scoring.combo);
   }
 
   /** Tell the shader where this car's live readings go. */
-  private lay({ kind, ink, needle = ink, speed, gear, tach, centre, glass }: Panel): void {
-    const { uAccent, uNeedle, uSpeedAt, uGearAt, uTurnAt, uBars, uBand } = this.uniforms;
+  private lay({ kind, ink, needle = ink, speed, gear, tach, centre, glass }: Panel, { red }: Look): void {
+    const { uAccent, uNeedle, uSpeedAt, uGearAt, uTurnAt, uBars, uBand, uRed } = this.uniforms;
+    uRed.value = red;
     this.ink.set(ink);
     uNeedle.value.set(needle);
     uAccent.value.set(centre === 'map' ? this.accent : ink);
@@ -146,6 +160,16 @@ export class Dash {
     uBand.value.set(480, HALF + (centre === 'map' ? 292 : centre === 'deck' ? 132 : -99));
     if (glass) this.glass.fromArray(glass);
     else this.glass.set(0, 0, 1, 0);
+  }
+
+  /** What the windshield shows of the forces on the car, settling as a weight on a spring would. */
+  private feel({ player, pose, time }: Sim, { force }: Panel): void {
+    const { tune, throttle, braking } = player, near = 1 - Math.exp((this.clock - time) * 11);
+    this.clock = time;
+    const torque = throttle * Math.min(1, tune.power / (tune.traction * Math.max(pose.v, 8))) - Math.max(braking, throttle < .05 ? tune.coast / tune.brakes : 0);
+    this.force.x += (player.ay / 9.81 - this.force.x) * near;
+    this.force.y += ((force === 'torque' ? torque : player.ax / 9.81) - this.force.y) * near;
+    this.force.z = force === 'torque' ? 2 : force === 'pull' ? 1 : 0;
   }
 
   /** Three nearest following vehicles and three receding across the median.
@@ -183,14 +207,14 @@ export class Dash {
     c.fillText(text, x, y, 500);
   }
 
-  private drawInstruments({ kind, ink, tach, speed, gear }: Panel, { badge, red }: Look): void {
+  private drawInstruments({ kind, ink, revs = 8, tach, speed, gear }: Panel, { badge, red }: Look): void {
     const { c, metric } = this;
     c.fillStyle = '#030507';
     c.fillRect(0, 0, W, HALF);
     if (kind === 'dials') {
       const top = metric ? TOP.kph : TOP.mph, step = metric ? 60 : 40;
       this.drawDial(SPEEDO, ink, top / step, 4, (i) => String(i * step), metric ? 'km/h' : 'mph', 2);
-      this.drawDial(REVS, ink, 8, 4, String, 'rpm x1000', red * .94);
+      this.drawDial(REVS, ink, revs, 4, String, 'rpm x1000', red * .94);
       this.text(badge, SPEEDO[0]!, 262, 19, 'center', ink, 700);
       ['Boost', 'Temp', 'Oil', 'Volts'].forEach((name, i) => this.drawDial(SMALL[i]!, ink, 4, 2, (j) => ['E', '', '', '', 'F'][j]!, name, 2));
       return;

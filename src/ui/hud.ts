@@ -228,7 +228,7 @@ export class Hud {
     this.seated(seated);
     this.speed.set(Math.round(pose.v * (this.metric ? 3.6 : MPH)));
     this.unit.set(this.metric ? 'km/h' : 'mph');
-    this.gear.set(player.gear);
+    this.gear.set(player.tune.gears.length > 1 ? player.gear : 'D');
     const rpm = Math.min(1, player.rpm), shift = Math.round(rpm * 250);
     this.revs[0](slides[shift]!);
     this.revs[1](slides[500 - shift]!);

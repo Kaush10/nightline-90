@@ -32,10 +32,15 @@ export interface Look {
 export const LOOKS: Record<CarId, Look> = {
   gt90: { badge: 'GT-90', body: { css: '#3a3f46', color: [0.034, 0.039, 0.048], finish: 'flake' }, rim: 'split', livery: [0, 0, 0, 0], red: .88, trim: [1.9, 1.05, .62], stitch: [.62, .46, .30] },
   halsted: { badge: 'Halsted', body: { css: '#e8b21c', color: [0.72, 0.36, 0.018], finish: 'gloss' }, rim: 'sixer', livery: [0.012, 0.013, 0.016, 1], red: .86, trim: [.82, .92, 1.08], stitch: [.66, .68, .70] },
+  cybertruck: { badge: 'Cybertruck', body: { css: '#a9afb4', color: [0.33, 0.345, 0.36], finish: 'steel' }, rim: 'disc', livery: [0, 0, 0, 0], red: 1, trim: [1.5, 1.6, 1.74], stitch: [.42, .44, .46] },
   kspec: { badge: 'K-Spec', body: { css: '#d9dde0', color: [0.66, 0.68, 0.70], finish: 'pearl' }, rim: 'sixer', livery: [0.01, 0.30, 0.42, 1], red: .92, trim: [1.75, 1.90, 2.10], stitch: [.62, .05, .03] },
+  calumet: { badge: 'Calumet 454', body: { css: '#1c4a33', color: [0.012, 0.062, 0.033], finish: 'gloss' }, rim: 'split', livery: [0.68, 0.66, 0.58, 2], red: .83, trim: [.62, .60, .58], stitch: [.70, .64, .50] },
   stateline: { badge: 'Stateline', body: { css: '#8e1712', color: [0.34, 0.014, 0.011], finish: 'candy' }, rim: 'split', livery: [0.012, 0.012, 0.014, 2], red: .78, trim: [1.75, .88, .48], stitch: [.55, .40, .24] },
+  kinzie: { badge: 'Kinzie R9', body: { css: '#4b2a86', color: [0.105, 0.022, 0.30], finish: 'candy' }, rim: 'sixer', livery: [0, 0, 0, 0], red: .96, trim: [.80, .82, .92], stitch: [.62, .04, .03] },
   interceptor: { badge: 'Interceptor', body: { css: '#1d4d7a', color: [0.018, 0.075, 0.17], finish: 'flake' }, rim: 'turbine', livery: [0.62, 0.55, 0.42, 2], red: .82, trim: [.70, .78, 1.02], stitch: [.62, .34, .06] },
+  cicero: { badge: 'Cicero', body: { css: '#d0161a', color: [0.60, 0.012, 0.014], finish: 'gloss' }, rim: 'turbine', livery: [0, 0, 0, 0], red: .90, trim: [3.6, 1.95, .86], stitch: [.74, .52, .30] },
   meridian: { badge: 'Meridian', body: { css: '#c9400f', color: [0.62, 0.085, 0.008], finish: 'candy' }, rim: 'mesh', livery: [0, 0, 0, 0], red: .9, trim: [3.2, 1.45, .55], stitch: [.80, .66, .46] },
+  sheridan: { badge: 'Sheridan RS', body: { css: '#7ec41c', color: [0.21, 0.55, 0.012], finish: 'gloss' }, rim: 'mesh', livery: [0, 0, 0, 0], red: .92, trim: [.52, .54, .58], stitch: [.30, .60, .03] },
   zephyr: { badge: 'Zephyr LM', body: { css: '#e7ebee', color: [0.74, 0.76, 0.78], finish: 'gloss' }, rim: 'disc', livery: [0.012, 0.055, 0.32, 2], red: .94, trim: [.55, .64, .86], stitch: [.10, .26, .74] },
 };
 
@@ -101,6 +106,9 @@ const FACES: Record<RimId, Face> = {
 };
 
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+
+/** Radius every wheel is drawn at. A car that stands taller than this wears the set scaled up to its own axles. */
+export const WHEEL_RADIUS = .3525;
 
 /** A wheel and the disc behind it, turned about the axle. The outside is at +x on the right of the car and at -x on the left. */
 function wheel(id: RimId, side: number, half: number): BufferGeometry {

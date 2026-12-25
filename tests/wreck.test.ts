@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PLAYER_LENGTH, PLAYER_WIDTH } from '../src/sim/fleet';
+import { CARS } from '../src/sim/cars';
 import { makeControls } from '../src/sim/player';
 import { autopilot, Sim, type SimEvent, STEP } from '../src/sim/sim';
 import { DISTRICTS } from '../src/world/corridor';
@@ -7,7 +7,7 @@ import { pavement } from '../src/world/fork';
 import { laneCentre } from '../src/world/lanes';
 import { makeSection, sectionAt, Track } from '../src/world/track';
 
-const track = new Track(), HALF = PLAYER_LENGTH / 2, FLANK = PLAYER_WIDTH / 2;
+const track = new Track(), HALF = CARS[0].tune.length / 2, FLANK = CARS[0].tune.width / 2;
 
 /** How far two bodies overlap, whichever way the wreck is pointing. */
 function overlap({ player: p, traffic: t }: Sim, i: number): number {

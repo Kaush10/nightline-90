@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { CarId } from '../src/sim/cars';
+import { type CarId, CARS } from '../src/sim/cars';
 import { doppler, makeLevels, type MixInput, mixLevels, passSound } from '../src/audio/levels';
 import { loadStem } from '../src/audio/mixer';
 
@@ -85,6 +85,15 @@ describe('engine character', () => {
     expect(at('stateline', { rpm: .2 }).lope).toBeGreaterThan(at('gt90', { rpm: .2 }).lope * 3);
     expect(at('stateline', { rpm: .9 }).lope).toBe(0);
     expect(at('zephyr', { rpm: .2 }).lope).toBe(0);
+  });
+
+  it('gives the truck two motors that climb with the road, and no engine', () => {
+    const cruise = at('cybertruck', { speed: 20, throttle: .3 }), launch = at('cybertruck', { speed: 20 }), flat = at('cybertruck', { speed: 80 });
+    for (const m of [cruise, launch, flat]) expect([m.engine_low, m.engine_mid, m.engine_high, m.lope]).toEqual([0, 0, 0, 0]);
+    expect(cruise.motor).toBeGreaterThan(0);
+    expect(launch.motor).toBeGreaterThan(cruise.motor);
+    expect(flat.rateMotor).toBeGreaterThan(launch.rateMotor * 2);
+    for (const { id } of CARS) if (id !== 'cybertruck') expect(at(id, {}).motor, id).toBe(0);
   });
 
   it('whistles with the throttle in a turbo car and with the road in the prototype', () => {

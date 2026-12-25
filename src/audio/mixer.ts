@@ -1,7 +1,7 @@
 import type { CarId } from '../sim/cars';
 import type { Windshield } from '../sim/storm';
 import type { SimEvent } from '../sim/sim';
-import { chime, crackle, dump, graze, slice, stalkClick, tunnelEcho, whip, whistle } from './effects';
+import { chime, crackle, dump, graze, motor, slice, stalkClick, tunnelEcho, whip, whistle } from './effects';
 import { synthesise } from './fallback';
 import { doppler, ENGINES, makeLevels, mixLevels, passSound, type MixInput, type PassSound } from './levels';
 import { Radio } from './radio';
@@ -76,6 +76,7 @@ export class Mixer {
   private beat!: GainNode;
   private cam!: OscillatorNode;
   private whine!: Loop;
+  private motor!: Loop;
   private glassRain!: GainNode;
   private blade!: GainNode;
   private storm!: GainNode;
@@ -196,13 +197,14 @@ export class Mixer {
     this.dump = dump(context);
     this.crackle = crackle(context);
     this.whine = this.loop(whistle(context), this.outside);
+    this.motor = this.loop(motor(context), this.intake);
     this.world.connect(this.master);
     this.tone.connect(this.duck).connect(this.musicBus).connect(this.master);
     this.setScene(this.scene);
     this.setVolume(this.volume, this.music);
     void this.radio.connect(context, this.tone);
-    // Leave 2 dB after the compressor for inter-sample peaks in impacts and crossfades.
-    this.master.connect(limiter).connect(new GainNode(context, { gain: .77 })).connect(context.destination);
+    // Leave nearly 4 dB after the compressor for what outruns it: impacts, crossfades and needles in a row.
+    this.master.connect(limiter).connect(new GainNode(context, { gain: .65 })).connect(context.destination);
     await Promise.all(NAMES.map(async (name) => {
       const bytes = await this.files.get(name)!;
       let buffer: AudioBuffer | null = null;
@@ -256,6 +258,8 @@ export class Mixer {
       // Slow to spin up, like the blades.
       this.whine.gain.gain.setTargetAtTime(m.whine * .05, now, .22);
       this.whine.source.playbackRate.setTargetAtTime(m.rateWhine, now, .18);
+      this.motor.gain.gain.setTargetAtTime(m.motor * .23, now, .06);
+      this.motor.source.playbackRate.setTargetAtTime(m.rateMotor, now, .05);
       this.loops.get('engine_low')!.source.playbackRate.setTargetAtTime(m.rateLow, now, 0.04);
       this.loops.get('engine_mid')!.source.playbackRate.setTargetAtTime(m.rateMid, now, 0.04);
       this.loops.get('engine_high')!.source.playbackRate.setTargetAtTime(m.rateHigh, now, 0.04);

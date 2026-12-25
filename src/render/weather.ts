@@ -1,6 +1,7 @@
 import {
   BufferAttribute, BufferGeometry, InstancedBufferAttribute, InstancedBufferGeometry, InterleavedBufferAttribute, type Mesh, Vector3, Vector4,
 } from 'three';
+import type { Tune } from '../sim/cars';
 import { FLEET } from '../sim/fleet';
 import { MAX_ONCOMING, MAX_TRAFFIC } from '../sim/traffic';
 import { CONTACTS } from './fleetKit';
@@ -148,12 +149,12 @@ export class Decals {
     data[o + 12] = contact[0]; data[o + 13] = contact[1]; data[o + 14] = contact[2]; data[o + 15] = heavy ? .30 : .21;
   }
 
-  end({ wheels, body, fittings: { hubs } }: Hero): void {
+  end({ wheels, body, fittings: { hubs } }: Hero, { length, width }: Tune): void {
     const m = wheels.elements, front = hubs[1]!, rear = hubs[3]!;
     const { geometry, buffer, data } = this.marks, o = this.count * 16;
     body.position.toArray(data, o); data[o + 3] = 0;
-    data[o + 4] = -m[8]; data[o + 5] = -m[9]; data[o + 6] = -m[10]; data[o + 7] = 2.6;
-    data[o + 8] = m[0]; data[o + 9] = m[1]; data[o + 10] = m[2]; data[o + 11] = 1.18;
+    data[o + 4] = -m[8]; data[o + 5] = -m[9]; data[o + 6] = -m[10]; data[o + 7] = length * .5 + .23;
+    data[o + 8] = m[0]; data[o + 9] = m[1]; data[o + 10] = m[2]; data[o + 11] = width * .5 + .19;
     data[o + 12] = -front[2]!; data[o + 13] = rear[2]!; data[o + 14] = (front[0]! + rear[0]!) / 2; data[o + 15] = .21;
     upload(geometry, buffer, this.count + 1);
   }

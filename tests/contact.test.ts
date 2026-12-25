@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { FLEET, PLAYER_LENGTH, PLAYER_WIDTH } from '../src/sim/fleet';
+import { type CarId, CARS, carOf } from '../src/sim/cars';
+import { FLEET } from '../src/sim/fleet';
 import { makeControls } from '../src/sim/player';
 import { Sim, type SimEvent, STEP } from '../src/sim/sim';
 import { Move } from '../src/sim/traffic';
@@ -8,11 +9,12 @@ import { laneCentre } from '../src/world/lanes';
 import { Track } from '../src/world/track';
 
 const track = new Track();
-const WIDTH = (FLEET[0].width + PLAYER_WIDTH) / 2;
+const { tune } = CARS[0], WIDTH = (FLEET[0].width + tune.width) / 2;
 
 /** One car ahead at 30 m/s, holding the middle of lane 2, with the player `offset` metres to its left. Drive past or into it. */
-function meet(offset: number, speed: number, seconds = 1, { kind = 0, changing = false, throttle = .5 } = {}) {
+function meet(offset: number, speed: number, seconds = 1, { kind = 0, changing = false, throttle = .5, car = 'gt90' as CarId } = {}) {
   const sim = new Sim(track), { player, traffic } = sim, events: SimEvent[] = [], c = { ...makeControls(), throttle };
+  const tune = player.tune = carOf(car).tune;
   sim.reset(3000, 2, speed);
   player.d -= offset;
   traffic.count = 1;
@@ -21,7 +23,7 @@ function meet(offset: number, speed: number, seconds = 1, { kind = 0, changing =
   traffic.kind[0] = kind;
   traffic.length[0] = length;
   traffic.width[0] = width;
-  traffic.s[0] = player.s + 7 + (length + PLAYER_LENGTH) / 2;
+  traffic.s[0] = player.s + 7 + (length + tune.length) / 2;
   traffic.lane[0] = 2;
   traffic.target[0] = changing ? 1 : 2;
   traffic.move[0] = changing ? Move.Change : Move.Cruise;
@@ -114,6 +116,20 @@ describe('contact with traffic', () => {
   it('places the contact at the front corner that hit', () => {
     const { bumps } = meet(WIDTH - 0.2, 70);
     expect(bumps[0]!.kind === 'bump' && bumps[0]!.along).toBeGreaterThan(1);
+  });
+
+  it('lets three tons shrug off what dents a light car, and shoves the other one harder', () => {
+    for (const [offset, speed] of [[.2, 44], [1.5, 60]] as const) {
+      const pickup = meet(offset, speed, 1, { car: 'cybertruck' }), light = meet(offset, speed, 1, { car: 'kinzie' });
+      expect([pickup.bumps.length, light.bumps.length]).toEqual([1, 1]);
+      expect(pickup.player.damage).toBeLessThan(light.player.damage * .75);
+      if (offset < 1) expect(pickup.traffic.v[0]).toBeGreaterThan(light.traffic.v[0]! + 1);
+    }
+  });
+
+  it('catches the wide pickup in a gap the narrow coupe slips through', () => {
+    expect(meet(1.90, 60, 1, { car: 'cybertruck' }).bumps).toHaveLength(1);
+    expect(meet(1.90, 60, 1, { car: 'kinzie' }).bumps).toHaveLength(0);
   });
 
   it('pays nothing for a pass that made contact', () => {

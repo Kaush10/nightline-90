@@ -1,4 +1,3 @@
-import { PLAYER_WIDTH } from './fleet';
 import { MPH } from './player';
 
 /** Speed tiers multiply everything that scores. */
@@ -22,8 +21,8 @@ export type ScoreEvent =
 export const COMBO_TIME = 6;
 /** Seconds between passing something on one side and on the other for the pair to count as threading a gap. */
 const NEEDLE_WINDOW = 0.9;
-/** A three-wide squeeze leaves less than two car widths of free space in total. */
-export const NEEDLE_ROOM = 2 * PLAYER_WIDTH;
+/** A three-wide squeeze leaves less free space than this in total, metres: about two cars' width. */
+export const NEEDLE_ROOM = 3.96;
 const MIN_CLOSING = 6;
 /** Seconds before a tier already called out may be called out again. */
 const TIER_QUIET = 14;

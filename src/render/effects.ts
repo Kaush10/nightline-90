@@ -1,5 +1,5 @@
 import { BufferAttribute, BufferGeometry, InstancedBufferAttribute, InstancedBufferGeometry, InterleavedBufferAttribute, type IUniform, type Mesh, Vector3, Vector4 } from 'three';
-import { FLEET, PLAYER_LENGTH } from '../sim/fleet';
+import { FLEET } from '../sim/fleet';
 import { rng } from '../sim/rng';
 import type { Sim } from '../sim/sim';
 import { makeFrame, type Track } from '../world/track';
@@ -267,10 +267,10 @@ export class Effects {
   }
 
   /** Find the tail the lines run back from: the nearest vehicle dead ahead. */
-  private tail({ traffic, pose, alpha }: Sim): void {
+  private tail({ traffic, pose, alpha, player: { tune } }: Sim): void {
     let nearest = 34, best = -1;
     for (let i = 0; i < traffic.count; i++) {
-      const gap = this.track.delta(pose.s, traffic.s[i]!) - (traffic.length[i]! + PLAYER_LENGTH) / 2;
+      const gap = this.track.delta(pose.s, traffic.s[i]!) - (traffic.length[i]! + tune.length) / 2;
       if (gap > 0 && gap < nearest && Math.abs(traffic.d[i]! - pose.d) < 1.6) {
         nearest = gap;
         best = i;
