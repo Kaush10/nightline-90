@@ -167,14 +167,14 @@ describe('traffic', () => {
     })();
     expect(target).toBeGreaterThanOrEqual(0);
     const driver = sim.traffic.seed[target], from = sim.traffic.lane[target]!;
-    let signalled = false, moved = false;
+    let signalled = 0, moved = false;
     for (let i = 0; i < 120 * 14 && !moved; i++) {
       sim.advance(STEP * 1.0001, autopilot(sim, 30, makeControls()));
       if (sim.traffic.seed[target] !== driver) break;
-      if (sim.traffic.move[target] === Move.Signal) signalled = true;
+      if (sim.traffic.move[target] === Move.Signal) signalled += STEP;
       moved = sim.traffic.lane[target] !== from;
     }
-    expect(signalled).toBe(true);
+    expect(signalled).toBeGreaterThanOrEqual(.55);
     expect(moved).toBe(true);
   });
 

@@ -113,6 +113,25 @@ describe('player car', () => {
     expect(pitch).toBeLessThan(-0.02);
   });
 
+  it('can steer away after six seconds at full lock against a barrier without shooting across the road', () => {
+    for (const side of [-1, 1]) {
+      const p = new Player(track), c = { ...makeControls(), steer: side, throttle: .8 };
+      p.reset(3000, laneCentre(side < 0 ? 0 : 4), 74);
+      let hits = 0;
+      for (let i = 0; i < 720; i++) {
+        p.step(STEP, c);
+        if (p.contact.hit) hits++;
+      }
+      expect(hits).toBe(1);
+      const wall = p.d;
+      c.steer = -.35 * side;
+      for (let i = 0; i < 120; i++) p.step(STEP, c);
+      expect((wall - p.d) * side).toBeGreaterThan(.5);
+      expect(Math.abs(p.lateral)).toBeLessThan(4);
+      expect(p.damage).toBeLessThan(.2);
+    }
+  });
+
   it('glances off a wall it leans on, and only gives out when aimed at it from across the road', () => {
     let scraped = false;
     const lean = drive(6, 60, (c, t, car) => {

@@ -36,12 +36,12 @@ export const CHALLENGES = [
   { id: 'runway', district: 'ohare', name: 'Runway Speed Trap', task: 'Top speed inside 45 seconds', goal: { measure: 'mph', seconds: 45 }, stars: [160, 180, 200], offset: 200 },
   { id: 'final-approach', district: 'ohare', name: 'Final Approach', task: 'Points in 75 seconds', goal: { measure: 'score', seconds: 75 }, stars: [6000, 15000, 32000], offset: 1500 },
   { id: 'rush-hour', district: 'kennedy', name: 'Kennedy Rush Hour', task: 'Longest near-miss chain in 75 seconds', goal: { measure: 'chain', seconds: 75 }, stars: [6, 12, 20], offset: 100, crowd: 1.3 },
-  { id: 'express-lanes', district: 'kennedy', name: 'Express Lanes', task: 'Sprint to the line. A knock costs 3 seconds', goal: { measure: 'sprint', metres: 3000 }, stars: [62, 53, 46], offset: 500 },
+  { id: 'express-lanes', district: 'kennedy', name: 'Express Lanes', task: `A knock costs ${PENALTY} seconds`, goal: { measure: 'sprint', metres: 3000 }, stars: [62, 53, 46], offset: 500 },
   { id: 'circle', district: 'byrne', name: 'Circle Interchange', task: 'Gaps threaded in 75 seconds', goal: { measure: 'needles', seconds: 75 }, stars: [1, 3, 6], offset: 0, crowd: 1.2 },
-  { id: 'ramp-meter', district: 'byrne', name: 'Beat the Ramp Meter', task: 'Sprint to the line. A knock costs 3 seconds', goal: { measure: 'sprint', metres: 2500 }, stars: [54, 46, 40], offset: 0 },
+  { id: 'ramp-meter', district: 'byrne', name: 'Beat the Ramp Meter', task: `A knock costs ${PENALTY} seconds`, goal: { measure: 'sprint', metres: 2500 }, stars: [54, 46, 40], offset: 0 },
   { id: 'loop-trap', district: 'loop', name: 'Loop Canyon Speed Trap', task: 'Top speed inside 40 seconds', goal: { measure: 'mph', seconds: 40 }, stars: [165, 185, 205], offset: 0 },
   { id: 'wabash-weave', district: 'loop', name: 'Wabash Weave', task: 'Near misses in 60 seconds', goal: { measure: 'misses', seconds: 60 }, stars: [9, 16, 24], offset: 0, crowd: 1.25 },
-  { id: 'clean-sprint', district: 'wacker', name: 'Lower Wacker Clean Sprint', task: 'Sprint to the line. A knock costs 3 seconds', goal: { measure: 'sprint', metres: 2500 }, stars: [54, 46, 40], offset: 260 },
+  { id: 'clean-sprint', district: 'wacker', name: 'Lower Wacker Clean Sprint', task: `A knock costs ${PENALTY} seconds`, goal: { measure: 'sprint', metres: 2500 }, stars: [54, 46, 40], offset: 260 },
   { id: 'green-mile', district: 'wacker', name: 'Green Mile', task: 'Longest near-miss chain in 60 seconds', goal: { measure: 'chain', seconds: 60 }, stars: [6, 13, 21], offset: 700, crowd: 1.2 },
   { id: 'storm-survival', district: 'lake', name: 'Lake Shore Storm Survival', task: 'Distance in 90 seconds, in the worst of the storm', goal: { measure: 'metres', seconds: 90 }, stars: [4200, 5200, 6200], offset: 300, storm: 1 },
   { id: 'causeway', district: 'lake', name: 'Causeway Threader', task: 'Gaps threaded in 90 seconds', goal: { measure: 'needles', seconds: 90 }, stars: [2, 5, 9], offset: 3000, crowd: 1.25 },
@@ -69,9 +69,10 @@ export interface Verdict {
 export function judge({ goal, stars }: Challenge, run: Reading): Verdict {
   if (goal.measure === 'sprint') {
     const value = run.seconds + run.hits * PENALTY, over = run.metres >= goal.metres;
-    return { value, over, stars: over ? stars.filter((t) => value <= t).length : 0, clock: value, progress: Math.min(1, run.metres / goal.metres) };
+    const earned = !over ? 0 : value <= stars[2] ? 3 : value <= stars[1] ? 2 : value <= stars[0] ? 1 : 0;
+    return { value, over, stars: earned, clock: value, progress: Math.min(1, run.metres / goal.metres) };
   }
-  const value = run[goal.measure], earned = stars.filter((t) => value >= t).length;
+  const value = run[goal.measure], earned = value >= stars[2] ? 3 : value >= stars[1] ? 2 : value >= stars[0] ? 1 : 0;
   const from = earned ? stars[earned - 1]! : 0, to = stars[Math.min(earned, 2)]!;
   return {
     value, stars: earned, clock: Math.max(0, goal.seconds - run.seconds),

@@ -1,29 +1,34 @@
 import { describe, expect, it } from 'vitest';
+import { FLEET, PLAYER_LENGTH, PLAYER_WIDTH } from '../src/sim/fleet';
 import { makeControls } from '../src/sim/player';
 import { Sim, type SimEvent, STEP } from '../src/sim/sim';
+import { Move } from '../src/sim/traffic';
 import { HAZARDS } from '../src/world/hazards';
 import { laneCentre } from '../src/world/lanes';
 import { Track } from '../src/world/track';
 
 const track = new Track();
-const WIDTH = (1.85 + 1.98) / 2;
+const WIDTH = (FLEET[0].width + PLAYER_WIDTH) / 2;
 
 /** One car ahead at 30 m/s, holding the middle of lane 2, with the player `offset` metres to its left. Drive past or into it. */
-function meet(offset: number, speed: number, seconds = 1) {
-  const sim = new Sim(track), { player, traffic } = sim, events: SimEvent[] = [], c = { ...makeControls(), throttle: 0.5 };
+function meet(offset: number, speed: number, seconds = 1, { kind = 0, changing = false, throttle = .5 } = {}) {
+  const sim = new Sim(track), { player, traffic } = sim, events: SimEvent[] = [], c = { ...makeControls(), throttle };
   sim.reset(3000, 2, speed);
   player.d -= offset;
   traffic.count = 1;
   traffic.seed[0] = 0.0389;
-  traffic.kind[0] = traffic.move[0] = 0;
-  traffic.length[0] = 4.8;
-  traffic.width[0] = 1.85;
-  traffic.s[0] = player.s + 12;
-  traffic.lane[0] = traffic.target[0] = 2;
+  const { length, width } = FLEET[kind]!;
+  traffic.kind[0] = kind;
+  traffic.length[0] = length;
+  traffic.width[0] = width;
+  traffic.s[0] = player.s + 7 + (length + PLAYER_LENGTH) / 2;
+  traffic.lane[0] = 2;
+  traffic.target[0] = changing ? 1 : 2;
+  traffic.move[0] = changing ? Move.Change : Move.Cruise;
+  traffic.moveT[0] = 0;
   traffic.d[0] = laneCentre(2);
   traffic.v[0] = traffic.cruise[0] = 30;
   traffic.ahead[0] = 1;
-  traffic.struck[0] = 0;
   for (let t = 0; t < seconds; t += STEP) {
     traffic.count = 1;
     sim.advance(STEP * 1.0001, c);
@@ -43,6 +48,53 @@ describe('contact with traffic', () => {
     expect(player.damage).toBeLessThan(0.15);
     expect(player.v).toBeGreaterThan(62);
     expect(player.v).toBeLessThan(81);
+  });
+
+  it('survives a moving trailer and a sedan crossing the lane line without paying for either pass', () => {
+    const semi = FLEET.findIndex((car) => car.id === 'semi');
+    for (const result of [meet(1.7, 82, 1, { kind: semi }), meet(WIDTH + .16, 60, 1, { changing: true })]) {
+      expect(result.sim.wrecked).toBe(false);
+      expect(result.bumps).toHaveLength(1);
+      expect(result.sim.scoring.nearMisses).toBe(0);
+    }
+  });
+
+  it('protects a second nose-to-tail hit until 1.2 seconds have elapsed', () => {
+    const hit = (ticks: number) => {
+      const sim = new Sim(track), { player, traffic } = sim;
+      sim.reset(3000, 2, 75);
+      player.hurt(.1);
+      for (let i = 1; i < ticks; i++) {
+        traffic.count = 0;
+        sim.advance(STEP, makeControls());
+      }
+      traffic.count = 1;
+      traffic.s[0] = player.s + 5;
+      traffic.lane[0] = traffic.target[0] = 2;
+      traffic.d[0] = player.d;
+      traffic.length[0] = FLEET[0].length;
+      traffic.width[0] = FLEET[0].width;
+      traffic.v[0] = traffic.cruise[0] = 30;
+      traffic.move[0] = Move.Cruise;
+      sim.advance(STEP, makeControls());
+      return sim;
+    };
+    const covered = hit(143);
+    expect(covered.wrecked).toBe(false);
+    expect(covered.player.damage).toBe(.1);
+    expect(covered.player.v).toBeLessThan(31);
+    expect(hit(144).wrecked).toBe(true);
+  });
+
+  it('builds slipstream while matching regular highway traffic', () => {
+    const { sim } = meet(0, 30, 2, { throttle: 0 });
+    expect(sim.scoring.drafted).toBeGreaterThan(1.9);
+    expect(sim.scoring.hits).toBe(0);
+  });
+
+  it('distinguishes a shunt from a slam at 24 m/s closing speed', () => {
+    expect(meet(0, 53.9, 1, { throttle: 0 }).sim.wrecked).toBe(false);
+    expect(meet(0, 55, 1, { throttle: 0 }).sim.wrecked).toBe(true);
   });
 
   it('still wrecks a dead-centre slam at speed', () => {

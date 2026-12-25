@@ -8,6 +8,8 @@ export interface Track {
   readonly source: { readonly file: string } | { readonly synth: SynthId };
   /** Times round before the next track. A full-length song plays once. */
   readonly loops: number;
+  /** Optional attenuation for a louder recording, in decibels. */
+  readonly trimDb?: number;
 }
 export interface Station { readonly name: string; readonly tracks: readonly Track[] }
 
@@ -32,23 +34,32 @@ export function parseStation(raw: unknown): Station {
     const source = text(file) ? { file } : text(synth) && Object.hasOwn(SCORES, synth) ? { synth: synth as SynthId } : null;
     if (!source) continue;
     const loops = Number.isInteger(entry.loops) && (entry.loops as number) > 0 ? entry.loops as number : 'synth' in source ? 4 : 1;
-    tracks.push({ id, title, artist: text(entry.artist) ? entry.artist : '', source, loops });
+    const trimDb = typeof entry.trimDb === 'number' && entry.trimDb < 0 ? entry.trimDb : undefined;
+    tracks.push({ id, title, trimDb, artist: text(entry.artist) ? entry.artist : '', source, loops });
   }
   return tracks.length ? { name: text(raw.station) ? raw.station : FALLBACK.name, tracks } : FALLBACK;
 }
 
-interface Deck { readonly gain: GainNode; pause(paused: boolean): void; stop(): void }
+interface Deck {
+  readonly gain: GainNode;
+  pause(paused: boolean): void;
+  stop(): void;
+}
 
 /** Seconds one track takes to give way to the next. */
 const CROSSFADE = 2.2;
 
-function composeAway(id: SynthId): Promise<Tape> {
+function composeAway(id: SynthId, signal: AbortSignal): Promise<Tape> {
   const worker = new Worker(new URL('./radio.worker.ts', import.meta.url), { type: 'module' });
   return new Promise<Tape>((resolve, reject) => {
+    signal.onabort = () => reject(signal.reason);
     worker.onmessage = ({ data }: MessageEvent<Tape>) => resolve(data);
     worker.onerror = (e) => reject(new Error(e.message));
     worker.postMessage(id);
-  }).finally(() => worker.terminate());
+  }).finally(() => {
+    signal.onabort = null;
+    worker.terminate();
+  });
 }
 
 /** The car's radio. Loads one track at a time and crossfades into it. */
@@ -61,8 +72,9 @@ export class Radio {
   private context?: AudioContext;
   private out?: AudioNode;
   private deck?: Deck;
-  /** Rises with every request, so a slow load that has been overtaken is dropped. */
-  private request = 0;
+  private readonly fading = new Map<Deck, number>();
+  private request?: AbortController;
+  private retire?: number;
   private held = false;
   private readonly broken = new Set<string>();
   readonly ready: Promise<void>;
@@ -81,14 +93,15 @@ export class Radio {
 
   /** Plug into the speakers and start, once the browser allows sound. */
   async connect(context: AudioContext, out: AudioNode): Promise<void> {
+    await this.ready;
     this.context = context;
     this.out = out;
-    await this.ready;
     if (this.on) await this.tune(this.index);
   }
 
   /** Move along the dial, skipping recordings that would not play. */
-  step(way: 1 | -1): Promise<void> {
+  async step(way: 1 | -1): Promise<void> {
+    await this.ready;
     const { tracks } = this.station;
     let to = this.index;
     do to = (to + way + tracks.length) % tracks.length; while (this.broken.has(tracks[to]!.id) && to !== this.index);
@@ -105,7 +118,7 @@ export class Radio {
     if (on) void this.play(this.index);
     else {
       this.on = false;
-      this.request++;
+      this.request?.abort();
       this.fade(undefined);
       this.changed();
     }
@@ -113,70 +126,106 @@ export class Radio {
 
   /** Hold a streamed recording still while the whole mix is suspended. */
   hold(held: boolean): void {
+    if (this.held === held) return;
     this.held = held;
     this.deck?.pause(held);
+    for (const deck of this.fading.keys()) deck.pause(held);
   }
 
   private async tune(index: number): Promise<void> {
     this.index = index;
     this.changed();
-    const { context } = this, { track } = this, request = ++this.request;
+    const { context, track } = this;
     if (!context) return;
+    const switching = this.request !== undefined;
+    this.request?.abort();
+    this.request = new AbortController();
+    const { signal } = this.request;
+    // Update the dial immediately. Let a burst of skips settle before opening
+    // a stream or spending a full track's worth of work on the next score.
+    if (switching) {
+      await new Promise(resolve => setTimeout(resolve, 150));
+      if (signal.aborted) return;
+    }
     try {
-      const deck = 'file' in track.source ? await this.stream(context, track, track.source.file) : await this.synthesise(context, track, track.source.synth);
-      if (request !== this.request) return deck.stop();
+      const deck = 'file' in track.source ? await this.stream(context, track, track.source.file, signal) : await this.synthesise(context, track, track.source.synth, signal);
+      if (signal.aborted) return deck.stop();
       this.fade(deck);
     } catch {
-      // A recording that is missing or will not decode is passed over for the rest of the night.
+      if (signal.aborted) return;
       this.broken.add(track.id);
-      if (request === this.request && this.broken.size < this.station.tracks.length) await this.step(1);
+      if (this.broken.size < this.station.tracks.length) await this.step(1);
+      else this.power(false);
     }
   }
 
+  /** Fade the whole outgoing mix, including any unfinished fade from another skip. */
   private fade(next: Deck | undefined): void {
-    const { deck: old, context } = this, now = context?.currentTime ?? 0;
+    if (!this.context) return;
+    const { deck, fading, context } = this, now = context.currentTime;
+    const duration = fading.size ? .18 : deck ? CROSSFADE : .8;
+    if (deck) fading.set(deck, now + duration);
     this.deck = next;
+    // Repeated skips can shorten an outgoing tail, never extend it.
+    for (const [old, end] of fading) {
+      const until = Math.min(end, now + duration);
+      fading.set(old, until);
+      if (until > now) ramp(old.gain.gain, now, until - now, 0);
+    }
+    if (fading.size && this.retire === undefined) {
+      this.retire = window.setInterval(() => {
+        for (const [old, end] of fading) {
+          if (context.currentTime < end) continue;
+          old.stop();
+          fading.delete(old);
+        }
+        if (!fading.size) {
+          clearInterval(this.retire);
+          this.retire = undefined;
+        }
+      }, 100);
+    }
     if (next) {
       next.gain.connect(this.out!);
-      next.gain.gain.setValueCurveAtTime(RISE, now, old ? CROSSFADE : .8);
-      next.pause(this.held);
+      ramp(next.gain.gain, now, duration, 10 ** ((this.track.trimDb ?? 0) / 20));
+      if (this.held) next.pause(true);
     }
-    if (!old) return;
-    old.gain.gain.cancelScheduledValues(now);
-    old.gain.gain.setTargetAtTime(0, now, CROSSFADE / 5);
-    setTimeout(() => old.stop(), CROSSFADE * 1000);
   }
 
-  /** Called by a deck that is running out. */
-  private finish(request: number): void {
-    if (request === this.request) void this.step(1);
-  }
-
-  private async stream(context: AudioContext, track: Track, file: string): Promise<Deck> {
-    const audio = new Audio(this.base + file), gain = new GainNode(context, { gain: 0 }), request = this.request;
-    let rounds = track.loops;
+  private async stream(context: AudioContext, track: Track, file: string, signal: AbortSignal): Promise<Deck> {
+    const audio = new Audio(this.base + file), gain = new GainNode(context, { gain: 0 });
+    const source = context.createMediaElementSource(audio);
+    let rounds = track.loops, last = 0;
     audio.loop = rounds > 1;
-    let last = 0;
-    audio.addEventListener('timeupdate', () => {
+    audio.ontimeupdate = () => {
       if (audio.currentTime < last) rounds--;
       last = audio.currentTime;
-      if (rounds <= 1 && audio.duration - audio.currentTime < CROSSFADE) this.finish(request);
-    });
-    context.createMediaElementSource(audio).connect(gain);
-    await audio.play();
-    return {
-      gain,
-      pause: (paused) => void (paused ? audio.pause() : audio.play().catch(() => {})),
-      stop: () => {
-        audio.pause();
-        audio.removeAttribute('src');
-        gain.disconnect();
-      },
+      if (!signal.aborted && rounds <= 1 && audio.duration - last < CROSSFADE) void this.step(1);
     };
+    source.connect(gain);
+    const stop = () => {
+      audio.ontimeupdate = null;
+      audio.pause();
+      audio.removeAttribute('src');
+      audio.load();
+      source.disconnect();
+      gain.disconnect();
+    };
+    signal.addEventListener('abort', stop);
+    try {
+      await audio.play();
+    } catch (error) {
+      if (!signal.aborted) stop();
+      throw error;
+    } finally {
+      signal.removeEventListener('abort', stop);
+    }
+    return { gain, pause: (paused) => void (paused ? audio.pause() : audio.play().catch(() => {})), stop };
   }
 
-  private async synthesise(context: AudioContext, track: Track, id: SynthId): Promise<Deck> {
-    const request = this.request, { left, right } = await composeAway(id);
+  private async synthesise(context: AudioContext, track: Track, id: SynthId, signal: AbortSignal): Promise<Deck> {
+    const { left, right } = await composeAway(id, signal);
+    signal.throwIfAborted();
     const buffer = new AudioBuffer({ length: left.length, numberOfChannels: 2, sampleRate: RATE });
     buffer.copyToChannel(left as Float32Array<ArrayBuffer>, 0);
     buffer.copyToChannel(right as Float32Array<ArrayBuffer>, 1);
@@ -186,14 +235,24 @@ export class Radio {
     const end = context.currentTime + buffer.duration * track.loops - CROSSFADE;
     // The audio clock stops with the mix, so check against it and not the wall clock.
     const clock = setInterval(() => {
-      if (context.currentTime >= end) this.finish(request);
+      if (!signal.aborted && context.currentTime >= end) void this.step(1);
     }, 1000);
     return { gain, pause: () => {}, stop: () => {
       clearInterval(clock);
       source.stop();
+      source.disconnect();
       gain.disconnect();
     } };
   }
 }
-/** Equal power, so the sum holds steady while two tracks cross. */
-const RISE = Float32Array.from({ length: 33 }, (_, i) => Math.sin((i / 32) * Math.PI / 2));
+
+/** Complementary sine and cosine ramps. A skip can interrupt them at the current gain. */
+function ramp(gain: AudioParam, now: number, duration: number, to: number): void {
+  const from = gain.value;
+  gain.cancelScheduledValues(now);
+  gain.setValueAtTime(from, now);
+  for (let i = 1; i <= 32; i++) {
+    const phase = i * Math.PI / 64;
+    gain.linearRampToValueAtTime(to ? to * Math.sin(phase) : from * Math.cos(phase), now + duration * i / 32);
+  }
+}

@@ -580,7 +580,7 @@ async function play(url, engine) {
   await shot('6-near-miss');
   await meet('cockpit', 174, -2.35, [[34, 2, 38]], 'miss', .08);
   await shot('6-near-miss-cockpit');
-  const needle = await meet('close', 174, 0, [[34, 1, 38, 3.4], [35, 3, 38, 3.4]], 'needle', .12);
+  const needle = await meet('close', 174, 0, [[34, 1, 38, 1.86], [35, 3, 38, 1.86]], 'needle', .12);
   await shot('6-needle');
   check('a close pass and a threaded gap are called out and fill the boost', near.misses === 1 && !near.hits && needle.needles === 1 && !needle.hits && needle.boost > needle.before.boost, `"${near.called}", "${needle.called}"`);
   const clip = await meet('close', 174, -1.5, [[24, 2, 38]], 'hit', .05);

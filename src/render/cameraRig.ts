@@ -37,7 +37,7 @@ const SHOTS = {
   tail: { orbit: .58, radius: 8.8, height: 1.32, ahead: 0, aim: .74, fov: 32, aside: .16 },
   wheels: { orbit: 2.05, radius: 6.2, height: .62, ahead: .6, aim: .52, fov: 30, aside: .16 },
   sills: { orbit: 1.05, radius: 9, height: .82, ahead: 0, aim: .42, fov: 31, aside: .16 },
-  cabin: { orbit: 1.2, radius: 3.3, height: 1.42, ahead: .25, aim: .98, fov: 34, aside: .15 },
+  cabin: ROAD.hatch,
   career: { orbit: 2.86, radius: 12.5, height: 3.3, ahead: -4, aim: 2.2, fov: 40, aside: 0 },
   radio: { orbit: 2.52, radius: 8.8, height: .80, ahead: .1, aim: .92, fov: 32, aside: .15 },
   results: { orbit: 2.30, radius: 9.2, height: 1.35, ahead: 0, aim: .85, fov: 34, aside: .13 },
@@ -75,6 +75,7 @@ export class CameraRig {
   calm = false;
   readonly photo = { active: false, orbit: .55, radius: 7, height: 1.8, ev: 0, mm: 26, freeze: true, rainTime: 0 };
   readonly position = new Vector3();
+  panel = 0;
   private shot: Shot = 'hub';
   private readonly boom: Boom = { ...SHOTS.hub };
   private readonly from: Boom = { ...SHOTS.hub };
@@ -101,7 +102,7 @@ export class CameraRig {
   constructor(private readonly track: Track, private readonly camera: PerspectiveCamera) {}
 
   get rigid(): boolean {
-    return !this.photo.active && this.settled && this.inCar;
+    return !this.photo.active && this.swing === 1 && (this.shot === 'cabin' || (this.shot === 'drive' && this.inCar));
   }
   get inCar(): boolean {
     return this.mode === 'cockpit' || this.mode === 'hood';
@@ -114,7 +115,7 @@ export class CameraRig {
 
   /** In the driver's seat, looking out through the glass. */
   get seated(): boolean {
-    return this.rigid && this.mode === 'cockpit';
+    return this.rigid && (this.shot === 'cabin' || this.mode === 'cockpit');
   }
 
   /** Swing to another shot from wherever the camera is now. */
@@ -208,11 +209,17 @@ export class CameraRig {
   /** Bolted to the car: driver's head or the base of the windshield. */
   private ride(sim: Sim, hero: Hero): number {
     const { right, up, fwd, position } = hero.body, { pose } = sim;
-    const inside = this.mode === 'cockpit';
+    const inside = this.seated;
     const x = inside ? hero.eye.x - this.sway * 0.0032 : 0;
     const y = (inside ? hero.eye.y : 1.05) + pose.heave * (inside ? 0.45 : 1);
     const z = inside ? -hero.eye.z - this.pull * 0.0055 : 1.02;
     this.position.copy(position).addScaledVector(right, x).addScaledVector(up, y).addScaledVector(fwd, z);
+    if (this.shot === 'cabin') {
+      // Aim below the windscreen so the dash lighting clears the shelf.
+      this.target.copy(this.position).addScaledVector(fwd, 1).addScaledVector(up, this.camera.aspect < 1 ? -1 : -.44);
+      this.up.copy(up);
+      return this.aspectFov(59);
+    }
     // The driver looks into the bend, and down the road a little.
     const f = this.track.sampleAt(pose.s, pose.d, this.frame);
     const glance = Math.max(-0.12, Math.min(0.12, f.kappa * 26 + pose.steer * 0.022));
@@ -240,10 +247,11 @@ export class CameraRig {
     const { aspect } = this.camera, still = 1 - loose, wide = Math.max(0, Math.min(1, aspect - .9)), tall = Math.max(0, Math.min(1, (1 - aspect) * 2));
     let { radius, aim } = boom;
     const { orbit, height, ahead } = boom;
-    radius *= 1 + still * (Math.max(1, .62 / aspect) - 1);
+    const panel = wide > 0 ? this.panel : 0;
+    radius *= 1 + still * (Math.max(1, .68 / aspect) - 1 + panel * .5);
     // A panel takes the left of a wide screen and the bottom of a tall one. The car stands clear of it.
-    const aside = boom.aside * radius * wide;
-    if (boom.aside) aim -= .22 * radius * tall;
+    const aside = boom.aside * radius * wide * (1 + 1.05 * panel);
+
     radius += (this.pull * 0.055 + this.rush * 0.35) * loose;
     const fov = boom.fov + this.rush * 17 * loose;
 
@@ -254,10 +262,19 @@ export class CameraRig {
     const f = track.sampleAt(s, d, this.frame);
     this.position.set(f.px + f.rx * d + f.ux * height, f.py + f.ry * d + f.uy * height, f.pz + f.rz * d + f.uz * height);
     this.up.set(f.ux, f.uy, f.uz).addScaledVector(this.target.set(f.rx, f.ry, f.rz), this.sway * 0.0022);
+    // Near a barrier the boom cannot extend to full length. Keep enough horizontal
+    // field for the entire car at the actual distance to the lens.
+    let view = this.aspectFov(fov);
+    if (tall && boom.aside) {
+      const distance = Math.hypot(Math.cos(orbit) * radius, d - pose.d);
+      const framed = Math.min(98, Math.atan(3.3 / (distance * aspect)) * 360 / Math.PI);
+      view += still * Math.max(0, framed - view) * tall;
+      aim -= .54 * Math.tan(view * Math.PI / 360) * distance * tall;
+    }
     const td = pose.d + (this.sideD - pose.d) * 0.35 + pose.psi * ahead * 0.3, at = track.sampleAt(pose.s + ahead, td, this.frame);
     this.target.set(at.px + at.rx * td + at.ux * aim, at.py + at.ry * td + at.uy * aim, at.pz + at.rz * td + at.uz * aim);
     if (aside) this.target.addScaledVector(this.left.copy(this.target).sub(this.position).cross(this.up).normalize(), -aside);
-    return this.aspectFov(fov);
+    return view;
   }
 
   /** On a tall screen a fixed vertical angle would show a slit of road, so widen it. */

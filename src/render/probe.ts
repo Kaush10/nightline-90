@@ -23,10 +23,11 @@ export class DistrictProbe {
   private readonly geometry = new BufferGeometry();
   private readonly starts: Uint32Array;
 
-  constructor(private readonly track: Track, { vertices, starts, waterfront }: ProbeData, uniforms: Record<string, IUniform>) {
+  constructor(private readonly track: Track, { vertices, indices, starts, waterfront }: ProbeData, uniforms: Record<string, IUniform>) {
     this.starts = starts;
     const buffer = new InterleavedBuffer(vertices, STRIDE);
     const geometry = this.geometry, shore = new BufferGeometry();
+    geometry.setIndex(new BufferAttribute(indices, 1));
     geometry.setAttribute('position', new InterleavedBufferAttribute(buffer, 3, 0));
     geometry.setAttribute('uv', new InterleavedBufferAttribute(buffer, 2, 3));
     geometry.setAttribute('aSurface', new InterleavedBufferAttribute(buffer, 2, 5));

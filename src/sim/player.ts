@@ -128,7 +128,8 @@ export class Player {
     const road = this.track.sampleAt(this.s, this.d, this.frame);
     const cross = sectionAt(this.s, this.section);
     const v = this.v, { tune } = this;
-    this.grace = Math.max(0, this.grace - dt);
+    // Count the last full step of immunity once, even with fractional seconds.
+    this.grace = this.grace > 1.5 * dt ? this.grace - dt : 0;
 
     const quick = Math.sign(input.steer) !== Math.sign(this.steer) || Math.abs(input.steer) < Math.abs(this.steer);
     this.steer += clamp(input.steer - this.steer, -dt * (quick ? 10 : 7), dt * (quick ? 10 : 7));
@@ -201,15 +202,20 @@ export class Player {
     contact.side = side;
     contact.wall = contact.hit = 0;
     if (side === 0) return;
-    const into = Math.max(this.lateral * side, 0.3);
+    const into = Math.max(this.lateral * side, 0);
     this.d = side < 0 ? min : max;
     contact.wall = into;
-    if (this.hurt(into > WALL_SLAM ? 1 : 0.035 + into * 0.012)) contact.hit = into;
-    if (sliding) {
-      // Constrain normal velocity without reapplying impact damping every tick.
-      // The driver needs yaw authority to steer off a curved divider.
-      this.rebound(side, 0);
+    // Brushing the rail at walking pace is a scrape, not another impact.
+    if (sliding || into < 1 || !this.hurt(into > WALL_SLAM ? 1 : 0.035 + into * 0.012)) {
+      // The rail straightens the nose. Holding lock against it must not
+      // store up sideways slip that launches the car when the wheel unwinds.
+      if (this.psi * side > 0) {
+        this.slip = side * Math.min(0, this.lateral * side);
+        this.psi = 0;
+      } else this.rebound(side, 0);
+      if (this.yawRate * side > 0) this.yawRate = 0;
     } else {
+      contact.hit = into;
       this.psi *= 0.2;
       this.slip = 0;
       this.rebound(side, into * 0.36);

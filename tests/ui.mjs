@@ -109,6 +109,19 @@ async function checkUI(url, engine) {
     for (const screen of ['career', 'garage', 'radio']) {
       await tap(`[data-go=${screen}]`);
       await fits(`#${screen} .back, #${screen} .wallet, #cards .slab, #deal, .transport button`);
+      if (screen === 'garage') {
+        for (const tab of ['paint', 'wheels']) {
+          await tap(`[data-tab=${tab}]`);
+          const clipped = await page.locator('#shelf button').evaluateAll(items =>
+            items.filter(item => item.lastElementChild.getBoundingClientRect().bottom > item.getBoundingClientRect().bottom + 1)
+              .map(item => item.dataset.ware));
+          assert.deepEqual(clipped, [], 'Each price or lock stays inside its own swatch');
+        }
+        await tap('[data-tab=accent]');
+        await tap('[data-ware=emerald]');
+        await page.evaluate(() => qa.step(1.6, 1 / 30));
+        assert.equal(await page.evaluate(() => qa.stage.rig.seated), true, 'Cabin lighting is previewed from the seat');
+      }
       await tap(`#${screen} .back`);
     }
     // Back from Jane Addams is Calumet Skyway, then Lake Shore Drive.
@@ -212,6 +225,7 @@ async function checkUI(url, engine) {
   await page.evaluate(() => qa.step(1.3));
   await shown('#results');
   await fits('#result-score, #result-pay, #results button');
+  assert.match(await text('#result-lines'), / km/);
   await tap('#results [data-restart]');
   await dip();
   assert.equal(await page.evaluate(() => qa.game.phase), 'drive', 'One tap drives again');
@@ -245,12 +259,41 @@ async function checkUI(url, engine) {
   await dip();
   await shown('#career');
   assert.match(await text('#line'), /3\/6/);
+  // A run banked from pause keeps the stars already earned.
+  await tap('[data-challenge=toll-tow]');
+  await dip();
+  await page.evaluate(() => {
+    qa.sim.scoring.drafted = 7;
+    qa.step(.1);
+  });
+  await key('Escape');
+  await tap('#pause [data-title]');
+  await dip();
+  const banked = (await saved()).career;
+  assert.equal(banked.stars['toll-tow'], 2);
+  assert.ok(banked.credits >= after.credits + 900);
   await page.reload();
   await page.waitForSelector('#hub.on');
   await page.evaluate(() => qa.hold(true));
-  assert.deepEqual((await saved()).career, after);
+  assert.deepEqual((await saved()).career, banked);
   assert.equal(await page.evaluate(() => qa.stage.style.car), 'halsted', 'The car comes back as it was left');
-  assert.match(await text('#career-status'), /3 of 48 stars/);
+  assert.match(await text('#career-status'), /5 of 48 stars/);
+
+  // Crossing the line on the last qualifying tick still counts on a slow frame.
+  await tap('[data-go=career]');
+  await tap('#line button:nth-child(3)');
+  await tap('[data-challenge=express-lanes]');
+  await dip();
+  await page.evaluate(() => {
+    qa.sim.recording.ticks = 46 * 120 - 1;
+    qa.sim.scoring.distance = 2999.9;
+    qa.game.frame(.1);
+  });
+  assert.equal((await saved()).career.stars['express-lanes'], 3);
+  await page.evaluate(() => qa.step(1.5, 1 / 30));
+  await tap('#result-back');
+  await dip();
+  await tap('#career .back');
 
   await tap('#race');
   await dip();

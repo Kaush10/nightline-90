@@ -2,7 +2,7 @@ import { type Settlement, levelOf, repFor } from '../career/career';
 import type { Challenge, Verdict } from '../career/challenges';
 import { type Shelf, SHELVES, type Ware } from '../career/shop';
 import { goalText } from './careerScreen';
-import { countUp, element, figures, h, icon, starRow } from './dom';
+import { countUp, distanceText, element, figures, h, icon, speedText, starRow } from './dom';
 import type { BestRun, Saved } from './settings';
 
 /** How a run ended. `best` is the one to beat before it. */
@@ -42,8 +42,10 @@ export function showResults({ run, best, record, looped, wrecked, settlement, at
     note.textContent = record ? 'New best' : best ? `Best ${figures(best.score)}` : '';
   }
 
-  element('#result-lines').replaceChildren(...lines.map(({ label, count, pay }, i) =>
-    h('li', { style: `--i:${i}` }, h('span', { text: label }), h('b', { text: count }), h('output', { text: `+${figures(pay)}` }))));
+  element('#result-lines').replaceChildren(...lines.map(({ label, count, unit, pay }, i) =>
+    h('li', { style: `--i:${i}` }, h('span', { text: label }), h('b', {
+      text: unit === 'metres' ? distanceText(count, metric) : unit === 'mph' ? speedText(count, metric) : String(count),
+    }), h('output', { text: `+${figures(pay)}` }))));
   countUp(element('#result-pay output'), credits, 250 + lines.length * 70);
 
   const box = element('#result-rep'), floor = repFor(level), share = (n: number) => Math.max(0, Math.min(1, (n - floor) / (repFor(level + 1) - floor)));

@@ -60,7 +60,7 @@ export function upgrade(career: Career, car: CarId, part: PartId): boolean {
   return true;
 }
 
-export interface TallyLine { readonly label: string; readonly count: string; readonly pay: number }
+export interface TallyLine { readonly label: string; readonly count: number; readonly unit?: 'metres' | 'mph'; readonly pay: number }
 
 /** Districts entered on a run of `metres` from `start`. */
 export function crossings(start: number, metres: number): number {
@@ -72,14 +72,15 @@ export function crossings(start: number, metres: number): number {
 /** What a run pays, line by line. Lines worth nothing are left out. */
 export function tally(run: Reading, start: number): TallyLine[] {
   const districts = crossings(start, run.metres);
-  return [
-    { label: 'Distance', count: `${(run.metres / 1609.344).toFixed(1)} mi`, pay: run.metres * .09 },
-    { label: 'Near misses', count: String(run.misses), pay: run.misses * 14 },
-    { label: 'Gaps threaded', count: String(run.needles), pay: run.needles * 70 },
-    { label: 'Best chain', count: String(run.chain), pay: run.chain * 15 },
-    { label: 'Top speed', count: `${Math.round(run.mph)} mph`, pay: Math.max(0, run.mph - 100) * 3 },
-    { label: 'New districts', count: String(districts), pay: districts * 150 },
-  ].map((line) => ({ ...line, pay: Math.round(line.pay) })).filter((line) => line.pay > 0);
+  const lines: TallyLine[] = [
+    { label: 'Distance', count: run.metres, unit: 'metres', pay: run.metres * .09 },
+    { label: 'Near misses', count: run.misses, pay: run.misses * 14 },
+    { label: 'Gaps threaded', count: run.needles, pay: run.needles * 70 },
+    { label: 'Best chain', count: run.chain, pay: run.chain * 15 },
+    { label: 'Top speed', count: run.mph, unit: 'mph', pay: Math.max(0, run.mph - 100) * 3 },
+    { label: 'New districts', count: districts, pay: districts * 150 },
+  ];
+  return lines.map((line) => ({ ...line, pay: Math.round(line.pay) })).filter((line) => line.pay > 0);
 }
 
 const STAR_PAY = [300, 600, 1200] as const, STAR_REP = 250;
@@ -107,7 +108,7 @@ export function settle(career: Career, run: Reading, start: number, challenge?: 
     for (let star = held + 1; star <= stars; star++) prize += starPay(challenge, star);
     newStars = Math.max(0, stars - held);
     if (newStars) career.stars[id] = stars;
-    if (prize) lines.push({ label: newStars > 1 ? 'New stars' : 'New star', count: String(newStars), pay: prize });
+    if (prize) lines.push({ label: newStars > 1 ? 'New stars' : 'New star', count: newStars, pay: prize });
   }
   const rep = earned + newStars * STAR_REP;
   career.credits += earned + prize;

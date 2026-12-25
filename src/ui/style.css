@@ -80,8 +80,8 @@ kbd {
 .price { display: inline-flex; align-items: center; gap: .35em; font-weight: 700; color: var(--amber); white-space: nowrap; }
 .price svg { width: 1.05em; height: 1.05em; }
 .slab .price { color: inherit; font-weight: inherit; }
-.slab:enabled .price svg { color: #0a060a; }
-.slab:enabled .price svg path { stroke: var(--accent); }
+.slab:enabled .price { --coin-ink: var(--accent); }
+
 .tag { font-size: .88rem; font-weight: 680; color: var(--accent); }
 .tag.quiet { color: var(--soft); font-weight: 560; }
 .tag svg { width: 1.05em; height: 1.05em; margin-right: .3em; vertical-align: -.15em; }
@@ -187,15 +187,16 @@ article .gate { display: flex; align-items: center; gap: .6em; min-height: 3.3re
 .tabs [aria-selected=true] { color: var(--ink); }
 .tabs [aria-selected=true]::after, .segments label:has(:checked)::after { transform: skewX(var(--lean)); }
 @media (hover: hover) { .tabs button:enabled:hover { background: none; color: var(--ink); } }
-#shelf { flex: 0 1 auto; min-height: 0; overflow: auto; scrollbar-width: none; margin: 0 -.5rem; padding: .5rem; overscroll-behavior: contain; }
+#shelf { position: relative; align-content: start; grid-auto-rows: max-content; flex: 0 1 auto; min-height: 0; overflow: auto; scrollbar-width: none; margin: 0 -.5rem; padding: .5rem; overscroll-behavior: contain; }
 #shelf button { box-shadow: inset 0 0 0 1px transparent; }
 #shelf button[aria-pressed=true] { background: #ffffff1f; box-shadow: inset 0 0 0 1.5px var(--ink); }
-#shelf .locked > :not(.tag) { opacity: .5; }
+#shelf .locked:not([aria-pressed=true]) b { color: var(--soft); }
+#shelf .locked .tag { color: #c1c8d0; }
 .cars { display: grid; grid-template-columns: minmax(0, 1fr); gap: .15rem; }
 .cars button { display: grid; grid-template-columns: 2.6rem 1fr auto; justify-items: start; min-height: 3.3rem; padding: 0 1rem; }
-.cars b { font-size: 1.2rem; font-weight: 700; font-stretch: 110%; letter-spacing: -.01em; }
+.cars b { white-space: normal; text-align: left; line-height: 1.12; font-size: 1.2rem; font-weight: 700; font-stretch: 110%; letter-spacing: -.01em; }
 .chip { width: 1.7rem; height: 1rem; border-radius: 2px; transform: skewX(var(--lean)); background: linear-gradient(#ffffff73, transparent 45%), var(--c); box-shadow: 0 0 0 1px #ffffff38; }
-:is(.swatches, .chips) { display: grid; grid-template-columns: repeat(4, 1fr); gap: .4rem; }
+:is(.swatches, .chips) { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .4rem; }
 :is(.swatches, .chips) button { display: grid; justify-items: center; align-content: start; gap: .3rem; padding: .9rem .3rem .7rem; }
 :is(.swatches, .chips) b { font-size: .95rem; font-weight: 640; white-space: normal; line-height: 1.15; }
 .swatch { width: 3.2rem; height: 3.2rem; border-radius: 50%; background: radial-gradient(circle at 32% 26%, #ffffffd9, transparent 26%), radial-gradient(circle at 60% 78%, #0009, transparent 62%), var(--c); box-shadow: 0 0 0 1px #ffffff33; }
@@ -656,6 +657,51 @@ input[type=range]::-moz-range-thumb { width: 9px; height: 22px; border: 0; borde
   .seated .tells { right: auto; justify-items: center; width: 100%; }
   #photo-save { flex: 1 0 100%; margin: 6px 0 0; }
 }
+@media (max-width: 375px) and (min-height: 561px) {
+  h1 svg { width: 30vw; }
+  h1 img { width: 21px; }
+  .wallet .price { font-size: 15px; }
+  .plate b { font-size: 18px; }
+  .stepper output { font-size: 13px; text-align: center; }
+  .tabs { gap: 13px; font-size: 13px; }
+  .cars button { padding-inline: 5px; grid-template-columns: 31px 1fr auto; }
+  .cars b, .parts b { font-size: 14px; }
+  #ware { font-size: 16px; }
+  #deal { padding-inline: 10px; font-size: 14px; }
+  #specs { gap: 4px 12px; margin-block: 5px 8px; }
+  #specs div, #shelf .price { font-size: 11px; }
+  #goal { width: calc(100vw - 198px); gap: 3px; }
+  #goal-task { grid-column: 1 / -1; font-size: 12px; }
+  #goal-stars { grid-row: 3; justify-self: start; }
+  #goal .bar { grid-column: 2; margin: 0; }
+  #goal-value { font-size: 18px; }
+  #goal-clock { font-size: 15px; }
+  #pill { max-width: 42vw; }
+  #score { font-size: 22px; }
+  .drive { bottom: calc(var(--bottom) + 126px); }
+  #speed { font-size: 48px; }
+  .gauges { bottom: calc(var(--bottom) + 88px); }
+}
+@media (max-width: 760px) and (min-height: 561px) and (max-height: 709px) {
+  #garage .panel { height: 62%; }
+  #radio .panel { flex: none; height: 59%; margin-top: auto; }
+  #station { display: none; }
+  #playing h3 { font-size: 22px; }
+  #playing .eq { font-size: 22px; }
+  #tracks button { min-height: 44px; }
+  #tracks b { font-size: 14px; }
+  #tracks span { font-size: 12px; }
+  .sheet { padding-block: 10px; }
+  #result-head { font-size: 18px; }
+  #result-stars svg { width: 30px; height: 30px; }
+  #result-score { margin-bottom: 8px; font-size: 14px; }
+  #result-stars:not([hidden]) + #result-score output { font-size: 28px; }
+  #result-lines li { min-height: 26px; }
+  #result-pay { padding-block: 6px; }
+  #result-pay b { font-size: 26px; }
+  #result-news, #results .row { margin-top: 6px; font-size: 13px; }
+  #results .slab { min-height: 46px; }
+}
 /* Phone on its side */
 @media (max-height: 560px) {
   #hub, #career, #garage, #radio { gap: 6px; }
@@ -685,7 +731,8 @@ input[type=range]::-moz-range-thumb { width: 9px; height: 22px; border: 0; borde
   article li { min-height: 25px; grid-template-columns: 66px 1fr auto; font-size: 13px; }
   article li b { font-size: 14px; }
   .slab.small { min-height: 44px; font-size: 16px; }
-  .panel { width: min(350px, 50vw); }
+  :is(#garage, #radio) { background: linear-gradient(90deg, #04060af5, #04060ad4 min(350px, 45vw), transparent min(466px, 65vw)); }
+  .panel { width: min(350px, 45vw); }
   .cars b { font-size: 14px; }
   .cars ~ #offer #ware { display: none; }
   .tabs { overflow-x: auto; scrollbar-width: none; gap: 14px; margin-bottom: 2px; flex: none; }
@@ -706,6 +753,9 @@ input[type=range]::-moz-range-thumb { width: 9px; height: 22px; border: 0; borde
   #playing h3 { font-size: 22px; }
   #playing .eq { font-size: 30px; }
   #tracks { margin-top: 0; }
+  #tracks button { min-height: 44px; }
+  #tracks b { font-size: 14px; }
+  #tracks span { font-size: 12px; }
   .drawer { padding-block: 12px; gap: 10px; }
   #settings form { display: grid; grid-template-columns: 1fr 1fr; column-gap: 32px; }
   .field:last-child { border-bottom: 0; }
@@ -719,11 +769,12 @@ input[type=range]::-moz-range-thumb { width: 9px; height: 22px; border: 0; borde
   .sheet { padding-block: 10px; }
   #result-head { font-size: 17px; }
   #result-stars { margin-top: 2px; }
-  #result-stars svg { width: 32px; height: 32px; }
+  #result-stars svg { width: 26px; height: 26px; }
+  #result-news { margin-top: 4px; font-size: 12px; }
   #result-score { margin: 0 0 4px; font-size: 14px; }
   #result-score output { font-size: 44px; }
   #result-stars:not([hidden]) + #result-score output { font-size: 28px; }
-  #result-lines li { min-height: 22px; font-size: 13px; }
+  #result-lines li { min-height: 21px; font-size: 13px; }
   #result-pay { padding: 4px 0; font-size: 15px; }
   #result-pay b { font-size: 24px; }
   #result-rep { margin-top: 0; font-size: 13px; }
@@ -742,6 +793,10 @@ input[type=range]::-moz-range-thumb { width: 9px; height: 22px; border: 0; borde
   .drive { width: 140px; }
   #speed { font-size: 42px; }
   .sign { font-size: 10px; }
+  #pill span { display: none; }
+  .tabs { gap: 10px; font-size: 13px; }
+  .cars button { padding-inline: 6px; }
+  .swatches button, .chips button { font-size: 12px; }
 }
 
 @keyframes announce { 0%, 100% { opacity: 0; } 7%, 82% { opacity: 1; } }

@@ -60,9 +60,10 @@ on a smaller screen. P or Esc returns to the drive.
 The ghost keeps the recorded car’s shape, even when you race it in a different one.
 The browser saves up to the first hour of that drive. The score and distance keep counting after that.
 
-A near miss is under 1.72 m, a close call under 1.15 m and a razor under 0.65 m. Passing something on each side
-within 0.9 seconds threads the needle. Tucking in behind a car is a slipstream. Every three links in a chain raise
-the multiplier, and so does each speed tier from 120 mph.
+A near miss is under 1.72 m, a close call under 1.15 m and a razor under 0.65 m. The closest gap counts
+once your whole car clears the other vehicle. Pass on opposite sides within 0.9 seconds with less than a car’s
+width to spare on each side to thread the needle. For a slipstream, match traffic above 54 mph and stay 2–26 m
+behind the vehicle ahead. Every three links in a chain raise the multiplier, and so does each speed tier from 120 mph.
 
 Clipping a car or a wall costs speed, half the chain and some of the chassis, and nothing else can hurt you for the
 next 1.2 seconds. A run ends when the chassis is gone, or on a square hit at high speed. Near misses put boost back
@@ -98,7 +99,8 @@ The station is `public/audio/radio/manifest.json`. To add songs, put the files i
 
 Tracks load one at a time as they are played and crossfade into each other. `loops` is how many times a track plays
 before the next one, and a file plays once unless it says otherwise. An entry with `synth` in place of `file` is
-composed in the browser by `src/audio/synth.ts`. A file that will not load is skipped.
+composed in the browser by `src/audio/synth.ts`. A file that will not load is skipped. To turn down a louder
+recording, set `trimDb` to a negative number. For example, `-3` lowers that track by 3 dB.
 
 ## Resolution
 

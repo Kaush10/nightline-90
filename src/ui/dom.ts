@@ -39,6 +39,8 @@ export const starRow = (n: number): SVGSVGElement[] => [0, 1, 2].map((i) => {
 export const price = (credits: number): HTMLElement => h('span', { class: 'price' }, icon('coin'), figures(credits));
 
 const KM_PER_MILE = 1.609344;
+export const distanceText = (metres: number, metric: boolean): string =>
+  metric ? `${(metres / 1000).toFixed(1)} km` : `${(metres / 1609.344).toFixed(1)} mi`;
 export const speedText = (mph: number, metric: boolean): string => metric ? `${Math.round(mph * KM_PER_MILE)} km/h` : `${Math.round(mph)} mph`;
 
 /** Count a figure up to its value over half a second or so. */

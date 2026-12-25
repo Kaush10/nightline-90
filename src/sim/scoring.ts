@@ -1,3 +1,4 @@
+import { PLAYER_WIDTH } from './fleet';
 import { MPH } from './player';
 
 /** Speed tiers multiply everything that scores. */
@@ -111,11 +112,15 @@ export class Scoring {
    */
   pass(clearance: number, closing: number, side: -1 | 1, heavy: boolean): void {
     if (closing < MIN_CLOSING || clearance < 0) return;
-    if (clearance >= GRADES[2]!.under) return;
-    const found = GRADES[clearance < GRADES[0]!.under ? 0 : clearance < GRADES[1]!.under ? 1 : 2]!;
-    this.nearMisses++;
-    const points = this.award(found.points * (heavy ? 1.5 : 1));
-    this.events.push({ kind: 'near-miss', grade: found.grade, side, points, combo: this.combo });
+    // A centred pass between two sedans leaves 1.78 m on each side.
+    // Count the pair when neither gap could fit another car.
+    if (clearance >= PLAYER_WIDTH) return;
+    if (clearance < GRADES[2]!.under) {
+      const found = GRADES[clearance < GRADES[0]!.under ? 0 : clearance < GRADES[1]!.under ? 1 : 2]!;
+      this.nearMisses++;
+      const points = this.award(found.points * (heavy ? 1.5 : 1));
+      this.events.push({ kind: 'near-miss', grade: found.grade, side, points, combo: this.combo });
+    }
     if (this.lastSide === -side && this.sinceLast < NEEDLE_WINDOW) {
       this.needles++;
       this.events.push({ kind: 'needle', points: this.award(600) });
