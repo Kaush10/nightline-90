@@ -249,22 +249,27 @@ export const SURF = { start: 23000, end: 30400, step: 1 } as const;
 /** Spray breaks over the seawall. The lower edge follows the bank and the upper edge blows inland. */
 export function breakers(track: Track): Mesh {
   const f = makeFrame(), section = makeSection(), geometry = new BufferGeometry();
-  const points = [], normals = [], uv = [], indices = [];
-  for (let s: number = SURF.start; s <= SURF.end; s += SURF.step) {
+  const rows = (SURF.end - SURF.start) / SURF.step + 1;
+  const points = new Float32Array(rows * 6), normals = new Float32Array(rows * 6), uv = new Float32Array(rows * 4), indices = new Uint16Array((rows - 1) * 6);
+  for (let row = 0; row < rows; row++) {
+    const along = row * SURF.step, s = SURF.start + along;
     track.sample(s, f);
-    const c = sectionAt(s, section), edge = c.lanes * LANE + c.shoulderR, i = points.length / 3;
-    for (const t of [0, 1]) {
-      const d = edge + 4.1;
-      normals.push(-f.rx, 0, -f.rz);
-      points.push(f.px + f.rx * d, f.py + f.ry * d - .3, f.pz + f.rz * d);
-      uv.push(s - SURF.start, t);
+    const c = sectionAt(s, section), d = c.lanes * LANE + c.shoulderR + 4.1;
+    for (let i = row * 2; i < row * 2 + 2; i++) {
+      points[i * 3] = f.px + f.rx * d;
+      points[i * 3 + 1] = f.py + f.ry * d - .3;
+      points[i * 3 + 2] = f.pz + f.rz * d;
+      normals[i * 3] = -f.rx;
+      normals[i * 3 + 2] = -f.rz;
+      uv[i * 2] = along;
+      uv[i * 2 + 1] = i & 1;
     }
-    if (i) indices.push(i - 2, i - 1, i, i, i - 1, i + 1);
+    if (row) indices.set([row * 2 - 2, row * 2 - 1, row * 2, row * 2, row * 2 - 1, row * 2 + 1], row * 6 - 6);
   }
-  geometry.setAttribute('position', new BufferAttribute(new Float32Array(points), 3));
-  geometry.setAttribute('normal', new BufferAttribute(new Float32Array(normals), 3));
-  geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
-  geometry.setIndex(indices);
+  geometry.setAttribute('position', new BufferAttribute(points, 3));
+  geometry.setAttribute('normal', new BufferAttribute(normals, 3));
+  geometry.setAttribute('uv', new BufferAttribute(uv, 2));
+  geometry.setIndex(new BufferAttribute(indices, 1));
   return plainMesh(geometry, shader({ vert: 'breakers', blend: 'over', doubleSided: true }), 65);
 }
 

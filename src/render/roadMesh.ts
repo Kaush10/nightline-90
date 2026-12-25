@@ -63,17 +63,33 @@ class Sheet {
 
   /** Vertex at road offset d, lifted by h, then `out` metres level to the side for the verges. */
   vertex(d: number, h: number, out: number, x: number, lanes: number, shoulder: number, kind: Rgb, lit: number): void {
-    const { i, f, tint } = this, flat = Math.hypot(f.fx, f.fz), hx = -f.fz / flat, hz = f.fx / flat;
-    this.i++;
-    this.position.set([f.px + f.rx * d + hx * out, f.py + f.ry * d + h, f.pz + f.rz * d + hz * out], i * 3);
-    this.normal.set(out === 0 ? [f.ux * 127, f.uy * 127, f.uz * 127] : [0, 127, 0], i * 4);
-    this.road.set([this.along, x, lanes, shoulder], i * 4);
-    this.shape.set([kind[0] * 255, kind[1] * 255, kind[2] * 255, this.slab * 255], i * 4);
+    const { f, tint, position, normal, road, shape, light, side } = this, flat = Math.hypot(f.fx, f.fz), hx = -f.fz / flat, hz = f.fx / flat;
+    // Written one by one: a list per attribute here is most of the garbage of loading.
+    const i = this.i++, p = i * 3, q = i * 4, level = out !== 0;
+    position[p] = f.px + f.rx * d + hx * out;
+    position[p + 1] = f.py + f.ry * d + h;
+    position[p + 2] = f.pz + f.rz * d + hz * out;
+    normal[q] = level ? 0 : f.ux * 127;
+    normal[q + 1] = level ? 127 : f.uy * 127;
+    normal[q + 2] = level ? 0 : f.uz * 127;
+    road[q] = this.along;
+    road[q + 1] = x;
+    road[q + 2] = lanes;
+    road[q + 3] = shoulder;
+    shape[q] = kind[0] * 255;
+    shape[q + 1] = kind[1] * 255;
+    shape[q + 2] = kind[2] * 255;
+    shape[q + 3] = this.slab * 255;
     // Water runs down a grade and collects on the low side of banked turns.
     const fall = (kind === ONCOMING ? -f.ry : f.ry) * (x - lanes * LANE * .5);
-    const drainage = Math.min(1, Math.abs(f.fy) * 45) + Math.max(-1, Math.min(1, fall * 1.7));
-    this.light.set([lit * tint[0], lit * tint[1], lit * tint[2], drainage], i * 4);
-    this.side.set([hx * 32767, hz * 32767, this.roof * 32767, (this.upper ? 1 : this.lamps.open(this.s, d)) * 32767], i * 4);
+    light[q] = lit * tint[0];
+    light[q + 1] = lit * tint[1];
+    light[q + 2] = lit * tint[2];
+    light[q + 3] = Math.min(1, Math.abs(f.fy) * 45) + Math.max(-1, Math.min(1, fall * 1.7));
+    side[q] = hx * 32767;
+    side[q + 1] = hz * 32767;
+    side[q + 2] = this.roof * 32767;
+    side[q + 3] = (this.upper ? 1 : this.lamps.open(this.s, d)) * 32767;
   }
 
   finish(): BufferGeometry {
@@ -82,8 +98,12 @@ class Sheet {
     for (let row = 0; row < rows - 1; row++) {
       for (let col = 0; col < columns - 1; col++) {
         const a = row * columns + col, b = a + columns;
-        index.set([a, a + 1, b, a + 1, b + 1, b], cursor);
-        cursor += 6;
+        index[cursor++] = a;
+        index[cursor++] = a + 1;
+        index[cursor++] = b;
+        index[cursor++] = a + 1;
+        index[cursor++] = b + 1;
+        index[cursor++] = b;
       }
     }
     geometry.setAttribute('position', new BufferAttribute(this.position, 3));
