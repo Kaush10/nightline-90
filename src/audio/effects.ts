@@ -31,3 +31,37 @@ export function tunnelEcho(context: BaseAudioContext): AudioBuffer {
   }
   return buffer;
 }
+
+const tone = (context: BaseAudioContext, seconds: number, voice: (t: number, noise: number) => number): AudioBuffer => {
+  const rate = context.sampleRate, buffer = context.createBuffer(1, Math.floor(rate * seconds), rate), data = buffer.getChannelData(0), random = rng(29);
+  for (let i = 0; i < data.length; i++) data[i] = voice(i / rate, random() * 2 - 1);
+  return buffer;
+};
+
+/** Door skin on door skin: a bright, ragged ring with none of the weight of a crash. */
+export function graze(context: BaseAudioContext): AudioBuffer {
+  let held = 0;
+  return tone(context, .42, (t, noise) => {
+    held += (noise - held) * .34;
+    let ring = 0;
+    for (let k = 0; k < 6; k++) ring += Math.sin(t * Math.PI * 2 * [1730, 2390, 3170, 4210, 5480, 6930][k]! * (1 - .05 * t)) / (1.4 + k * .4);
+    const chatter = .55 + .45 * Math.sin(t * Math.PI * 2 * (96 - 70 * t)) * Math.sin(t * Math.PI * 2 * 37);
+    return Math.tanh(((noise - held) * .75 + ring * .3) * chatter * 1.6) * Math.min(1, t * 900) * Math.exp(-t * 11) * .8;
+  });
+}
+
+/** Air snapped shut between two mirrors. */
+export function whip(context: BaseAudioContext): AudioBuffer {
+  let low = 0, band = 0;
+  return tone(context, .34, (t, noise) => {
+    const f = .08 + .62 * Math.exp(-(((t - .10) / .07) ** 2));
+    low += f * band;
+    band += f * (noise - low - .5 * band);
+    return band * Math.min(1, t / .05) * Math.exp(-Math.max(0, t - .10) * 15) * .5;
+  });
+}
+
+/** A struck bell with a short tail. Played faster it climbs the scale. */
+export const chime = (context: BaseAudioContext): AudioBuffer => tone(context, .7, (t) =>
+  (Math.sin(t * 587.33 * Math.PI * 2) + .45 * Math.sin(t * 587.33 * 2.004 * Math.PI * 2) * Math.exp(-t * 9) + .16 * Math.sin(t * 587.33 * 5.4 * Math.PI * 2) * Math.exp(-t * 26))
+  * Math.min(1, t * 500) * Math.exp(-t * 6.5) * .5);

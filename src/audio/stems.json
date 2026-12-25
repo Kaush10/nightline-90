@@ -15,6 +15,5 @@
   "surge": { "loop": false, "seconds": 2.6, "influence": 0.5, "prompt": "Electric turbo overdrive surge, a rising turbine whine that kicks in with a deep punchy whoosh, sleek futuristic car boost, clean ending" },
   "jet": { "loop": false, "seconds": 9, "influence": 0.5, "prompt": "Large cargo jet airliner on final approach flying low directly overhead at night, roaring turbofan whine swelling then fading away, heavy rain" },
   "train": { "loop": true, "seconds": 8, "influence": 0.5, "prompt": "Seamless loop of an electric commuter metro train running fast on steel rails alongside, rhythmic clatter and motor hum, constant speed" },
-  "thunder": { "loop": false, "seconds": 7, "influence": 0.5, "prompt": "Distant deep rolling thunder over a city at night, long low rumble, soft attack, no rain" },
-  "pulse": { "loop": true, "seconds": 30, "influence": 0.4, "prompt": "Seamless loop of moody nocturnal synthwave driving music at 100 BPM, deep analog bass pulse, warm dark pads, soft muted arpeggio, sparse, hypnotic late night highway, no vocals, no drums fills" }
+  "thunder": { "loop": false, "seconds": 7, "influence": 0.5, "prompt": "Distant deep rolling thunder over a city at night, long low rumble, soft attack, no rain" }
 }

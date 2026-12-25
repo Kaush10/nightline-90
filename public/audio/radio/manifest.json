@@ -1,0 +1,10 @@
+{
+  "station": "90.1 All Night Radio",
+  "tracks": [
+    { "id": "sodium-vapor", "title": "Sodium Vapor", "artist": "Night Dispatch", "synth": "sodium-vapor" },
+    { "id": "pulse", "title": "Pulse", "artist": "Night Dispatch", "file": "pulse.mp3", "loops": 6 },
+    { "id": "lower-wacker", "title": "Lower Wacker, 3 AM", "artist": "The Third Shift", "synth": "lower-wacker" },
+    { "id": "toll-plaza", "title": "Toll Plaza", "artist": "Coin Return", "synth": "toll-plaza" },
+    { "id": "lake-effect", "title": "Lake Effect", "artist": "The Third Shift", "synth": "lake-effect" }
+  ]
+}
