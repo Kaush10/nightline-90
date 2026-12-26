@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buy, starsOf, upgrade } from '../src/career/career';
-import { loadSaved, store } from '../src/ui/settings';
+import { keep, loadSaved, onStore, progressOf, store, takeProgress } from '../src/ui/settings';
 
 const stored = (text: string | null) => vi.stubGlobal('localStorage', { getItem: () => text });
 afterEach(() => vi.unstubAllGlobals());
@@ -121,5 +121,56 @@ describe('saved settings', () => {
     expect(loadSaved(5)).toEqual(fresh);
     vi.stubGlobal('localStorage', { getItem: () => { throw new Error('denied'); } });
     expect(loadSaved(5)).toEqual(fresh);
+  });
+
+  describe('between devices', () => {
+    const disks = () => {
+      let disk: string | null = null;
+      vi.stubGlobal('localStorage', { getItem: () => disk, setItem: (_: string, text: string) => { disk = text; } });
+    };
+    const replay = { car: 'gt90' as const, speed: 44, path: [100, 925, 0, 540, 925, 0] };
+    const best = { score: 3200, combo: 6, topMph: 145, miles: 4 };
+
+    it('takes the progress and leaves the settings and the ghost', () => {
+      disks();
+      const phone = loadSaved(5), desk = loadSaved(5);
+      Object.assign(phone, { quality: 3, volume: .2, best: { ...best, replay }, paint: 'ember' });
+      Object.assign(phone.career, { credits: 640, rep: 900, owned: ['paint:ember'] });
+      Object.assign(desk, { quality: 0, native4K: true });
+      takeProgress(desk, JSON.parse(JSON.stringify(progressOf(phone))));
+      expect(desk).toEqual({ ...phone, quality: 0, native4K: true, volume: .8, best });
+      expect(loadSaved(5)).toEqual(desk);
+    });
+
+    it('keeps the ghost while its run is still the best, and drops it when it is not', () => {
+      disks();
+      const saved = loadSaved(5);
+      saved.best = { ...best, replay };
+      const progress = progressOf(saved)!;
+      takeProgress(saved, { ...progress, career: { ...progress.career, credits: 50 } });
+      expect([saved.best.replay, saved.career.credits]).toEqual([replay, 50]);
+      takeProgress(saved, { ...progress, best: { ...best, score: 9000 } });
+      expect(saved.best).toEqual({ ...best, score: 9000, replay: undefined });
+    });
+
+    it('reads the same after a visit, whatever order things were won in', () => {
+      disks();
+      const saved = loadSaved(5);
+      saved.career.stars = { 'clean-sprint': 1, 'first-shift': 2 };
+      saved.career.stages = { halsted: { turbo: 1, tyres: 0, brakes: 0, aero: 0, tank: 0 } };
+      store(saved);
+      expect(JSON.stringify(progressOf(loadSaved(5)))).toBe(JSON.stringify(progressOf(saved)));
+    });
+
+    it('has nothing to send for a new driver, and only progress is worth sending', () => {
+      disks();
+      const saved = loadSaved(5), sent = vi.fn();
+      onStore(sent);
+      keep(Object.assign(saved, { volume: .3, accent: 'magenta' }));
+      expect([progressOf(saved), sent.mock.calls.length]).toEqual([null, 0]);
+      saved.career.credits = 10;
+      store(saved);
+      expect([progressOf(saved)?.career.credits, sent.mock.calls.length]).toEqual([10, 1]);
+    });
   });
 });

@@ -1,5 +1,6 @@
 /** Headless, silent browsers on the real GPU, and a page that reports every problem it hits. */
 import { chromium, webkit } from 'playwright';
+import { connect } from './cloud.mjs';
 
 const browsers = new Set();
 
@@ -25,7 +26,7 @@ function hush() {
   } });
 }
 
-export async function openGame(url, { engine = 'chromium', width = 1920, height = 1080, scale = 1, touch = false, uncapped = false, held = false, prepare = async () => {} } = {}) {
+export async function openGame(url, { engine = 'chromium', width = 1920, height = 1080, scale = 1, touch = false, uncapped = false, held = false, api, prepare = async () => {} } = {}) {
   const browser = engine === 'webkit' ? await webkit.launch() : await chromium.launch({
     channel: 'chromium', executablePath: process.env.CHROMIUM_EXECUTABLE_PATH, headless: true,
     args: uncapped ? [...FLAGS, '--disable-gpu-vsync', '--disable-frame-rate-limit'] : FLAGS,
@@ -48,6 +49,7 @@ export async function openGame(url, { engine = 'chromium', width = 1920, height 
     if (r.status() >= 400) problems.push(`HTTP ${r.status()}: ${r.url()}`);
   });
   if (engine === 'webkit') await page.addInitScript(hush);
+  await connect(page, api);
   await prepare(page);
   await page.goto(`${url}?qa${held ? "=held" : ""}`);
   await page.waitForFunction(() => window.qa || document.querySelector('#failure.on'), null, { timeout: 60_000 });

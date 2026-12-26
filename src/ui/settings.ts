@@ -5,9 +5,9 @@ import { CAMERA_MODES, type CameraMode } from '../render/cameraRig';
 import { CARS, PARTS, STAGES, STOCK, type Stages } from '../sim/cars';
 import { CAPACITY, type Replay } from '../sim/replay';
 
-const KEY = 'nightline90';
+export const KEY = 'nightline90';
 /** Before version 2 a touch screen held the gas by itself unless told otherwise, so `autoGas` in those saves was never a choice. */
-const VERSION = 2;
+export const VERSION = 2;
 
 export interface BestRun { readonly score: number; readonly combo: number; readonly topMph: number; readonly miles: number; readonly replay?: Replay }
 
@@ -33,6 +33,9 @@ const fallback = (): Saved => ({
   version: VERSION, quality: null, native4K: false, camera: 'close', car: 'gt90', paint: 'factory', wheels: 'factory', glow: 'none', accent: 'magenta',
   volume: 0.8, music: 0.6, metric: false, autoGas: false, track: null, best: null, career: newCareer(),
 });
+
+/** The part of a save that belongs to the driver and not to this device. */
+export type Progress = Style & Pick<Saved, 'version' | 'best' | 'career'>;
 
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null;
 const isShare = (x: unknown): x is number => typeof x === 'number' && x >= 0 && x <= 1;
@@ -87,6 +90,30 @@ function parseCareer(x: unknown): Career {
   return career;
 }
 
+/** What the driver has won, bought and fitted. */
+function parseProgress(raw: Record<string, unknown>): Progress {
+  const { version, car, paint, wheels, glow, accent } = fallback();
+  const progress: Progress = { version, car, paint, wheels, glow, accent, best: parseBest(raw.best), career: parseCareer(raw.career) };
+  // Before the garage, these finishes and cars were free. Keep exactly what
+  // was fitted on that last drive, once, without granting any newer stock.
+  if (!('career' in raw)) {
+    const { owned } = progress.career;
+    if (raw.car === 'kspec' || raw.car === 'interceptor') owned.push(`car:${raw.car}`);
+    if (raw.paint === 'lake' || raw.paint === 'ember' || raw.paint === 'pearl') owned.push(`paint:${raw.paint}`);
+    if (raw.accent === 'amber' || raw.accent === 'cyan' || raw.accent === 'ice') owned.push(`accent:${raw.accent}`);
+  }
+  // Only what the driver owns can be on the car.
+  const worn = <S extends Shelf>(shelf: S, id: unknown) => {
+    if (isShelfItem(shelf, id) && owns(progress.career, shelf, id)) (progress as Style)[shelf] = id;
+  };
+  worn('car', raw.car);
+  worn('paint', raw.paint);
+  worn('wheels', raw.wheels);
+  worn('glow', raw.glow);
+  worn('accent', raw.accent);
+  return progress;
+}
+
 /** Read stored settings. Storage can be blocked, stale or edited by hand, so each field falls back on its own. */
 export function loadSaved(levels: number): Saved {
   const saved = fallback();
@@ -106,31 +133,39 @@ export function loadSaved(levels: number): Saved {
   if (typeof raw.metric === 'boolean') saved.metric = raw.metric;
   if (raw.version === VERSION) saved.autoGas = raw.autoGas === true;
   if (typeof raw.track === 'string') saved.track = raw.track;
-  saved.best = parseBest(raw.best);
-  saved.career = parseCareer(raw.career);
-  // Before the garage, these finishes and cars were free. Keep exactly what
-  // was fitted on that last drive, once, without granting any newer stock.
-  if (!('career' in raw)) {
-    if (raw.car === 'kspec' || raw.car === 'interceptor') saved.career.owned.push(`car:${raw.car}`);
-    if (raw.paint === 'lake' || raw.paint === 'ember' || raw.paint === 'pearl') saved.career.owned.push(`paint:${raw.paint}`);
-    if (raw.accent === 'amber' || raw.accent === 'cyan' || raw.accent === 'ice') saved.career.owned.push(`accent:${raw.accent}`);
-  }
-  // Only what the driver owns can be on the car.
-  const worn = <S extends Shelf>(shelf: S, id: unknown) => {
-    if (isShelfItem(shelf, id) && owns(saved.career, shelf, id)) (saved as Style)[shelf] = id;
-  };
-  worn('car', raw.car);
-  worn('paint', raw.paint);
-  worn('wheels', raw.wheels);
-  worn('glow', raw.glow);
-  worn('accent', raw.accent);
-  return saved;
+  return Object.assign(saved, parseProgress(raw));
 }
 
-export function store(saved: Saved): void {
+let stored = () => {};
+/** What to do after each change to the driver's progress. */
+export const onStore = (then: () => void) => void (stored = then);
+
+/** Keep the settings on this device. */
+export function keep(saved: Saved): void {
   try {
     localStorage.setItem(KEY, JSON.stringify(saved));
   } catch {
     // Private windows can refuse storage. The game plays on without it.
   }
+}
+
+/** Keep the driver's progress. */
+export function store(saved: Saved): void {
+  keep(saved);
+  stored();
+}
+
+/** Written the same way every time, so two copies compare as text. Null for a driver who has not earned anything yet. */
+export function progressOf(saved: Saved): Progress | null {
+  const { best, career } = saved;
+  if (!best && JSON.stringify(career) === JSON.stringify(newCareer())) return null;
+  return parseProgress({ ...saved, best: best && { ...best, replay: undefined } });
+}
+
+/** Carry on from another device. The ghost stays for as long as its run is still the best. */
+export function takeProgress(saved: Saved, progress: Progress): void {
+  const { best } = saved;
+  Object.assign(saved, parseProgress({ ...progress }));
+  if (best?.score === saved.best?.score) saved.best = best;
+  keep(saved);
 }

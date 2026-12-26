@@ -6,18 +6,19 @@ import { type Challenge, type ChallengeId, judge, type Reading, type Verdict } f
 import type { Style } from './career/shop';
 import { CAMERA_MODES, type CameraMode } from './render/cameraRig';
 import { CLOSE } from './render/effects';
+import { LOOKS } from './render/garage';
 import type { Stage } from './render/stage';
 import { type Controls, makeControls, MPH } from './sim/player';
 import { autopilot, type Sim, STEP } from './sim/sim';
 import { DISTRICTS, districtAt, LANE } from './world/corridor';
 import { taskText } from './ui/careerScreen';
 import { distanceText, figures, speedText } from './ui/dom';
-import type { Hud } from './ui/hud';
+import { dial, type Hud } from './ui/hud';
 import type { Action, Input } from './ui/input';
 import { bindPhoto, savePhoto } from './ui/photo';
 import type { Menu, Screen } from './ui/menu';
 import type { Outcome } from './ui/results';
-import { type BestRun, type Saved, store } from './ui/settings';
+import { type BestRun, keep, type Saved, store } from './ui/settings';
 
 /** title: the car drives itself behind the menus. drive: the player does. wrecked and finish: the run is over, one way or the other. */
 type Phase = 'title' | 'drive' | 'wrecked' | 'finish';
@@ -144,6 +145,7 @@ export class Game {
     this.toBeat = this.challenge ? Infinity : this.saved.best?.score ?? Infinity;
     this.input.release();
     this.hud.reset();
+    dial(LOOKS[this.stage.style.car].red);
     this.hud.setGoal(this.challenge);
     this.hud.show(true);
     this.menu.show(null);
@@ -191,7 +193,7 @@ export class Game {
     this.stage.rig.view(mode);
     this.hud.view(mode);
     this.saved.camera = mode;
-    store(this.saved);
+    keep(this.saved);
   }
 
   act(action: Action): void {
@@ -313,6 +315,7 @@ export class Game {
 
   private place(s: number, v: number, lane = districtAt(s).id === 'wacker' ? 1 : START_LANE): void {
     const { sim, stage } = this;
+    this.dress(this.saved);
     sim.reset(s, lane, v);
     stage.knock(null);
     stage.effects.clear();
@@ -445,7 +448,7 @@ export class Game {
     const { scoring } = this.sim, { saved, challenge } = this;
     const run: BestRun = { score: Math.round(scoring.score), combo: scoring.bestCombo, topMph: Math.round(scoring.topSpeed * MPH), miles: scoring.distance / MILE };
     const best = saved.best, record = !challenge && run.score > (best?.score ?? 0);
-    if (record) saved.best = { ...run, replay: this.sim.recording.save(saved.car) };
+    if (record) saved.best = { ...run, replay: this.sim.recording.save(this.stage.style.car) };
     const reading = this.reading(), attempt = challenge ? { challenge, verdict: verdict ?? judge(challenge, reading) } : undefined;
     const settlement = settle(saved.career, reading, this.runFrom, attempt);
     store(saved);

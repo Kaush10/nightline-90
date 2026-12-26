@@ -23,6 +23,10 @@ Every run pays Night Credits and driver rep for distance, near misses, threaded 
 speed and each new district you reach. Rep raises your driver level, which opens better stock in the garage.
 Credits buy it. Leaving a run part way still pays. Progress is saved in the browser.
 
+Sign in on the title screen to carry your career, your cars and your best score to another device. If two devices
+have both moved on, the game asks which one to keep. Settings and the ghost of your best run stay on each device.
+Guests, and drivers with no connection, play as before, and the account badge stays hidden until the service answers.
+
 | Car | Level | Credits | Top speed | Character |
 | --- | --- | --- | --- | --- |
 | GT-90 Fastback | 1 | Yours | 201 mph | Balanced, digital cockpit |
@@ -162,6 +166,7 @@ executable) and `npm run audio` with a sound generation key. After changing a pl
 | `src/render` | WebGL 2 renderer, shaders, cameras, automatic quality |
 | `src/audio` | Mixer, radio, sound loading, and synthesised stand-ins for any sound that fails to load |
 | `src/ui` | Driving display, menus, typefaces, keyboard, gamepad and touch input, saved settings |
+| `src/kslop` | A built copy of the kslop SDK, for sign-in and cloud saves. Do not edit it here. `src/cloud.ts` connects it |
 | `assets` | Blender scripts for every model, the shared material table, and the script that cuts the typefaces |
 
 The legs, elevations and lane widths in `src/world/corridor.ts` define the closed route.
