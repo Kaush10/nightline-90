@@ -508,6 +508,9 @@ async function checkThumbs(url, engine) {
   const idle = { throttle: 0, brake: false, boost: false, steer: 0, pull: -1 };
   await page.evaluate(() => {
     window.leaks = [];
+    window.activePointers = new Set();
+    addEventListener('pointerdown', (e) => activePointers.add(e.pointerId), true);
+    for (const type of ['pointerup', 'pointercancel']) addEventListener(type, (e) => activePointers.delete(e.pointerId), true);
     for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'gesturestart', 'gesturechange', 'contextmenu', 'selectstart']) {
       addEventListener(type, (e) => { if (qa.game.phase === 'drive' && !qa.game.paused && e.cancelable && !e.defaultPrevented) leaks.push(`${type} on ${e.target.id}`); });
     }
@@ -561,6 +564,12 @@ async function checkThumbs(url, engine) {
     assert.equal(await page.evaluate(() => getSelection().toString()), '');
     await glass.cancel();
     assert.deepEqual([await drive(), await held()], [idle, []], `A cancelled touch lets go ${at}`);
+    await grip();
+    await page.evaluate(() => {
+      for (const pointerId of [...activePointers]) dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerId, pointerType: 'touch' }));
+    });
+    assert.deepEqual([await drive(), await held()], [idle, []], `A cancelled pointer lets go ${at}`);
+    await glass.cancel();
     await grip();
     await page.evaluate(() => dispatchEvent(new Event('blur')));
     assert.deepEqual([await drive(), await held()], [idle, []], `Losing the window lets go ${at}`);
@@ -734,9 +743,171 @@ async function checkWords(url, engine) {
   console.log(engine, 'passed every word on every screen, down to 320 px');
 }
 
+/** Legacy pre-M14 save migration in the browser plus all 12 cars driving, steering, boosting, colliding accurately and switching all 4 cameras. */
+async function checkFleet(url, engine) {
+  const legacy = {
+    quality: 1, native4K: false, camera: 'far', car: 'cybertruck', paint: 'ember', wheels: 'turbine', glow: 'violet', accent: 'ice',
+    volume: .55, music: .3, metric: false, autoGas: true, track: 'i90-eastbound',
+    best: { score: 91200, combo: 44, topMph: 201, miles: 21.7, replay: { car: 'cybertruck', speed: 44, path: [100, 925, 0, 540, 925, 0] } },
+    career: {
+      credits: 31400, rep: 88000,
+      owned: ['car:cybertruck', 'car:calumet', 'car:kinzie', 'car:cicero', 'car:sheridan', 'paint:ember', 'wheels:turbine', 'glow:violet', 'accent:ice'],
+      stages: { cybertruck: { turbo: 2, tyres: 3, brakes: 1, aero: 0, tank: 3 } },
+      stars: { 'first-shift': 3, runway: 2 }, marks: { 'first-shift': 21, runway: 188.4 },
+    },
+  };
+  const { browser, page, problems } = await openGame(url, {
+    engine, width: 390, height: 844, touch: true, scale: 2,
+    prepare: (page) => page.addInitScript((raw) => { localStorage.nightline90 ??= raw; }, JSON.stringify(legacy)),
+  });
+  await page.waitForSelector('#hub.on');
+  await page.evaluate(() => qa.hold(true));
+  const migrated = await page.evaluate(() => ({
+    saved: qa.game.saved, car: qa.stage.style.car, camera: qa.stage.rig.mode,
+  }));
+  assert.equal(migrated.saved.version, 2, 'Legacy save migrates to schema v2');
+  assert.equal(migrated.saved.autoGas, false, 'Legacy autoGas: true migrates to manual gas');
+  assert.equal(migrated.car, 'cybertruck');
+  assert.equal(migrated.camera, 'far');
+  assert.deepEqual(migrated.saved.career, legacy.career);
+  assert.deepEqual(migrated.saved.best, legacy.best);
+
+  await page.tap('#play');
+  await page.evaluate(() => qa.step(.2));
+  assert.equal(await page.isVisible('#touch-gas'), true, 'Migrated driver gets the manual gas pedal');
+
+  const results = await page.evaluate(() => {
+    const { game, stage, sim, cars } = qa, { renderer } = stage, gl = renderer.getContext();
+    const basePrograms = renderer.info.programs.length, baseGeometries = renderer.info.memory.geometries;
+    const cameras = ['close', 'far', 'cockpit', 'hood'];
+    const setDrive = (ctrl) => {
+      game.driver = (c) => Object.assign(c, { steer: 0, throttle: 0, brake: 0, boost: false, stabilise: false }, ctrl);
+    };
+    const placeSedan = (ahead, d, v = 30, width = 1.86) => {
+      const { traffic, player } = sim;
+      traffic.count = 1;
+      traffic.kind[0] = 0;
+      traffic.length[0] = 4.9;
+      traffic.width[0] = width;
+      traffic.s[0] = sim.track.wrap(player.s + ahead + (4.9 + player.tune.length) / 2);
+      traffic.lane[0] = traffic.target[0] = 2;
+      traffic.move[0] = 0;
+      traffic.moveT[0] = 0;
+      traffic.d[0] = d;
+      traffic.v[0] = traffic.cruise[0] = v;
+      traffic.ahead[0] = 1;
+      traffic.seed[0] = 0.04;
+    };
+    const misfitOf = () => {
+      const { tune } = sim.player, { index, drawRange, attributes: { position } } = stage.hero.exterior[0].geometry;
+      let wide = 0, long = 0;
+      for (let i = drawRange.start; i < drawRange.start + drawRange.count; i++) {
+        const at = index.getX(i);
+        long = Math.max(long, Math.abs(position.getZ(at)));
+        if (position.getY(at) < .7) wide = Math.max(wide, Math.abs(position.getX(at)));
+      }
+      return Math.max(Math.abs(long - tune.length / 2), Math.abs(wide - tune.width / 2));
+    };
+
+    const stepClear = (seconds) => {
+      for (let t = 0; t < seconds; t += 1 / 60) { sim.traffic.count = 0; game.frame(1 / 60); }
+    };
+
+    const out = [];
+    for (const car of cars) {
+      game.dress({ ...stage.style, car });
+      stage.rig.mode = 'close';
+      sim.reset(250, 2, 42);
+      stage.rig.cut(sim);
+
+      // Accelerate under throttle, then engage boost.
+      setDrive({ throttle: 1 });
+      stepClear(.5);
+      const accelV = sim.player.v;
+      sim.player.boost = 1;
+      setDrive({ throttle: 1, boost: true });
+      stepClear(.35);
+      const boosted = sim.player.boosting && sim.player.boost < 0.99 && sim.player.v > accelV;
+
+      // Steer left, then steer right on the straightaway.
+      sim.reset(250, 2, 50);
+      const midD = sim.player.d;
+      setDrive({ throttle: .4, steer: -1 });
+      stepClear(.55);
+      const leftD = sim.player.d;
+      sim.reset(250, 2, 50);
+      setDrive({ throttle: .4, steer: 1 });
+      stepClear(.55);
+      const rightD = sim.player.d;
+
+      // Accurate collision against a sedan using this car's own half-width: clear pass vs shallow graze.
+      const half = (1.86 + sim.player.tune.width) / 2;
+      sim.reset(250, 2, 72);
+      const laneD = sim.player.d;
+      sim.player.d = laneD - (half + .35);
+      placeSedan(10, laneD, 30);
+      setDrive({ throttle: .4 });
+      for (let i = 0; i < 60 && !sim.wrecked; i++) { sim.traffic.count = 1; game.frame(1 / 60); }
+      const clearPass = !sim.wrecked && sim.scoring.hits === 0 && sim.scoring.nearMisses === 1;
+
+      sim.reset(250, 2, 72);
+      sim.player.d = laneD - (half - .18);
+      placeSedan(10, laneD, 30);
+      setDrive({ throttle: .4 });
+      for (let i = 0; i < 60 && !sim.wrecked && sim.scoring.hits === 0; i++) { sim.traffic.count = 1; game.frame(1 / 60); }
+      const glanceHit = !sim.wrecked && sim.scoring.hits === 1 && sim.player.damage > 0 && sim.player.damage < .4;
+
+      // Switch across all 4 cameras cleanly.
+      sim.reset(250, 2, 55);
+      setDrive({ throttle: .4 });
+      let peakCalls = 0, minCalls = Infinity, glError = 0;
+      const seenModes = [];
+      for (const mode of cameras) {
+        stage.rig.mode = mode;
+        stage.rig.cut(sim);
+        sim.traffic.count = 0;
+        game.frame(1 / 60);
+        seenModes.push(stage.rig.mode);
+        const c = renderer.info.render.calls;
+        peakCalls = Math.max(peakCalls, c);
+        minCalls = Math.min(minCalls, c);
+        glError ||= gl.getError();
+      }
+      out.push({
+        car,
+        resident: renderer.info.programs.length === basePrograms && renderer.info.memory.geometries === baseGeometries,
+        misfit: misfitOf(),
+        accelerated: accelV > 44,
+        boosted,
+        steered: leftD < midD - .25 && rightD > midD + .25,
+        clearPass,
+        glanceHit,
+        camerasOk: seenModes.join(',') === 'close,far,cockpit,hood' && minCalls > 0 && peakCalls <= 90 && glError === 0,
+        peakCalls,
+      });
+    }
+    return out;
+  });
+
+  assert.equal(results.length, 12, 'All 12 cars exercised');
+  for (const r of results) {
+    assert.ok(r.resident, `${r.car} stayed resident`);
+    assert.ok(r.misfit < .06, `${r.car} body/box misfit ${(r.misfit * 100).toFixed(1)} cm`);
+    assert.ok(r.accelerated, `${r.car} accelerated`);
+    assert.ok(r.boosted, `${r.car} boosted`);
+    assert.ok(r.steered, `${r.car} steered left and right`);
+    assert.ok(r.clearPass, `${r.car} cleared near-miss pass`);
+    assert.ok(r.glanceHit, `${r.car} registered accurate glance collision`);
+    assert.ok(r.camerasOk, `${r.car} rendered all 4 cameras cleanly (peak ${r.peakCalls} calls)`);
+  }
+  assert.deepEqual(problems, []);
+  await browser.close();
+  console.log(engine, `passed legacy save migration and all 12 cars across 4 cameras (peak ${Math.max(...results.map((r) => r.peakCalls))} calls)`);
+}
+
 const server = await preview({ logLevel: 'warn' });
 try {
-  const checks = [checkUI, checkThumbs, checkWords, checkViews].flatMap((check) => ['chromium', 'webkit'].map((engine) => () => check(server.resolvedUrls.local[0], engine)));
+  const checks = [checkUI, checkThumbs, checkWords, checkViews, checkFleet].flatMap((check) => ['chromium', 'webkit'].map((engine) => () => check(server.resolvedUrls.local[0], engine)));
   await Promise.all(checks.map((check) => withSlot(check)));
 } finally {
   await closeGames();
