@@ -19,22 +19,20 @@ const RADIO = .62;
 
 const FADE = 0.12;
 
-/** Fold a loop's tail over its head, so encoder padding never clicks at the seam. */
-export function seamless(context: BaseAudioContext, source: AudioBuffer, overlap = 0.25): AudioBuffer {
+/** Fold a loop's tail over its head in place, returning loop bounds so encoder padding never clicks without duplicating the buffer. */
+export function seamless(source: AudioBuffer, overlap = 0.25): { readonly start: number; readonly end: number } | null {
   const rate = source.sampleRate, skip = Math.floor(rate * 0.06), fade = Math.floor(rate * overlap);
   const length = source.length - skip * 2 - fade;
-  if (length <= fade) return source;
-  const out = context.createBuffer(source.numberOfChannels, length, rate);
+  if (length <= fade) return null;
   const step = (Math.PI / 2) / fade;
   for (let c = 0; c < source.numberOfChannels; c++) {
-    const from = source.getChannelData(c), to = out.getChannelData(c);
-    for (let i = fade; i < length; i++) to[i] = from[skip + i]!;
+    const data = source.getChannelData(c);
     for (let i = 0; i < fade; i++) {
       const x = i * step;
-      to[i] = from[skip + i]! * Math.sin(x) + from[skip + length + i]! * Math.cos(x);
+      data[skip + i] = data[skip + i]! * Math.sin(x) + data[skip + length + i]! * Math.cos(x);
     }
   }
-  return out;
+  return { start: skip / rate, end: (skip + length) / rate };
 }
 
 /** Bytes of one recording, or null when it is missing or the connection drops part way. */
@@ -60,6 +58,7 @@ export class Mixer {
   private context: AudioContext | null = null;
   private readonly files = new Map<StemName, Promise<ArrayBuffer | null>>();
   private readonly buffers = new Map<StemName, AudioBuffer>();
+  private readonly loopBounds = new Map<StemName, { readonly start: number; readonly end: number }>();
   private readonly loops = new Map<StemName, Loop>();
   private readonly levels = makeLevels();
   private master!: GainNode;
@@ -218,7 +217,11 @@ export class Mixer {
         this.missing.push(name);
         buffer = synthesise(name, context);
       }
-      this.buffers.set(name, stems[name].loop ? seamless(context, buffer) : buffer);
+      if (stems[name].loop) {
+        const bounds = seamless(buffer);
+        if (bounds) this.loopBounds.set(name, bounds);
+      }
+      this.buffers.set(name, buffer);
     }));
     this.files.clear();
     for (const name of ['engine_low', 'engine_mid', 'engine_high'] as const) this.startLoop(name, this.exhaust);
@@ -427,18 +430,20 @@ export class Mixer {
   }
 
   private startLoop(name: StemName, to: AudioNode): Loop {
-    const loop = this.loop(this.buffers.get(name)!, to);
+    const loop = this.loop(this.buffers.get(name)!, to, this.loopBounds.get(name));
     this.loops.set(name, loop);
     return loop;
   }
 
   /** Something that never stops, silent for now. */
-  private loop(buffer: AudioBuffer, to: AudioNode): Loop {
+  private loop(buffer: AudioBuffer, to: AudioNode, bounds?: { readonly start: number; readonly end: number }): Loop {
     const context = this.context!;
-    const source = new AudioBufferSourceNode(context, { buffer, loop: true });
+    const source = new AudioBufferSourceNode(context, {
+      buffer, loop: true, loopStart: bounds?.start ?? 0, loopEnd: bounds?.end ?? 0,
+    });
     const gain = new GainNode(context, { gain: 0 });
     source.connect(gain).connect(to);
-    source.start();
+    source.start(0, bounds?.start ?? 0);
     return { source, gain };
   }
 
