@@ -8,7 +8,6 @@ import { Move, MAX_ONCOMING, MAX_TRAFFIC } from '../sim/traffic';
 import { tunnelAt } from '../world/fork';
 import { makeFrame } from '../world/track';
 import { need, type Model } from './assets';
-import { CONTACTS } from './fleetKit';
 import { Forge } from './forge';
 import type { LampField } from './lamps';
 import { LIGHT_LOOKS, LIGHT_STRIDE, OMNI } from './lightRecord';
@@ -139,16 +138,28 @@ export class Vehicles {
   private write(sim: Sim, lights: Float32Array, slot: number, decals: Decals, spray: Spray, reach: number, behind: number, way: 1 | -1): number {
     const { traffic, oncoming, alpha, pose, track } = sim;
     const cars = way > 0 ? traffic : oncoming, countCars = way > 0 ? traffic.count : MAX_ONCOMING;
+    const trackLen = track.length, half = trackLen * 0.5, poseS = pose.s;
+    const { eye, forward: vf, right: vr } = this.view;
+    const ex = eye.x, ey = eye.y, ez = eye.z, vfx = vf.x, vfy = vf.y, vfz = vf.z, vrx = vr.x, vry = vr.y, vrz = vr.z;
+    const f = this.frame;
     for (let car = 0; car < countCars; car++) {
-      const prev = cars.prevS[car]!, s = track.wrap(prev + track.delta(prev, cars.s[car]!) * alpha);
-      const rel = track.delta(pose.s, s);
+      const prev = cars.prevS[car]!;
+      let ds = cars.s[car]! - prev;
+      if (ds > half) ds -= trackLen;
+      else if (ds < -half) ds += trackLen;
+      let s = prev + ds * alpha;
+      if (s < 0) s += trackLen;
+      else if (s >= trackLen) s -= trackLen;
+      let rel = s - poseS;
+      if (rel > half) rel -= trackLen;
+      else if (rel < -half) rel += trackLen;
       if (rel > reach || rel < behind) continue;
       const kind = cars.kind[car]!, seed = cars.seed[car]!, v = cars.v[car]!;
       let d = cars.d[car]!, brake = 0, turn = 0, drift = 0, rock = 0, yields = 0, startled = 0;
       if (way > 0) {
-        const delta = d - traffic.prevD[car]!;
-        d = traffic.prevD[car]! + delta * alpha;
-        drift = delta * 120 / Math.max(v, 6);
+        const prevD = traffic.prevD[car]!, delta = d - prevD;
+        d = prevD + delta * alpha;
+        drift = delta * 120 / (v > 6 ? v : 6);
         brake = traffic.accel[car]! < -1.1 ? 1 : 0;
         // Light the first blink immediately, including a quick answer to high beams.
         if (traffic.move[car] !== Move.Cruise && (traffic.moveT[car]! * 1.55) % 1 < .5) {
@@ -161,15 +172,15 @@ export class Vehicles {
         if (startled || traffic.struck[car]) brake = 1;
         if (traffic.struck[car]) turn = (sim.time * 1.55) % 1 < .5 ? HAZARDS : 0;
       }
-      const f = this.frame;
       f.s = s;
       f.d = d;
       track.resolve(f);
-      const { id, length, width, height, heavy } = FLEET[kind]!;
+      const { length, width, height, heavy } = FLEET[kind]!;
       const x = f.px + f.rx * d, y = f.py + f.ry * d, z = f.pz + f.rz * d;
       // Keep enough space around off-screen bodies for their lamp pools,
       // wakes and reflected strips. Distant vehicles only cast halos.
-      if (this.view.outside(x, y, z, length * .5 + (rel > 300 ? 4 : 14))) continue;
+      const ox = x - ex, oy = y - ey, oz = z - ez;
+      if (Math.abs(ox * vrx + oy * vry + oz * vrz) > ox * vfx + oy * vfy + oz * vfz + length * .5 + (rel > 300 ? 4 : 14)) continue;
       let fx = (f.fx + f.rx * drift) * way, fy = (f.fy + f.ry * drift) * way, fz = (f.fz + f.rz * drift) * way;
       const n = 1 / Math.sqrt(fx * fx + fy * fy + fz * fz);
       fx *= n; fy *= n; fz *= n;
@@ -193,19 +204,14 @@ export class Vehicles {
         const pool = way > 0 ? (rel < 200 ? .047 : 0) : (rel < 240 ? .034 : 0);
         decals.traffic(out, o, kind, pool);
       }
+      if (rel < 130 && rel > -30 && v > 14) {
+        const strength = (heavy ? 1.29 : .54) * (1 - tunnelAt(s, d));
+        spray.traffic(out, o, kind, v, strength, way > 0 ? 1 : 0);
+      }
       // Buffeted sideways on its springs, after its shadow is laid, so that stays with the road.
       if (rock) {
         out[o] = x + rx * rock * .13; out[o + 1] = y + ry * rock * .13; out[o + 2] = z + rz * rock * .13;
         out[o + 8]! += rx * rock * .085; out[o + 9]! += ry * rock * .085; out[o + 10]! += rz * rock * .085;
-      }
-      if (rel < 130 && rel > -30 && v > 14) {
-        const contact = CONTACTS[id], back = contact[1], axle = contact[2], red = way > 0 ? 1 : 0;
-        const strength = (heavy ? 1.29 : .54) * (1 - tunnelAt(s, d));
-        for (let side = -1; side <= 1; side += 2) {
-          const tyre = side * axle;
-          spray.tyre(x - fx * back + rx * tyre, y - fy * back + ry * tyre, z - fz * back + rz * tyre,
-            fx, fy, fz, v, strength, heavy ? 1.26 : .69, red);
-        }
       }
 
       const { data, n: count } = this.lamps[kind]!;

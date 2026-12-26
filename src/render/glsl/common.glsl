@@ -1,7 +1,7 @@
 precision highp float;
 precision highp sampler2D;
 
-uniform vec4 uFrame[12];
+uniform vec4 uFrame[19];
 #define uCam uFrame[0].xyz
 #define uTime uFrame[0].w
 #define uCamFoot uFrame[1].xyz
@@ -23,6 +23,13 @@ uniform vec4 uFrame[12];
 #define uOutputScale uFrame[9].w
 #define uLampColor uFrame[10].xyz
 #define uProbe uFrame[11].xyz
+#define uStrip uFrame[12].xyz
+#define uVelocity uFrame[13].xyz
+#define uGust uFrame[14]
+#define uMouth uFrame[15]
+#define uGauges uFrame[16]
+#define uWater uFrame[17]
+#define uForce uFrame[18].xyz
 uniform sampler2D uNoise;
 
 /* Light from the tunnel's tubes before and after they turn from sodium to emerald. */

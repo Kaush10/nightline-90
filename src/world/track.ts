@@ -32,7 +32,6 @@ const CONTROL_SPACING = 120;
 const MAX_BANK = (7.5 * Math.PI) / 180;
 const G = 9.81;
 
-const mix = (data: Float32Array, a: number, b: number, t: number, k: number) => data[a + k]! + (data[b + k]! - data[a + k]!) * t;
 const smooth = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
 
 function elevationAt(s: number, length: number): number {
@@ -214,11 +213,21 @@ export class Track {
     const i = Math.floor(u), t = u - i;
     const a = (i % this.count) * STRIDE, b = ((i + 1) % this.count) * STRIDE;
     const D = this.data;
-    out.px = mix(D, a, b, t, 0); out.py = mix(D, a, b, t, 1); out.pz = mix(D, a, b, t, 2);
-    out.fx = mix(D, a, b, t, 3); out.fy = mix(D, a, b, t, 4); out.fz = mix(D, a, b, t, 5);
-    out.rx = mix(D, a, b, t, 6); out.ry = mix(D, a, b, t, 7); out.rz = mix(D, a, b, t, 8);
-    out.ux = mix(D, a, b, t, 9); out.uy = mix(D, a, b, t, 10); out.uz = mix(D, a, b, t, 11);
-    out.kappa = mix(D, a, b, t, 12); out.grade = mix(D, a, b, t, 13); out.bank = mix(D, a, b, t, 14);
+    out.px = D[a]! + (D[b]! - D[a]!) * t;
+    out.py = D[a + 1]! + (D[b + 1]! - D[a + 1]!) * t;
+    out.pz = D[a + 2]! + (D[b + 2]! - D[a + 2]!) * t;
+    out.fx = D[a + 3]! + (D[b + 3]! - D[a + 3]!) * t;
+    out.fy = D[a + 4]! + (D[b + 4]! - D[a + 4]!) * t;
+    out.fz = D[a + 5]! + (D[b + 5]! - D[a + 5]!) * t;
+    out.rx = D[a + 6]! + (D[b + 6]! - D[a + 6]!) * t;
+    out.ry = D[a + 7]! + (D[b + 7]! - D[a + 7]!) * t;
+    out.rz = D[a + 8]! + (D[b + 8]! - D[a + 8]!) * t;
+    out.ux = D[a + 9]! + (D[b + 9]! - D[a + 9]!) * t;
+    out.uy = D[a + 10]! + (D[b + 10]! - D[a + 10]!) * t;
+    out.uz = D[a + 11]! + (D[b + 11]! - D[a + 11]!) * t;
+    out.kappa = D[a + 12]! + (D[b + 12]! - D[a + 12]!) * t;
+    out.grade = D[a + 13]! + (D[b + 13]! - D[a + 13]!) * t;
+    out.bank = D[a + 14]! + (D[b + 14]! - D[a + 14]!) * t;
     out.run = 1;
     if (onRamp(s, d)) peelOff(s, out);
     else if (upperDeck(s, d)) raiseDeck(s, out);

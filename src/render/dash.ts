@@ -83,19 +83,19 @@ export class Dash {
   readonly texture: CanvasTexture;
   private readonly c = sheet();
   readonly uniforms = {
-    uRear: { value: new Vector4() }, uTurn: { value: 0 },
-    uBehind: { value: Array.from({ length: 6 }, () => new Vector4()) },
-    uRadio: { value: new Vector4() }, uAccent: { value: new Color() },
-    uNeedles: { value: new Vector2() }, uNeedle: { value: new Color() },
+    uDash: { value: new Float32Array(12) },
+    uBehind: { value: new Float32Array(24) },
+    uAccent: { value: new Color() },
+    uNeedle: { value: new Color() },
     uSpeedAt: { value: new Vector3() }, uGearAt: { value: new Vector3() }, uTurnAt: { value: new Vector3() },
     uBars: { value: new Vector2() }, uBand: { value: new Vector2() }, uRed: { value: 1 },
   };
   /** Read by the windshield as well. Speed, gear, lit bars, and boost, negative while it burns. */
-  private readonly gauges = new Vector4();
+  private readonly gauges = shared.uGauges.value;
   private readonly ink = new Color();
   private readonly glass = new Vector4();
   /** Pull to the right and forward in g, or the share of the motors' torque, then which of the two the glass shows. */
-  private readonly force = new Vector3();
+  private readonly force = shared.uForce.value;
   private clock = 0;
   private district?: District;
   private car?: CarId;
@@ -111,7 +111,7 @@ export class Dash {
     this.texture.generateMipmaps = true;
     this.texture.flipY = false;
     this.texture.minFilter = LinearMipmapLinearFilter;
-    Object.assign(shared, { uCluster: { value: this.texture }, uGauges: { value: this.gauges }, uInk: { value: this.ink }, uHud: { value: this.glass }, uForce: { value: this.force } });
+    Object.assign(shared, { uCluster: { value: this.texture }, uInk: { value: this.ink }, uHud: { value: this.glass } });
     const points = Array.from({ length: 220 }, (_, i) => track.sample((i / 220) * track.length, makeFrame()));
     const xs = points.map((p) => p.px), zs = points.map((p) => p.pz);
     const x = Math.min(...xs), z = Math.min(...zs), k = Math.min(380 / (Math.max(...xs) - x), 236 / (Math.max(...zs) - z));
@@ -135,14 +135,18 @@ export class Dash {
       this.drawDigits(panel);
       this.texture.needsUpdate = true;
     }
-    const split = splitAt(pose.s, 1150);
-    uniforms.uTurn.value = split && pose.s < split.from ? (pose.d > split.divider ? 1 : -1) : 0;
+    const split = splitAt(pose.s, 1150), dash = uniforms.uDash.value;
     const at = this.track.sample(pose.s, this.here), { x, z, k } = this.bounds, speed = pose.v * (metric ? 3.6 : MPH);
     this.gauges.set(Math.round(speed), player.gear,
       Math.floor(Math.min(1, player.rpm) * (BARS - 1)), player.boosting ? -player.boost : player.boost);
     this.feel(sim, panel);
-    uniforms.uNeedles.value.set(speed / (metric ? TOP.kph : TOP.mph), player.rpm * .94);
-    uniforms.uRadio.value.set(panel.centre === 'map' ? MAP_X + (at.px - x) * k : -99, MAP_Y + (at.pz - z) * k, sim.time, scoring.combo);
+    dash[4] = panel.centre === 'map' ? MAP_X + (at.px - x) * k : -99;
+    dash[5] = MAP_Y + (at.pz - z) * k;
+    dash[6] = sim.time;
+    dash[7] = scoring.combo;
+    dash[8] = speed / (metric ? TOP.kph : TOP.mph);
+    dash[9] = player.rpm * .94;
+    dash[10] = split && pose.s < split.from ? (pose.d > split.divider ? 1 : -1) : 0;
   }
 
   /** Tell the shader where this car's live readings go. */
@@ -175,10 +179,13 @@ export class Dash {
   /** Three nearest following vehicles and three receding across the median.
    * Work in road coordinates, with signed width distinguishing red tail lamps. */
   private reflect({ pose, traffic, oncoming, track }: Sim): void {
-    const lights = this.uniforms.uBehind.value, split = splitAt(pose.s);
+    const lights = this.uniforms.uBehind.value, dash = this.uniforms.uDash.value, split = splitAt(pose.s);
     const road = track.sampleAt(pose.s, pose.d, this.here);
-    this.uniforms.uRear.value.set(pose.s, pose.d / LANE, pose.psi, tunnelAt(pose.s, pose.d));
-    for (const light of lights) light.set(0, 200, 0, 0);
+    dash[0] = pose.s; dash[1] = pose.d / LANE; dash[2] = pose.psi; dash[3] = tunnelAt(pose.s, pose.d);
+    for (let i = 0; i < 6; i++) {
+      const o = i * 4;
+      lights[o] = 0; lights[o + 1] = 200; lights[o + 2] = 0; lights[o + 3] = 0;
+    }
     for (let side = 0; side < 2; side++) {
       const cars = side ? oncoming : traffic, first = side * 3;
       for (let i = 0; i < (side ? oncoming.s.length : traffic.count); i++) {
@@ -188,13 +195,15 @@ export class Dash {
         const { length, height, width } = FLEET[cars.kind[i]!]!;
         const face = Math.max(1, gap - length * .5);
         let k = first + 2;
-        if (face >= lights[k]!.y) continue;
-        while (k > first && face < lights[k - 1]!.y) {
-          lights[k]!.copy(lights[k - 1]!);
+        if (face >= lights[k * 4 + 1]!) continue;
+        while (k > first && face < lights[(k - 1) * 4 + 1]!) {
+          const dst = k * 4, src = dst - 4;
+          lights[dst] = lights[src]!; lights[dst + 1] = lights[src + 1]!;
+          lights[dst + 2] = lights[src + 2]!; lights[dst + 3] = lights[src + 3]!;
           k--;
         }
-        const d = cars.d[i]! - pose.d + .5 * road.kappa * gap * gap;
-        lights[k]!.set(d, face, (side ? -1 : 1) * width, height);
+        const d = cars.d[i]! - pose.d + .5 * road.kappa * gap * gap, o = k * 4;
+        lights[o] = d; lights[o + 1] = face; lights[o + 2] = (side ? -1 : 1) * width; lights[o + 3] = height;
       }
     }
   }

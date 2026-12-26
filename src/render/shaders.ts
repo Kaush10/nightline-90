@@ -13,7 +13,7 @@ const glsl = (name: string): string => sources[`./glsl/${name}.glsl`]!.replace(/
 
 /** Values every shader reads. Each is one shared object, so setting it once updates every material. */
 export const shared = {
-  uFrame: { value: new Float32Array(48) },
+  uFrame: { value: new Float32Array(76) },
   uTime: { value: 0 },
   uDistrict: { value: null as CubeTexture | null },
   uProbe: { value: new Vector3() },
@@ -34,7 +34,12 @@ export const shared = {
   uHeadDir: { value: new Vector3(0, 0, -1) },
   uHeadRight: { value: new Vector3(1, 0, 0) },
   uHeadPower: { value: 0 },
+  uStrip: { value: new Vector3() },
   uVelocity: { value: new Vector3() },
+  uMouth: { value: new Vector4(0, 0, 0, 1) },
+  uGauges: { value: new Vector4() },
+  uWater: { value: new Vector4() },
+  uForce: { value: new Vector3() },
   uPixel: { value: 0.001 },
 } satisfies Record<string, IUniform>;
 
@@ -60,7 +65,14 @@ export function packFrame(): void {
   shared.uHeadRight.value.toArray(v, 32);
   shared.uCell.value.toArray(v, 36);
   shared.uLampColor.value.toArray(v, 40);
-  // The probe position follows the swap at the end of a six-face capture.
+  // The probe position (44..46) follows the swap at the end of a six-face capture.
+  shared.uStrip.value.toArray(v, 48);
+  shared.uVelocity.value.toArray(v, 52);
+  shared.uGust.value.toArray(v, 56);
+  shared.uMouth.value.toArray(v, 60);
+  shared.uGauges.value.toArray(v, 64);
+  shared.uWater.value.toArray(v, 68);
+  shared.uForce.value.toArray(v, 72);
 }
 
 /** Numbers from the route that shaders work light and paint out from. */

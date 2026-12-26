@@ -44,12 +44,11 @@ in vec3 iDimensions;
 #else
 /* Model to world, relative to the camera. */
 uniform mat4 modelMatrix;
-uniform vec4 uState;
+uniform vec4 uHero[3];
+#define uState uHero[0]
+#define uCrush uHero[2]
 uniform vec4 uTint;
-uniform vec4 uLamp;
-#ifndef CABIN
-uniform vec4 uCrush; // side, metres ahead, and how far in the bodywork has gone
-#endif
+uniform vec4 uLamp[1];
 #endif
 
 void main() {
@@ -118,10 +117,10 @@ void main() {
 #endif
   vec3 rel = (modelMatrix * vec4(local, 1.)).xyz;
   vNormal = mat3(modelMatrix) * bent;
-  vLight = uLamp.w;
+  vLight = uLamp[0].w;
   vState = uState;
   vTint = uTint;
-  vLamp = uLamp;
+  vLamp = uLamp[0];
 #endif
   /* The loop spans kilometres, so everything is placed relative to the camera to keep millimetres. */
   vWorld = uCam + rel;

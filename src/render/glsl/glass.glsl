@@ -6,14 +6,13 @@ uniform sampler2D uDrops;
 in vec3 vDir;
 in vec3 vPane;
 flat in vec3 vGlassNormal;
-uniform vec4 uWiperA;
-uniform vec4 uWiperB;
-uniform vec4 uWater; // sweep, outside film, truck wash, motor speed
-uniform float uFlow;
+uniform vec4 uGlass[5];
+#define uFlow uGlass[0].w
+#define uWiperA uGlass[3]
+#define uWiperB uGlass[4]
 #include digits
 uniform vec4 uHud;  // straight ahead is zero: right, up, size of one sheet unit, brightness
 uniform mat3 uAhead; // the car's right, up and forward
-uniform vec3 uForce; // right and forward, then what shows it: 0 nothing, 1 a ring in g, 2 a bar of torque
 
 /* Read the last pass of the blade. The unswept edges retain their own film. */
 void blade(vec2 g, vec4 w, inout float wet, inout float ridge) {
