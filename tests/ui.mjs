@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { preview } from 'vite';
 import { closeGames, openGame } from '../scripts/browser.mjs';
+import { account, store } from '../scripts/cloud.mjs';
 import { withSlot } from '../scripts/gate.mjs';
 
 /** A driver a few runs in: money to spend, level 6, nothing bought and no stars. */
@@ -126,7 +127,7 @@ async function checkUI(url, engine) {
   await shown('#hub');
   const { volume, metric } = await saved();
   assert.deepEqual([volume, metric], [.79, true]);
-  assert.equal(await page.evaluate(() => localStorage.length), 1);
+  assert.deepEqual(await page.evaluate(() => Object.keys(localStorage).sort()), ['kslop.sync.nightline90', 'nightline90']);
 
   for (const [width, height] of [[390, 844], [844, 390], [390, 664], [844, 340], [375, 667], [667, 375], [820, 1180]]) {
     await page.setViewportSize({ width, height });
@@ -905,9 +906,113 @@ async function checkFleet(url, engine) {
   console.log(engine, `passed legacy save migration and all 12 cars across 4 cameras (peak ${Math.max(...results.map((r) => r.peakCalls))} calls)`);
 }
 
+/** The kslop account: what goes up, what comes down, and what a drive under way makes of it. */
+async function checkCloud(url, engine) {
+  const api = account(), replay = { car: 'gt90', speed: 44, path: [100, 925, 0, 540, 925, 0] };
+  const best = { score: 900, combo: 3, topMph: 120, miles: 2 }, career = { credits: 3400, rep: 9000, owned: [], stages: {}, stars: { 'first-shift': 2 }, marks: {} };
+  const { browser, page, problems } = await openGame(url, {
+    engine, width: 390, height: 844, touch: true, scale: 2, api,
+    prepare: (page) => page.addInitScript((raw) => { localStorage.nightline90 ??= raw; }, JSON.stringify({ version: 2, quality: 1, volume: .3, best: { ...best, replay }, career })),
+  });
+  const badge = (name) => page.locator('#account').getByRole('button', { name }), chooser = page.getByRole('dialog', { name: 'Which save do you want to keep?' });
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.nightline90));
+  const until = async (what, done) => {
+    for (let i = 0; i < 150 && !await done(); i++) await page.waitForTimeout(100);
+    assert.ok(await done(), `${engine}: ${what}`);
+  };
+  const away = async (change) => {
+    for (const state of ['hidden', 'visible']) {
+      await page.evaluate((state) => {
+        Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
+        Object.defineProperty(document, 'hidden', { value: state === 'hidden', configurable: true });
+        document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+      }, state);
+      if (state === 'hidden') await change?.();
+    }
+  };
+  const reload = async () => {
+    // Leaving while a picture loads would count as a failed request.
+    await page.waitForFunction(() => [...document.images].every((image) => image.complete));
+    await page.reload();
+    await page.waitForFunction(() => window.qa);
+  };
+  const elsewhere = (credits, more) => store(api, { ...api.save.payload, ...more, career: { ...api.save.payload.career, credits, owned: ['car:halsted'] } }, 2);
+
+  // A guest sends nothing, and the badge keeps clear of the hub at every size.
+  await badge('Sign in').waitFor();
+  for (const [width, height] of [[390, 844], [320, 568], [375, 667], [844, 390], [667, 375], [820, 1180], [1440, 900]]) {
+    await page.setViewportSize({ width, height });
+    const clash = await page.evaluate(() => {
+      const a = document.querySelector('#account').getBoundingClientRect();
+      const on = [...document.querySelectorAll('#hub :is(h1, .wallet, .icon, .plate, .deck)')].filter((node) => {
+        const b = node.getBoundingClientRect();
+        return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      });
+      return [a.left >= 0 && a.right <= innerWidth && a.width >= 44, ...on.map((node) => node.className)];
+    });
+    assert.deepEqual(clash, [true], `Account badge at ${width}×${height}`);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.deepEqual([...new Set(api.log)], ['GET /auth/session']);
+
+  // Signing in sends the driver's progress. The settings and the ghost stay.
+  api.signedIn = true;
+  await reload();
+  await badge('Player One').waitFor();
+  await until('the career went up', () => api.save);
+  assert.deepEqual(api.save.payload, { version: 2, car: 'gt90', paint: 'factory', wheels: 'factory', glow: 'none', accent: 'magenta', best, career });
+
+  // Another device buys a car during a drive. This one finishes in its own, and is paid on top of the newer career.
+  await page.evaluate(() => qa.hold(true));
+  await page.tap('#play');
+  await page.evaluate(() => qa.step(6));
+  await away(() => elsewhere(5000, { car: 'halsted' }));
+  await until('the newer career came down', async () => (await saved()).career.credits === 5000);
+  assert.deepEqual(await page.evaluate(() => [qa.game.phase, qa.stage.style.car]), ['drive', 'gt90']);
+  await page.tap('#resume');
+  await page.evaluate(() => qa.step(2));
+  await page.evaluate(() => qa.game.setPaused(true));
+  await page.tap('#pause [data-title]');
+  await page.evaluate(() => qa.step(.3));
+  await page.waitForSelector('#hub.on');
+  const after = await saved();
+  assert.ok(after.career.credits > 5000, 'The drive was paid');
+  assert.deepEqual([await page.evaluate(() => qa.stage.style.car), after.quality, after.volume, after.best.replay], ['halsted', 1, .3, replay]);
+  await until('the pay went up', () => api.save.payload.career.credits === after.career.credits);
+  assert.equal(await chooser.count(), 0);
+
+  // Both changed. Nothing moves until the driver picks, and the hub then shows the choice without a reload.
+  elsewhere(77_000);
+  await page.tap('[data-go=garage]');
+  await page.tap('[data-tab=parts]');
+  await page.tap('#shelf [data-ware=tyres]');
+  await away();
+  await chooser.waitFor();
+  const mine = (await saved()).career.credits;
+  assert.ok(mine < after.career.credits);
+  assert.equal(api.save.payload.career.credits, 77_000);
+  await chooser.getByRole('button', { name: 'Keep cloud save' }).tap();
+  await until('the cloud career is here', async () => (await saved()).career.credits === 77_000);
+  await page.tap('#garage .back');
+  assert.match(await page.textContent('#hub .wallet'), /77,000/);
+
+  // With no API there is no badge, and the career is still here.
+  api.online = false;
+  await reload();
+  await page.waitForSelector('#hub.on');
+  await page.waitForTimeout(500);
+  assert.equal(await badge(/./).count(), 0);
+  assert.match(await page.textContent('#hub .wallet'), /77,000/);
+  // The browser itself reports the refused upload and the missing API. Nothing else went wrong.
+  assert.deepEqual(problems.filter((problem) => !/kslop-api|Failed to load resource|access control checks/.test(problem)), []);
+  await browser.close();
+  console.log(engine, 'passed cloud saves');
+}
+
 const server = await preview({ logLevel: 'warn' });
 try {
-  const checks = [checkUI, checkThumbs, checkWords, checkViews, checkFleet].flatMap((check) => ['chromium', 'webkit'].map((engine) => () => check(server.resolvedUrls.local[0], engine)));
+  // Name one to run it alone: node tests/ui.mjs checkCloud
+  const checks = [checkUI, checkThumbs, checkWords, checkViews, checkFleet, checkCloud].filter(({ name }) => !process.argv[2] || name === process.argv[2]).flatMap((check) => ['chromium', 'webkit'].map((engine) => () => check(server.resolvedUrls.local[0], engine)));
   await Promise.all(checks.map((check) => withSlot(check)));
 } finally {
   await closeGames();

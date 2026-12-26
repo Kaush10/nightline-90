@@ -1,6 +1,7 @@
 import './ui/style.css';
 import { Mixer } from './audio/mixer';
 import { ACCENTS } from './career/shop';
+import { connect } from './cloud';
 import { Game } from './game';
 import { largeOutput, LEVELS } from './render/quality';
 import { Stage } from './render/stage';
@@ -36,6 +37,13 @@ let game: Game | null = null;
 let stage: Stage | null = null;
 let hud: Hud | null = null;
 let input: Input | null = null;
+
+connect(saved, () => {
+  // On the road the driver finishes in the car they are in. The run then counts on top of the newer save.
+  if (game && game.phase !== 'title') return;
+  game?.dress(saved);
+  menu.refresh();
+}).mountAccountBadge(document.querySelector<HTMLElement>('#account')!, { accent: '#ff5fa2', align: 'right' });
 
 function applySettings(): void {
   mixer.setVolume(saved.volume, saved.music);
@@ -80,8 +88,6 @@ async function boot(): Promise<void> {
   game = new Game(stage.sim, stage, input, hud, menu, mixer, saved);
   bindTouch(input, (action) => game?.act(action));
   bindViews((mode) => game?.setCamera(mode));
-  document.documentElement.style.setProperty('--accent', ACCENTS[saved.accent].css);
-  game.dress(saved);
   applySettings();
   stage.warm();
   const still = matchMedia('(prefers-reduced-motion: reduce)');

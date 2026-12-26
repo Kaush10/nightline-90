@@ -149,6 +149,7 @@ button.card { font-size: 1.45rem; }
 .bar-top .back svg { width: 1.7rem; height: 1.7rem; }
 .icon { width: 3rem; padding: 0; margin-right: -.7rem; }
 .icon svg { width: 1.7rem; height: 1.7rem; }
+#account { margin-left: .7rem; }
 .wallet { display: flex; align-items: center; gap: .7rem; margin-left: auto; text-shadow: 0 0 12px #000, 0 0 5px #000; }
 .wallet .bar { width: 5.5rem; transform: skewX(var(--lean)); }
 .wallet .price { margin-left: 1rem; font-size: 1.8rem; }
@@ -846,7 +847,9 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   nav .eq { font-size: 26px; }
   #career-legs { gap: 5px; height: 30px; align-items: center; }
   #career-legs i { width: 6px; height: 26px; }
-  .plate { inset: calc(var(--top) + 58px) auto auto var(--left); justify-items: start; text-align: left; gap: 1px; }
+  /* The bar is full, so the account goes on the next line with the car. */
+  #account { position: absolute; top: calc(var(--top) + 54px); right: var(--right); }
+  .plate { inset: calc(var(--top) + 58px) auto auto var(--left); justify-items: start; margin-right: calc(var(--right) + 52px); text-align: left; gap: 1px; }
   .plate b { font-size: 34px; }
   .plate span { font-size: 15px; }
   .plate button { display: none; }

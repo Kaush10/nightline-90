@@ -3,17 +3,15 @@ import { buy, levelOf, nextStage, offer, repFor, starsOf, upgrade } from '../car
 import { type Challenge, gateOf } from '../career/challenges';
 import { ACCENTS, type Style } from '../career/shop';
 import { CAMERA_MODES, CAMERA_NAMES, type Shot } from '../render/cameraRig';
-import { LOOKS } from '../render/garage';
 import { LEVELS } from '../render/quality';
 import { carOf, CARS } from '../sim/cars';
 import { DISTRICTS } from '../world/corridor';
 import { CareerScreen, held, nextUp, starCount } from './careerScreen';
 import { element, figures, h, icon, portrait } from './dom';
 import { GarageScreen } from './garageScreen';
-import { dial } from './hud';
 import { RadioScreen } from './radioScreen';
 import { type Outcome, showResults } from './results';
-import { type Saved, store } from './settings';
+import { keep, type Saved, store } from './settings';
 
 const SCREENS = ['loading', 'hub', 'career', 'garage', 'radio', 'pause', 'results', 'settings', 'controls', 'failure'] as const;
 export type Screen = (typeof SCREENS)[number];
@@ -108,13 +106,13 @@ export class Menu {
     });
     this.jukebox = new RadioScreen(radio, click, (track) => {
       saved.track = track;
-      store(saved);
+      keep(saved);
     });
     const volume = element<HTMLInputElement>('#radio-volume');
     volume.addEventListener('input', () => {
       saved.music = volume.valueAsNumber;
       this.level(volume);
-      store(saved);
+      keep(saved);
       actions.settings();
     });
     this.fillForm();
@@ -132,16 +130,12 @@ export class Menu {
     document.body.classList.toggle('driving', screen === null);
     if (screen === null) {
       this.under.length = 0;
-      dial(LOOKS[this.saved.car].red);
       (document.activeElement as HTMLElement | null)?.blur();
       return;
     }
-    this.wallet();
     const frame = FRAMES[screen];
     if (frame) this.actions.frame(frame);
-    if (screen === 'hub') this.showHub();
-    if (screen === 'career') this.career.open();
-    if (screen === 'garage') this.garage.open();
+    this.refresh();
     if (screen === 'radio') {
       const volume = element<HTMLInputElement>('#radio-volume');
       volume.value = String(this.saved.music);
@@ -151,6 +145,14 @@ export class Menu {
     // The main button takes the keyboard, so Enter works the moment a screen opens.
     const sheet = this.screens.get(screen)!;
     (sheet.querySelector<HTMLElement>('.slab:enabled') ?? sheet.querySelector<HTMLElement>('.back'))?.focus({ preventScroll: true });
+  }
+
+  /** Show the driver's progress as it stands. */
+  refresh(): void {
+    this.wallet();
+    if (this.current === 'hub') this.showHub();
+    if (this.current === 'career') this.career.open();
+    if (this.current === 'garage') this.garage.open();
   }
 
   /** Open one of the screens off the hub, from the hub or from the results. */
@@ -312,7 +314,7 @@ export class Menu {
       saved.metric = data.get('units') === 'kmh';
       saved.volume = Number(data.get('volume'));
       saved.music = Number(data.get('music'));
-      store(saved);
+      keep(saved);
       this.actions.settings();
     });
   }
