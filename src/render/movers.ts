@@ -2,8 +2,8 @@ import { type InstancedBufferGeometry, MathUtils, type Mesh, type RawShaderMater
 import { AIRFIELD, RAIL_LINES } from '../world/layout';
 import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
 import { need, type Model } from './assets';
-import { LIGHT_LOOKS, LIGHT_STRIDE, OMNI, writeLight } from './lightRecord';
-import { INSTANCE_STRIDE, writeRigid } from './instance';
+import { LIGHT_LOOKS, LIGHT_STRIDE, OMNI } from './lightRecord';
+import { INSTANCE_STRIDE } from './instance';
 import { instanced } from './scenery';
 import { plainMesh } from './shaders';
 import type { InstanceStream } from './stream';
@@ -138,7 +138,10 @@ export class Movers {
               const pulse = Math.max(0, 1 - Math.abs(s % 41 - 20) * .59);
               if (pulse > 0) {
                 const ax = x + cos * 1.64 * way - sin * 4, az = z + sin * 1.64 * way + cos * 4;
-                writeLight(lights, slot++, ax, y + .27, az, ax, y, az, .34, 19 * pulse, 48 * pulse, 88 * pulse, 1.75, null);
+                const j = slot++ * LIGHT_STRIDE;
+                lights[j] = lights[j + 8] = ax; lights[j + 1] = y + .27; lights[j + 2] = lights[j + 10] = az;
+                lights[j + 3] = .34; lights[j + 4] = 19 * pulse; lights[j + 5] = 48 * pulse; lights[j + 6] = 88 * pulse;
+                lights[j + 7] = 1.75; lights[j + 9] = y; lights[j + 11] = OMNI;
               }
             }
             // Window spill is only visible up close. Keep the end lamps at distance.
@@ -181,7 +184,7 @@ export class Movers {
 
     const c = sectionAt(AIRFIELD.crossing, this.section);
     if (this.crossing < 900 && Math.abs(before) < 2600) {
-      const f = this.track.sample(AIRFIELD.crossing, this.frame), flat = Math.hypot(f.fx, f.fz);
+      const f = this.track.sample(AIRFIELD.crossing, this.frame), flat = Math.sqrt(f.fx * f.fx + f.fz * f.fz);
       const rx = -f.fz / flat, rz = f.fx / flat, off = -this.crossing;
       const height = 34 + Math.max(0, off) * 0.055 + Math.max(0, -off) * -0.03;
       const x = f.px + rx * (off + c.lanes * 2), z = f.pz + rz * (off + c.lanes * 2);
@@ -189,7 +192,7 @@ export class Movers {
     }
     if (this.alongside < 1500 && Math.abs(beside) < 2470) {
       const g = this.track.sample(this.track.wrap(AIRFIELD.alongside + 500), this.ahead);
-      const flat = Math.hypot(g.fx, g.fz), hx = g.fx / flat, hz = g.fz / flat, u = this.alongside - 500;
+      const flat = Math.sqrt(g.fx * g.fx + g.fz * g.fz), hx = g.fx / flat, hz = g.fz / flat, u = this.alongside - 500;
       // Straight final onto the runway beyond the left-hand verge.
       const x = g.px + hx * u + hz * 175, z = g.pz + hz * u - hx * 175;
       slot = this.drawJet(x, Math.max(g.py + 2, g.py + 62 - u * 0.055), z, Math.atan2(hx, -hz), camera, lights, slot);
@@ -198,19 +201,27 @@ export class Movers {
   }
 
   private drawJet(x: number, y: number, z: number, heading: number, camera: Vector3, lights: Float32Array, slot: number): number {
-    writeRigid(this.jets.buffer.array as Float32Array, this.jets.count++, x, y, z, heading, 0.045, 1, 1, 0.4, 0.05);
-    this.jet.offer(x, y, z, camera);
     const sin = Math.sin(heading), cos = Math.cos(heading);
-    for (const e of this.jets.emitters) {
-      const look = LIGHT_LOOKS[e.kind];
+    const out = this.jets.buffer.array as Float32Array, o = this.jets.count++ * INSTANCE_STRIDE;
+    out[o] = x; out[o + 1] = y; out[o + 2] = z; out[o + 3] = 1;
+    out[o + 4] = x + sin; out[o + 5] = y + 0.045; out[o + 6] = z - cos; out[o + 7] = 0.05;
+    out[o + 8] = out[o + 12] = cos; out[o + 9] = out[o + 13] = 0;
+    out[o + 10] = out[o + 14] = sin; out[o + 11] = out[o + 15] = 0.4;
+    this.jet.offer(x, y, z, camera);
+    const emitters = this.jets.emitters, footY = camera.y - 1.4;
+    for (let i = 0; i < emitters.length; i++) {
+      const e = emitters[i]!, look = LIGHT_LOOKS[e.kind];
       if (!look) continue;
       const beacon = e.kind === 'red' || e.kind === 'strobe';
-      const on = beacon ? (this.time * 1.05 + (e.kind === 'red' ? 0 : 0.5)) % 1 < 0.14 : true;
-      if (!on) continue;
+      if (beacon && (this.time * 1.05 + (e.kind === 'red' ? 0 : 0.5)) % 1 >= 0.14) continue;
       const landing = e.kind === 'white' || e.kind === 'head', gain = landing ? 2.6 : 1.4;
       const lx = x + cos * e.right + sin * e.fwd, lz = z + sin * e.right - cos * e.fwd;
-      writeLight(lights, slot++, lx, y + e.up, lz, lx, camera.y - 1.4, lz, look.width * 1.6,
-        look.color[0] * gain, look.color[1] * gain, look.color[2] * gain, look.halo * (landing ? 2.4 : 1.6), landing ? heading : null);
+      const j = slot++ * LIGHT_STRIDE;
+      lights[j] = lights[j + 8] = lx; lights[j + 1] = y + e.up; lights[j + 2] = lights[j + 10] = lz;
+      lights[j + 3] = look.width * 1.6;
+      lights[j + 4] = look.color[0] * gain; lights[j + 5] = look.color[1] * gain; lights[j + 6] = look.color[2] * gain;
+      lights[j + 7] = look.halo * (landing ? 2.4 : 1.6);
+      lights[j + 9] = footY; lights[j + 11] = landing ? heading : OMNI;
     }
     return slot;
   }

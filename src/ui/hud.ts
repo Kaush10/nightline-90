@@ -51,29 +51,42 @@ export function dial(red: number): void {
   for (const face of document.querySelectorAll('.ticks')) face.innerHTML = marks.join('');
 }
 
-function motion(node: HTMLElement) {
-  let last: string;
-  return (value: string) => {
-    if (last !== value) node.style.transform = last = value;
-  };
+class Bar {
+  private last = -1;
+  private readonly node: HTMLElement;
+  constructor(selector: string) { this.node = element(selector); }
+  set(index: number): void {
+    if (index !== this.last) {
+      this.last = index;
+      this.node.style.transform = scales[index]!;
+    }
+  }
 }
-const bar = (selector: string) => {
-  const set = motion(element(selector));
-  return (value: number) => set(scales[Math.round(value * 500)]!);
-};
-const flag = (selector: string, name = 'on') => {
-  const node = element(selector);
-  let last = false;
-  return (on: boolean) => {
-    if (on !== last) node.classList.toggle(name, last = on);
-  };
-};
+class Slide {
+  private last = -1;
+  private readonly node: HTMLElement;
+  constructor(selector: string) { this.node = element(selector); }
+  set(index: number): void {
+    if (index !== this.last) {
+      this.last = index;
+      this.node.style.transform = slides[index]!;
+    }
+  }
+}
+class Flag {
+  private last = false;
+  private readonly node: HTMLElement;
+  constructor(selector: string, private readonly name = 'on') { this.node = element(selector); }
+  set(on: boolean): void {
+    if (on !== this.last) this.node.classList.toggle(this.name, this.last = on);
+  }
+}
 
 /** The in-race display: speed, revs, boost, score, chain, route and short call-outs. */
 export class Hud {
   metric = false;
   private readonly root = element('#hud');
-  private readonly seated = flag('#hud', 'seated');
+  private readonly seated = new Flag('#hud', 'seated');
   private readonly speed = new Readout(element('#speed'));
   private readonly unit = new Readout(element('#unit'));
   private readonly gear = new Readout(element('#gear'));
@@ -81,23 +94,24 @@ export class Hud {
   private readonly multiplier = new Readout(element('#multiplier'), (factor) => `×${factor}`);
   private readonly chain = new Readout(element('#chain'), (n) => `${n} in a row`);
   private readonly comboBox = element('#combo');
-  private readonly chained = flag('#combo');
-  private readonly comboTime = bar('#combo-time');
+  private readonly chained = new Flag('#combo');
+  private readonly comboTime = new Bar('#combo-time');
   /** A window slides over the lit copy of the scale while the scale inside stays put. */
-  private readonly revs = [motion(element('#revs')), motion(element('#revs svg'))] as const;
-  private readonly redlining = flag('.figures', 'red');
-  private readonly boost = bar('#boost-fill');
-  private readonly pedal = bar('#touch-boost-fill');
-  private readonly primed = flag('#touch-boost', 'ready');
+  private readonly revs0 = new Slide('#revs');
+  private readonly revs1 = new Slide('#revs svg');
+  private readonly redlining = new Flag('.figures', 'red');
+  private readonly boost = new Bar('#boost-fill');
+  private readonly pedal = new Bar('#touch-boost-fill');
+  private readonly primed = new Flag('#touch-boost', 'ready');
   private readonly viewName = new Readout(element('#touch-camera span'));
-  private readonly boosting = flag('.boost', 'hot');
-  private readonly spent = flag('.boost', 'low');
-  private readonly draft = flag('#draft');
-  private readonly wake = bar('#draft-fill');
-  private readonly wash = flag('#wash');
-  private readonly damage = bar('#damage-fill');
-  private readonly hurt = flag('.damage', 'low');
-  private readonly mending = flag('.damage', 'mend');
+  private readonly boosting = new Flag('.boost', 'hot');
+  private readonly spent = new Flag('.boost', 'low');
+  private readonly draft = new Flag('#draft');
+  private readonly wake = new Bar('#draft-fill');
+  private readonly wash = new Flag('#wash');
+  private readonly damage = new Bar('#damage-fill');
+  private readonly hurt = new Flag('.damage', 'low');
+  private readonly mending = new Flag('.damage', 'mend');
   private readonly struck = element('.damage');
   private chassis = 1;
   private mendT = 0;
@@ -105,24 +119,25 @@ export class Hud {
   private readonly signName = new Readout(element('#district-name'));
   private readonly signDetail = new Readout(element('#district-detail'));
   private readonly fork = element('#fork');
-  private readonly choosing = flag('#fork');
-  private readonly rightward = flag('#fork', 'right');
+  private readonly choosing = new Flag('#fork');
+  private readonly rightward = new Flag('#fork', 'right');
   private readonly forkSides = this.fork.querySelectorAll('div');
-  private readonly yours = [flag('#fork > :first-child', 'yours'), flag('#fork > :nth-child(2)', 'yours')] as const;
+  private readonly yours0 = new Flag('#fork > :first-child', 'yours');
+  private readonly yours1 = new Flag('#fork > :nth-child(2)', 'yours');
   private upcoming?: Split;
   private readonly forkDistance = new Readout(element('#fork-distance'));
   private readonly gap = new Readout(element('#ghost-gap'));
-  private readonly behind = flag('#ghost-gap', 'behind');
+  private readonly behind = new Flag('#ghost-gap', 'behind');
   private gapT = 0;
-  private readonly goalBox = flag('#goal');
+  private readonly goalBox = new Flag('#goal');
   private readonly goalTask = new Readout(element('#goal-task'));
   private readonly goalValue = new Readout(element('#goal-value'));
   private readonly goalClock = new Readout(element('#goal-clock'));
-  private readonly hurry = flag('#goal-clock', 'hurry');
-  private readonly goalFill = bar('#goal-fill');
+  private readonly hurry = new Flag('#goal-clock', 'hurry');
+  private readonly goalFill = new Bar('#goal-fill');
   private readonly goalNext = new Readout(element('#goal-next'));
-  private readonly ahead = flag('#goal-value', 'ahead');
-  private readonly late = flag('#goal-value', 'late');
+  private readonly ahead = new Flag('#goal-value', 'ahead');
+  private readonly late = new Flag('#goal-value', 'late');
   private readonly goalStars = element('#goal-stars');
   private won = 0;
   private reach = 0;
@@ -188,14 +203,14 @@ export class Hud {
   /** Put a challenge's goal where the score usually leads, or take it away. */
   setGoal(challenge: Challenge | null): void {
     this.challenge = challenge;
-    this.goalBox(!!challenge);
+    this.goalBox.set(!!challenge);
     this.root.classList.toggle('trial', !!challenge);
     if (!challenge) return;
     this.goalTask.set(COUNTS[challenge.goal.measure]);
     this.goalStars.replaceChildren(...starRow(0));
     this.won = this.reach = 0;
-    this.ahead(false);
-    this.late(false);
+    this.ahead.set(false);
+    this.late.set(false);
   }
 
   /** Where the challenge stands. True when another star has just been won. */
@@ -205,16 +220,16 @@ export class Hud {
     if (sprint) {
       const gap = Math.round(split * 10) / 10;
       this.goalValue.set(target === null ? 'Too late' : `${gap > 0 ? '+' : '−'}${Math.abs(gap).toFixed(1)}`);
-      this.ahead(target !== null && gap <= 0);
-      this.late(target === null || gap > 0);
+      this.ahead.set(target !== null && gap <= 0);
+      this.late.set(target === null || gap > 0);
       // The stars start in hand and go out as the clock runs past each one.
       if (reach !== this.reach) [...this.goalStars.children].forEach((star, i) => star.classList.toggle('held', i < reach));
       this.reach = reach;
     } else this.goalValue.set(goalText(challenge, Math.floor(value), this.metric));
     this.goalNext.set(target === null ? '' : goalText(challenge, target, this.metric));
     this.goalClock.set(`${Math.floor(tenths / 60)}:${(tenths % 60).toFixed(1).padStart(4, '0')}`);
-    this.hurry(!sprint && clock < 10);
-    this.goalFill(progress);
+    this.hurry.set(!sprint && clock < 10);
+    this.goalFill.set(Math.round(progress * 500));
     if (sprint ? !over : stars <= this.won) return false;
     this.won = stars;
     this.goalStars.replaceChildren(...starRow(stars));
@@ -224,44 +239,47 @@ export class Hud {
   /** `lead` is how far ahead of the ghost the car runs, metres. */
   update(sim: Sim, dt: number, seated: boolean, lead: number | null = null): void {
     const { player, scoring, pose } = sim;
-    this.seated(seated);
+    this.seated.set(seated);
     this.speed.set(Math.round(pose.v * (this.metric ? 3.6 : MPH)));
     this.unit.set(this.metric ? 'km/h' : 'mph');
     this.gear.set(player.tune.gears.length > 1 ? player.gear : 'D');
-    const rpm = Math.min(1, player.rpm), shift = Math.round(rpm * 250);
-    this.revs[0](slides[shift]!);
-    this.revs[1](slides[500 - shift]!);
-    this.redlining(rpm >= redline);
-    this.boost(player.boost);
-    this.pedal(player.boost);
-    this.primed(player.boosting || player.boost >= BOOST_READY);
-    this.boosting(player.boosting);
-    this.spent(!player.boosting && player.boost < BOOST_READY);
-    this.shown += (scoring.score - this.shown) * Math.min(1, dt * 9);
+    const rpm = player.rpm < 1 ? player.rpm : 1, shift = Math.round(rpm * 250);
+    this.revs0.set(shift);
+    this.revs1.set(500 - shift);
+    this.redlining.set(rpm >= redline);
+    const boostIdx = Math.round(player.boost * 500);
+    this.boost.set(boostIdx);
+    this.pedal.set(boostIdx);
+    this.primed.set(player.boosting || player.boost >= BOOST_READY);
+    this.boosting.set(player.boosting);
+    this.spent.set(!player.boosting && player.boost < BOOST_READY);
+    this.shown += (scoring.score - this.shown) * (dt * 9 < 1 ? dt * 9 : 1);
     // Let the digits settle between readings while the gauge continues at display rate.
     this.scoreTime += dt;
     if (this.scoreTime >= 1 / 30) {
       this.scoreTime %= 1 / 30;
       this.score.set(Math.round(this.shown));
     }
-    const chassis = 1 - Math.min(1, player.damage);
-    this.damage(chassis);
-    this.hurt(chassis < .35);
+    const chassis = 1 - (player.damage < 1 ? player.damage : 1);
+    this.damage.set(Math.round(chassis * 500));
+    this.hurt.set(chassis < .35);
     // Flash on a knock, glow for a moment on a repair.
     if (chassis < this.chassis - .02) replay(this.struck, 'struck');
     if (chassis > this.chassis + .005) this.mendT = .7;
     this.mendT -= dt;
-    this.mending(this.mendT > 0);
+    this.mending.set(this.mendT > 0);
     this.chassis = chassis;
-    this.draft(scoring.draft > .18);
-    if (scoring.draft > .18) this.wake(scoring.draft);
-    this.wash(player.standing > .7);
+    const drafting = scoring.draft > .18;
+    this.draft.set(drafting);
+    if (drafting) this.wake.set(Math.round(scoring.draft * 500));
+    this.wash.set(player.standing > .7);
     const { combo } = scoring;
-    this.chained(combo > 0);
+    this.chained.set(combo > 0);
     if (combo > 0) {
       this.multiplier.set(TIERS[scoring.tier]!.factor * scoring.multiplier);
       this.chain.set(combo);
-      this.comboTime(Math.min(1, scoring.comboT / COMBO_TIME));
+      const ct = scoring.comboT / COMBO_TIME;
+      this.comboTime.set(Math.round((ct < 1 ? ct : 1) * 500));
       if (combo > this.combo) replay(this.comboBox, 'bump');
     }
     this.combo = combo;
@@ -280,7 +298,7 @@ export class Hud {
   /** The gantry over the next fork. The lit panel is the road the car will take from this lane. */
   private preview(s: number, d: number): void {
     const split = splitAt(s, FORK_NOTICE), toFork = split ? split.from - s : 0, choosing = toFork > 0;
-    this.choosing(choosing);
+    this.choosing.set(choosing);
     if (this.sign.hidden !== choosing) this.sign.hidden = choosing;
     if (!choosing || !split) return;
     if (split !== this.upcoming) {
@@ -292,9 +310,9 @@ export class Hud {
       }
     }
     const right = d > split.divider;
-    this.rightward(right);
-    this.yours[0](!right);
-    this.yours[1](right);
+    this.rightward.set(right);
+    this.yours0.set(!right);
+    this.yours1.set(right);
     // Rounded the way road signs are, so it changes a few times on the way in and not every frame.
     this.forkDistance.set(this.metric ? metres[Math.ceil(toFork / 100)]!
       : toFork > MILE / 4 ? miles[Math.ceil(toFork / MILE * 10)]! : feet[Math.ceil(toFork * 3.281 / 100)]!);
@@ -306,7 +324,7 @@ export class Hud {
     if (lead === null || (this.gapT += dt) < .25) return;
     this.gapT = 0;
     const seconds = lead / Math.max(20, speed);
-    this.behind(seconds < 0);
+    this.behind.set(seconds < 0);
     this.gap.set(`Best run ${seconds < 0 ? '+' : '−'}${Math.abs(seconds).toFixed(1)} s`);
   }
 

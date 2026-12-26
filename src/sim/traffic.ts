@@ -115,20 +115,57 @@ export class Traffic {
 
   step(dt: number, player: PlayerView): void {
     if (this.tick++ % THINK_EVERY === 0) this.think(player);
-    for (let i = 0; i < this.count; i++) {
-      this.prevS[i] = this.s[i]!;
-      this.prevD[i] = this.d[i]!;
-      const v = Math.max(0, this.v[i]! + this.accel[i]! * dt);
-      this.v[i] = v;
-      this.s[i] = this.track.wrap(this.s[i]! + v * dt);
-      this.nudge[i] = Math.sign(this.nudge[i]!) * Math.max(0, Math.abs(this.nudge[i]!) - dt);
-      if (this.move[i] !== Move.Change) this.yielding[i] = Math.max(0, this.yielding[i]! - dt);
-      this.patience[i] = Math.max(0, this.patience[i]! - dt);
-      this.startled[i] = Math.max(0, this.startled[i]! - dt);
-      this.steer(i, dt);
-      this.rockV[i]! -= (this.rock[i]! * 58 + this.rockV[i]! * 2.6) * dt;
-      this.rock[i]! += this.rockV[i]! * dt;
-      this.d[i]! += this.rockV[i]! * dt * 0.05;
+    const L = this.track.length, count = this.count;
+    const { s: ss, d: dd, prevS, prevD, v: vv, accel, nudge, move, moveT, yielding, patience, startled, rock, rockV, lane, target, seed, kind, cruise } = this;
+    const driftK = dt * 1.5 < 1 ? dt * 1.5 : 1, changeK = dt * 14 < 1 ? dt * 14 : 1;
+    for (let i = 0; i < count; i++) {
+      const si = ss[i]!, di = dd[i]!;
+      prevS[i] = si;
+      prevD[i] = di;
+      const vi = vv[i]! + accel[i]! * dt;
+      const v = vi > 0 ? vi : 0;
+      vv[i] = v;
+      let ns = si + v * dt;
+      if (ns >= L) ns -= L;
+      else if (ns < 0) ns += L;
+      ss[i] = ns;
+      const ni = nudge[i]!;
+      if (ni > 0) nudge[i] = ni > dt ? ni - dt : 0;
+      else if (ni < 0) nudge[i] = ni < -dt ? ni + dt : 0;
+      const mi = move[i]!;
+      if (mi !== Move.Change) {
+        const yi = yielding[i]!;
+        if (yi > 0) yielding[i] = yi > dt ? yi - dt : 0;
+      }
+      const pi = patience[i]!;
+      if (pi > 0) patience[i] = pi > dt ? pi - dt : 0;
+      const sti = startled[i]!;
+      if (sti > 0) startled[i] = sti > dt ? sti - dt : 0;
+      let nd = di;
+      if (mi === Move.Cruise) {
+        const drift = Math.sin(ns * 0.011 + seed[i]! * 40) * 0.16;
+        nd += ((lane[i]! + 0.5) * LANE + drift - nd) * driftK;
+      } else if (mi === Move.Signal) {
+        moveT[i] = moveT[i]! + dt;
+      } else {
+        const time = FLEET[kind[i]!]!.heavy ? 3.4 : yielding[i]! > 0 ? 1.42 : 2.3;
+        const t = Math.min(1, moveT[i]! / time + dt / time);
+        moveT[i] = t * time;
+        const from = (lane[i]! + 0.5) * LANE, to = (target[i]! + 0.5) * LANE;
+        const goal = from + (to - from) * (t * t * (3 - 2 * t));
+        nd += (goal - nd) * changeK;
+        if (t >= 1) {
+          lane[i] = target[i]!;
+          move[i] = Move.Cruise;
+          yielding[i] = 0;
+          cruise[i] = this.settle(i, lane[i]!);
+          patience[i] = 4 + this.random() * 9;
+        }
+      }
+      const rv = rockV[i]! - (rock[i]! * 58 + rockV[i]! * 2.6) * dt;
+      rockV[i] = rv;
+      rock[i] = rock[i]! + rv * dt;
+      dd[i] = nd + rv * dt * 0.05;
     }
     this.spawnT -= dt;
     if (this.spawnT <= 0) {
@@ -171,38 +208,13 @@ export class Traffic {
     return isHeavy(this.kind[i]!) ? 3.4 : this.yielding[i]! > 0 ? 1.42 : 2.3;
   }
 
-  private steer(i: number, dt: number): void {
-    switch (this.move[i] as Move) {
-      case Move.Cruise: {
-        const drift = Math.sin(this.s[i]! * 0.011 + this.seed[i]! * 40) * 0.16;
-        this.d[i]! += (laneCentre(this.lane[i]!) + drift - this.d[i]!) * Math.min(1, dt * 1.5);
-        return;
-      }
-      case Move.Signal:
-        this.moveT[i]! += dt;
-        return;
-      case Move.Change: {
-        const time = this.changeTime(i);
-        const t = Math.min(1, this.moveT[i]! / time + dt / time);
-        this.moveT[i] = t * time;
-        const from = laneCentre(this.lane[i]!), to = laneCentre(this.target[i]!);
-        const goal = from + (to - from) * (t * t * (3 - 2 * t));
-        this.d[i]! += (goal - this.d[i]!) * Math.min(1, dt * 14);
-        if (t >= 1) {
-          this.lane[i] = this.target[i]!;
-          this.move[i] = Move.Cruise;
-          this.yielding[i] = 0;
-          this.cruise[i] = this.settle(i, this.lane[i]!);
-          this.patience[i] = 4 + this.random() * 9;
-        }
-      }
-    }
-  }
-
   private think(player: PlayerView): void {
-    const { track, order, rel } = this;
+    const { order, rel, s: ss } = this, L = this.track.length, half = L * 0.5, ps = player.s;
     for (let i = 0; i < this.count; i++) {
-      rel[i] = track.delta(player.s, this.s[i]!);
+      let r = ss[i]! - ps;
+      if (r > half) r -= L;
+      else if (r < -half) r += L;
+      rel[i] = r;
       order[i] = i;
     }
     // Insertion sort by position: vehicles barely reorder between thinks and nothing is allocated.
@@ -431,8 +443,11 @@ export class Traffic {
   }
 
   private recycle(player: PlayerView): void {
+    const L = this.track.length, half = L * 0.5, ps = player.s, ss = this.s;
     for (let i = this.count - 1; i >= 0; i--) {
-      const rel = this.track.delta(player.s, this.s[i]!);
+      let rel = ss[i]! - ps;
+      if (rel > half) rel -= L;
+      else if (rel < -half) rel += L;
       if (rel < BEHIND - 10 || rel > AHEAD + 60) this.remove(i);
     }
     const goal = this.goal(player.s);
@@ -554,15 +569,23 @@ export class Oncoming {
   }
 
   step(dt: number, playerS: number): void {
+    const { s: ss, prevS, v, d, lane } = this, L = this.track.length, half = L * 0.5;
     for (let i = 0; i < MAX_ONCOMING; i++) {
-      this.prevS[i] = this.s[i]!;
-      let s = this.track.wrap(this.s[i]! - this.v[i]! * dt);
-      if (this.track.delta(playerS, s) < -150) {
-        s = this.track.wrap(s + 1650);
-        this.prevS[i] = s;
+      const prev = ss[i]!;
+      prevS[i] = prev;
+      let s = prev - v[i]! * dt;
+      if (s < 0) s += L;
+      else if (s >= L) s -= L;
+      let rel = s - playerS;
+      if (rel > half) rel -= L;
+      else if (rel < -half) rel += L;
+      if (rel < -150) {
+        s += 1650;
+        if (s >= L) s -= L;
+        prevS[i] = s;
       }
-      this.s[i] = s;
-      this.d[i] = 2 * this.track.medianAt(s) - (this.lane[i]! + .5) * LANE;
+      ss[i] = s;
+      d[i] = 2 * this.track.medianAt(s) - (lane[i]! + .5) * LANE;
     }
   }
 }

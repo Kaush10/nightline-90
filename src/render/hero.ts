@@ -18,7 +18,9 @@ export interface CarBody {
   readonly fwd: Vector3;
 }
 
-interface HeroPart { readonly name: string; readonly matrix: Matrix4; readonly rest: Matrix4 }
+const enum PartKind { Static, FrontWheel, RearWheel, Steering, WiperL, WiperR }
+
+interface HeroPart { readonly name: string; readonly kind: PartKind; readonly inside: boolean; readonly matrix: Matrix4; readonly rest: Matrix4 }
 
 /** Two pulls on the high-beam stalk, seconds on and off, and how much brighter they are than the low beams. */
 const PULL = 0.13, FLASH = 9;
@@ -52,8 +54,6 @@ export class Hero {
   readonly paint = new Vector4(0.05, 0.055, 0.065, 0.3);
   /** Seconds since something last went past close on the left, and how close, then the same on the right. */
   readonly glint = { value: new Vector4(9, 0, 9, 0) };
-  /** Where the last blow landed, side and metres ahead, and how much of the bodywork has folded so far. */
-  private readonly crush = { value: new Vector4() };
   /** Studio lamps over the car while it is on show, 0 to 1. */
   readonly show = { value: 0 };
   private readonly livery = new Vector4();
@@ -62,7 +62,8 @@ export class Hero {
   /** How hot the brakes are, 0 to 1. */
   private readonly heat = { value: 0 };
   flow = 0;
-  private readonly state = new Vector4(0, 0, 0, 1);
+  /** Packed per-frame hero uniforms: [0..3] uState, [4..7] uGlint, [8..11] uCrush. */
+  private readonly heroData = new Float32Array([0, 0, 0, 1, 9, 0, 9, 0, 0, 0, 0, 0]);
   private readonly lamp = new Float32Array(4);
   private readonly cabinLamp = new Float32Array(4);
   private readonly parts: HeroPart[] = [];
@@ -89,7 +90,7 @@ export class Hero {
       vert: 'solid', defines: inside ? { ...materialDefines, CABIN: 1 } : pane ? { ...materialDefines, GLAZING: 1 } : materialDefines,
       doubleSided: !pane, blend: pane ? 'over' : 'opaque',
       uniforms: {
-        ...materialUniforms, ...uniforms, ...this.trim, uState: { value: this.state }, uTint: { value: this.paint }, uLivery: { value: this.livery }, uShow: this.show, uGlint: this.glint, uCrush: this.crush, uHeat: this.heat,
+        ...materialUniforms, ...uniforms, ...this.trim, uHero: { value: this.heroData }, uTint: { value: this.paint }, uLivery: { value: this.livery }, uShow: this.show, uHeat: this.heat,
         uLamp: { value: inside ? this.cabinLamp : this.lamp },
       },
     });
@@ -100,7 +101,13 @@ export class Hero {
       const mesh = plainMesh(geometry, material, order);
       mesh.matrixWorldAutoUpdate = false;
       list.push(mesh);
-      this.parts.push({ name, matrix: mesh.matrixWorld, rest: new Matrix4() });
+      const kind = name.startsWith('wheel_f') ? PartKind.FrontWheel
+        : name.startsWith('wheel_') ? PartKind.RearWheel
+        : name === 'steering' ? PartKind.Steering
+        : name === 'wiper_l' ? PartKind.WiperL
+        : name === 'wiper_r' ? PartKind.WiperR
+        : PartKind.Static;
+      this.parts.push({ name, kind, inside: list === this.interior, matrix: mesh.matrixWorld, rest: new Matrix4() });
     };
     const { body, rims, cabin } = this.slots, bodywork = finish(false), glass = finish(false, true), inside = finish(true);
     add(this.exterior, 'body', body.parts.shell, bodywork);
@@ -173,7 +180,7 @@ export class Hero {
   /** A wheel on its axle, as tall as the axle is high. */
   private mount(rest: Matrix4, hub: Float64Array): void {
     const tall = hub[1]! / WHEEL_RADIUS;
-    rest.makeScale(1, tall, tall).setPosition(this.scratch.fromArray(hub));
+    rest.makeScale(1, tall, tall).setPosition(hub[0]!, hub[1]!, hub[2]!);
   }
 
   /** A non-colliding replay on the original road, including the elevated fork and lap seam. */
@@ -184,7 +191,7 @@ export class Hero {
     const visible = replay && !sim.wrecked && replayAt(track, replay.path, Math.max(0, sim.recording.ticks - 1 + sim.alpha), pose);
     const gap = track.delta(sim.pose.s, pose.s);
     if (visible) this.lead = -gap;
-    const separation = Math.hypot(gap, pose.d - sim.pose.d);
+    const dd = pose.d - sim.pose.d, separation = Math.sqrt(gap * gap + dd * dd);
     this.strength.value = visible ? Math.min(1, (separation - 1.6) / 3, (350 - separation) / 90) : 0;
     for (const part of this.ghost) part.visible = this.strength.value > 0;
     if (!replay || this.strength.value <= 0) return;
@@ -202,16 +209,23 @@ export class Hero {
 
   /** Fold the bodywork in where it was hit, or knock it all straight again. */
   crumple(side: number, along: number): void {
-    this.crush.value.set(side, along, 1e-3, 0);
+    const h = this.heroData;
+    h[8] = side; h[9] = along; h[10] = 1e-3; h[11] = 0;
   }
 
   mend(): void {
-    this.crush.value.set(0, 0, 0, 0);
+    const h = this.heroData;
+    h[8] = h[9] = h[10] = h[11] = 0;
+  }
+
+  /** Copy glint values updated by Effects into the packed hero buffer before rendering. */
+  pack(): void {
+    this.glint.value.toArray(this.heroData, 4);
   }
 
   /** What is left of the headlights after a wreck: one lamp, on a bad connection, and then nothing. */
   private get dying(): number {
-    const t = this.crush.value.w;
+    const t = this.heroData[11]!;
     return Math.max(0, 1 - t / 5.5) * (Math.sin(t * 47) + Math.sin(t * 19.3) + Math.sin(t * 7.1) > -.4 ? 1 : .06);
   }
 
@@ -242,15 +256,15 @@ export class Hero {
     this.spin = (this.spin + (pose.v / this.radius) * dt) % (Math.PI * 2);
     this.flow += pose.v * dt * .0024;
     const hazards = sim.wrecked && (sim.time * 1.55) % 1 < .5 ? 1 : 0;
-    this.state.set(player.braking > 0.05 || sim.wrecked ? 1 : 0, hazards, hazards, 1);
+    const h = this.heroData;
+    h[0] = player.braking > 0.05 || sim.wrecked ? 1 : 0; h[1] = hazards; h[2] = hazards; h[3] = 1;
     this.flashT += dt;
     const on = this.flashT < PULL || (this.flashT > PULL * 1.8 && this.flashT < PULL * 2.8);
     this.beams = on ? 1 : this.beams * Math.exp(-dt * 22);
-    const { value: crush } = this.crush;
-    if (crush.z) {
+    if (h[10]!) {
       // It goes in within a tenth of a second.
-      crush.z = Math.min(1, crush.z + dt * 14);
-      crush.w += dt;
+      h[10] = Math.min(1, h[10]! + dt * 14);
+      h[11] = h[11]! + dt;
     }
     // The discs come up to a dull glow in a second or two of hard braking, and take several to fade.
     this.heat.value += (player.braking * Math.min(1, pose.v / 45) - this.heat.value) * (1 - Math.exp(-dt * (player.braking > .05 ? .9 : .28)));
@@ -265,24 +279,33 @@ export class Hero {
   }
 
   /** Part matrices relative to the camera. Runs after the camera has moved. */
-  pose(sim: Sim, camera: Vector3): void {
+  pose(sim: Sim, camera: Vector3, inside = false): void {
     const { position, right, up, fwd } = this.body, { pose } = sim;
     const x = position.x - camera.x, y = position.y - camera.y, z = position.z - camera.z;
     const lift = pose.heave;
-    this.chassis.makeBasis(right, up, this.scratch.copy(fwd).negate()).setPosition(x + up.x * lift, y + up.y * lift, z + up.z * lift);
-    this.wheels.setPosition(x, y, z);
+    const ce = this.chassis.makeBasis(right, up, this.scratch.copy(fwd).negate()).elements;
+    ce[12] = x + up.x * lift; ce[13] = y + up.y * lift; ce[14] = z + up.z * lift;
+    const we = this.wheels.elements;
+    we[12] = x; we[13] = y; we[14] = z;
     const wipe = sim.windshield.sweep;
+    const frontSteer = !inside ? -pose.steer * 0.42 * Math.min(1, 26 / Math.max(pose.v, 1)) : 0;
+    if (!inside) this.roll.makeRotationX(-this.spin);
     for (let i = 0; i < this.parts.length; i++) {
-      const { name, matrix: out, rest } = this.parts[i]!;
-      if (name.startsWith('wheel_')) {
-        this.turn.makeRotationY(name[6] === 'f' ? -pose.steer * 0.42 * Math.min(1, 26 / Math.max(pose.v, 1)) : 0);
-        out.multiplyMatrices(this.wheels, rest).multiply(this.turn).multiply(this.roll.makeRotationX(-this.spin));
+      const part = this.parts[i]!;
+      if (part.inside !== inside) continue;
+      const { kind, matrix: out, rest } = part;
+      if (kind === PartKind.FrontWheel) {
+        out.multiplyMatrices(this.wheels, rest).multiply(this.turn.makeRotationY(frontSteer)).multiply(this.roll);
+        continue;
+      }
+      if (kind === PartKind.RearWheel) {
+        out.multiplyMatrices(this.wheels, rest).multiply(this.roll);
         continue;
       }
       out.multiplyMatrices(this.chassis, rest);
-      if (name === 'steering') out.multiply(this.turn.makeRotationZ(-pose.steer * 1.15));
-      else if (name === 'wiper_l') out.multiply(this.turn.makeRotationY(this.fittings.wipers[0]!.sweep * wipe));
-      else if (name === 'wiper_r') out.multiply(this.turn.makeRotationY(this.fittings.wipers[1]!.sweep * wipe));
+      if (kind === PartKind.Steering) out.multiply(this.turn.makeRotationZ(-pose.steer * 1.15));
+      else if (kind === PartKind.WiperL) out.multiply(this.turn.makeRotationY(this.fittings.wipers[0]!.sweep * wipe));
+      else if (kind === PartKind.WiperR) out.multiply(this.turn.makeRotationY(this.fittings.wipers[1]!.sweep * wipe));
     }
   }
   private readonly scratch = new Vector3();
@@ -293,10 +316,10 @@ export class Hero {
     const heading = Math.atan2(fwd.x, -fwd.z);
     for (let i = 0; i < lamps.length; i++) {
       const { kind, right: x, up: h, fwd: z } = lamps[i]!;
-      if (kind === 'tail') this.lampAt(lights, slot++, x, h, z, LIGHT_LOOKS.tail!, 1.6 + this.state.x * 2.6, .35, heading + Math.PI, .3);
+      if (kind === 'tail') this.lampAt(lights, slot++, x, h, z, LIGHT_LOOKS.tail!, 1.6 + this.heroData[0]! * 2.6, .35, heading + Math.PI, .3);
       if (kind !== 'head') continue;
       // The lamp on the side that took the blow is gone.
-      const power = !sim.wrecked ? 1 + 3 * this.beams : Math.sign(x) === (this.crush.value.x || 1) ? 0 : this.dying;
+      const power = !sim.wrecked ? 1 + 3 * this.beams : Math.sign(x) === (this.heroData[8]! || 1) ? 0 : this.dying;
       if (power) this.lampAt(lights, slot++, x, h, z, LIGHT_LOOKS.head!, power, .12 + .2 * this.beams, heading);
     }
     return slot;
@@ -307,7 +330,7 @@ export class Hero {
     const gx = p.x + right.x * x + fwd.x * z, gy = p.y + right.y * x + fwd.y * z, gz = p.z + right.z * x + fwd.z * z;
     out[o] = gx + up.x * h; out[o + 1] = gy + up.y * h; out[o + 2] = gz + up.z * h; out[o + 3] = width;
     out[o + 4] = look.color[0] * power; out[o + 5] = look.color[1] * power; out[o + 6] = look.color[2] * power;
-    out[o + 7] = look.halo * halo * (.97 + .46 * this.state.x);
+    out[o + 7] = look.halo * halo * (.97 + .46 * this.heroData[0]!);
     out[o + 8] = gx; out[o + 9] = gy; out[o + 10] = gz; out[o + 11] = facing;
   }
 }

@@ -1,4 +1,5 @@
-uniform vec3 uOrigin;
+uniform vec4 uProbeCam[1];
+#define uOrigin uProbeCam[0].xyz
 uniform int uMatFx[MATERIALS];
 uniform vec4 uMatEmit[MATERIALS];
 uniform vec4 uMatColor[MATERIALS];

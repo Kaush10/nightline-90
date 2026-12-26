@@ -1,5 +1,4 @@
 uniform sampler2D uCluster;
-uniform vec4 uGauges; /* speed, gear, lit bars, signed boost */
 uniform vec3 uInk;
 
 /* Loose digits sit under the two screens on a 1024-unit sheet, 200 apart in two rows. */

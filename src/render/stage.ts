@@ -90,7 +90,7 @@ export class Stage {
     this.dash = new Dash(track);
     this.pipeline = new Pipeline(renderer);
     const uniforms: Record<string, IUniform> = {
-      uSigns: { value: signs.texture }, uSignRects: { value: signs.rects }, ...this.dash.uniforms, uStrip: this.strip,
+      uSigns: { value: signs.texture }, uSignRects: { value: signs.rects }, ...this.dash.uniforms,
     };
     this.tables = [materialUniforms.uMatColor, materialUniforms.uMatEmit, materialUniforms.uMatFx, uniforms.uSignRects!];
     const field = this.field = new LampField(track, kits.scene.street);
@@ -123,7 +123,6 @@ export class Stage {
     this.world.children.sort((a, b) => a.renderOrder - b.renderOrder);
     renderer.sortObjects = false;
   }
-  private readonly strip = { value: new Vector3() };
 
   /** Put the player in a car, dressed and tuned, at speed and in place. */
   wear(style: Style, stages: Stages): void {
@@ -188,7 +187,7 @@ export class Stage {
     const { sim, track, hero, rig, camera } = this, { pose } = sim;
     hero.place(sim, dt);
     rig.update(sim, hero, gap);
-    hero.pose(sim, camera.position);
+    hero.pose(sim, camera.position, rig.seated && !sim.wrecked);
     hero.trace(sim, camera.position);
 
     const upper = upperDeck(pose.s, pose.d);
@@ -226,7 +225,7 @@ export class Stage {
     this.spray.end();
     this.lights.end(slot);
     this.effects.update(sim, hero.body, dt, rig.driving);
-    this.strip.value.fromArray(ACCENTS[this.style.accent].glow).multiplyScalar(1 + 1.5 * this.effects.thrill);
+    shared.uStrip.value.fromArray(ACCENTS[this.style.accent].glow).multiplyScalar(1 + 1.5 * this.effects.thrill);
 
     shared.uFlash.value = sim.storm.flash;
     const { wind, bearing } = sim.storm, gust = shared.uGust.value;
@@ -257,6 +256,7 @@ export class Stage {
     this.renderer.info.reset();
     const { position, up, fwd } = hero.body;
     packFrame();
+    hero.pack();
     this.scenery.probe.capture(this.renderer, sim.pose.s, this.up.copy(position).addScaledVector(up, 1.15), fwd, sim.pose.v);
     const inside = rig.seated && !sim.wrecked;
     this.cabin.visible = inside;
@@ -290,12 +290,6 @@ export class Stage {
     rig.cut(sim, 'hub');
     for (const table of this.tables) table.needsUpdate = false;
     for (const mesh of hidden) mesh.visible = false;
-    // Each linked program has a different set of vertex inputs. Keep their
-    // lookup tables in dictionary form so the binding loop stays optimized.
-    for (const program of this.renderer.info.programs!) {
-      const attributes = Object.assign(Object.create(null), program.getAttributes());
-      program.getAttributes = () => attributes;
-    }
     this.windowS = null;
   }
 }

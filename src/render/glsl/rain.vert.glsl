@@ -1,9 +1,5 @@
 #include common
 in vec4 iSeed;
-uniform vec3 uVelocity;
-uniform vec4 uGust;
-/* Plane across the mouth of the tunnel, relative to the camera. Rain falls on its positive side. */
-uniform vec4 uMouth;
 centroid out vec2 vUv;
 flat out vec3 vColor;
 

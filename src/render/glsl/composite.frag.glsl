@@ -8,7 +8,8 @@ uniform float uBloomGain;
 uniform float uExposure;
 uniform float uRush;
 uniform float uShock;
-uniform vec3 uImpact;
+uniform vec4 uPost[1];
+#define uImpact uPost[0].xyz
 uniform float uFadeOut;
 uniform float uAspect;
 in vec2 vUv;

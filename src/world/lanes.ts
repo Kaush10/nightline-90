@@ -16,14 +16,25 @@ export class LaneSchedule {
   constructor(private readonly track: Track) {
     this.cells = Math.ceil(track.length / CELL);
     this.open = new Float32Array(this.cells * MAX_LANES);
-    const section = makeSection();
+    const section = makeSection(), shut = new Uint8Array(this.cells);
     for (let lane = 0; lane < MAX_LANES; lane++) {
-      const shut = Array.from({ length: this.cells }, (_, c) => {
+      let anyShut = false;
+      for (let c = 0; c < this.cells; c++) {
         const s = c * CELL;
-        return sectionAt(s, section).lanes < lane + 0.97
-          || SHUT.some((k) => k.lane === lane && s >= k.from - CELL && s <= k.to);
-      });
-      let run = shut.includes(true) ? 0 : FAR;
+        let closed = sectionAt(s, section).lanes < lane + 0.97;
+        if (!closed) {
+          for (let k = 0; k < SHUT.length; k++) {
+            const rule = SHUT[k]!;
+            if (rule.lane === lane && s >= rule.from - CELL && s <= rule.to) {
+              closed = true;
+              break;
+            }
+          }
+        }
+        shut[c] = closed ? 1 : 0;
+        if (closed) anyShut = true;
+      }
+      let run = anyShut ? 0 : FAR;
       for (let c = this.cells * 2 - 1; c >= 0; c--) {
         const cell = c % this.cells;
         run = shut[cell] ? 0 : Math.min(FAR, run + CELL);

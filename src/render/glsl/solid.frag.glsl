@@ -4,15 +4,15 @@
 #include headlight
 uniform sampler2D uSigns;
 uniform vec4 uSignRects[SIGNS];
-uniform vec3 uStrip;
 #ifdef CABIN
 #include digits
-uniform float uTurn;
-uniform vec4 uRadio;  /* map position, clock, combo */
+uniform vec4 uDash[3];
+#define uRear uDash[0]
+#define uRadio uDash[1]
+#define uNeedles uDash[2].xy
+#define uTurn uDash[2].z
 uniform vec3 uAccent;
-uniform vec4 uRear; // road position, lane, heading, cover
 uniform vec4 uBehind[6]; // lateral offset, range, signed width, height
-uniform vec2 uNeedles; // speed and revs, as shares of their dials
 uniform vec3 uNeedle;
 uniform vec3 uSpeedAt; // middle, baseline and size of each live reading on the sheet
 uniform vec3 uGearAt;
@@ -34,7 +34,8 @@ uniform float uHeat;
 #if !defined(STATIC) && !defined(VEHICLE) && !defined(CABIN)
 #define HERO
 uniform float uShow;
-uniform vec4 uGlint; // as uGusts: the other car's lamps run down the flank it has just gone past
+uniform vec4 uHero[3];
+#define uGlint uHero[1]
 #endif
 
 in vec3 vWorld;

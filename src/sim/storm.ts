@@ -3,34 +3,41 @@
 // run in seconds so vehicle speed cannot stretch a lightning strike.
 const PERIOD = 64, STRIKE = 47;
 export class Storm {
-  intensity = 1;
   /** Rain stuck at one strength, or null to let the fronts come and go. */
   held: number | null = null;
-  flash = 0;
-  wind = 0;
-  bearing = 0;
-  private phase = 36;
-  private age = 10;
-  private delay = 0;
   private cell = 0;
+  /** Mutable scalars in unboxed storage: 0=intensity, 1=flash, 2=wind, 3=bearing, 4=phase, 5=age, 6=delay. */
+  private readonly f = new Float64Array([1, 0, 0, 0, 36, 10, 0]);
+
+  get intensity(): number { return this.f[0]!; }
+  set intensity(v: number) { this.f[0] = v; }
+  get flash(): number { return this.f[1]!; }
+  set flash(v: number) { this.f[1] = v; }
+  get wind(): number { return this.f[2]!; }
+  set wind(v: number) { this.f[2] = v; }
+  get bearing(): number { return this.f[3]!; }
+  set bearing(v: number) { this.f[3] = v; }
+  get phase(): number { return this.f[4]!; }
+  set phase(v: number) { this.f[4] = v; }
 
   step(dt: number, sky: number, metres = 0): boolean {
-    const previous = this.phase;
-    const t = this.phase = (previous + dt + metres * PERIOD / 5000) % PERIOD;
+    const f = this.f;
+    const previous = f[4]!;
+    const t = f[4] = (previous + dt + metres * PERIOD / 5000) % PERIOD;
     const rain = Math.max(0, Math.min(1, (t - 7) / 28, (PERIOD - t) / 13));
-    this.intensity = this.held ?? .2 + .8 * rain * rain * (3 - 2 * rain);
+    f[0] = this.held ?? .2 + .8 * rain * rain * (3 - 2 * rain);
     const gust = Math.max(0, Math.min(1, (t - 32) / 10, (58 - t) / 7));
-    this.wind = sky * gust * (7 * Math.sin(t * 1.37) + 4 * Math.sin(t * .63));
-    this.age += dt;
+    f[2] = sky * gust * (7 * Math.sin(t * 1.37) + 4 * Math.sin(t * .63));
+    let a = f[5]! + dt;
     if (previous < STRIKE && t >= STRIKE) {
-      this.bearing = Math.sin(++this.cell * 2.4) * .57;
-      this.age = t - STRIKE;
-      this.delay = sky > 0 ? 1.65 + Math.abs(this.bearing) * 3 : 0;
+      const bearing = f[3] = Math.sin(++this.cell * 2.4) * .57;
+      a = t - STRIKE;
+      f[6] = sky > 0 ? 1.65 + Math.abs(bearing) * 3 : 0;
     }
-    const a = this.age;
-    this.flash = sky * (a > 1 ? 0 : a < .18 ? .46 * Math.exp(-a * 15) : .66 * Math.exp(-8 * (a - .18)));
-    if (!this.delay || a < this.delay) return false;
-    this.delay = 0;
+    f[5] = a;
+    f[1] = sky * (a > 1 ? 0 : a < .18 ? .46 * Math.exp(-a * 15) : .66 * Math.exp(-8 * (a - .18)));
+    if (!f[6]! || a < f[6]!) return false;
+    f[6] = 0;
     return sky > 0;
   }
 }
@@ -41,43 +48,53 @@ export const SECTORS = 192;
 
 export class Windshield {
   readonly film = new Float32Array(SECTORS);
+  /** Mutable scalars in unboxed storage: 0=water, 1=spray, 2=phase, 3=sweep, 4=rate, 5=wait. */
+  private readonly f = new Float64Array(6);
+
   /** Wetness beyond the reach of the blades, and extra water from truck wakes. */
-  water = 0;
-  spray = 0;
-  phase = 0;
-  sweep = 0;
-  rate = 0;
-  private wait = 0;
+  get water(): number { return this.f[0]!; }
+  set water(v: number) { this.f[0] = v; }
+  get spray(): number { return this.f[1]!; }
+  set spray(v: number) { this.f[1] = v; }
+  get phase(): number { return this.f[2]!; }
+  set phase(v: number) { this.f[2] = v; }
+  get sweep(): number { return this.f[3]!; }
+  set sweep(v: number) { this.f[3] = v; }
+  get rate(): number { return this.f[4]!; }
+  set rate(v: number) { this.f[4] = v; }
 
   reset(rain: number): void {
     this.film.fill(rain);
-    this.water = rain;
-    this.phase = this.sweep = this.rate = this.spray = this.wait = 0;
+    const f = this.f;
+    f[0] = rain;
+    f[1] = f[2] = f[3] = f[4] = f[5] = 0;
   }
 
   step(dt: number, rain: number, speed: number, wake: number): void {
-    this.spray += (wake * rain - this.spray) * Math.min(1, dt * (wake > this.spray ? 11 : 3));
-    const flux = rain * (.48 + Math.min(speed, 85) * .012) + this.spray * 2.5;
+    const f = this.f;
+    const spray = f[1] = f[1]! + (wake * rain - f[1]!) * Math.min(1, dt * (wake > f[1]! ? 11 : 3));
+    const flux = rain * (.48 + Math.min(speed, 85) * .012) + spray * 2.5;
     const deposit = flux * dt * 1.65, drain = dt * (.48 + .006 * speed);
-    this.water += (1 - this.water) * deposit - this.water * drain;
+    const water = f[0] = f[0]! + (1 - f[0]!) * deposit - f[0]! * drain;
     const { film } = this, retained = 1 - drain - deposit;
     for (let i = 0; i < SECTORS; i++) film[i] = film[i]! * retained + deposit;
 
     // Finish the return stroke under cover. In mist the motor rests between passes.
-    this.wait -= dt;
-    if (!this.phase && (flux < .05 || this.water < .12 || (this.wait > 0 && flux < .65))) return;
+    const wait = f[5] = f[5]! - dt;
+    let phase = f[2]!;
+    if (!phase && (flux < .05 || water < .12 || (wait > 0 && flux < .65))) return;
     const target = .52 + .53 * Math.min(1, flux * .82);
-    this.rate += (target - this.rate) * Math.min(1, dt * 6);
-    const next = this.phase + this.rate * dt;
-    this.phase = next >= 1 ? 0 : next;
-    const previous = this.sweep;
-    this.sweep = .5 - .5 * Math.cos(2 * Math.PI * this.phase);
-    const lo = Math.floor(Math.min(previous, this.sweep) * SECTORS);
-    const hi = Math.ceil(Math.max(previous, this.sweep) * SECTORS);
+    const rate = f[4] = f[4]! + (target - f[4]!) * Math.min(1, dt * 6);
+    const next = phase + rate * dt;
+    phase = f[2] = next >= 1 ? 0 : next;
+    const previous = f[3]!;
+    const sweep = f[3] = .5 - .5 * Math.cos(2 * Math.PI * phase);
+    const lo = Math.floor(Math.min(previous, sweep) * SECTORS);
+    const hi = Math.ceil(Math.max(previous, sweep) * SECTORS);
     film.fill(0, lo, hi);
-    if (!this.phase) {
-      this.wait = Math.max(0, .65 - flux) * 3.6;
-      this.rate = 0;
+    if (!phase) {
+      f[5] = Math.max(0, .65 - flux) * 3.6;
+      f[4] = 0;
     }
   }
 }

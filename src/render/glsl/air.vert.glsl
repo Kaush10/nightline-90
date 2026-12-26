@@ -1,12 +1,12 @@
 #include common
 /* Three random numbers, then which job the line does: 0 and 1 tear past the left and right doors, 2 streams off the car ahead. */
 in vec4 iSeed;
-uniform vec3 uCar;
-uniform vec3 uCarFwd;
-uniform vec3 uCarRight;
-uniform vec4 uGusts; // seconds since the last near miss and how close it was, left then right
-uniform vec4 uLead;
-uniform vec3 uVelocity;
+uniform vec4 uAir[5];
+#define uCar uAir[0].xyz
+#define uCarFwd uAir[1].xyz
+#define uCarRight uAir[2].xyz
+#define uGusts uAir[3]
+#define uLead uAir[4]
 centroid out vec2 vUv;
 centroid out vec3 vColor;
 

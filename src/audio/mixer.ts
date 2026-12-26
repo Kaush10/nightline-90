@@ -25,11 +25,12 @@ export function seamless(context: BaseAudioContext, source: AudioBuffer, overlap
   const length = source.length - skip * 2 - fade;
   if (length <= fade) return source;
   const out = context.createBuffer(source.numberOfChannels, length, rate);
+  const step = (Math.PI / 2) / fade;
   for (let c = 0; c < source.numberOfChannels; c++) {
     const from = source.getChannelData(c), to = out.getChannelData(c);
-    to.set(from.subarray(skip, skip + length));
+    for (let i = fade; i < length; i++) to[i] = from[skip + i]!;
     for (let i = 0; i < fade; i++) {
-      const x = ((i / fade) * Math.PI) / 2;
+      const x = i * step;
       to[i] = from[skip + i]! * Math.sin(x) + from[skip + length + i]! * Math.cos(x);
     }
   }

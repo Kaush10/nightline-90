@@ -22,6 +22,7 @@ export class DistrictProbe {
 
   private readonly geometry = new BufferGeometry();
   private readonly starts: Uint32Array;
+  private readonly probeCam = new Float32Array(4);
 
   constructor(private readonly track: Track, { vertices, indices, starts, waterfront }: ProbeData, uniforms: Record<string, IUniform>) {
     this.starts = starts;
@@ -35,13 +36,15 @@ export class DistrictProbe {
     shore.setAttribute('uv', geometry.getAttribute('uv'));
     shore.setAttribute('aMat', new InterleavedBufferAttribute(buffer, 1, 5));
     shore.setIndex(new BufferAttribute(waterfront, 1));
+    const uProbeCam = { value: this.probeCam };
     this.shore = plainMesh(shore, shader({
       vert: 'skyline', defines: { ...materialDefines, SHORE: 1 }, doubleSided: true,
-      uniforms: { ...materialUniforms, uCam: { value: this.camera.position } },
+      uniforms: { ...materialUniforms, uProbeCam },
     }), -1);
+    this.scene.matrixWorldAutoUpdate = false;
     this.scene.add(this.shore);
     this.scene.add(plainMesh(geometry, shader({
-      vert: 'probe', defines: materialDefines, uniforms: { ...materialUniforms, ...uniforms, uOrigin: { value: this.camera.position } }, doubleSided: true,
+      vert: 'probe', defines: materialDefines, uniforms: { ...materialUniforms, ...uniforms, uProbeCam }, doubleSided: true,
     }), 0));
   }
 
@@ -63,6 +66,7 @@ export class DistrictProbe {
       this.geometry.setDrawRange(first, this.starts[start + 2 * RADIUS]! - first);
       this.camera.position.copy(origin);
       if (cut) {
+        this.camera.position.toArray(this.probeCam, 0);
         this.camera.renderTarget = this.current;
         this.camera.update(renderer, this.scene);
         this.face = 0;
@@ -71,6 +75,7 @@ export class DistrictProbe {
         return;
       }
       this.camera.position.addScaledVector(forward, lead);
+      this.camera.position.toArray(this.probeCam, 0);
       this.camera.updateMatrixWorld();
     }
     this.next.texture.mipmapsAutoUpdate = this.face === 5;

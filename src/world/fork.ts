@@ -115,16 +115,16 @@ export const peeled = (s: number, d: number) => (onRamp(s, d) ? swingAt(s).x : 0
 /** Move a frame of the main road onto the ramp at the same s. */
 export function peelOff(s: number, f: Frame): void {
   const { x, slope, bend } = swingAt(s);
-  const aside = slope * FORK.spread, turned = Math.hypot(1, aside), cos = 1 / turned, sin = aside / turned;
-  const { fx, fy, fz, rx, ry, rz, kappa } = f, level = Math.hypot(fx, fz), out = x * FORK.spread;
+  const aside = slope * FORK.spread, turned = Math.sqrt(1 + aside * aside), cos = 1 / turned, sin = aside / turned;
+  const { fx, fy, fz, rx, ry, rz, kappa } = f, level = Math.sqrt(fx * fx + fz * fz), out = x * FORK.spread;
   // Out along the level, so the main road's banking does not sink the ramp.
   const px = f.px + rx * PIVOT - (fz / level) * out, py = f.py + ry * PIVOT + x * FORK.lift, pz = f.pz + rz * PIVOT + (fx / level) * out;
   // Forward, climbing with the ramp.
   f.fx = fx * cos + rx * sin; f.fy = fy * cos + ry * sin + slope * FORK.lift * cos; f.fz = fz * cos + rz * sin;
-  const n = 1 / Math.hypot(f.fx, f.fy, f.fz);
+  const n = 1 / Math.sqrt(f.fx * f.fx + f.fy * f.fy + f.fz * f.fz);
   f.fx *= n; f.fy *= n; f.fz *= n;
   // Right, leaning into the extra turn.
-  const extra = (bend * FORK.spread) / (turned * turned), flat = Math.hypot(f.fx, f.fz), hx = -f.fz / flat, hz = f.fx / flat;
+  const extra = (bend * FORK.spread) / (turned * turned), flat = Math.sqrt(f.fx * f.fx + f.fz * f.fz), hx = -f.fz / flat, hz = f.fx / flat;
   const lean = f.bank + Math.max(-0.05, Math.min(0.05, extra * 55)), cb = Math.cos(lean), sb = Math.sin(lean);
   const vx = -hz * f.fy, vy = hz * f.fx - hx * f.fz, vz = hx * f.fy;
   f.rx = hx * cb - vx * sb; f.ry = -vy * sb; f.rz = hz * cb - vz * sb;
@@ -133,5 +133,6 @@ export function peelOff(s: number, f: Frame): void {
   f.kappa = kappa + extra;
   f.bank = lean;
   f.grade = f.fy;
-  f.run = Math.hypot(1 - kappa * (out + PIVOT), aside) + f.kappa * PIVOT;
+  const dr = 1 - kappa * (out + PIVOT);
+  f.run = Math.sqrt(dr * dr + aside * aside) + f.kappa * PIVOT;
 }

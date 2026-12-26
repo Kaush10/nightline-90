@@ -228,7 +228,7 @@ export class Sim {
 
   /** The wreck is a loose body on a wet road. Its tyres scrub off speed and spin together, and whatever it meets knocks it on. */
   private tumble(): void {
-    const p = this.player, speed = Math.hypot(p.v, p.slip), kept = Math.max(0, 1 - (SCRUB * STEP) / Math.max(speed, 1e-6));
+    const p = this.player, speed = Math.sqrt(p.v * p.v + p.slip * p.slip), kept = Math.max(0, 1 - (SCRUB * STEP) / Math.max(speed, 1e-6));
     const cos = Math.cos(p.psi), sin = Math.sin(p.psi), felt = speed > 0.2 ? SCRUB / speed : 0;
     p.ax = -felt * (p.v * cos + p.slip * sin);
     p.ay = -felt * (p.slip * cos - p.v * sin);
@@ -366,9 +366,12 @@ export class Sim {
   private meetTraffic(): boolean {
     const { traffic, player, scoring } = this;
     const split = splitAt(player.s);
+    const L = this.track.length, half = L * 0.5, ps = player.s, ts = traffic.s;
     let tucked = false;
     for (let i = 0; i < traffic.count; i++) {
-      const rel = this.track.delta(player.s, traffic.s[i]!);
+      let rel = ts[i]! - ps;
+      if (rel > half) rel -= L;
+      else if (rel < -half) rel += L;
       const ahead = rel > 0 ? 1 : 0;
       const crossed = ahead !== traffic.ahead[i];
       traffic.ahead[i] = ahead;

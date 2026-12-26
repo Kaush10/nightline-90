@@ -28,7 +28,7 @@ const STRIDE = 12;
  */
 class Pool {
   readonly mesh: Mesh;
-  private readonly data: Float32Array;
+  readonly data: Float32Array;
   private readonly buffer: InstanceStream;
   private readonly geometry = strip(1);
   private next = 0;
@@ -49,12 +49,13 @@ class Pool {
     this.buffer.upload(this.size);
   }
 
-  throw(now: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, a: number, b: number, c: number, d: number): void {
-    const { data } = this, o = this.next * STRIDE;
+  slot(): number {
+    const o = this.next * STRIDE;
     this.next = (this.next + 1) % this.size;
-    data[o] = x; data[o + 1] = y; data[o + 2] = z; data[o + 3] = now;
-    data[o + 4] = vx; data[o + 5] = vy; data[o + 6] = vz; data[o + 7] = size;
-    data[o + 8] = a; data[o + 9] = b; data[o + 10] = c; data[o + 11] = d;
+    return o;
+  }
+
+  keep(now: number): void {
     this.until = now + this.life;
   }
 
@@ -87,12 +88,10 @@ export class Effects {
   private readonly gusts: Vector4;
   /** Tail of the car being drafted, and how firmly the slipstream holds. */
   private readonly lead = new Vector4();
-  private readonly glow = new Vector4();
-  private readonly right = new Vector3();
-  private readonly fwd = new Vector3();
-  private readonly car = new Vector3();
+  private readonly glow = new Float32Array(4);
+  private readonly airData = new Float32Array(20);
   private readonly frame = makeFrame();
-  private readonly random = rng(5);
+  private readonly seed = new Uint32Array([5]);
   private dirty = false;
   private scraped = 0;
   /** Seconds since the wreck, and what it owes in sparks, tyre smoke and hood smoke. */
@@ -101,6 +100,14 @@ export class Effects {
   private rubber = 0;
   private fumes = 0;
   private spectrum = false;
+
+  private rand(): number {
+    let t = (this.seed[0]! + 0x6d2b79f5) | 0;
+    this.seed[0] = t;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
 
   constructor(private readonly track: Track, hero: Hero) {
     this.gusts = hero.glint.value;
@@ -111,9 +118,7 @@ export class Effects {
     ribbons.setAttribute('iSeed', new InstancedBufferAttribute(seeds, 4));
     ribbons.instanceCount = RIBBONS;
     this.air = plainMesh(ribbons, shader({
-      vert: 'air', blend: 'add', depthWrite: false, doubleSided: true, uniforms: {
-        uCar: { value: this.car }, uCarFwd: { value: this.fwd }, uCarRight: { value: this.right }, uGusts: hero.glint, uLead: { value: this.lead },
-      },
+      vert: 'air', blend: 'add', depthWrite: false, doubleSided: true, uniforms: { uAir: { value: this.airData } },
     }), 74);
 
     const sheet = new BufferGeometry();
@@ -126,7 +131,7 @@ export class Effects {
 
   /** The colour under the car. Black turns it off. */
   setGlow(color: readonly [number, number, number], spectrum: boolean): void {
-    this.glow.set(color[0], color[1], color[2], 1);
+    this.glow[0] = color[0]; this.glow[1] = color[1]; this.glow[2] = color[2]; this.glow[3] = 1;
     this.spectrum = spectrum;
   }
 
@@ -145,15 +150,19 @@ export class Effects {
     if (side < 0) gusts.set(0, close, gusts.z, gusts.w);
     else gusts.set(gusts.x, gusts.y, 0, close);
     this.thrill = Math.max(this.thrill, close);
-    const r = this.random, now = sim.time % 3600, v = sim.pose.v, floor = p.y + .02;
+    const now = sim.time % 3600, v = sim.pose.v, floor = p.y + .02;
+    const data = this.sparks.data;
     // The wheels squeeze water out of the slot in flat sheets. At a hair's breadth the mirrors strike sparks as well.
     const drops = Math.round(10 + 26 * close), sparks = close < 1 ? 0 : 26;
     for (let k = 0; k < drops + sparks; k++) {
-      const hot = k >= drops, along = hot ? 1.1 - .5 * r() : 2 - 3.6 * r(), out = side * (hot ? 1.02 : 1.05 + .25 * r());
-      const back = v * (hot ? .12 + .3 * r() : .25 + .3 * r()), away = (hot ? -side * .5 : side) * r();
-      this.sparks.throw(now, p.x + right.x * out + fwd.x * along, p.y + (hot ? .84 + .1 * r() : .1 + .5 * r()), p.z + right.z * out + fwd.z * along,
-        fwd.x * back + right.x * away, hot ? .4 * r() : .3 + 1.1 * r(), fwd.z * back + right.z * away, hot ? .006 + .006 * r() : .005 + .006 * r(), floor, hot ? .22 + .3 * r() : .2 + .25 * r(), hot ? 0 : 1, 0);
+      const hot = k >= drops, along = hot ? 1.1 - .5 * this.rand() : 2 - 3.6 * this.rand(), out = side * (hot ? 1.02 : 1.05 + .25 * this.rand());
+      const back = v * (hot ? .12 + .3 * this.rand() : .25 + .3 * this.rand()), away = (hot ? -side * .5 : side) * this.rand();
+      const o = this.sparks.slot();
+      data[o] = p.x + right.x * out + fwd.x * along; data[o + 1] = p.y + (hot ? .84 + .1 * this.rand() : .1 + .5 * this.rand()); data[o + 2] = p.z + right.z * out + fwd.z * along; data[o + 3] = now;
+      data[o + 4] = fwd.x * back + right.x * away; data[o + 5] = hot ? .4 * this.rand() : .3 + 1.1 * this.rand(); data[o + 6] = fwd.z * back + right.z * away; data[o + 7] = hot ? .006 + .006 * this.rand() : .005 + .006 * this.rand();
+      data[o + 8] = floor; data[o + 9] = hot ? .22 + .3 * this.rand() : .2 + .25 * this.rand(); data[o + 10] = hot ? 0 : 1; data[o + 11] = 0;
     }
+    this.sparks.keep(now);
     this.dirty = true;
   }
 
@@ -161,14 +170,23 @@ export class Effects {
   impact(sim: Sim, body: CarBody, side: -1 | 0 | 1, along: number, force: number): void {
     const n = Math.round(14 + 40 * force);
     this.shower(sim, body, side, along, n, 3 + 7 * force);
-    const { position: p, right, up, fwd } = body, r = this.random, now = sim.time % 3600, v = sim.pose.v;
-    const at = (axis: 'x' | 'y' | 'z') => p[axis] + right[axis] * side * 1.02 + fwd[axis] * along + up[axis] * .55;
+    const { position: p, right, up, fwd } = body, now = sim.time % 3600, v = sim.pose.v;
+    const ax = p.x + right.x * side * 1.02 + fwd.x * along + up.x * .55;
+    const ay = p.y + right.y * side * 1.02 + fwd.y * along + up.y * .55;
+    const az = p.z + right.z * side * 1.02 + fwd.z * along + up.z * .55;
+    const data = this.smoke.data;
     // A hot flash on the spot, then smoke dragged off behind it.
-    this.smoke.throw(now, at('x'), at('y'), at('z'), fwd.x * v, 0, fwd.z * v, .55 + .5 * force, 9, 4.6, 1.7, -.11);
+    let o = this.smoke.slot();
+    data[o] = ax; data[o + 1] = ay; data[o + 2] = az; data[o + 3] = now;
+    data[o + 4] = fwd.x * v; data[o + 5] = 0; data[o + 6] = fwd.z * v; data[o + 7] = .55 + .5 * force;
+    data[o + 8] = 9; data[o + 9] = 4.6; data[o + 10] = 1.7; data[o + 11] = -.11;
     for (let k = 0; k < 3 + 5 * force; k++) {
-      this.smoke.throw(now, at('x') + fwd.x * (r() - .5), at('y') - .2 * r(), at('z') + fwd.z * (r() - .5),
-        fwd.x * v * .55 - right.x * side * (1 + 2 * r()), .7 + r(), fwd.z * v * .55 - right.z * side * (1 + 2 * r()), .30 + .35 * r(), .15, .15, .16, .7 + .6 * r());
+      o = this.smoke.slot();
+      data[o] = ax + fwd.x * (this.rand() - .5); data[o + 1] = ay - .2 * this.rand(); data[o + 2] = az + fwd.z * (this.rand() - .5); data[o + 3] = now;
+      data[o + 4] = fwd.x * v * .55 - right.x * side * (1 + 2 * this.rand()); data[o + 5] = .7 + this.rand(); data[o + 6] = fwd.z * v * .55 - right.z * side * (1 + 2 * this.rand()); data[o + 7] = .30 + .35 * this.rand();
+      data[o + 8] = .15; data[o + 9] = .15; data[o + 10] = .16; data[o + 11] = .7 + .6 * this.rand();
     }
+    this.smoke.keep(now);
   }
 
   /** The blow that ends the run: the nose lets go of its lamps, trim and glass, and all of it carries on up the road. */
@@ -180,86 +198,113 @@ export class Effects {
 
   /** Bits of the car, thrown clear. */
   break(sim: Sim, { position: p, right, fwd }: CarBody, side: number, along: number, n: number, force: number): void {
-    const r = this.random, now = sim.time % 3600, { v, slip } = sim.player, floor = p.y + .02;
+    const now = sim.time % 3600, { v, slip } = sim.player, floor = p.y + .02, data = this.shards.data;
     // The wreck may be sideways by now. Its pieces go the way it is going.
     road.copy(fwd).multiplyScalar(Math.cos(sim.pose.psi)).addScaledVector(right, -Math.sin(sim.pose.psi));
     aside.copy(right).multiplyScalar(Math.cos(sim.pose.psi)).addScaledVector(fwd, Math.sin(sim.pose.psi));
     for (let k = 0; k < n; k++) {
-      const what = r() < .42 ? 2 : r() < .5 ? 0 : 1, x = side ? side * (.95 + .1 * r()) : (r() - .5) * 1.7, z = along + (r() - .5) * .7;
-      const onward = v * (.55 + .65 * r()), wide = slip + (r() - .5) * 11 * force - side * 3 * r();
-      this.shards.throw(now, p.x + right.x * x + fwd.x * z, p.y + .35 + .6 * r(), p.z + right.z * x + fwd.z * z,
-        road.x * onward + aside.x * wide, .8 + 5.2 * r() * force, road.z * onward + aside.z * wide,
-        what === 2 ? .016 + .03 * r() : .03 + .1 * r() * r(), floor, 2.4 + 2.4 * r(), what, r());
+      const what = this.rand() < .42 ? 2 : this.rand() < .5 ? 0 : 1, x = side ? side * (.95 + .1 * this.rand()) : (this.rand() - .5) * 1.7, z = along + (this.rand() - .5) * .7;
+      const onward = v * (.55 + .65 * this.rand()), wide = slip + (this.rand() - .5) * 11 * force - side * 3 * this.rand();
+      const o = this.shards.slot();
+      data[o] = p.x + right.x * x + fwd.x * z; data[o + 1] = p.y + .35 + .6 * this.rand(); data[o + 2] = p.z + right.z * x + fwd.z * z; data[o + 3] = now;
+      data[o + 4] = road.x * onward + aside.x * wide; data[o + 5] = .8 + 5.2 * this.rand() * force; data[o + 6] = road.z * onward + aside.z * wide;
+      data[o + 7] = what === 2 ? .016 + .03 * this.rand() : .03 + .1 * this.rand() * this.rand();
+      data[o + 8] = floor; data[o + 9] = 2.4 + 2.4 * this.rand(); data[o + 10] = what; data[o + 11] = this.rand();
     }
+    this.shards.keep(now);
   }
 
   /** Sliding on bare metal, burning rubber and boiling over, until it stops and for a while after. */
   private smoulder(sim: Sim, { position: p, right, fwd }: CarBody, dt: number): void {
-    const { player } = sim, r = this.random, now = sim.time % 3600, speed = Math.hypot(player.v, player.slip);
+    const { player } = sim, now = sim.time % 3600, speed = Math.sqrt(player.v * player.v + player.slip * player.slip);
     this.burnt += dt;
     if (this.burnt > SMOULDER) return;
     road.copy(fwd).multiplyScalar(Math.cos(sim.pose.psi)).addScaledVector(right, -Math.sin(sim.pose.psi));
-    const onward = (axis: 'x' | 'z', share: number) => (road[axis] * player.v) * share;
+    const rvx = road.x * player.v, rvz = road.z * player.v;
+    const spData = this.sparks.data, smData = this.smoke.data;
     for (this.embers += dt * Math.min(170, speed * 4.2); this.embers >= 1; this.embers--) {
-      const x = (r() - .5) * 1.7, z = 2.1 - .5 * r(), share = .55 + .4 * r();
-      this.sparks.throw(now, p.x + right.x * x + fwd.x * z, p.y + .07, p.z + right.z * x + fwd.z * z,
-        onward('x', share) + (r() - .5) * 5, .5 + 3.4 * r() * r(), onward('z', share) + (r() - .5) * 5, .003 + .006 * r() * r(), p.y + .02, .35 + .9 * r(), 0, 0);
+      const x = (this.rand() - .5) * 1.7, z = 2.1 - .5 * this.rand(), share = .55 + .4 * this.rand();
+      const o = this.sparks.slot();
+      spData[o] = p.x + right.x * x + fwd.x * z; spData[o + 1] = p.y + .07; spData[o + 2] = p.z + right.z * x + fwd.z * z; spData[o + 3] = now;
+      spData[o + 4] = rvx * share + (this.rand() - .5) * 5; spData[o + 5] = .5 + 3.4 * this.rand() * this.rand(); spData[o + 6] = rvz * share + (this.rand() - .5) * 5; spData[o + 7] = .003 + .006 * this.rand() * this.rand();
+      spData[o + 8] = p.y + .02; spData[o + 9] = .35 + .9 * this.rand(); spData[o + 10] = 0; spData[o + 11] = 0;
+      this.sparks.keep(now);
       this.dirty = true;
     }
     for (this.rubber += dt * Math.min(20, speed * .9); this.rubber >= 1; this.rubber--) {
-      const x = r() < .5 ? -.86 : .86, z = r() < .5 ? 1.4 : -1.3;
-      this.smoke.throw(now, p.x + right.x * x + fwd.x * z, p.y + .3, p.z + right.z * x + fwd.z * z,
-        onward('x', .32), .5 + .7 * r(), onward('z', .32), .30 + .25 * r(), .19, .20, .22, 1 + 1.1 * r());
+      const x = this.rand() < .5 ? -.86 : .86, z = this.rand() < .5 ? 1.4 : -1.3;
+      const o = this.smoke.slot();
+      smData[o] = p.x + right.x * x + fwd.x * z; smData[o + 1] = p.y + .3; smData[o + 2] = p.z + right.z * x + fwd.z * z; smData[o + 3] = now;
+      smData[o + 4] = rvx * .32; smData[o + 5] = .5 + .7 * this.rand(); smData[o + 6] = rvz * .32; smData[o + 7] = .30 + .25 * this.rand();
+      smData[o + 8] = .19; smData[o + 9] = .20; smData[o + 10] = .22; smData[o + 11] = 1 + 1.1 * this.rand();
+      this.smoke.keep(now);
       this.dirty = true;
     }
     const heat = 1 - this.burnt / SMOULDER;
     for (this.fumes += dt * (3 + 13 * heat); this.fumes >= 1; this.fumes--) {
-      const x = (r() - .5) * 1.1, z = 1.5 + .6 * r(), dark = .07 + .11 * r();
-      this.smoke.throw(now, p.x + right.x * x + fwd.x * z, p.y + .86, p.z + right.z * x + fwd.z * z,
-        onward('x', .7) + (r() - .5) * .8, 1.7 + 1.6 * r(), onward('z', .7) + (r() - .5) * .8, .22 + .26 * r(), dark, dark, dark * 1.08, 1.5 + 1.9 * r());
+      const x = (this.rand() - .5) * 1.1, z = 1.5 + .6 * this.rand(), dark = .07 + .11 * this.rand();
+      let o = this.smoke.slot();
+      smData[o] = p.x + right.x * x + fwd.x * z; smData[o + 1] = p.y + .86; smData[o + 2] = p.z + right.z * x + fwd.z * z; smData[o + 3] = now;
+      smData[o + 4] = rvx * .7 + (this.rand() - .5) * .8; smData[o + 5] = 1.7 + 1.6 * this.rand(); smData[o + 6] = rvz * .7 + (this.rand() - .5) * .8; smData[o + 7] = .22 + .26 * this.rand();
+      smData[o + 8] = dark; smData[o + 9] = dark; smData[o + 10] = dark * 1.08; smData[o + 11] = 1.5 + 1.9 * this.rand();
       // Something under there is still alight.
-      if (r() < heat * .7) this.smoke.throw(now, p.x + right.x * x * .8 + fwd.x * 1.6, p.y + .70, p.z + right.z * x * .8 + fwd.z * 1.6,
-        onward('x', 1), .5, onward('z', 1), .05 + .09 * r(), 4.6, 1.5, .28, -.05 - .08 * r());
+      if (this.rand() < heat * .7) {
+        o = this.smoke.slot();
+        smData[o] = p.x + right.x * x * .8 + fwd.x * 1.6; smData[o + 1] = p.y + .70; smData[o + 2] = p.z + right.z * x * .8 + fwd.z * 1.6; smData[o + 3] = now;
+        smData[o + 4] = rvx; smData[o + 5] = .5; smData[o + 6] = rvz; smData[o + 7] = .05 + .09 * this.rand();
+        smData[o + 8] = 4.6; smData[o + 9] = 1.5; smData[o + 10] = .28; smData[o + 11] = -.05 - .08 * this.rand();
+      }
+      this.smoke.keep(now);
       this.dirty = true;
     }
   }
 
   /** Orange-white metal thrown back and away from the contact. */
   private shower(sim: Sim, { position: p, right, fwd }: CarBody, side: number, along: number, n: number, spread: number): void {
-    const r = this.random, now = sim.time % 3600, v = sim.pose.v, floor = p.y + .02;
+    const now = sim.time % 3600, v = sim.pose.v, floor = p.y + .02, data = this.sparks.data;
     for (let k = 0; k < n; k++) {
-      const back = v * (.35 + .5 * r()), out = side ? -side * (1 + spread * .5 * r()) : (r() - .5) * spread * 1.6;
+      const back = v * (.35 + .5 * this.rand()), out = side ? -side * (1 + spread * .5 * this.rand()) : (this.rand() - .5) * spread * 1.6;
       // Contact lasts a few hundredths of a second, so the first to leave are already behind the car.
-      const early = .06 * r(), from = along + (r() - .5) * .5 - v * early;
-      this.sparks.throw(now - early, p.x + right.x * side + fwd.x * from, p.y + .3 + .4 * r(), p.z + right.z * side + fwd.z * from,
-        fwd.x * back + right.x * out, .6 + spread * .42 * r(), fwd.z * back + right.z * out, .007 + .012 * r(), floor, .45 + .8 * r(), 0, 0);
+      const early = .06 * this.rand(), from = along + (this.rand() - .5) * .5 - v * early;
+      const o = this.sparks.slot();
+      data[o] = p.x + right.x * side + fwd.x * from; data[o + 1] = p.y + .3 + .4 * this.rand(); data[o + 2] = p.z + right.z * side + fwd.z * from; data[o + 3] = now - early;
+      data[o + 4] = fwd.x * back + right.x * out; data[o + 5] = .6 + spread * .42 * this.rand(); data[o + 6] = fwd.z * back + right.z * out; data[o + 7] = .007 + .012 * this.rand();
+      data[o + 8] = floor; data[o + 9] = .45 + .8 * this.rand(); data[o + 10] = 0; data[o + 11] = 0;
     }
+    this.sparks.keep(now);
     this.dirty = true;
   }
 
   update(sim: Sim, body: CarBody, dt: number, driving: boolean): void {
     const { pose, player, scoring } = sim, { gusts, lead, glow } = this, now = sim.time % 3600;
-    this.car.copy(body.position);
-    this.fwd.copy(body.fwd);
-    this.right.copy(body.right);
     gusts.x += dt;
     gusts.z += dt;
     this.thrill *= Math.exp(-dt * 3.6);
-    glow.w = 1 + 1.3 * this.thrill;
+    glow[3] = 1 + 1.3 * this.thrill;
     if (sim.wrecked) this.smoulder(sim, body, dt);
     // Grinding along a wall sheds a steady stream.
     this.scraped = player.contact.side && pose.v > 8 && !sim.wrecked ? this.scraped + dt * 90 : 0;
-    for (; this.scraped >= 1; this.scraped--) this.shower(sim, body, player.contact.side, 1.7 - 3 * this.random(), 1, 4);
+    for (; this.scraped >= 1; this.scraped--) this.shower(sim, body, player.contact.side, 1.7 - 3 * this.rand(), 1, 4);
 
     lead.w = driving && scoring.draft > .06 && !sim.wrecked ? scoring.draft : 0;
     if (lead.w) this.tail(sim);
-    this.air.visible = lead.w > 0 || gusts.x < GUST || gusts.z < GUST;
+    const showAir = lead.w > 0 || gusts.x < GUST || gusts.z < GUST;
+    this.air.visible = showAir;
+    if (showAir) {
+      const a = this.airData;
+      const { position: p, fwd, right } = body;
+      a[0] = p.x; a[1] = p.y; a[2] = p.z;
+      a[4] = fwd.x; a[5] = fwd.y; a[6] = fwd.z;
+      a[8] = right.x; a[9] = right.y; a[10] = right.z;
+      a[12] = gusts.x; a[13] = gusts.y; a[14] = gusts.z; a[15] = gusts.w;
+      a[16] = lead.x; a[17] = lead.y; a[18] = lead.z; a[19] = lead.w;
+    }
     this.beam.visible = shared.uHeadPower.value > 1.6;
     if (this.spectrum) {
       const t = now * .55;
-      glow.set(.5 + .5 * Math.cos(t), .5 + .5 * Math.cos(t - 2.09), .5 + .5 * Math.cos(t + 2.09), glow.w);
+      glow[0] = .5 + .5 * Math.cos(t); glow[1] = .5 + .5 * Math.cos(t - 2.09); glow[2] = .5 + .5 * Math.cos(t + 2.09);
     }
-    this.aura.visible = glow.x + glow.y + glow.z > 0;
+    this.aura.visible = glow[0]! + glow[1]! + glow[2]! > 0;
     this.sparks.flush(now, this.dirty);
     this.smoke.flush(now, this.dirty);
     this.shards.flush(now, this.dirty);

@@ -3,8 +3,9 @@
  * drawn out along the view the way standing water draws out a light. Alpha tells the road how much was found. */
 uniform sampler2D uSoft;
 uniform highp sampler2D uDepth;
-uniform vec2 uLens; // half extents of the picture one metre away
-uniform vec3 uRoadUp; // road normal in view space
+uniform vec4 uMirror[2];
+#define uRoadUp uMirror[0].xyz
+#define uLens uMirror[1].xy
 in vec2 vUv;
 layout(location = 0) out vec4 outColor;
 

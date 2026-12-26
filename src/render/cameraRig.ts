@@ -367,7 +367,7 @@ export class CameraRig {
     // field for the entire car at the actual distance to the lens.
     let view = this.aspectFov(fov);
     if (tall && boom.aside) {
-      const distance = Math.hypot(back, d - pose.d);
+      const dd = d - pose.d, distance = Math.sqrt(back * back + dd * dd);
       const framed = Math.min(98, Math.atan(3.3 * (1 + 2 * long) / (distance * aspect)) * 360 / Math.PI);
       view += still * Math.max(0, framed - view) * tall;
       aim -= .56 * Math.tan(view * Math.PI / 360) * distance * tall;

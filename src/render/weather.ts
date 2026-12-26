@@ -1,5 +1,5 @@
 import {
-  BufferAttribute, BufferGeometry, InstancedBufferAttribute, InstancedBufferGeometry, InterleavedBufferAttribute, type Mesh, Vector3, Vector4,
+  BufferAttribute, BufferGeometry, InstancedBufferAttribute, InstancedBufferGeometry, InterleavedBufferAttribute, type Mesh, Vector3,
 } from 'three';
 import type { Tune } from '../sim/cars';
 import { FLEET } from '../sim/fleet';
@@ -34,12 +34,11 @@ function upload(geometry: InstancedBufferGeometry, buffer: InstanceStream, count
 
 // Keep the motor and the last pass on the same clock. Four adjacent
 // sectors fit a vec4, so the glass can read the simulation's array directly.
-const water = new Vector4();
 const film = { value: null as Float32Array | null };
-Object.assign(shared, { uWater: { value: water }, uFilm: film });
+Object.assign(shared, { uFilm: film });
 
 export function wetGlass(glass: Windshield): void {
-  water.set(glass.sweep, glass.water, glass.spray, glass.rate);
+  shared.uWater.value.set(glass.sweep, glass.water, glass.spray, glass.rate);
   film.value = glass.film;
 }
 
@@ -49,7 +48,6 @@ const RAIN_DROPS = 9000;
 export class Rain {
   readonly mesh: Mesh;
   private readonly geometry = new InstancedBufferGeometry();
-  private readonly mouth = { value: new Vector4(0, 0, 0, 1) };
   private readonly gates: readonly { readonly at: Vector3; readonly out: Vector3 }[];
 
   constructor(track: Track) {
@@ -61,7 +59,7 @@ export class Rain {
     this.geometry.setAttribute('position', new BufferAttribute(new Float32Array([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0]), 3));
     this.geometry.setIndex(QUAD_INDEX);
     this.geometry.setAttribute('iSeed', new InstancedBufferAttribute(Float32Array.from({ length: RAIN_DROPS * 4 }, random), 4));
-    this.mesh = plainMesh(this.geometry, shader({ vert: 'rain', uniforms: { uMouth: this.mouth }, blend: 'add', depthWrite: false, doubleSided: true }), 90);
+    this.mesh = plainMesh(this.geometry, shader({ vert: 'rain', blend: 'add', depthWrite: false, doubleSided: true }), 90);
   }
 
   setDensity(share: number): void {
@@ -73,11 +71,11 @@ export class Rain {
     const under = upper ? -100 : Math.min(s - TUNNEL.from, TUNNEL.to - s);
     this.mesh.visible = under < 60;
     if (Math.abs(under) > 60) {
-      this.mouth.value.set(0, 0, 0, 1);
+      shared.uMouth.value.set(0, 0, 0, 1);
       return;
     }
     const { at, out } = this.gates[s < TUNNEL.emerald ? 0 : 1]!;
-    this.mouth.value.set(out.x, out.y, out.z, out.dot(camera) - out.dot(at));
+    shared.uMouth.value.set(out.x, out.y, out.z, out.dot(camera) - out.dot(at));
   }
 }
 
@@ -107,6 +105,24 @@ export class Spray {
       const x = hubs[i]![0]!, z = hubs[i]![2]!;
       this.tyre(p.x + m[8] * z + m[0] * x, p.y + m[9] * z + m[1] * x, p.z + m[10] * z + m[2] * x,
         -m[8], -m[9], -m[10], speed, strength, .59, .48);
+    }
+  }
+
+  traffic(pose: Float32Array, at: number, kind: number, speed: number, strength: number, red: number): void {
+    if (strength === 0 || this.count >= SPRAY_SOURCES) return;
+    const { id, heavy } = FLEET[kind]!, contact = CONTACTS[id], back = contact[1], axle = contact[2];
+    const x = pose[at]!, y = pose[at + 1]!, z = pose[at + 2]!;
+    const fx = pose[at + 4]!, fy = pose[at + 5]!, fz = pose[at + 6]!;
+    const ux = pose[at + 8]!, uy = pose[at + 9]!, uz = pose[at + 10]!;
+    const rx = fy * uz - fz * uy, ry = fz * ux - fx * uz, rz = fx * uy - fy * ux;
+    const power = strength * Math.min(1, (speed - 8) / 22) * .59, size = heavy ? 1.26 : .69, tintR = 0.55 * red + 0.05;
+    const { data } = this.quads;
+    for (let side = -1; side <= 1; side += 2) {
+      if (this.count === SPRAY_SOURCES) return;
+      const tyre = side * axle, o = this.count++ * 12;
+      data[o] = x - fx * back + rx * tyre; data[o + 1] = y - fy * back + ry * tyre; data[o + 2] = z - fz * back + rz * tyre; data[o + 3] = power;
+      data[o + 4] = fx; data[o + 5] = fy; data[o + 6] = fz; data[o + 7] = speed;
+      data[o + 8] = tintR; data[o + 9] = 0.05; data[o + 10] = 0.05; data[o + 11] = size;
     }
   }
 
@@ -191,15 +207,25 @@ export function breakers(track: Track): Mesh {
 
 /** Metre grid near the eye. The outer rings are level all the way to the horizon. */
 export function lake(): Mesh {
-  const geometry = new BufferGeometry(), points = [], indices = [];
+  const geometry = new BufferGeometry();
   const edge = 68, span = 2 * edge + 1;
-  const distance = (i: number) => Math.abs(i) === edge ? i * 84 : i;
-  for (let y = -edge; y <= edge; y++) for (let x = -edge; x <= edge; x++) {
-    const i = points.length / 3;
-    points.push(distance(x), -1.5, distance(y));
-    if (x > -edge && y > -edge) indices.push(i - span - 1, i - 1, i, i, i - span, i - span - 1);
+  const points = new Float32Array(span * span * 3);
+  const indices = new Uint16Array((span - 1) * (span - 1) * 6);
+  let p = 0, k = 0;
+  for (let y = -edge; y <= edge; y++) {
+    const dy = y === edge || y === -edge ? y * 84 : y;
+    for (let x = -edge; x <= edge; x++) {
+      const i = p / 3;
+      points[p++] = x === edge || x === -edge ? x * 84 : x;
+      points[p++] = -1.5;
+      points[p++] = dy;
+      if (x > -edge && y > -edge) {
+        indices[k++] = i - span - 1; indices[k++] = i - 1; indices[k++] = i;
+        indices[k++] = i; indices[k++] = i - span; indices[k++] = i - span - 1;
+      }
+    }
   }
-  geometry.setAttribute('position', new BufferAttribute(new Float32Array(points), 3));
-  geometry.setIndex(indices);
+  geometry.setAttribute('position', new BufferAttribute(points, 3));
+  geometry.setIndex(new BufferAttribute(indices, 1));
   return plainMesh(geometry, shader({ vert: 'lake' }), 22);
 }
