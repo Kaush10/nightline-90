@@ -47,12 +47,16 @@ const SHOTS = {
 } satisfies Record<string, Boom>;
 /** `drive` is the player's own view of the road. */
 export type Shot = keyof typeof SHOTS | 'drive';
-const PARTS = Object.keys(SHOTS.hub) as (keyof Boom)[];
 /** Every shot is framed for a car this long, metres. */
 const LENGTH = 4.8;
 /** Seconds the lens takes between the boom and its mount in the car. */
 const CLIMB = .36;
 const TURN = Math.PI * 2;
+const enum B { Orbit, Radius, Height, Ahead, Aim, Fov, Aside, Count }
+function packBoom(b: Boom, out: Float64Array): void {
+  out[B.Orbit] = b.orbit; out[B.Radius] = b.radius; out[B.Height] = b.height;
+  out[B.Ahead] = b.ahead; out[B.Aim] = b.aim; out[B.Fov] = b.fov; out[B.Aside] = b.aside;
+}
 
 /** Struck, it swings and settles. */
 class Spring {
@@ -86,8 +90,8 @@ export class CameraRig {
   readonly position = new Vector3();
   panel = 0;
   private shot: Shot = 'hub';
-  private readonly boom: Boom = { ...SHOTS.hub };
-  private readonly from: Boom = { ...SHOTS.hub };
+  private readonly boom = new Float64Array([SHOTS.hub.orbit, SHOTS.hub.radius, SHOTS.hub.height, SHOTS.hub.ahead, SHOTS.hub.aim, SHOTS.hub.fov, SHOTS.hub.aside]);
+  private readonly from = new Float64Array(this.boom);
   /** Progress of the swing to the current shot, 0 to 1, and how long it takes. */
   private swing = 1;
   private swingTime = 1;
@@ -162,11 +166,11 @@ export class CameraRig {
     if (shot === 'wreck') {
       this.side = this.open;
       // Nobody rides this out in the seat. The cut lands with the blow.
-      if (this.bolt) Object.assign(boom, ROAD.close);
+      if (this.bolt) packBoom(ROAD.close, boom);
       this.bolt = 0;
     }
-    boom.orbit -= TURN * Math.round((boom.orbit - this.goal.orbit) / TURN);
-    Object.assign(this.from, boom);
+    boom[B.Orbit] = boom[B.Orbit]! - TURN * Math.round((boom[B.Orbit]! - this.goal.orbit) / TURN);
+    this.from.set(boom);
     this.boltFrom = this.bolt;
     this.hoodFrom = this.bolt ? this.hood : Number(this.mode === 'hood');
     this.swing = this.held = 0;
@@ -190,7 +194,7 @@ export class CameraRig {
     this.heading = sim.pose.psi;
     this.punch.still();
     this.jolt.still();
-    Object.assign(this.boom, this.goal);
+    packBoom(this.goal, this.boom);
   }
 
   shake(amount: number): void {
@@ -320,33 +324,43 @@ export class CameraRig {
 
   private follow(sim: Sim, dt: number): number {
     const { pose } = sim, { boom, from, track, held, loose, goal } = this, wreck = this.shot === 'wreck';
-    const t = ease(this.swing), rate = 1 - Math.exp(-5 * dt);
-    for (let i = 0; i < PARTS.length; i++) {
-      const part = PARTS[i]!;
-      let to = goal[part];
-      // On show the camera breathes. Around a wreck it drifts, on the side with room for it.
-      if (part === 'orbit') to = wreck ? this.side * (to + .26 * Math.sin(held * .3)) : to + (1 - loose) * .16 * Math.sin(held * .09);
-      if (this.swing < 1) boom[part] = from[part] + (to - from[part]) * t;
-      else boom[part] += (to - boom[part]) * rate;
+    const t = ease(this.swing), rate = 1 - Math.exp(-5 * dt), swinging = this.swing < 1;
+    const toOrbit = wreck ? this.side * (goal.orbit + .26 * Math.sin(held * .3)) : goal.orbit + (1 - loose) * .16 * Math.sin(held * .09);
+    if (swinging) {
+      boom[B.Orbit] = from[B.Orbit]! + (toOrbit - from[B.Orbit]!) * t;
+      boom[B.Radius] = from[B.Radius]! + (goal.radius - from[B.Radius]!) * t;
+      boom[B.Height] = from[B.Height]! + (goal.height - from[B.Height]!) * t;
+      boom[B.Ahead] = from[B.Ahead]! + (goal.ahead - from[B.Ahead]!) * t;
+      boom[B.Aim] = from[B.Aim]! + (goal.aim - from[B.Aim]!) * t;
+      boom[B.Fov] = from[B.Fov]! + (goal.fov - from[B.Fov]!) * t;
+      boom[B.Aside] = from[B.Aside]! + (goal.aside - from[B.Aside]!) * t;
+    } else {
+      boom[B.Orbit] = boom[B.Orbit]! + (toOrbit - boom[B.Orbit]!) * rate;
+      boom[B.Radius] = boom[B.Radius]! + (goal.radius - boom[B.Radius]!) * rate;
+      boom[B.Height] = boom[B.Height]! + (goal.height - boom[B.Height]!) * rate;
+      boom[B.Ahead] = boom[B.Ahead]! + (goal.ahead - boom[B.Ahead]!) * rate;
+      boom[B.Aim] = boom[B.Aim]! + (goal.aim - boom[B.Aim]!) * rate;
+      boom[B.Fov] = boom[B.Fov]! + (goal.fov - boom[B.Fov]!) * rate;
+      boom[B.Aside] = boom[B.Aside]! + (goal.aside - boom[B.Aside]!) * rate;
     }
     const { aspect } = this.camera, still = 1 - loose, wide = Math.max(0, Math.min(1, (aspect - .9) * 2)), tall = Math.max(0, Math.min(1, (1 - aspect) * 2));
-    let { radius, aim } = boom;
-    const { orbit, ahead } = boom;
+    let radius = boom[B.Radius]!, aim = boom[B.Aim]!;
+    const orbit = boom[B.Orbit]!, ahead = boom[B.Ahead]!, boomAside = boom[B.Aside]!;
     const panel = wide > 0 ? this.panel : 0;
     // Held upright, a phone shows a car's width of road from the usual distance. Stand back and look down a little.
     const upright = tall * loose;
     // On show, a long car needs more room, and so does any car beside a panel on a squarer screen.
     const long = Math.max(0, sim.player.tune.length / LENGTH - 1);
-    const room = 1.5 * long + (boom.aside ? wide * Math.max(0, 1.95 / aspect - 1) : 0);
+    const room = 1.5 * long + (boomAside ? wide * Math.max(0, 1.95 / aspect - 1) : 0);
     radius *= 1 + still * (Math.max(1, .68 / aspect) - 1 + panel * .5 + room) + .42 * upright;
     aim -= 1.5 * upright;
     // On the road it takes a higher, longer boom to see past a big one.
-    const height = boom.height * (1 + .32 * upright) + 2.4 * long * loose;
+    const height = boom[B.Height]! * (1 + .32 * upright) + 2.4 * long * loose;
     // A panel takes the left of a wide screen and the bottom of a tall one. The car stands clear of it.
-    const aside = boom.aside * radius * wide * (1 + 1.05 * panel);
+    const aside = boomAside * radius * wide * (1 + 1.05 * panel);
 
     radius += (this.pull * 0.055 + this.rush * 0.35 + 4 * long) * loose;
-    const fov = boom.fov + this.rush * 17 * loose;
+    const fov = boom[B.Fov]! + this.rush * 17 * loose;
 
     this.sideD = damp(this.sideD, pose.d, 9, dt);
     this.heading = damp(this.heading, sim.wrecked ? 0 : pose.psi, 9, dt);
@@ -366,7 +380,7 @@ export class CameraRig {
     // Near a barrier the boom cannot extend to full length. Keep enough horizontal
     // field for the entire car at the actual distance to the lens.
     let view = this.aspectFov(fov);
-    if (tall && boom.aside) {
+    if (tall && boomAside) {
       const dd = d - pose.d, distance = Math.sqrt(back * back + dd * dd);
       const framed = Math.min(98, Math.atan(3.3 * (1 + 2 * long) / (distance * aspect)) * 360 / Math.PI);
       view += still * Math.max(0, framed - view) * tall;

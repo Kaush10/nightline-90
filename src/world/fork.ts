@@ -98,23 +98,28 @@ export function pavement(s: number, d: number, c: Section, out: { left: number; 
   return out;
 }
 
-const swing = { x: 0, slope: 0, bend: 0 };
+const swing = new Float64Array(3);
 /** Quintic ease out to 1 and back over the fork, with its first and second derivatives by distance. */
-function swingAt(s: number): typeof swing {
+function swingAt(s: number): Float64Array {
   const length = FORK.to - FORK.from, over = length * SWING, u = s - FORK.from, away = u < length / 2;
   const t = Math.min(1, (away ? u : length - u) / over);
-  swing.x = t * t * t * (t * (t * 6 - 15) + 10);
-  swing.slope = ((30 * t * t * (t - 1) * (t - 1)) / over) * (away ? 1 : -1);
-  swing.bend = (60 * t * (t - 1) * (2 * t - 1)) / (over * over);
+  swing[0] = t * t * t * (t * (t * 6 - 15) + 10);
+  swing[1] = ((30 * t * t * (t - 1) * (t - 1)) / over) * (away ? 1 : -1);
+  swing[2] = (60 * t * (t - 1) * (2 * t - 1)) / (over * over);
   return swing;
 }
 
 /** How far out along its swing the ramp is at (s, d): 0 anywhere on the main road, 1 at its widest and highest. */
-export const peeled = (s: number, d: number) => (onRamp(s, d) ? swingAt(s).x : 0);
+export function peeled(s: number, d: number): number {
+  if (!(s > FORK.from && s < FORK.to && d > GORE_D && d < (FORK.gore + 3) * LANE + 6)) return 0;
+  const length = FORK.to - FORK.from, over = length * SWING, u = s - FORK.from;
+  const t = Math.min(1, (u < length * 0.5 ? u : length - u) / over);
+  return t * t * t * (t * (t * 6 - 15) + 10);
+}
 
 /** Move a frame of the main road onto the ramp at the same s. */
 export function peelOff(s: number, f: Frame): void {
-  const { x, slope, bend } = swingAt(s);
+  const sw = swingAt(s), x = sw[0]!, slope = sw[1]!, bend = sw[2]!;
   const aside = slope * FORK.spread, turned = Math.sqrt(1 + aside * aside), cos = 1 / turned, sin = aside / turned;
   const { fx, fy, fz, rx, ry, rz, kappa } = f, level = Math.sqrt(fx * fx + fz * fz), out = x * FORK.spread;
   // Out along the level, so the main road's banking does not sink the ramp.

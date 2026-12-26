@@ -1,5 +1,5 @@
 import { FORK } from '../world/corridor';
-import { DECK, peeled, upperDeck } from '../world/fork';
+import { DECK, peeled } from '../world/fork';
 import type { Layout } from '../world/layout';
 import type { Frame, Track } from '../world/track';
 
@@ -120,18 +120,39 @@ export class LampField {
   /** Nearest lamp in road coordinates as `way` faces it, plus irradiance at vehicle height, written to `out` from `o`. */
   overhead(frame: Frame, out: Float32Array, o = 0, way = 1): void {
     const s = frame.s, d = frame.d;
-    const upper = upperDeck(s, d);
-    out[o + 3] = this.at(s, d, 1, upper);
+    const upper = s > DECK.from && s < DECK.to && d > DECK.divider && d < 21;
+    const aside = upper ? 0 : peeled(s, d);
+    const open = upper ? 1 : this.open(s, d);
+    const ld = d + aside * FORK.spread, lh = 1 + aside * FORK.lift;
+    const along = this.along, offset = this.offset, height = this.height, power = this.power, under = this.under;
+    const n = along.length, L = this.track.length, half = L * 0.5;
+    const cell = Math.floor(s / CELL);
+    const start = this.first[cell < this.first.length ? cell : this.first.length - 1]!;
+    let sky = 0, roof = 0;
+    for (let k = 0; k < n; k++) {
+      let i = start + k;
+      if (i >= n) i -= n;
+      let ds = along[i]! - s;
+      if (ds > half) ds -= L;
+      else if (ds < -half) ds += L;
+      if (ds < -REACH) continue;
+      if (ds > REACH) break;
+      if (upper && under[i]!) continue;
+      const hi = height[i]!, dd = offset[i]! - ld, up = hi - lh > 1 ? hi - lh : 1, r2 = ds * ds + dd * dd + up * up;
+      const light = (power[i]! * up * hi * 9) / (r2 * Math.sqrt(r2) * 0.55 + 260);
+      if (under[i]!) roof += light * 2.1 / (1 + ds * ds / 30);
+      else sky += light;
+    }
+    out[o + 3] = roof + sky * (0.055 + 0.945 * open);
     if (upper) {
       out[o] = (14.2 - d) * way; out[o + 1] = 13; out[o + 2] = (Math.round((s - DECK.from - 40) / 43) * 43 + DECK.from + 40 - s) * way;
       return;
     }
-    const i = this.nearestIndex[Math.floor(s / CELL)]!, aside = peeled(s, d);
-    const L = this.track.length, half = L * 0.5;
-    let ds = this.along[i]! - s;
+    const i = this.nearestIndex[cell]!;
+    let ds = along[i]! - s;
     if (ds > half) ds -= L;
     else if (ds < -half) ds += L;
-    out[o] = (this.offset[i]! - d - aside * FORK.spread) * way; out[o + 1] = this.height[i]! - aside * FORK.lift; out[o + 2] = ds * way;
+    out[o] = (offset[i]! - ld) * way; out[o + 1] = height[i]! - aside * FORK.lift; out[o + 2] = ds * way;
   }
 
   /** Sky-side occlusion: 1 in the open, falling to 0 under a bridge deck. */
