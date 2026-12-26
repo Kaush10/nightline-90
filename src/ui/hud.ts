@@ -19,6 +19,14 @@ const miles = Array.from({ length: Math.ceil(FORK_NOTICE / MILE * 10) + 1 }, (_,
 const inches = Array.from({ length: 69 }, (_, i) => `${i} in`), centimetres = Array.from({ length: 173 }, (_, i) => `${i} cm`);
 const GRADE = { near: 'Near miss', close: 'Close call', razor: 'Razor close' } as const;
 
+function formatInt(value: number): string {
+  const s = String(value);
+  if (s.length <= 3) return s;
+  let out = '';
+  for (let i = s.length; i > 0; i -= 3) out = i > 3 ? `,${s.slice(i - 3, i)}${out}` : `${s.slice(0, i)}${out}`;
+  return out;
+}
+
 /** Writes text only when it changes, so a still HUD costs nothing. */
 class Readout {
   private last: string | number = '';
@@ -90,7 +98,7 @@ export class Hud {
   private readonly speed = new Readout(element('#speed'));
   private readonly unit = new Readout(element('#unit'));
   private readonly gear = new Readout(element('#gear'));
-  private readonly score = new Readout(element('#score'), new Intl.NumberFormat('en-US').format);
+  private readonly score = new Readout(element('#score'), formatInt);
   private readonly multiplier = new Readout(element('#multiplier'), (factor) => `×${factor}`);
   private readonly chain = new Readout(element('#chain'), (n) => `${n} in a row`);
   private readonly comboBox = element('#combo');
@@ -148,7 +156,8 @@ export class Hud {
   private readonly calls: { node: HTMLElement; label: Readout; points: Readout }[] = [];
   private nextCall = 0;
   private shown = 0;
-  private scoreTime = 0;
+  private scoreTime = Infinity;
+  private gaugeTime = Infinity;
   private district: District | null = null;
   private combo = 0;
 
@@ -178,11 +187,13 @@ export class Hud {
 
   show(on: boolean): void {
     this.root.classList.toggle('on', on);
-    if (!on) this.district = null;
+    if (on) this.gaugeTime = this.scoreTime = Infinity;
+    else this.district = null;
   }
 
   reset(): void {
-    this.shown = this.combo = this.gapT = this.scoreTime = 0;
+    this.shown = this.combo = this.gapT = 0;
+    this.gaugeTime = this.scoreTime = Infinity;
     this.score.set(0);
     for (const { node } of this.calls) node.className = 'call';
     for (const { node } of this.shouts) node.className = '';
@@ -240,49 +251,54 @@ export class Hud {
   update(sim: Sim, dt: number, seated: boolean, lead: number | null = null): void {
     const { player, scoring, pose } = sim;
     this.seated.set(seated);
-    this.speed.set(Math.round(pose.v * (this.metric ? 3.6 : MPH)));
-    this.unit.set(this.metric ? 'km/h' : 'mph');
-    this.gear.set(player.tune.gears.length > 1 ? player.gear : 'D');
-    const rpm = player.rpm < 1 ? player.rpm : 1, shift = Math.round(rpm * 250);
-    this.revs0.set(shift);
-    this.revs1.set(500 - shift);
-    this.redlining.set(rpm >= redline);
-    const boostIdx = Math.round(player.boost * 500);
-    this.boost.set(boostIdx);
-    this.pedal.set(boostIdx);
-    this.primed.set(player.boosting || player.boost >= BOOST_READY);
-    this.boosting.set(player.boosting);
-    this.spent.set(!player.boosting && player.boost < BOOST_READY);
     this.shown += (scoring.score - this.shown) * (dt * 9 < 1 ? dt * 9 : 1);
     // Let the digits settle between readings while the gauge continues at display rate.
     this.scoreTime += dt;
-    if (this.scoreTime >= 1 / 30) {
-      this.scoreTime %= 1 / 30;
+    if (this.scoreTime >= 1 / 12) {
+      this.scoreTime = this.scoreTime < 1 ? this.scoreTime % (1 / 12) : 0;
       this.score.set(Math.round(this.shown));
+      this.speed.set(Math.round(pose.v * (this.metric ? 3.6 : MPH)));
+      this.unit.set(this.metric ? 'km/h' : 'mph');
+      this.gear.set(player.tune.gears.length > 1 ? player.gear : 'D');
     }
     const chassis = 1 - (player.damage < 1 ? player.damage : 1);
-    this.damage.set(Math.round(chassis * 500));
-    this.hurt.set(chassis < .35);
     // Flash on a knock, glow for a moment on a repair.
     if (chassis < this.chassis - .02) replay(this.struck, 'struck');
     if (chassis > this.chassis + .005) this.mendT = .7;
     this.mendT -= dt;
-    this.mending.set(this.mendT > 0);
     this.chassis = chassis;
-    const drafting = scoring.draft > .18;
-    this.draft.set(drafting);
-    if (drafting) this.wake.set(Math.round(scoring.draft * 500));
-    this.wash.set(player.standing > .7);
     const { combo } = scoring;
-    this.chained.set(combo > 0);
-    if (combo > 0) {
-      this.multiplier.set(TIERS[scoring.tier]!.factor * scoring.multiplier);
-      this.chain.set(combo);
-      const ct = scoring.comboT / COMBO_TIME;
-      this.comboTime.set(Math.round((ct < 1 ? ct : 1) * 500));
-      if (combo > this.combo) replay(this.comboBox, 'bump');
-    }
+    if (combo > this.combo) replay(this.comboBox, 'bump');
     this.combo = combo;
+    // Cap continuous DOM gauge writes to 60 Hz so uncapped 200-300 fps rendering does not churn Blink style recalculations.
+    this.gaugeTime += dt;
+    if (this.gaugeTime >= 1 / 60) {
+      this.gaugeTime = this.gaugeTime < 1 ? this.gaugeTime % (1 / 60) : 0;
+      const rpm = player.rpm < 1 ? player.rpm : 1, shift = Math.round(rpm * 250);
+      this.revs0.set(shift);
+      this.revs1.set(500 - shift);
+      this.redlining.set(rpm >= redline);
+      const boostIdx = Math.round(player.boost * 500);
+      this.boost.set(boostIdx);
+      this.pedal.set(boostIdx);
+      this.primed.set(player.boosting || player.boost >= BOOST_READY);
+      this.boosting.set(player.boosting);
+      this.spent.set(!player.boosting && player.boost < BOOST_READY);
+      this.damage.set(Math.round(chassis * 500));
+      this.hurt.set(chassis < .35);
+      this.mending.set(this.mendT > 0);
+      const drafting = scoring.draft > .18;
+      this.draft.set(drafting);
+      if (drafting) this.wake.set(Math.round(scoring.draft * 500));
+      this.wash.set(player.standing > .7);
+      this.chained.set(combo > 0);
+      if (combo > 0) {
+        this.multiplier.set(TIERS[scoring.tier]!.factor * scoring.multiplier);
+        this.chain.set(combo);
+        const ct = scoring.comboT / COMBO_TIME;
+        this.comboTime.set(Math.round((ct < 1 ? ct : 1) * 500));
+      }
+    }
     this.preview(pose.s, pose.d);
     this.follow(pose.v, dt, lead);
     const district = routeDistrict(pose.s, pose.d);
@@ -348,7 +364,7 @@ export class Hud {
     const slot = this.shouts[this.nextShout]!;
     last.node.className = '';
     slot.label.set(label);
-    slot.points.set(points ? `+${points.toLocaleString('en-US')}` : '');
+    slot.points.set(points ? `+${formatInt(points)}` : '');
     slot.room.set(room);
     slot.node.className = tone;
     replay(slot.node, 'on');
@@ -358,7 +374,7 @@ export class Hud {
     const slot = this.calls[this.nextCall]!;
     this.nextCall = (this.nextCall + 1) % CALLS;
     slot.label.set(label);
-    slot.points.set(points ? `+${points.toLocaleString('en-US')}` : '');
+    slot.points.set(points ? `+${formatInt(points)}` : '');
     slot.node.className = `call ${tone}`;
     slot.node.parentElement!.append(slot.node);
     replay(slot.node, 'on');

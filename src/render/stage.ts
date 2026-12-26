@@ -290,6 +290,21 @@ export class Stage {
     rig.cut(sim, 'hub');
     for (const table of this.tables) table.needsUpdate = false;
     for (const mesh of hidden) mesh.visible = false;
+    // Give every linked program's attribute table the same fast-mode shape so
+    // Three's binding loop stays monomorphic without dictionary-mode for..in churn.
+    const absent = { type: 0, location: -1, locationSize: 1 };
+    const names = new Set<string>();
+    for (const program of this.renderer.info.programs!) {
+      for (const name in program.getAttributes() as Record<string, typeof absent>) names.add(name);
+    }
+    const keys = [...names];
+    for (const program of this.renderer.info.programs!) {
+      const source = program.getAttributes() as Record<string, typeof absent>;
+      // Object.fromEntries preserves fast-mode properties (shared hidden class + EnumCache),
+      // whereas looped keyed writes transition to dictionary mode and allocate on every for..in.
+      const table = Object.fromEntries(keys.map((key) => [key, source[key] ?? absent]));
+      program.getAttributes = () => table;
+    }
     this.windowS = null;
   }
 }

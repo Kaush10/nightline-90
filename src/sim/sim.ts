@@ -52,6 +52,19 @@ export interface Pose {
   s: number; d: number; psi: number; pitch: number; roll: number; heave: number; v: number; steer: number;
 }
 
+const enum PO { S, D, Psi, Pitch, Roll, Heave, V, Steer, Count }
+class PoseData implements Pose {
+  readonly f = new Float64Array(PO.Count);
+  get s() { return this.f[PO.S]!; } set s(v: number) { this.f[PO.S] = v; }
+  get d() { return this.f[PO.D]!; } set d(v: number) { this.f[PO.D] = v; }
+  get psi() { return this.f[PO.Psi]!; } set psi(v: number) { this.f[PO.Psi] = v; }
+  get pitch() { return this.f[PO.Pitch]!; } set pitch(v: number) { this.f[PO.Pitch] = v; }
+  get roll() { return this.f[PO.Roll]!; } set roll(v: number) { this.f[PO.Roll] = v; }
+  get heave() { return this.f[PO.Heave]!; } set heave(v: number) { this.f[PO.Heave] = v; }
+  get v() { return this.f[PO.V]!; } set v(v: number) { this.f[PO.V] = v; }
+  get steer() { return this.f[PO.Steer]!; } set steer(v: number) { this.f[PO.Steer] = v; }
+}
+
 /** Owns every moving thing and advances it in fixed 1/120 s steps, independent of the display rate. */
 export class Sim {
   readonly lanes: LaneSchedule;
@@ -63,7 +76,7 @@ export class Sim {
   readonly windshield = new Windshield();
   readonly scoring = new Scoring();
   readonly events: SimEvent[] = [];
-  readonly pose: Pose = { s: 0, d: 0, psi: 0, pitch: 0, roll: 0, heave: 0, v: 0, steer: 0 };
+  readonly pose: Pose = new PoseData();
   /** Fraction of a step between the last two states, for drawing. */
   alpha = 0;
   time = 0;
@@ -71,7 +84,7 @@ export class Sim {
   /** Yaw rate after a wreck, and seconds since the wreck last hit something. */
   private spin = 0;
   private sinceCrunch = 0;
-  private readonly before: Pose = { ...this.pose };
+  private readonly before = new PoseData();
   private readonly hitBarrels = new Set<number>();
   private nextHazard = 0;
   private readonly section = makeSection();
@@ -127,27 +140,27 @@ export class Sim {
   }
 
   private remember(): void {
-    const { before, player } = this;
-    before.s = player.s;
-    before.d = player.d;
-    before.psi = player.psi;
-    before.pitch = player.pitch;
-    before.roll = player.roll;
-    before.heave = player.heave;
-    before.v = player.v;
-    before.steer = player.steer;
+    const b = this.before.f, { player } = this;
+    b[PO.S] = player.s;
+    b[PO.D] = player.d;
+    b[PO.Psi] = player.psi;
+    b[PO.Pitch] = player.pitch;
+    b[PO.Roll] = player.roll;
+    b[PO.Heave] = player.heave;
+    b[PO.V] = player.v;
+    b[PO.Steer] = player.steer;
   }
 
   private blend(): void {
-    const { pose, before, player, alpha } = this;
-    pose.s = this.track.wrap(before.s + this.track.delta(before.s, player.s) * alpha);
-    pose.d = before.d + (player.d - before.d) * alpha;
-    pose.psi = before.psi + (player.psi - before.psi) * alpha;
-    pose.pitch = before.pitch + (player.pitch - before.pitch) * alpha;
-    pose.roll = before.roll + (player.roll - before.roll) * alpha;
-    pose.heave = before.heave + (player.heave - before.heave) * alpha;
-    pose.v = before.v + (player.v - before.v) * alpha;
-    pose.steer = before.steer + (player.steer - before.steer) * alpha;
+    const p = (this.pose as PoseData).f, b = this.before.f, { player, alpha } = this;
+    p[PO.S] = this.track.wrap(b[PO.S]! + this.track.delta(b[PO.S]!, player.s) * alpha);
+    p[PO.D] = b[PO.D]! + (player.d - b[PO.D]!) * alpha;
+    p[PO.Psi] = b[PO.Psi]! + (player.psi - b[PO.Psi]!) * alpha;
+    p[PO.Pitch] = b[PO.Pitch]! + (player.pitch - b[PO.Pitch]!) * alpha;
+    p[PO.Roll] = b[PO.Roll]! + (player.roll - b[PO.Roll]!) * alpha;
+    p[PO.Heave] = b[PO.Heave]! + (player.heave - b[PO.Heave]!) * alpha;
+    p[PO.V] = b[PO.V]! + (player.v - b[PO.V]!) * alpha;
+    p[PO.Steer] = b[PO.Steer]! + (player.steer - b[PO.Steer]!) * alpha;
   }
 
   private step(controls: Controls): void {

@@ -41,8 +41,8 @@ export async function openGame(url, { engine = 'chromium', width = 1920, height 
   page.on('pageerror', (e) => problems.push(`page: ${e.message}`));
   page.on('requestfailed', (r) => {
     const { errorText } = r.failure();
-    // The radio drops a track it is still downloading when the listener skips it.
-    if (r.url().includes('/audio/radio/') && ['net::ERR_ABORTED', 'cancelled'].includes(errorText)) return;
+    // Skipping a radio track or switching garage cards cancels downloads still in flight.
+    if ((r.url().includes('/audio/radio/') || r.url().includes('/cars/')) && ['net::ERR_ABORTED', 'cancelled'].includes(errorText)) return;
     problems.push(`request: ${r.url()} ${errorText}`);
   });
   page.on('response', (r) => {

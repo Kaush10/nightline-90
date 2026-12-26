@@ -22,9 +22,37 @@ export interface Frame {
   run: number;
 }
 
-export const makeFrame = (): Frame => ({
-  s: 0, d: 0, px: 0, py: 0, pz: 0, fx: 0, fy: 0, fz: -1, rx: 1, ry: 0, rz: 0, ux: 0, uy: 1, uz: 0, kappa: 0, grade: 0, bank: 0, run: 1,
-});
+const enum F { S, D, Px, Py, Pz, Fx, Fy, Fz, Rx, Ry, Rz, Ux, Uy, Uz, Kappa, Grade, Bank, Run, Count }
+
+class FrameData implements Frame {
+  readonly f = new Float64Array(F.Count);
+  constructor() {
+    this.f[F.Fz] = -1;
+    this.f[F.Rx] = 1;
+    this.f[F.Uy] = 1;
+    this.f[F.Run] = 1;
+  }
+  get s() { return this.f[F.S]!; } set s(v: number) { this.f[F.S] = v; }
+  get d() { return this.f[F.D]!; } set d(v: number) { this.f[F.D] = v; }
+  get px() { return this.f[F.Px]!; } set px(v: number) { this.f[F.Px] = v; }
+  get py() { return this.f[F.Py]!; } set py(v: number) { this.f[F.Py] = v; }
+  get pz() { return this.f[F.Pz]!; } set pz(v: number) { this.f[F.Pz] = v; }
+  get fx() { return this.f[F.Fx]!; } set fx(v: number) { this.f[F.Fx] = v; }
+  get fy() { return this.f[F.Fy]!; } set fy(v: number) { this.f[F.Fy] = v; }
+  get fz() { return this.f[F.Fz]!; } set fz(v: number) { this.f[F.Fz] = v; }
+  get rx() { return this.f[F.Rx]!; } set rx(v: number) { this.f[F.Rx] = v; }
+  get ry() { return this.f[F.Ry]!; } set ry(v: number) { this.f[F.Ry] = v; }
+  get rz() { return this.f[F.Rz]!; } set rz(v: number) { this.f[F.Rz] = v; }
+  get ux() { return this.f[F.Ux]!; } set ux(v: number) { this.f[F.Ux] = v; }
+  get uy() { return this.f[F.Uy]!; } set uy(v: number) { this.f[F.Uy] = v; }
+  get uz() { return this.f[F.Uz]!; } set uz(v: number) { this.f[F.Uz] = v; }
+  get kappa() { return this.f[F.Kappa]!; } set kappa(v: number) { this.f[F.Kappa] = v; }
+  get grade() { return this.f[F.Grade]!; } set grade(v: number) { this.f[F.Grade] = v; }
+  get bank() { return this.f[F.Bank]!; } set bank(v: number) { this.f[F.Bank] = v; }
+  get run() { return this.f[F.Run]!; } set run(v: number) { this.f[F.Run] = v; }
+}
+
+export const makeFrame = (): Frame => new FrameData();
 
 const STRIDE = 15;
 const SPACING = 2;
@@ -208,27 +236,28 @@ export class Track {
 
   /** Traffic already has wrapped coordinates. Keep them in the same record as the basis. */
   resolve(out: Frame): Frame {
-    const { s, d } = out;
+    const f = (out as FrameData).f;
+    const s = f[F.S]!, d = f[F.D]!;
     const u = s / this.spacing;
     const i = Math.floor(u), t = u - i;
     const a = (i % this.count) * STRIDE, b = ((i + 1) % this.count) * STRIDE;
     const D = this.data;
-    out.px = D[a]! + (D[b]! - D[a]!) * t;
-    out.py = D[a + 1]! + (D[b + 1]! - D[a + 1]!) * t;
-    out.pz = D[a + 2]! + (D[b + 2]! - D[a + 2]!) * t;
-    out.fx = D[a + 3]! + (D[b + 3]! - D[a + 3]!) * t;
-    out.fy = D[a + 4]! + (D[b + 4]! - D[a + 4]!) * t;
-    out.fz = D[a + 5]! + (D[b + 5]! - D[a + 5]!) * t;
-    out.rx = D[a + 6]! + (D[b + 6]! - D[a + 6]!) * t;
-    out.ry = D[a + 7]! + (D[b + 7]! - D[a + 7]!) * t;
-    out.rz = D[a + 8]! + (D[b + 8]! - D[a + 8]!) * t;
-    out.ux = D[a + 9]! + (D[b + 9]! - D[a + 9]!) * t;
-    out.uy = D[a + 10]! + (D[b + 10]! - D[a + 10]!) * t;
-    out.uz = D[a + 11]! + (D[b + 11]! - D[a + 11]!) * t;
-    out.kappa = D[a + 12]! + (D[b + 12]! - D[a + 12]!) * t;
-    out.grade = D[a + 13]! + (D[b + 13]! - D[a + 13]!) * t;
-    out.bank = D[a + 14]! + (D[b + 14]! - D[a + 14]!) * t;
-    out.run = 1;
+    f[F.Px] = D[a]! + (D[b]! - D[a]!) * t;
+    f[F.Py] = D[a + 1]! + (D[b + 1]! - D[a + 1]!) * t;
+    f[F.Pz] = D[a + 2]! + (D[b + 2]! - D[a + 2]!) * t;
+    f[F.Fx] = D[a + 3]! + (D[b + 3]! - D[a + 3]!) * t;
+    f[F.Fy] = D[a + 4]! + (D[b + 4]! - D[a + 4]!) * t;
+    f[F.Fz] = D[a + 5]! + (D[b + 5]! - D[a + 5]!) * t;
+    f[F.Rx] = D[a + 6]! + (D[b + 6]! - D[a + 6]!) * t;
+    f[F.Ry] = D[a + 7]! + (D[b + 7]! - D[a + 7]!) * t;
+    f[F.Rz] = D[a + 8]! + (D[b + 8]! - D[a + 8]!) * t;
+    f[F.Ux] = D[a + 9]! + (D[b + 9]! - D[a + 9]!) * t;
+    f[F.Uy] = D[a + 10]! + (D[b + 10]! - D[a + 10]!) * t;
+    f[F.Uz] = D[a + 11]! + (D[b + 11]! - D[a + 11]!) * t;
+    f[F.Kappa] = D[a + 12]! + (D[b + 12]! - D[a + 12]!) * t;
+    f[F.Grade] = D[a + 13]! + (D[b + 13]! - D[a + 13]!) * t;
+    f[F.Bank] = D[a + 14]! + (D[b + 14]! - D[a + 14]!) * t;
+    f[F.Run] = 1;
     if (onRamp(s, d)) peelOff(s, out);
     else if (upperDeck(s, d)) raiseDeck(s, out);
     return out;
@@ -247,9 +276,20 @@ function blur(signal: Float64Array, sigma: number): Float64Array {
   });
 }
 
-export const makeSection = (): Section => ({
-  lanes: 0, shoulderL: 0, shoulderR: 0, median: 0, oncoming: 0, trench: 0, raised: 0,
-});
+const enum Sec { Lanes, ShoulderL, ShoulderR, Median, Oncoming, Trench, Raised, Count }
+
+class SectionData implements Section {
+  readonly f = new Float64Array(Sec.Count);
+  get lanes() { return this.f[Sec.Lanes]!; } set lanes(v: number) { this.f[Sec.Lanes] = v; }
+  get shoulderL() { return this.f[Sec.ShoulderL]!; } set shoulderL(v: number) { this.f[Sec.ShoulderL] = v; }
+  get shoulderR() { return this.f[Sec.ShoulderR]!; } set shoulderR(v: number) { this.f[Sec.ShoulderR] = v; }
+  get median() { return this.f[Sec.Median]!; } set median(v: number) { this.f[Sec.Median] = v; }
+  get oncoming() { return this.f[Sec.Oncoming]!; } set oncoming(v: number) { this.f[Sec.Oncoming] = v; }
+  get trench() { return this.f[Sec.Trench]!; } set trench(v: number) { this.f[Sec.Trench] = v; }
+  get raised() { return this.f[Sec.Raised]!; } set raised(v: number) { this.f[Sec.Raised] = v; }
+}
+
+export const makeSection = (): Section => new SectionData();
 
 /** Cross-section at s (already wrapped to the loop). */
 export function sectionAt(s: number, out: Section): Section {
@@ -257,13 +297,14 @@ export function sectionAt(s: number, out: Section): Section {
   while (i > 0 && SECTIONS[i]!.at > s) i--;
   const key = SECTIONS[i]!, prev = SECTIONS[(i + SECTIONS.length - 1) % SECTIONS.length]!;
   const t = s >= key.at + key.over ? 1 : smooth((s - key.at) / key.over);
-  out.lanes = prev.lanes + (key.lanes - prev.lanes) * t;
-  out.shoulderL = prev.shoulderL + (key.shoulderL - prev.shoulderL) * t;
-  out.shoulderR = prev.shoulderR + (key.shoulderR - prev.shoulderR) * t;
-  out.median = prev.median + (key.median - prev.median) * t;
-  out.oncoming = prev.oncoming + (key.oncoming - prev.oncoming) * t;
-  out.trench = prev.trench + (key.trench - prev.trench) * t;
-  out.raised = prev.raised + (key.raised - prev.raised) * t;
+  const f = (out as SectionData).f;
+  f[Sec.Lanes] = prev.lanes + (key.lanes - prev.lanes) * t;
+  f[Sec.ShoulderL] = prev.shoulderL + (key.shoulderL - prev.shoulderL) * t;
+  f[Sec.ShoulderR] = prev.shoulderR + (key.shoulderR - prev.shoulderR) * t;
+  f[Sec.Median] = prev.median + (key.median - prev.median) * t;
+  f[Sec.Oncoming] = prev.oncoming + (key.oncoming - prev.oncoming) * t;
+  f[Sec.Trench] = prev.trench + (key.trench - prev.trench) * t;
+  f[Sec.Raised] = prev.raised + (key.raised - prev.raised) * t;
   return out;
 }
 

@@ -41,9 +41,42 @@ export interface MixLevels {
   motor: number; rateMotor: number;
 }
 
-export const makeLevels = (): MixLevels => ({
-  engine_low: 0, engine_mid: 0, engine_high: 0, rateLow: 1, rateMid: 1, rateHigh: 1, rain_outside: 0, rain_cabin: 0, windshield: 0, tyre_hiss: 0, scrape: 0, outsideCutoff: 20000, echo: 0, rush: 0, lope: 0, lopeHz: 6, whine: 0, rateWhine: 1, motor: 0, rateMotor: 1,
-});
+const enum ML {
+  EngineLow, EngineMid, EngineHigh, RateLow, RateMid, RateHigh,
+  RainOutside, RainCabin, Windshield, TyreHiss, Scrape, OutsideCutoff,
+  Echo, Rush, Lope, LopeHz, Whine, RateWhine, Motor, RateMotor, Count,
+}
+
+class LevelsData implements MixLevels {
+  readonly f = new Float64Array(ML.Count);
+  constructor() {
+    this.f[ML.RateLow] = this.f[ML.RateMid] = this.f[ML.RateHigh] = this.f[ML.RateWhine] = this.f[ML.RateMotor] = 1;
+    this.f[ML.OutsideCutoff] = 20000;
+    this.f[ML.LopeHz] = 6;
+  }
+  get engine_low() { return this.f[ML.EngineLow]!; } set engine_low(v: number) { this.f[ML.EngineLow] = v; }
+  get engine_mid() { return this.f[ML.EngineMid]!; } set engine_mid(v: number) { this.f[ML.EngineMid] = v; }
+  get engine_high() { return this.f[ML.EngineHigh]!; } set engine_high(v: number) { this.f[ML.EngineHigh] = v; }
+  get rateLow() { return this.f[ML.RateLow]!; } set rateLow(v: number) { this.f[ML.RateLow] = v; }
+  get rateMid() { return this.f[ML.RateMid]!; } set rateMid(v: number) { this.f[ML.RateMid] = v; }
+  get rateHigh() { return this.f[ML.RateHigh]!; } set rateHigh(v: number) { this.f[ML.RateHigh] = v; }
+  get rain_outside() { return this.f[ML.RainOutside]!; } set rain_outside(v: number) { this.f[ML.RainOutside] = v; }
+  get rain_cabin() { return this.f[ML.RainCabin]!; } set rain_cabin(v: number) { this.f[ML.RainCabin] = v; }
+  get windshield() { return this.f[ML.Windshield]!; } set windshield(v: number) { this.f[ML.Windshield] = v; }
+  get tyre_hiss() { return this.f[ML.TyreHiss]!; } set tyre_hiss(v: number) { this.f[ML.TyreHiss] = v; }
+  get scrape() { return this.f[ML.Scrape]!; } set scrape(v: number) { this.f[ML.Scrape] = v; }
+  get outsideCutoff() { return this.f[ML.OutsideCutoff]!; } set outsideCutoff(v: number) { this.f[ML.OutsideCutoff] = v; }
+  get echo() { return this.f[ML.Echo]!; } set echo(v: number) { this.f[ML.Echo] = v; }
+  get rush() { return this.f[ML.Rush]!; } set rush(v: number) { this.f[ML.Rush] = v; }
+  get lope() { return this.f[ML.Lope]!; } set lope(v: number) { this.f[ML.Lope] = v; }
+  get lopeHz() { return this.f[ML.LopeHz]!; } set lopeHz(v: number) { this.f[ML.LopeHz] = v; }
+  get whine() { return this.f[ML.Whine]!; } set whine(v: number) { this.f[ML.Whine] = v; }
+  get rateWhine() { return this.f[ML.RateWhine]!; } set rateWhine(v: number) { this.f[ML.RateWhine] = v; }
+  get motor() { return this.f[ML.Motor]!; } set motor(v: number) { this.f[ML.Motor] = v; }
+  get rateMotor() { return this.f[ML.RateMotor]!; } set rateMotor(v: number) { this.f[ML.RateMotor] = v; }
+}
+
+export const makeLevels = (): MixLevels => new LevelsData();
 
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
 /** Engine speeds each recorded layer was made at. */
@@ -88,36 +121,37 @@ export function mixLevels(input: MixInput, out: MixLevels, car: CarId = 'gt90', 
   const { pitch, crossover, lope, whine, shrill, electric }: Engine = ENGINES[car];
   const power = clamp(load) * (0.35 + 0.65 * presence) * (1 - 0.35 * cabin), engine = electric ? 0 : power;
   const toMid = clamp((rpm - LAYER.low) / (crossover - LAYER.low)), toHigh = clamp((rpm - crossover) / (LAYER.high - crossover));
-  out.engine_low = engine * Math.cos((toMid * Math.PI) / 2);
-  out.engine_mid = engine * Math.sin((toMid * Math.PI) / 2) * Math.cos((toHigh * Math.PI) / 2);
-  out.engine_high = engine * Math.sin((toHigh * Math.PI) / 2);
-  out.rateLow = Math.max(0.5, Math.min(2, rpm * pitch / LAYER.low));
-  out.rateMid = Math.max(0.5, Math.min(2, rpm * pitch / LAYER.mid));
-  out.rateHigh = Math.max(0.5, Math.min(2, rpm * pitch / LAYER.high));
+  const f = (out as LevelsData).f;
+  f[ML.EngineLow] = engine * Math.cos((toMid * Math.PI) / 2);
+  f[ML.EngineMid] = engine * Math.sin((toMid * Math.PI) / 2) * Math.cos((toHigh * Math.PI) / 2);
+  f[ML.EngineHigh] = engine * Math.sin((toHigh * Math.PI) / 2);
+  f[ML.RateLow] = Math.max(0.5, Math.min(2, rpm * pitch / LAYER.low));
+  f[ML.RateMid] = Math.max(0.5, Math.min(2, rpm * pitch / LAYER.mid));
+  f[ML.RateHigh] = Math.max(0.5, Math.min(2, rpm * pitch / LAYER.high));
   // The beat smooths out as the revs come up.
-  out.lope = lope * clamp(1.25 - rpm * 1.6);
-  out.lopeHz = 4 + 16 * rpm;
+  f[ML.Lope] = lope * clamp(1.25 - rpm * 1.6);
+  f[ML.LopeHz] = 4 + 16 * rpm;
   // Exhaust gas spins a turbo. Road speed turns the gears, whatever the throttle does.
-  out.whine = shrill * presence * (1 - .3 * cabin) * (whine === 'gears' ? pace : clamp(input.throttle) * clamp(rpm * 1.5 - .4));
-  out.rateWhine = whine === 'gears' ? .22 + .62 * pace : .55 + .75 * rpm;
+  f[ML.Whine] = shrill * presence * (1 - .3 * cabin) * (whine === 'gears' ? pace : clamp(input.throttle) * clamp(rpm * 1.5 - .4));
+  f[ML.RateWhine] = whine === 'gears' ? .22 + .62 * pace : .55 + .75 * rpm;
 
   // Torque makes the motors loud and the road turns them, so the note climbs without a break.
-  out.motor = electric ? power * (.45 + .55 * Math.min(1, pace * 2.5)) : 0;
-  out.rateMotor = .30 + 1.55 * pace;
+  f[ML.Motor] = electric ? power * (.45 + .55 * Math.min(1, pace * 2.5)) : 0;
+  f[ML.RateMotor] = .30 + 1.55 * pace;
 
   // A bridge leaves the rain falling either side. In the tunnel there is none to hear.
   const tunnel = clamp(input.tunnel), shelter = (0.35 + 0.65 * clamp(input.open)) * (1 - tunnel);
   const swell = shelter * Math.min(1, input.rain / .2) * (.44 + .56 * input.rain ** 2);
-  out.rain_outside = (1 - cabin) * swell * (.66 + .34 * pace);
-  out.rain_cabin = cabin * swell * (.70 + .28 * pace);
-  out.windshield = cabin * (1 - tunnel) * clamp((.12 + .48 * pace) * input.rain * input.open + spray * .73);
-  out.rush = input.crossing * pace * (1 - tunnel);
+  f[ML.RainOutside] = (1 - cabin) * swell * (.66 + .34 * pace);
+  f[ML.RainCabin] = cabin * swell * (.70 + .28 * pace);
+  f[ML.Windshield] = cabin * (1 - tunnel) * clamp((.12 + .48 * pace) * input.rain * input.open + spray * .73);
+  const rush = f[ML.Rush] = input.crossing * pace * (1 - tunnel);
   // The wake of a lead car cuts the wind until the driver pulls out.
   const wind = 1 - .32 * input.draft;
-  out.tyre_hiss = clamp(Math.pow(pace, .8) * .78 * wind + input.slide * .35 + out.rush * .65) * (1 - 0.45 * cabin);
-  out.scrape = input.scraping ? clamp(0.4 + pace) : 0;
-  out.outsideCutoff = (20000 - 8700 * tunnel - 5400 * out.rush) * Math.pow(.075, cabin);
-  out.echo = .71 * Math.sin((tunnel * Math.PI) / 2) + .23 * out.rush;
+  f[ML.TyreHiss] = clamp(Math.pow(pace, .8) * .78 * wind + input.slide * .35 + rush * .65) * (1 - 0.45 * cabin);
+  f[ML.Scrape] = input.scraping ? clamp(0.4 + pace) : 0;
+  f[ML.OutsideCutoff] = (20000 - 8700 * tunnel - 5400 * rush) * Math.pow(.075, cabin);
+  f[ML.Echo] = .71 * Math.sin((tunnel * Math.PI) / 2) + .23 * rush;
   return out;
 }
 

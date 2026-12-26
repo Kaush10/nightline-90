@@ -101,12 +101,18 @@ export class Effects {
   private fumes = 0;
   private spectrum = false;
 
-  private rand(): number {
-    let t = (this.seed[0]! + 0x6d2b79f5) | 0;
-    this.seed[0] = t;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  /** Fill `count` uniform [0, 1) samples into `this.rnd` without boxing per-call float returns. */
+  private readonly rnd = new Float64Array(10);
+  private draw(count: number): void {
+    let s = this.seed[0]!;
+    const out = this.rnd;
+    for (let i = 0; i < count; i++) {
+      s = (s + 0x6d2b79f5) | 0;
+      let t = Math.imul(s ^ (s >>> 15), s | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      out[i] = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    }
+    this.seed[0] = s;
   }
 
   constructor(private readonly track: Track, hero: Hero) {
@@ -153,14 +159,15 @@ export class Effects {
     const now = sim.time % 3600, v = sim.pose.v, floor = p.y + .02;
     const data = this.sparks.data;
     // The wheels squeeze water out of the slot in flat sheets. At a hair's breadth the mirrors strike sparks as well.
-    const drops = Math.round(10 + 26 * close), sparks = close < 1 ? 0 : 26;
+    const drops = Math.round(10 + 26 * close), sparks = close < 1 ? 0 : 26, r = this.rnd;
     for (let k = 0; k < drops + sparks; k++) {
-      const hot = k >= drops, along = hot ? 1.1 - .5 * this.rand() : 2 - 3.6 * this.rand(), out = side * (hot ? 1.02 : 1.05 + .25 * this.rand());
-      const back = v * (hot ? .12 + .3 * this.rand() : .25 + .3 * this.rand()), away = (hot ? -side * .5 : side) * this.rand();
+      this.draw(8);
+      const hot = k >= drops, along = hot ? 1.1 - .5 * r[0]! : 2 - 3.6 * r[0]!, out = side * (hot ? 1.02 : 1.05 + .25 * r[1]!);
+      const back = v * (hot ? .12 + .3 * r[2]! : .25 + .3 * r[2]!), away = (hot ? -side * .5 : side) * r[3]!;
       const o = this.sparks.slot();
-      data[o] = p.x + right.x * out + fwd.x * along; data[o + 1] = p.y + (hot ? .84 + .1 * this.rand() : .1 + .5 * this.rand()); data[o + 2] = p.z + right.z * out + fwd.z * along; data[o + 3] = now;
-      data[o + 4] = fwd.x * back + right.x * away; data[o + 5] = hot ? .4 * this.rand() : .3 + 1.1 * this.rand(); data[o + 6] = fwd.z * back + right.z * away; data[o + 7] = hot ? .006 + .006 * this.rand() : .005 + .006 * this.rand();
-      data[o + 8] = floor; data[o + 9] = hot ? .22 + .3 * this.rand() : .2 + .25 * this.rand(); data[o + 10] = hot ? 0 : 1; data[o + 11] = 0;
+      data[o] = p.x + right.x * out + fwd.x * along; data[o + 1] = p.y + (hot ? .84 + .1 * r[4]! : .1 + .5 * r[4]!); data[o + 2] = p.z + right.z * out + fwd.z * along; data[o + 3] = now;
+      data[o + 4] = fwd.x * back + right.x * away; data[o + 5] = hot ? .4 * r[5]! : .3 + 1.1 * r[5]!; data[o + 6] = fwd.z * back + right.z * away; data[o + 7] = hot ? .006 + .006 * r[6]! : .005 + .006 * r[6]!;
+      data[o + 8] = floor; data[o + 9] = hot ? .22 + .3 * r[7]! : .2 + .25 * r[7]!; data[o + 10] = hot ? 0 : 1; data[o + 11] = 0;
     }
     this.sparks.keep(now);
     this.dirty = true;
@@ -174,17 +181,18 @@ export class Effects {
     const ax = p.x + right.x * side * 1.02 + fwd.x * along + up.x * .55;
     const ay = p.y + right.y * side * 1.02 + fwd.y * along + up.y * .55;
     const az = p.z + right.z * side * 1.02 + fwd.z * along + up.z * .55;
-    const data = this.smoke.data;
+    const data = this.smoke.data, r = this.rnd;
     // A hot flash on the spot, then smoke dragged off behind it.
     let o = this.smoke.slot();
     data[o] = ax; data[o + 1] = ay; data[o + 2] = az; data[o + 3] = now;
     data[o + 4] = fwd.x * v; data[o + 5] = 0; data[o + 6] = fwd.z * v; data[o + 7] = .55 + .5 * force;
     data[o + 8] = 9; data[o + 9] = 4.6; data[o + 10] = 1.7; data[o + 11] = -.11;
     for (let k = 0; k < 3 + 5 * force; k++) {
+      this.draw(8);
       o = this.smoke.slot();
-      data[o] = ax + fwd.x * (this.rand() - .5); data[o + 1] = ay - .2 * this.rand(); data[o + 2] = az + fwd.z * (this.rand() - .5); data[o + 3] = now;
-      data[o + 4] = fwd.x * v * .55 - right.x * side * (1 + 2 * this.rand()); data[o + 5] = .7 + this.rand(); data[o + 6] = fwd.z * v * .55 - right.z * side * (1 + 2 * this.rand()); data[o + 7] = .30 + .35 * this.rand();
-      data[o + 8] = .15; data[o + 9] = .15; data[o + 10] = .16; data[o + 11] = .7 + .6 * this.rand();
+      data[o] = ax + fwd.x * (r[0]! - .5); data[o + 1] = ay - .2 * r[1]!; data[o + 2] = az + fwd.z * (r[2]! - .5); data[o + 3] = now;
+      data[o + 4] = fwd.x * v * .55 - right.x * side * (1 + 2 * r[3]!); data[o + 5] = .7 + r[4]!; data[o + 6] = fwd.z * v * .55 - right.z * side * (1 + 2 * r[5]!); data[o + 7] = .30 + .35 * r[6]!;
+      data[o + 8] = .15; data[o + 9] = .15; data[o + 10] = .16; data[o + 11] = .7 + .6 * r[7]!;
     }
     this.smoke.keep(now);
   }
@@ -198,18 +206,20 @@ export class Effects {
 
   /** Bits of the car, thrown clear. */
   break(sim: Sim, { position: p, right, fwd }: CarBody, side: number, along: number, n: number, force: number): void {
-    const now = sim.time % 3600, { v, slip } = sim.player, floor = p.y + .02, data = this.shards.data;
+    const now = sim.time % 3600, { v, slip } = sim.player, floor = p.y + .02, data = this.shards.data, r = this.rnd;
     // The wreck may be sideways by now. Its pieces go the way it is going.
     road.copy(fwd).multiplyScalar(Math.cos(sim.pose.psi)).addScaledVector(right, -Math.sin(sim.pose.psi));
     aside.copy(right).multiplyScalar(Math.cos(sim.pose.psi)).addScaledVector(fwd, Math.sin(sim.pose.psi));
     for (let k = 0; k < n; k++) {
-      const what = this.rand() < .42 ? 2 : this.rand() < .5 ? 0 : 1, x = side ? side * (.95 + .1 * this.rand()) : (this.rand() - .5) * 1.7, z = along + (this.rand() - .5) * .7;
-      const onward = v * (.55 + .65 * this.rand()), wide = slip + (this.rand() - .5) * 11 * force - side * 3 * this.rand();
+      this.draw(10);
+      const what = r[0]! < .42 ? 2 : r[1]! < .5 ? 0 : 1, x = side ? side * (.95 + .1 * r[2]!) : (r[2]! - .5) * 1.7, z = along + (r[3]! - .5) * .7;
+      const onward = v * (.55 + .65 * r[4]!), wide = slip + (r[5]! - .5) * 11 * force - side * 3 * r[6]!;
       const o = this.shards.slot();
-      data[o] = p.x + right.x * x + fwd.x * z; data[o + 1] = p.y + .35 + .6 * this.rand(); data[o + 2] = p.z + right.z * x + fwd.z * z; data[o + 3] = now;
-      data[o + 4] = road.x * onward + aside.x * wide; data[o + 5] = .8 + 5.2 * this.rand() * force; data[o + 6] = road.z * onward + aside.z * wide;
-      data[o + 7] = what === 2 ? .016 + .03 * this.rand() : .03 + .1 * this.rand() * this.rand();
-      data[o + 8] = floor; data[o + 9] = 2.4 + 2.4 * this.rand(); data[o + 10] = what; data[o + 11] = this.rand();
+      data[o] = p.x + right.x * x + fwd.x * z; data[o + 1] = p.y + .35 + .6 * r[7]!; data[o + 2] = p.z + right.z * x + fwd.z * z; data[o + 3] = now;
+      data[o + 4] = road.x * onward + aside.x * wide; data[o + 5] = .8 + 5.2 * r[8]! * force; data[o + 6] = road.z * onward + aside.z * wide;
+      this.draw(4);
+      data[o + 7] = what === 2 ? .016 + .03 * r[0]! : .03 + .1 * r[0]! * r[1]!;
+      data[o + 8] = floor; data[o + 9] = 2.4 + 2.4 * r[2]!; data[o + 10] = what; data[o + 11] = r[3]!;
     }
     this.shards.keep(now);
   }
@@ -221,38 +231,42 @@ export class Effects {
     if (this.burnt > SMOULDER) return;
     road.copy(fwd).multiplyScalar(Math.cos(sim.pose.psi)).addScaledVector(right, -Math.sin(sim.pose.psi));
     const rvx = road.x * player.v, rvz = road.z * player.v;
-    const spData = this.sparks.data, smData = this.smoke.data;
+    const spData = this.sparks.data, smData = this.smoke.data, r = this.rnd;
     for (this.embers += dt * Math.min(170, speed * 4.2); this.embers >= 1; this.embers--) {
-      const x = (this.rand() - .5) * 1.7, z = 2.1 - .5 * this.rand(), share = .55 + .4 * this.rand();
+      this.draw(10);
+      const x = (r[0]! - .5) * 1.7, z = 2.1 - .5 * r[1]!, share = .55 + .4 * r[2]!;
       const o = this.sparks.slot();
       spData[o] = p.x + right.x * x + fwd.x * z; spData[o + 1] = p.y + .07; spData[o + 2] = p.z + right.z * x + fwd.z * z; spData[o + 3] = now;
-      spData[o + 4] = rvx * share + (this.rand() - .5) * 5; spData[o + 5] = .5 + 3.4 * this.rand() * this.rand(); spData[o + 6] = rvz * share + (this.rand() - .5) * 5; spData[o + 7] = .003 + .006 * this.rand() * this.rand();
-      spData[o + 8] = p.y + .02; spData[o + 9] = .35 + .9 * this.rand(); spData[o + 10] = 0; spData[o + 11] = 0;
+      spData[o + 4] = rvx * share + (r[3]! - .5) * 5; spData[o + 5] = .5 + 3.4 * r[4]! * r[5]!; spData[o + 6] = rvz * share + (r[6]! - .5) * 5; spData[o + 7] = .003 + .006 * r[7]! * r[8]!;
+      spData[o + 8] = p.y + .02; spData[o + 9] = .35 + .9 * r[9]!; spData[o + 10] = 0; spData[o + 11] = 0;
       this.sparks.keep(now);
       this.dirty = true;
     }
     for (this.rubber += dt * Math.min(20, speed * .9); this.rubber >= 1; this.rubber--) {
-      const x = this.rand() < .5 ? -.86 : .86, z = this.rand() < .5 ? 1.4 : -1.3;
+      this.draw(5);
+      const x = r[0]! < .5 ? -.86 : .86, z = r[1]! < .5 ? 1.4 : -1.3;
       const o = this.smoke.slot();
       smData[o] = p.x + right.x * x + fwd.x * z; smData[o + 1] = p.y + .3; smData[o + 2] = p.z + right.z * x + fwd.z * z; smData[o + 3] = now;
-      smData[o + 4] = rvx * .32; smData[o + 5] = .5 + .7 * this.rand(); smData[o + 6] = rvz * .32; smData[o + 7] = .30 + .25 * this.rand();
-      smData[o + 8] = .19; smData[o + 9] = .20; smData[o + 10] = .22; smData[o + 11] = 1 + 1.1 * this.rand();
+      smData[o + 4] = rvx * .32; smData[o + 5] = .5 + .7 * r[2]!; smData[o + 6] = rvz * .32; smData[o + 7] = .30 + .25 * r[3]!;
+      smData[o + 8] = .19; smData[o + 9] = .20; smData[o + 10] = .22; smData[o + 11] = 1 + 1.1 * r[4]!;
       this.smoke.keep(now);
       this.dirty = true;
     }
     const heat = 1 - this.burnt / SMOULDER;
     for (this.fumes += dt * (3 + 13 * heat); this.fumes >= 1; this.fumes--) {
-      const x = (this.rand() - .5) * 1.1, z = 1.5 + .6 * this.rand(), dark = .07 + .11 * this.rand();
+      this.draw(9);
+      const x = (r[0]! - .5) * 1.1, z = 1.5 + .6 * r[1]!, dark = .07 + .11 * r[2]!;
       let o = this.smoke.slot();
       smData[o] = p.x + right.x * x + fwd.x * z; smData[o + 1] = p.y + .86; smData[o + 2] = p.z + right.z * x + fwd.z * z; smData[o + 3] = now;
-      smData[o + 4] = rvx * .7 + (this.rand() - .5) * .8; smData[o + 5] = 1.7 + 1.6 * this.rand(); smData[o + 6] = rvz * .7 + (this.rand() - .5) * .8; smData[o + 7] = .22 + .26 * this.rand();
-      smData[o + 8] = dark; smData[o + 9] = dark; smData[o + 10] = dark * 1.08; smData[o + 11] = 1.5 + 1.9 * this.rand();
+      smData[o + 4] = rvx * .7 + (r[3]! - .5) * .8; smData[o + 5] = 1.7 + 1.6 * r[4]!; smData[o + 6] = rvz * .7 + (r[5]! - .5) * .8; smData[o + 7] = .22 + .26 * r[6]!;
+      smData[o + 8] = dark; smData[o + 9] = dark; smData[o + 10] = dark * 1.08; smData[o + 11] = 1.5 + 1.9 * r[7]!;
       // Something under there is still alight.
-      if (this.rand() < heat * .7) {
+      if (r[8]! < heat * .7) {
+        this.draw(2);
         o = this.smoke.slot();
         smData[o] = p.x + right.x * x * .8 + fwd.x * 1.6; smData[o + 1] = p.y + .70; smData[o + 2] = p.z + right.z * x * .8 + fwd.z * 1.6; smData[o + 3] = now;
-        smData[o + 4] = rvx; smData[o + 5] = .5; smData[o + 6] = rvz; smData[o + 7] = .05 + .09 * this.rand();
-        smData[o + 8] = 4.6; smData[o + 9] = 1.5; smData[o + 10] = .28; smData[o + 11] = -.05 - .08 * this.rand();
+        smData[o + 4] = rvx; smData[o + 5] = .5; smData[o + 6] = rvz; smData[o + 7] = .05 + .09 * r[0]!;
+        smData[o + 8] = 4.6; smData[o + 9] = 1.5; smData[o + 10] = .28; smData[o + 11] = -.05 - .08 * r[1]!;
       }
       this.smoke.keep(now);
       this.dirty = true;
@@ -261,15 +275,16 @@ export class Effects {
 
   /** Orange-white metal thrown back and away from the contact. */
   private shower(sim: Sim, { position: p, right, fwd }: CarBody, side: number, along: number, n: number, spread: number): void {
-    const now = sim.time % 3600, v = sim.pose.v, floor = p.y + .02, data = this.sparks.data;
+    const now = sim.time % 3600, v = sim.pose.v, floor = p.y + .02, data = this.sparks.data, r = this.rnd;
     for (let k = 0; k < n; k++) {
-      const back = v * (.35 + .5 * this.rand()), out = side ? -side * (1 + spread * .5 * this.rand()) : (this.rand() - .5) * spread * 1.6;
+      this.draw(8);
+      const back = v * (.35 + .5 * r[0]!), out = side ? -side * (1 + spread * .5 * r[1]!) : (r[1]! - .5) * spread * 1.6;
       // Contact lasts a few hundredths of a second, so the first to leave are already behind the car.
-      const early = .06 * this.rand(), from = along + (this.rand() - .5) * .5 - v * early;
+      const early = .06 * r[2]!, from = along + (r[3]! - .5) * .5 - v * early;
       const o = this.sparks.slot();
-      data[o] = p.x + right.x * side + fwd.x * from; data[o + 1] = p.y + .3 + .4 * this.rand(); data[o + 2] = p.z + right.z * side + fwd.z * from; data[o + 3] = now - early;
-      data[o + 4] = fwd.x * back + right.x * out; data[o + 5] = .6 + spread * .42 * this.rand(); data[o + 6] = fwd.z * back + right.z * out; data[o + 7] = .007 + .012 * this.rand();
-      data[o + 8] = floor; data[o + 9] = .45 + .8 * this.rand(); data[o + 10] = 0; data[o + 11] = 0;
+      data[o] = p.x + right.x * side + fwd.x * from; data[o + 1] = p.y + .3 + .4 * r[4]!; data[o + 2] = p.z + right.z * side + fwd.z * from; data[o + 3] = now - early;
+      data[o + 4] = fwd.x * back + right.x * out; data[o + 5] = .6 + spread * .42 * r[5]!; data[o + 6] = fwd.z * back + right.z * out; data[o + 7] = .007 + .012 * r[6]!;
+      data[o + 8] = floor; data[o + 9] = .45 + .8 * r[7]!; data[o + 10] = 0; data[o + 11] = 0;
     }
     this.sparks.keep(now);
     this.dirty = true;
@@ -284,7 +299,10 @@ export class Effects {
     if (sim.wrecked) this.smoulder(sim, body, dt);
     // Grinding along a wall sheds a steady stream.
     this.scraped = player.contact.side && pose.v > 8 && !sim.wrecked ? this.scraped + dt * 90 : 0;
-    for (; this.scraped >= 1; this.scraped--) this.shower(sim, body, player.contact.side, 1.7 - 3 * this.rand(), 1, 4);
+    for (; this.scraped >= 1; this.scraped--) {
+      this.draw(1);
+      this.shower(sim, body, player.contact.side, 1.7 - 3 * this.rnd[0]!, 1, 4);
+    }
 
     lead.w = driving && scoring.draft > .06 && !sim.wrecked ? scoring.draft : 0;
     if (lead.w) this.tail(sim);
