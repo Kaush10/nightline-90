@@ -17,6 +17,7 @@ const FLARE = -1, ARROW = -2;
 /** The lights of the road works: flares along the shoulder, lamps running up the taper into the open lane, and the arrow board. */
 export class Works {
   private readonly lamps: Float64Array;
+  private readonly positions: Float64Array;
   /** Barrels that have been knocked away, and their lamps with them. */
   private readonly down = new Uint8Array(HAZARDS.length);
 
@@ -29,6 +30,9 @@ export class Works {
       const x = f.px + f.rx * d, y = f.py + f.ry * d, z = f.pz + f.rz * d, up = truck ? BOARD_UP : lamp === 'flare' ? .2 : 1.08;
       return [s, x, y + up, z, x, y - .02, z, truck ? Math.atan2(f.fx, -f.fz) + Math.PI : OMNI, truck ? ARROW : lamp === 'flare' ? FLARE : lamp!, i];
     }));
+    const count = this.lamps.length / W.Stride;
+    this.positions = new Float64Array(count);
+    for (let i = 0; i < count; i++) this.positions[i] = this.lamps[i * W.Stride + W.S]!;
   }
 
   knock(hazard: number | null): void {
@@ -38,10 +42,26 @@ export class Works {
 
   /** Write the lamps in view from `at` on the loop, looking `facing` along it. Returns the next free light slot. */
   write(at: number, facing: 1 | -1, time: number, out: Float32Array, slot: number): number {
-    const { lamps, down, track } = this, amber = LIGHT_LOOKS.turn_l!.color, flare = LIGHT_LOOKS.fusee!;
-    for (let k = 0; k < lamps.length; k += W.Stride) {
-      const rel = track.delta(at, lamps[k + W.S]!) * facing;
-      if (rel < -PAST || rel > AHEAD || down[lamps[k + W.Hazard]!]) continue;
+    const L = this.track.length, span = PAST + AHEAD;
+    const from = this.track.wrap(at - (facing > 0 ? PAST : AHEAD)), to = from + span;
+    slot = this.writeSpan(from, to < L ? to : L, time, out, slot);
+    if (to > L) slot = this.writeSpan(0, to - L, time, out, slot);
+    return slot;
+  }
+
+  private writeSpan(from: number, to: number, time: number, out: Float32Array, slot: number): number {
+    const { lamps, positions, down } = this, n = positions.length;
+    let lo = 0, hi = n;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (positions[mid]! < from) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo === n || positions[lo]! > to) return slot;
+    const amber = LIGHT_LOOKS.turn_l!.color, flare = LIGHT_LOOKS.fusee!;
+    for (let i = lo; i < n && positions[i]! <= to; i++) {
+      const k = i * W.Stride;
+      if (down[lamps[k + W.Hazard]!]) continue;
       const lamp = lamps[k + W.Lamp]!, o = slot++ * LIGHT_STRIDE;
       let color = amber, power = 0, halo = 0, width = 0;
       if (lamp === FLARE) {

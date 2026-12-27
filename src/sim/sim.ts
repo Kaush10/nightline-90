@@ -134,7 +134,7 @@ export class Sim {
     const steps = Math.floor(ticks + 1e-10);
     this.alpha = Math.max(0, ticks - steps);
     for (let i = 0; i < steps; i++) {
-      this.remember();
+      if (finishMetres !== undefined || i === steps - 1) this.remember();
       this.step(controls);
       this.recording.film(this);
       if (finishMetres !== undefined && this.scoring.distance >= finishMetres) break;
@@ -144,8 +144,8 @@ export class Sim {
   }
 
   /** Be the world as it was `seconds` into the recording. For a copy that is only ever looked at. */
-  recall(seconds: number): void {
-    this.recording.read(seconds, this);
+  recall(seconds: number, full = true): void {
+    this.recording.read(seconds, this, full);
     this.remember();
     this.blend();
   }

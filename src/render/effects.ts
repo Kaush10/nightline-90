@@ -34,7 +34,7 @@ class Pool {
   private readonly buffer: InstanceStream;
   private readonly geometry = strip(1);
   private next = 0;
-  private until = 0;
+  private readonly until = new Float64Array(1);
 
   constructor(private readonly size: number, private readonly life: number, vert: string, blend: 'add' | 'over', order: number, uniforms: Record<string, IUniform> = {}) {
     this.data = new Float32Array(size * STRIDE).fill(-1e4);
@@ -47,7 +47,7 @@ class Pool {
   /** Take everything out of the air at once, for a car that has just been moved elsewhere. */
   clear(): void {
     this.data.fill(-1e4);
-    this.until = 0;
+    this.until[0] = 0;
     this.buffer.upload(this.size);
   }
 
@@ -58,11 +58,11 @@ class Pool {
   }
 
   keep(now: number): void {
-    this.until = now + this.life;
+    this.until[0] = now + this.life;
   }
 
   flush(now: number, dirty: boolean): void {
-    this.mesh.visible = now < this.until;
+    this.mesh.visible = now < this.until[0]!;
     if (dirty) this.buffer.upload(this.size);
   }
 }
@@ -75,11 +75,16 @@ const SMOULDER = 14;
 /** How close each grade of near miss was, 0 to 1. Everything it throws up follows from that. */
 export const CLOSE = { near: .3, close: .62, razor: 1 } as const;
 
+const enum E { Thrill, Scraped, Burnt, Embers, Rubber, Fumes, Count }
+
 /** Everything thrown up by driving close: sparks, smoke, torn air, slipstream lines, high beams in the rain and light under the sills. */
 export class Effects {
   readonly meshes: readonly Mesh[];
+  /** Unboxed scalar accumulators: thrill, scraped, burnt, embers, rubber, fumes. */
+  private readonly f = new Float64Array(E.Count);
   /** How recently something went past close, 1 falling to 0. The neon in and under the car swells with it. */
-  thrill = 0;
+  get thrill(): number { return this.f[E.Thrill]!; }
+  set thrill(v: number) { this.f[E.Thrill] = v; }
   private readonly sparks = new Pool(384, 1.4, 'spark', 'add', 80);
   private readonly smoke = new Pool(96, 3.4, 'puff', 'over', 72);
   private readonly shards: Pool;
@@ -96,12 +101,6 @@ export class Effects {
   private readonly section = makeSection();
   private readonly seed = new Uint32Array([5]);
   private dirty = false;
-  private scraped = 0;
-  /** Seconds since the wreck, and what it owes in sparks, tyre smoke and hood smoke. */
-  private burnt = 0;
-  private embers = 0;
-  private rubber = 0;
-  private fumes = 0;
   private spectrum = false;
 
   /** Fill `count` uniform [0, 1) samples into `this.rnd` without boxing per-call float returns. */
@@ -152,7 +151,7 @@ export class Effects {
     this.gusts.set(9, 0, 9, 0);
     // The same crash throws the same pieces every time it is watched.
     this.seed[0] = 5;
-    this.thrill = this.scraped = this.burnt = this.embers = this.rubber = this.fumes = 0;
+    this.f.fill(0);
   }
 
   /** Something went past close on one side. Lines of rain and light tear straight back through the gap, more and tighter the closer it was. */
@@ -229,7 +228,7 @@ export class Effects {
   /** The blow that ends the run: the nose lets go of its lamps, trim and glass, and all of it carries on up the road. */
   shatter(sim: Sim, body: CarBody, side: -1 | 0 | 1, along: number): void {
     this.impact(sim, body, side, along, 1.5);
-    this.burnt = 0;
+    this.f[E.Burnt] = 0;
     this.break(sim, body, side, along, 64, 1);
   }
 
@@ -255,13 +254,14 @@ export class Effects {
 
   /** Sliding on bare metal, burning rubber and boiling over, until it stops and for a while after. */
   private smoulder(sim: Sim, { position: p, right, fwd }: CarBody, dt: number): void {
-    const { player } = sim, now = sim.time % 3600, speed = Math.sqrt(player.v * player.v + player.slip * player.slip);
-    this.burnt += dt;
-    if (this.burnt > SMOULDER) return;
+    const { player } = sim, now = sim.time % 3600, speed = Math.sqrt(player.v * player.v + player.slip * player.slip), f = this.f;
+    const burnt = f[E.Burnt] = f[E.Burnt]! + dt;
+    if (burnt > SMOULDER) return;
     road.copy(fwd).multiplyScalar(Math.cos(sim.pose.psi)).addScaledVector(right, -Math.sin(sim.pose.psi));
     const rvx = road.x * player.v, rvz = road.z * player.v;
     const spData = this.sparks.data, smData = this.smoke.data, r = this.rnd;
-    for (this.embers += dt * Math.min(170, speed * 4.2); this.embers >= 1; this.embers--) {
+    let embers = f[E.Embers]! + dt * Math.min(170, speed * 4.2);
+    for (; embers >= 1; embers--) {
       this.draw(10);
       const x = (r[0]! - .5) * 1.7, z = 2.1 - .5 * r[1]!, share = .55 + .4 * r[2]!;
       const o = this.sparks.slot();
@@ -271,7 +271,9 @@ export class Effects {
       this.sparks.keep(now);
       this.dirty = true;
     }
-    for (this.rubber += dt * Math.min(20, speed * .9); this.rubber >= 1; this.rubber--) {
+    f[E.Embers] = embers;
+    let rubber = f[E.Rubber]! + dt * Math.min(20, speed * .9);
+    for (; rubber >= 1; rubber--) {
       this.draw(5);
       const x = r[0]! < .5 ? -.86 : .86, z = r[1]! < .5 ? 1.4 : -1.3;
       const o = this.smoke.slot();
@@ -281,8 +283,10 @@ export class Effects {
       this.smoke.keep(now);
       this.dirty = true;
     }
-    const heat = 1 - this.burnt / SMOULDER;
-    for (this.fumes += dt * (3 + 13 * heat); this.fumes >= 1; this.fumes--) {
+    f[E.Rubber] = rubber;
+    const heat = 1 - burnt / SMOULDER;
+    let fumes = f[E.Fumes]! + dt * (3 + 13 * heat);
+    for (; fumes >= 1; fumes--) {
       this.draw(9);
       const x = (r[0]! - .5) * 1.1, z = 1.5 + .6 * r[1]!, dark = .07 + .11 * r[2]!;
       let o = this.smoke.slot();
@@ -300,6 +304,7 @@ export class Effects {
       this.smoke.keep(now);
       this.dirty = true;
     }
+    f[E.Fumes] = fumes;
   }
 
   /** Orange-white metal thrown back and away from the contact. */
@@ -319,25 +324,26 @@ export class Effects {
     this.dirty = true;
   }
 
-  update(sim: Sim, body: CarBody, dt: number, driving: boolean): void {
-    const { pose, player, scoring } = sim, { gusts, lead, glow } = this, now = sim.time % 3600;
+  update(sim: Sim, body: CarBody, dt: number, driving: boolean, flush = true): void {
+    const { pose, player, scoring } = sim, { gusts, lead, glow, f } = this, now = sim.time % 3600;
     gusts.x += dt;
     gusts.z += dt;
-    this.thrill *= Math.exp(-dt * 3.6);
-    glow[3] = 1 + 1.3 * this.thrill;
+    const thrill = f[E.Thrill] = f[E.Thrill]! * Math.exp(-dt * 3.6);
+    glow[3] = 1 + 1.3 * thrill;
     if (sim.wrecked) this.smoulder(sim, body, dt);
     // Grinding along a wall sheds a steady stream.
-    this.scraped = player.contact.side && pose.v > 8 && !sim.wrecked ? this.scraped + dt * 90 : 0;
-    for (; this.scraped >= 1; this.scraped--) {
+    let scraped = player.contact.side && pose.v > 8 && !sim.wrecked ? f[E.Scraped]! + dt * 90 : 0;
+    for (; scraped >= 1; scraped--) {
       this.draw(1);
       this.shower(sim, body, player.contact.side, 1.7 - 3 * this.rnd[0]!, 1, 4);
     }
+    f[E.Scraped] = scraped;
 
     lead.w = driving && scoring.draft > .06 && !sim.wrecked ? scoring.draft : 0;
     if (lead.w) this.tail(sim);
     const showAir = lead.w > 0 || gusts.x < GUST || gusts.z < GUST;
     this.air.visible = showAir;
-    if (showAir) {
+    if (showAir && flush) {
       const a = this.airData;
       const { position: p, fwd, right } = body;
       a[0] = p.x; a[1] = p.y; a[2] = p.z; a[3] = pose.v;
@@ -346,6 +352,7 @@ export class Effects {
       a[12] = gusts.x; a[13] = gusts.y; a[14] = gusts.z; a[15] = gusts.w;
       a[16] = lead.x; a[17] = lead.y; a[18] = lead.z; a[19] = lead.w;
     }
+    if (!flush) return;
     this.beam.visible = shared.uHeadPower.value > 1.6;
     if (this.spectrum) {
       const t = now * .55;

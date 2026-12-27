@@ -38,6 +38,11 @@ export class Storm {
     return t < 0 ? up * up * (3 - 2 * up) : Math.max(0, 1 - t / WASH) ** 1.6;
   }
 
+  /** True while a wave is rearing up or washing across the road. */
+  get waveActive(): boolean {
+    return this.f[8]! < WASH;
+  }
+
   /** Will the wave be coming down on the road at `s` in `ahead` seconds? */
   washes(s: number, ahead = 0): boolean {
     const t = this.broke + ahead;
