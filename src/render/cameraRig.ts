@@ -1,7 +1,8 @@
 import { type PerspectiveCamera, Vector3 } from 'three';
-import type { Sim } from '../sim/sim';
+import { Pl } from '../sim/player';
+import { Po, type Sim } from '../sim/sim';
 import { pavement, tunnelAt } from '../world/fork';
-import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
+import { Fr, makeFrame, makeSection, sectionAt, type Track } from '../world/track';
 import type { Hero } from './hero';
 
 export const CAMERA_MODES = ['close', 'far', 'cockpit', 'hood'] as const;
@@ -69,17 +70,20 @@ function packBoom(b: Boom, out: Float64Array): void {
 
 /** Struck, it swings and settles. */
 class Spring {
-  at = 0;
-  private speed = 0;
+  private readonly f = new Float64Array(2);
+  get at(): number { return this.f[0]!; }
   constructor(private readonly stiff: number, private readonly damping: number) {}
-  strike(speed: number): void { this.speed += speed; }
-  still(): void { this.at = this.speed = 0; }
+  strike(speed: number): void { this.f[1] = this.f[1]! + speed; }
+  still(): void { this.f[0] = this.f[1] = 0; }
   step(dt: number): void {
+    let at = this.f[0]!, speed = this.f[1]!;
     for (let left = dt; left > 1e-6; left -= 1 / 120) {
-      const h = Math.min(left, 1 / 120);
-      this.speed -= (this.at * this.stiff + this.speed * this.damping) * h;
-      this.at += this.speed * h;
+      const h = left < 1 / 120 ? left : 1 / 120;
+      speed -= (at * this.stiff + speed * this.damping) * h;
+      at += speed * h;
     }
+    this.f[0] = at;
+    this.f[1] = speed;
   }
 }
 
@@ -111,23 +115,11 @@ export class CameraRig {
   private shot: Shot = 'hub';
   private readonly boom = new Float64Array([SHOTS.hub.orbit, SHOTS.hub.radius, SHOTS.hub.height, SHOTS.hub.ahead, SHOTS.hub.aim, SHOTS.hub.fov, SHOTS.hub.aside]);
   private readonly from = new Float64Array(this.boom);
-  /** Progress of the swing to the current shot, 0 to 1, and how long it takes. */
-  private swing = 1;
-  private swingTime = 1;
-  /** Where the lens is mounted: 0 on the boom to 1 on the car, and there 0 at the driver's eye to 1 on the hood. */
-  private bolt = 0;
-  private hood = 0;
-  private boltFrom = 0;
-  private hoodFrom = 0;
-  /** 1 looking down over the dash in the garage. */
-  private study = 0;
+  /** Unboxed per-frame rig scalars: 0=swing, 1=swingTime, 2=bolt, 3=hood, 4=boltFrom, 5=hoodFrom, 6=study, 7=clock, 8=held, 9=loose, 10=sideD, 11=heading, 12=rush, 13=pull, 14=sway, 15=trauma. */
+  private readonly f = new Float64Array([1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
   /** The side of the car with more road beside it, and the side the wreck is seen from. */
   private open: -1 | 1 = 1;
   private side: -1 | 1 = 1;
-  private clock = 0;
-  /** Seconds in this shot, and how much of the road's push and pull reaches the lens. */
-  private held = 0;
-  private loose = 0;
   private readonly punch = new Spring(210, 17);
   private readonly jolt = new Spring(260, 15);
   private readonly target = new Vector3();
@@ -140,18 +132,12 @@ export class CameraRig {
   private readonly frame = makeFrame();
   private readonly section = makeSection();
   private readonly edges = { left: 0, right: 0 };
-  private sideD = 0;
-  private heading = 0;
-  private rush = 0;
-  private pull = 0;
-  private sway = 0;
-  private trauma = 0;
 
   constructor(private readonly track: Track, private readonly camera: PerspectiveCamera) {}
 
   /** On the car, or more than half way there. */
   get rigid(): boolean {
-    return !this.photo.active && this.bolt > .5;
+    return !this.photo.active && this.f[2]! > .5;
   }
 
   /** Beside the road, watching the car go by. */
@@ -166,17 +152,17 @@ export class CameraRig {
 
   /** In the player's view with no swing left to finish. */
   get settled(): boolean {
-    return this.driving && this.swing === 1;
+    return this.driving && this.f[0] === 1;
   }
 
   /** Inside the cabin, looking out through the glass. */
   get seated(): boolean {
-    return this.rigid && this.hood < .5;
+    return this.rigid && this.f[3]! < .5;
   }
 
   /** How much of what the driver hears the lens does, 0 outside to 1 in the seat. */
   get cabin(): number {
-    return this.photo.active ? 0 : this.bolt * (1 - this.hood);
+    return this.photo.active ? 0 : this.f[2]! * (1 - this.f[3]!);
   }
 
   private get lens(): CameraMode | ReplayView {
@@ -191,20 +177,20 @@ export class CameraRig {
   /** Swing to another shot from wherever the camera is now, even half way through the last one. */
   go(shot: Shot, seconds: number): void {
     if (shot === this.shot && shot !== 'drive') return;
-    const { boom } = this;
+    const { boom, f } = this;
     this.shot = shot;
     if (shot === 'wreck') {
       this.side = this.open;
       // Nobody rides this out in the seat. The cut lands with the blow.
-      if (this.bolt) packBoom(ROAD.close, boom);
-      this.bolt = 0;
+      if (f[2]!) packBoom(ROAD.close, boom);
+      f[2] = 0;
     }
     boom[B.Orbit] = boom[B.Orbit]! - TURN * Math.round((boom[B.Orbit]! - this.goal.orbit) / TURN);
     this.from.set(boom);
-    this.boltFrom = this.bolt;
-    this.hoodFrom = this.bolt ? this.hood : Number(this.mode === 'hood');
-    this.swing = this.held = 0;
-    this.swingTime = seconds;
+    f[4] = f[2]!;
+    f[5] = f[2]! ? f[3]! : Number(this.mode === 'hood');
+    f[0] = f[8] = 0;
+    f[1] = seconds;
   }
 
   /** Change the player's view. */
@@ -216,19 +202,20 @@ export class CameraRig {
 
   /** Be in a shot at once, with no lag or shake, after the car has been moved elsewhere. */
   cut(sim: Sim, shot: Shot = 'drive'): void {
+    const { f } = this;
     this.shot = shot;
-    this.swing = 1;
-    this.held = this.trauma = this.pull = this.sway = 0;
-    this.study = Number(shot === 'cabin');
-    this.sideD = sim.pose.d;
-    this.heading = sim.pose.psi;
+    f[0] = 1;
+    f[8] = f[15] = f[13] = f[14] = 0;
+    f[6] = Number(shot === 'cabin');
+    f[10] = sim.pose.d;
+    f[11] = sim.pose.psi;
     this.punch.still();
     this.jolt.still();
     packBoom(this.goal, this.boom);
   }
 
   shake(amount: number): void {
-    this.trauma = Math.min(1, this.trauma + amount * (this.calm ? .25 : 1));
+    this.f[15] = Math.min(1, this.f[15]! + amount * (this.calm ? .25 : 1));
   }
 
   /** The view opens for a moment, degrees at its widest. */
@@ -242,31 +229,32 @@ export class CameraRig {
   }
 
   update(sim: Sim, hero: Hero, dt: number): void {
-    const { pose, player } = sim, { camera } = this;
-    this.swing = Math.min(1, this.swing + dt / this.swingTime);
-    this.held += dt;
-    this.clock = (this.clock + dt) % 3600;
+    const { player } = sim, pf = sim.pose.f, plf = player.f, { camera, f } = this;
+    const poseS = pf[Po.S]!, poseD = pf[Po.D]!, poseV = pf[Po.V]!, posePsi = pf[Po.Psi]!;
+    f[0] = Math.min(1, f[0]! + dt / f[1]!);
+    f[8] = f[8]! + dt;
+    const t = f[7] = (f[7]! + dt) % 3600;
     this.climb();
-    this.loose = damp(this.loose, Number(this.shot === 'drive'), 3, dt);
+    f[9] = damp(f[9]!, Number(this.shot === 'drive'), 3, dt);
     this.punch.step(dt);
     this.jolt.step(dt);
 
-    const verge = pavement(pose.s, pose.d, sectionAt(pose.s, this.section), this.edges);
-    this.open = verge.right - pose.d > pose.d - verge.left ? 1 : -1;
-    const pace = Math.min(1.15, pose.v / 94);
-    this.rush = damp(this.rush, Math.pow(pace, 1.6) + player.draft * .14 + (player.boosting ? 0.32 : 0), 3.2, dt);
-    this.pull = damp(this.pull, Math.max(-12, Math.min(9, player.ax)), 6.5, dt);
-    this.sway = damp(this.sway, player.ay, 7.5, dt);
-    this.trauma = Math.max(0, this.trauma - dt * 1.5);
+    const verge = pavement(poseS, poseD, sectionAt(poseS, this.section), this.edges);
+    this.open = verge.right - poseD > poseD - verge.left ? 1 : -1;
+    const pace = Math.min(1.15, poseV / 94);
+    f[12] = damp(f[12]!, Math.pow(pace, 1.6) + plf[Pl.Draft]! * .14 + (player.boosting ? 0.32 : 0), 3.2, dt);
+    f[13] = damp(f[13]!, Math.max(-12, Math.min(9, plf[Pl.Ax]!)), 6.5, dt);
+    f[14] = damp(f[14]!, plf[Pl.Ay]!, 7.5, dt);
+    const trauma = f[15] = Math.max(0, f[15]! - dt * 1.5);
 
     let fov: number;
     if (this.photo.active) {
       const { orbit, height } = this.photo, body = hero.body;
       const radius = this.photo.radius * Math.max(1, .61 / camera.aspect);
-      const { left, right } = pavement(pose.s, pose.d, sectionAt(pose.s, this.section), this.edges);
-      const lift = Math.min(height, tunnelAt(pose.s, pose.d) ? 4.6 : 12);
+      const { left, right } = pavement(poseS, poseD, sectionAt(poseS, this.section), this.edges);
+      const lift = Math.min(height, tunnelAt(poseS, poseD) ? 4.6 : 12);
       const across = Math.sin(orbit) * radius;
-      const lateral = Math.max(left + .4 - pose.d, Math.min(right - .4 - pose.d, across));
+      const lateral = Math.max(left + .4 - poseD, Math.min(right - .4 - poseD, across));
       // On the shoulder, lift the lens above the barrier instead of pushing it into the car.
       this.position.copy(body.position).addScaledVector(body.fwd, -Math.cos(orbit) * radius)
         .addScaledVector(body.right, lateral).addScaledVector(body.up, Math.max(lift, Math.min(4, Math.abs(across - lateral))));
@@ -276,13 +264,13 @@ export class CameraRig {
       fov = this.aspectFov(360 / Math.PI * Math.atan(10.125 / this.photo.mm));
     } else if (this.trackside) fov = this.watch(sim, hero);
     else {
-      const { bolt } = this;
+      const bolt = f[2]!;
       if (bolt < 1) fov = this.follow(sim, dt);
       else {
         fov = 0;
         // Keep the boom's idea of the lane up to date, so it has nothing to catch up with later.
-        this.sideD = pose.d;
-        this.heading = pose.psi;
+        f[10] = poseD;
+        f[11] = posePsi;
       }
       if (bolt > 0) fov = mix(fov, this.ride(sim, hero, dt), bolt);
       fov += this.punch.at;
@@ -293,8 +281,7 @@ export class CameraRig {
     }
 
     // Nothing the car goes through shakes a lens it is not carrying. Its operator's hands do, a little.
-    const buzz = this.photo.active ? 0 : this.trackside ? .0009 : 0.0028 * Math.max(0, pace - 0.45) + this.trauma * this.trauma * 0.045 + (player.contact.side ? 0.006 : 0);
-    const t = this.clock;
+    const buzz = this.photo.active ? 0 : this.trackside ? .0009 : 0.0028 * Math.max(0, pace - 0.45) + trauma * trauma * 0.045 + (player.contact.side ? 0.006 : 0);
     const quick = this.trackside ? .045 : 1;
     const jx = buzz * (Math.sin(t * 71.3 * quick) + Math.sin(t * 43.7 * quick + 1.3)) * 0.5, jy = buzz * (Math.sin(t * 83.1 * quick + 0.7) + Math.sin(t * 37.9 * quick)) * 0.5;
     const reach = this.position.distanceTo(this.target);
@@ -313,32 +300,33 @@ export class CameraRig {
 
   /** Move between the boom and the car's own mounts. Going in the boom leads, and coming out the mount lets go first. */
   private climb(): void {
-    const { held, swingTime, mounted } = this, span = Math.min(CLIMB, swingTime * .8);
-    const hood = this.shot === 'drive' && mounted ? Number(this.lens !== 'cockpit') : this.shot === 'cabin' ? 0 : this.hoodFrom;
-    if (this.swing === 1) {
-      this.bolt = Number(mounted);
-      this.hood = hood;
+    const { f, mounted } = this, held = f[8]!, swingTime = f[1]!, span = Math.min(CLIMB, swingTime * .8);
+    const hood = this.shot === 'drive' && mounted ? Number(this.lens !== 'cockpit') : this.shot === 'cabin' ? 0 : f[5]!;
+    if (f[0] === 1) {
+      f[2] = Number(mounted);
+      f[3] = hood;
       return;
     }
-    this.bolt = mix(this.boltFrom, Number(mounted), ease((mounted && !this.boltFrom ? held - swingTime + span : held) / span));
-    this.hood = mix(this.hoodFrom, hood, ease(held / swingTime));
+    f[2] = mix(f[4]!, Number(mounted), ease((mounted && !f[4]! ? held - swingTime + span : held) / span));
+    f[3] = mix(f[5]!, hood, ease(held / swingTime));
   }
 
   /** On the car: from the driver's head to the base of the windshield. Joins the boom's view by how far the lens is bolted on. */
   private ride(sim: Sim, hero: Hero, dt: number): number {
-    const { right, up, fwd, position } = hero.body, { pose } = sim, { bolt, hood, seat, gaze, lean } = this, { eye } = hero;
+    const { right, up, fwd, position } = hero.body, { pose } = sim, { f, seat, gaze, lean } = this, { eye } = hero;
+    const bolt = f[2]!, hood = f[3]!;
     const low = this.lens === 'bumper', bonnet = low ? this.bumper.set(0, .4, -sim.player.tune.length / 2 - .06) : hero.bonnet;
-    this.study = damp(this.study, Number(this.shot === 'cabin'), 9, dt);
-    seat.copy(position).addScaledVector(right, mix(eye.x - this.sway * .0032, bonnet.x, hood))
+    const study = f[6] = damp(f[6]!, Number(this.shot === 'cabin'), 9, dt);
+    seat.copy(position).addScaledVector(right, mix(eye.x - f[14]! * .0032, bonnet.x, hood))
       // Over the roof rather than through it on the way to the hood.
       .addScaledVector(up, mix(eye.y, bonnet.y, hood) + pose.heave * mix(.45, 1, hood) + .36 * hood * Math.sin(bolt * Math.PI))
-      .addScaledVector(fwd, -mix(eye.z + this.pull * .0055, bonnet.z, hood));
+      .addScaledVector(fwd, -mix(eye.z + f[13]! * .0055, bonnet.z, hood));
     // The driver looks into the bend, and down the road a little. In the garage the lens tips down to take in the dash.
-    const f = this.track.sampleAt(pose.s, pose.d, this.frame), road = 1 - this.study;
-    const glance = Math.max(-0.12, Math.min(0.12, f.kappa * 26 + pose.steer * 0.022)) * road;
+    const fr = this.track.sampleAt(pose.s, pose.d, this.frame), road = 1 - study;
+    const glance = Math.max(-0.12, Math.min(0.12, fr.kappa * 26 + pose.steer * 0.022)) * road;
     gaze.copy(seat).addScaledVector(fwd, 10).addScaledVector(right, glance * 10)
-      .addScaledVector(up, mix(mix(-.94, low ? .1 : -.55, hood), this.camera.aspect < 1 ? -10 : -4.4, this.study));
-    lean.copy(up).addScaledVector(right, this.sway * 0.0018);
+      .addScaledVector(up, mix(mix(-.94, low ? .1 : -.55, hood), this.camera.aspect < 1 ? -10 : -4.4, study));
+    lean.copy(up).addScaledVector(right, f[14]! * 0.0018);
     if (bolt === 1) {
       this.position.copy(seat);
       this.target.copy(gaze);
@@ -348,7 +336,7 @@ export class CameraRig {
       this.target.lerp(gaze, bolt);
       this.up.lerp(lean, bolt);
     }
-    return this.aspectFov(mix(62 - 3 * this.study, 66, hood)) + this.rush * mix(9, 15, hood) * road;
+    return this.aspectFov(mix(62 - 3 * study, 66, hood)) + f[12]! * mix(9, 15, hood) * road;
   }
 
   /** From the roadside, on a long lens that opens up as the car comes in, so it fills about as much of the picture all the way. */
@@ -382,8 +370,10 @@ export class CameraRig {
   }
 
   private follow(sim: Sim, dt: number): number {
-    const { pose } = sim, { boom, from, track, held, loose, goal } = this, wreck = this.shot === 'wreck';
-    const t = ease(this.swing), rate = 1 - Math.exp(-5 * dt), swinging = this.swing < 1;
+    const pf = sim.pose.f, poseS = pf[Po.S]!, poseD = pf[Po.D]!, posePsi = pf[Po.Psi]!;
+    const { boom, from, track, f: rf, goal } = this, wreck = this.shot === 'wreck';
+    const swing = rf[0]!, held = rf[8]!, loose = rf[9]!;
+    const t = ease(swing), rate = 1 - Math.exp(-5 * dt), swinging = swing < 1;
     const toOrbit = wreck ? this.side * (goal.orbit + .26 * Math.sin(held * .3)) : goal.orbit + (1 - loose) * .16 * Math.sin(held * .09);
     if (swinging) {
       boom[B.Orbit] = from[B.Orbit]! + (toOrbit - from[B.Orbit]!) * t;
@@ -418,39 +408,40 @@ export class CameraRig {
     // A panel takes the left of a wide screen and the bottom of a tall one. The car stands clear of it.
     const aside = boomAside * radius * wide * (1 + 1.05 * panel);
 
-    radius += (this.pull * 0.055 + this.rush * 0.35 + 4 * long) * loose;
-    const fov = boom[B.Fov]! + this.rush * 17 * loose;
+    const rush = rf[12]!;
+    radius += (rf[13]! * 0.055 + rush * 0.35 + 4 * long) * loose;
+    const fov = boom[B.Fov]! + rush * 17 * loose;
 
-    this.sideD = damp(this.sideD, pose.d, 9, dt);
-    this.heading = damp(this.heading, sim.wrecked ? 0 : pose.psi, 9, dt);
+    const sideD = rf[10] = damp(rf[10]!, poseD, 9, dt);
+    const heading = rf[11] = damp(rf[11]!, sim.wrecked ? 0 : posePsi, 9, dt);
     // Walls close in along the way, so the lens keeps to the road where it stands and not where the car is.
     // What a wall takes off the boom's reach across the road goes into its reach along it.
     const across = Math.sin(orbit) * radius, along = Math.cos(orbit) * radius;
-    let s = track.wrap(pose.s - along), edge = pavement(s, pose.d, sectionAt(s, this.section), this.edges);
-    const beside = Math.max(edge.left + .45, Math.min(edge.right - .45, pose.d + across)) - pose.d;
+    let s = track.wrap(poseS - along), edge = pavement(s, poseD, sectionAt(s, this.section), this.edges);
+    const beside = Math.max(edge.left + .45, Math.min(edge.right - .45, poseD + across)) - poseD;
     const spare = Math.sqrt(Math.max(radius * radius - beside * beside, along * along)) - Math.abs(along);
     const back = along + spare * Math.max(-1, Math.min(1, (along / radius) * 3));
-    s = track.wrap(pose.s - back);
-    edge = pavement(s, pose.d, sectionAt(s, this.section), this.edges);
-    const d = Math.max(edge.left + 0.45, Math.min(edge.right - 0.45, this.sideD + across));
-    const f = track.sampleAt(s, d, this.frame);
-    this.position.set(f.px + f.rx * d + f.ux * height, f.py + f.ry * d + f.uy * height, f.pz + f.rz * d + f.uz * height);
-    this.up.set(f.ux, f.uy, f.uz).addScaledVector(this.target.set(f.rx, f.ry, f.rz), this.sway * 0.0022);
+    s = track.wrap(poseS - back);
+    edge = pavement(s, poseD, sectionAt(s, this.section), this.edges);
+    const d = Math.max(edge.left + 0.45, Math.min(edge.right - 0.45, sideD + across));
+    const fd = track.sampleAt(s, d, this.frame).f;
+    this.position.set(fd[Fr.Px]! + fd[Fr.Rx]! * d + fd[Fr.Ux]! * height, fd[Fr.Py]! + fd[Fr.Ry]! * d + fd[Fr.Uy]! * height, fd[Fr.Pz]! + fd[Fr.Rz]! * d + fd[Fr.Uz]! * height);
+    this.up.set(fd[Fr.Ux]!, fd[Fr.Uy]!, fd[Fr.Uz]!).addScaledVector(this.target.set(fd[Fr.Rx]!, fd[Fr.Ry]!, fd[Fr.Rz]!), rf[14]! * 0.0022);
     // Near a barrier the boom cannot extend to full length. Keep enough horizontal
     // field for the entire car at the actual distance to the lens.
     let view = this.aspectFov(fov);
     if (tall && boomAside) {
-      const dd = d - pose.d, distance = Math.sqrt(back * back + dd * dd);
+      const dd = d - poseD, distance = Math.sqrt(back * back + dd * dd);
       const framed = Math.min(98, Math.atan(3.3 * (1 + 2 * long) / (distance * aspect)) * 360 / Math.PI);
       view += still * Math.max(0, framed - view) * tall;
       aim -= .56 * Math.tan(view * Math.PI / 360) * distance * tall;
     }
     // Past the nose of a fork the other road is somewhere else entirely, so the aim stays on this one.
-    s = track.wrap(pose.s + ahead);
-    edge = pavement(s, pose.d, sectionAt(s, this.section), this.edges);
-    const td = Math.max(edge.left, Math.min(edge.right, pose.d + (this.sideD - pose.d) * 0.35 + this.heading * ahead * 0.3));
-    const at = track.sampleAt(s, td, this.frame);
-    this.target.set(at.px + at.rx * td + at.ux * aim, at.py + at.ry * td + at.uy * aim, at.pz + at.rz * td + at.uz * aim);
+    s = track.wrap(poseS + ahead);
+    edge = pavement(s, poseD, sectionAt(s, this.section), this.edges);
+    const td = Math.max(edge.left, Math.min(edge.right, poseD + (sideD - poseD) * 0.35 + heading * ahead * 0.3));
+    const ad = track.sampleAt(s, td, this.frame).f;
+    this.target.set(ad[Fr.Px]! + ad[Fr.Rx]! * td + ad[Fr.Ux]! * aim, ad[Fr.Py]! + ad[Fr.Ry]! * td + ad[Fr.Uy]! * aim, ad[Fr.Pz]! + ad[Fr.Rz]! * td + ad[Fr.Uz]! * aim);
     if (aside) this.target.addScaledVector(this.left.copy(this.target).sub(this.position).cross(this.up).normalize(), -aside);
     return view;
   }

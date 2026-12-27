@@ -11,10 +11,17 @@ import { SIGN_ART, signVariant } from '../world/signs';
 const sources = import.meta.glob<string>('./glsl/*.glsl', { eager: true, query: '?raw', import: 'default' });
 const glsl = (name: string): string => sources[`./glsl/${name}.glsl`]!.replace(/#include (\w+)/g, (_, file) => glsl(file));
 
-/** Values every shader reads. Each is one shared object, so setting it once updates every material. */
+const frameData = new Float32Array(76);
+frameData[7] = 0.001;
+frameData[11] = 0.001;
+frameData[15] = 1;
+frameData[75] = 1;
+const slot = (i: number) => ({ get value(): number { return frameData[i]!; }, set value(v: number) { frameData[i] = v; } });
+
+/** Values every shader reads. Scalar slots write straight into uFrame to avoid per-frame HeapNumber churn. */
 export const shared = {
-  uFrame: { value: new Float32Array(76) },
-  uTime: { value: 0 },
+  uFrame: { value: frameData },
+  uTime: slot(3),
   uDistrict: { value: null as CubeTexture | null },
   uProbe: { value: new Vector3() },
   uCam: { value: new Vector3() },
@@ -23,17 +30,17 @@ export const shared = {
   uFogHigh: { value: new Vector3() },
   uGlowColor: { value: new Vector3() },
   uGlowDir: { value: new Vector3(0, 0, -1) },
-  uFogDensity: { value: 0.001 },
-  uStorm: { value: 1 },
-  uFlash: { value: 0 },
+  uFogDensity: slot(11),
+  uStorm: slot(15),
+  uFlash: slot(19),
   uCell: { value: new Vector3() },
   uGust: { value: new Vector4() },
-  uRainTime: { value: 0 },
+  uRainTime: slot(23),
   uLampColor: { value: new Vector3() },
   uHeadPos: { value: new Vector3() },
   uHeadDir: { value: new Vector3(0, 0, -1) },
   uHeadRight: { value: new Vector3(1, 0, 0) },
-  uHeadPower: { value: 0 },
+  uHeadPower: slot(27),
   uStrip: { value: new Vector3() },
   uVelocity: { value: new Vector3() },
   uMouth: { value: new Vector4(0, 0, 0, 1) },
@@ -41,28 +48,21 @@ export const shared = {
   uWater: { value: new Vector4() },
   uForce: { value: new Vector3() },
   /** 1 while the lightning has a channel to draw, 0 for a sheet behind the cloud. */
-  uBolt: { value: 1 },
-  uPixel: { value: 0.001 },
+  uBolt: slot(75),
+  uPixel: slot(7),
 } satisfies Record<string, IUniform>;
 
 /** One typed upload per program for the shared lighting and weather state.
  * Keep the lanes in the same order as the declarations in common.glsl. */
 export function packFrame(): void {
-  const v = shared.uFrame.value;
+  const v = frameData;
   shared.uCam.value.toArray(v, 0);
-  v[3] = shared.uTime.value;
   shared.uCamFoot.value.toArray(v, 4);
-  v[7] = shared.uPixel.value;
   shared.uFogLow.value.toArray(v, 8);
-  v[11] = shared.uFogDensity.value;
   shared.uFogHigh.value.toArray(v, 12);
-  v[15] = shared.uStorm.value;
   shared.uGlowColor.value.toArray(v, 16);
-  v[19] = shared.uFlash.value;
   shared.uGlowDir.value.toArray(v, 20);
-  v[23] = shared.uRainTime.value;
   shared.uHeadPos.value.toArray(v, 24);
-  v[27] = shared.uHeadPower.value;
   shared.uHeadDir.value.toArray(v, 28);
   shared.uHeadRight.value.toArray(v, 32);
   shared.uCell.value.toArray(v, 36);
@@ -75,7 +75,6 @@ export function packFrame(): void {
   shared.uGauges.value.toArray(v, 64);
   shared.uWater.value.toArray(v, 68);
   shared.uForce.value.toArray(v, 72);
-  v[75] = shared.uBolt.value;
 }
 
 /** Numbers from the route that shaders work light and paint out from. */
@@ -94,8 +93,6 @@ export const materialUniforms = {
   uMatColor: { value: new Float32Array(registry.flatMap((m) => [...m.color, m.rough])) },
   uMatEmit: { value: new Float32Array(registry.flatMap((m) => [...(m.emit ?? [0, 0, 0]), m.metal])) },
   uMatFx: { value: new Int32Array(registry.map((m) => effects.indexOf(m.fx ?? 'plain'))) },
-  /** Second colour and pattern of the paintwork. Plain on everything but the player's car. */
-  uLivery: { value: new Vector4() },
   /** Where the wheels go on a car drawn in one piece, and how far round they are. */
   uHubs: { value: new Float32Array(20) },
 };

@@ -14,6 +14,7 @@ const REAR = 1.7, LEAD = .7, WASH = 1.7;
 export const CREST = 26;
 /** Numbers in the state of the weather. */
 export const SKY = 11;
+export const enum St { Intensity, Flash, Wind, Bearing, Phase, Age, Delay, Wave, Broke, Calm, Power, Count }
 export class Storm {
   /** Rain stuck at one strength, or null to let the fronts come and go. */
   held: number | null = null;

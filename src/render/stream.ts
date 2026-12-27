@@ -24,6 +24,10 @@ export class View {
   }
 }
 
+function noopSort<T>(this: T[]): T[] {
+  return this;
+}
+
 /** Each stream uploads one contiguous range. Three clears the list after each upload. */
 export class InstanceStream extends InstancedInterleavedBuffer {
   private readonly range = { start: 0, count: 0 };
@@ -38,6 +42,8 @@ export class InstanceStream extends InstancedInterleavedBuffer {
     super(data, stride, 1);
     this.setUsage(DynamicDrawUsage);
     this.updateRanges.push(this.range);
+    // A single update range is already sorted; skip V8's per-call TimSort allocation in WebGLAttributes.
+    this.updateRanges.sort = noopSort;
   }
 
   upload(end: number, start = 0): void {

@@ -1,8 +1,9 @@
 import { BackSide, LineSegments, type BufferGeometry, type IUniform, Matrix4, type Mesh, type RawShaderMaterial, Vector3, Vector4 } from 'three';
 import { coatOf, FINISHES, type Style } from '../career/shop';
 import { replayAt, type Replay } from '../sim/replay';
-import type { Sim } from '../sim/sim';
-import { makeFrame, type Track } from '../world/track';
+import { Pl } from '../sim/player';
+import { Po, type Sim } from '../sim/sim';
+import { Fr, makeFrame, type Track } from '../world/track';
 import type { CarData, Fittings } from './assets';
 import { LOOKS, WHEEL_RADIUS, WHEELS } from './garage';
 import type { LampField } from './lamps';
@@ -56,19 +57,16 @@ export class Hero {
   readonly paint = new Vector4(0.05, 0.055, 0.065, 0.3);
   /** Seconds since something last went past close on the left, and how close, then the same on the right. */
   readonly glint = { value: new Vector4(9, 0, 9, 0) };
+  /** Packed per-frame hero uniforms: [0..3] uState, [4..7] uGlint, [8..11] uCrush, [12..15] uTint, [16..19] uLivery, [20..22] uTrim, [23] uShow, [24..26] uStitch, [27] uHeat. */
+  readonly heroData = new Float32Array(28);
   /** Studio lamps over the car while it is on show, 0 to 1. */
-  readonly show = { value: 0 };
-  private readonly livery = new Vector4();
-  /** Hide, thread, and the middle of the instruments, whose light falls on the dash around them. */
-  private readonly trim = { uTrim: { value: new Vector3() }, uStitch: { value: new Vector3() }, uDials: { value: new Vector3() } };
-  /** How hot the brakes are, 0 to 1. */
-  private readonly heat = { value: 0 };
+  readonly show = { get value(): number { return this.data[23]!; }, set value(v: number) { this.data[23] = v; }, data: this.heroData };
+  /** The middle of the instruments, whose light falls on the dash around them. */
+  private readonly dials = { uDials: { value: new Vector3() } };
   /** Unboxed scalar state: 0=spin, 1=flow, 2=flashT, 3=beams. */
   private readonly f = new Float64Array([0, 0, Number.POSITIVE_INFINITY, 0]);
   get flow(): number { return this.f[1]!; }
   get beams(): number { return this.f[3]!; }
-  /** Packed per-frame hero uniforms: [0..3] uState, [4..7] uGlint, [8..11] uCrush. */
-  private readonly heroData = new Float32Array([0, 0, 0, 1, 9, 0, 9, 0, 0, 0, 0, 0]);
   private readonly lamp = new Float32Array(4);
   private readonly cabinLamp = new Float32Array(4);
   private readonly parts: HeroPart[] = [];
@@ -85,13 +83,14 @@ export class Hero {
   private readonly roll = new Matrix4();
 
   constructor(private readonly cars: CarData, private readonly track: Track, private readonly field: LampField, uniforms: Record<string, IUniform>) {
+    this.heroData.set([0, 0, 0, 1, 9, 0, 9, 0, 0, 0, 0, 0]);
     // Three binds matrixWorld per draw. All the parts of each finish
     // share one material, including the lamp and instrument uniforms.
     const finish = (inside: boolean, pane = false) => shader({
       vert: 'solid', defines: inside ? { ...materialDefines, CABIN: 1 } : pane ? { ...materialDefines, GLAZING: 1 } : materialDefines,
       doubleSided: !pane, blend: pane ? 'over' : 'opaque',
       uniforms: {
-        ...materialUniforms, ...uniforms, ...this.trim, uHero: { value: this.heroData }, uTint: { value: this.paint }, uLivery: { value: this.livery }, uShow: this.show, uHeat: this.heat,
+        ...materialUniforms, ...uniforms, ...this.dials, uHero: { value: this.heroData },
         uLamp: { value: inside ? this.cabinLamp : this.lamp },
       },
     });
@@ -160,11 +159,14 @@ export class Hero {
     });
 
     this.paint.set(...color, FINISHES.indexOf(finish) + .3);
+    const h = this.heroData;
+    this.paint.toArray(h, 12);
     // A respray covers the stripes, unless it brings its own.
-    this.livery.fromArray(factory ? look.livery : coatOf(paint).livery ?? PLAIN);
-    this.trim.uTrim.value.fromArray(look.trim);
-    this.trim.uStitch.value.fromArray(look.stitch);
-    this.trim.uDials.value.fromArray(fit.dials);
+    const liv = factory ? look.livery : coatOf(paint).livery ?? PLAIN;
+    h[16] = liv[0]; h[17] = liv[1]; h[18] = liv[2]; h[19] = liv[3];
+    h[20] = look.trim[0]; h[21] = look.trim[1]; h[22] = look.trim[2];
+    h[24] = look.stitch[0]; h[25] = look.stitch[1]; h[26] = look.stitch[2];
+    this.dials.uDials.value.fromArray(fit.dials);
   }
 
   /** The run to chase, in the car that drove it. */
@@ -193,7 +195,7 @@ export class Hero {
     if (visible) this.lead = -gap;
     const dd = pose.d - sim.pose.d, separation = Math.sqrt(gap * gap + dd * dd);
     this.strength.value = visible ? Math.min(1, (separation - 1.6) / 3, (350 - separation) / 90) : 0;
-    for (const part of this.ghost) part.visible = this.strength.value > 0;
+    for (let i = 0; i < this.ghost.length; i++) this.ghost[i]!.visible = this.strength.value > 0;
     if (!replay || this.strength.value <= 0) return;
     const f = track.sampleAt(pose.s, pose.d, this.frame), d = pose.d;
     this.chassis.set(f.rx, f.ux, -f.fx, f.px + f.rx * d - camera.x,
@@ -215,7 +217,7 @@ export class Hero {
 
   mend(): void {
     const h = this.heroData;
-    h[8] = h[9] = h[10] = h[11] = this.heat.value = 0;
+    h[8] = h[9] = h[10] = h[11] = h[27] = 0;
   }
 
   /** Copy glint values updated by Effects into the packed hero buffer before rendering. */
@@ -236,17 +238,20 @@ export class Hero {
 
   /** Place the car for this frame. Runs before the camera, which hangs off the result. */
   place(sim: Sim, dt: number): void {
-    const { pose, player } = sim, { body } = this;
-    const f = this.track.sampleAt(pose.s, pose.d, this.frame);
-    const cos = Math.cos(pose.psi), sin = Math.sin(pose.psi);
+    const pf = sim.pose.f, plf = sim.player.f, { body } = this;
+    const poseS = pf[Po.S]!, poseD = pf[Po.D]!, posePsi = pf[Po.Psi]!, poseV = pf[Po.V]!;
+    const f = this.track.sampleAt(poseS, poseD, this.frame), fd = f.f;
+    const cos = Math.cos(posePsi), sin = Math.sin(posePsi);
     const { position, right, up, fwd } = body;
-    position.set(f.px + f.rx * pose.d, f.py + f.ry * pose.d, f.pz + f.rz * pose.d);
-    fwd.set(f.fx * cos + f.rx * sin, f.fy * cos + f.ry * sin, f.fz * cos + f.rz * sin);
-    up.set(f.ux, f.uy, f.uz);
+    const frx = fd[Fr.Rx]!, fry = fd[Fr.Ry]!, frz = fd[Fr.Rz]!;
+    position.set(fd[Fr.Px]! + frx * poseD, fd[Fr.Py]! + fry * poseD, fd[Fr.Pz]! + frz * poseD);
+    fwd.set(fd[Fr.Fx]! * cos + frx * sin, fd[Fr.Fy]! * cos + fry * sin, fd[Fr.Fz]! * cos + frz * sin);
+    up.set(fd[Fr.Ux]!, fd[Fr.Uy]!, fd[Fr.Uz]!);
     right.crossVectors(fwd, up);
     this.wheels.makeBasis(right, up, this.scratch.copy(fwd).negate());
 
-    const cp = Math.cos(pose.pitch), sp = Math.sin(pose.pitch), cr = Math.cos(pose.roll), sr = Math.sin(pose.roll);
+    const posePitch = pf[Po.Pitch]!, poseRoll = pf[Po.Roll]!;
+    const cp = Math.cos(posePitch), sp = Math.sin(posePitch), cr = Math.cos(poseRoll), sr = Math.sin(poseRoll);
     const fx = fwd.x * cp + up.x * sp, fy = fwd.y * cp + up.y * sp, fz = fwd.z * cp + up.z * sp;
     const ux = up.x * cp - fwd.x * sp, uy = up.y * cp - fwd.y * sp, uz = up.z * cp - fwd.z * sp;
     fwd.set(fx, fy, fz);
@@ -254,11 +259,12 @@ export class Hero {
     right.set(right.x * cr - ux * sr, right.y * cr - uy * sr, right.z * cr - uz * sr);
 
     const s = this.f;
-    s[0] = (s[0]! + (pose.v / this.radius) * dt) % (Math.PI * 2);
-    s[1] = s[1]! + pose.v * dt * .0024;
-    const hazards = sim.wrecked && (sim.time * 1.55) % 1 < .5 ? 1 : 0;
+    s[0] = (s[0]! + (poseV / this.radius) * dt) % (Math.PI * 2);
+    s[1] = s[1]! + poseV * dt * .0024;
+    const braking = plf[Pl.Braking]!;
+    const hazards = sim.wrecked && (sim.f[2]! * 1.55) % 1 < .5 ? 1 : 0;
     const h = this.heroData;
-    h[0] = player.braking > 0.05 || sim.wrecked ? 1 : 0; h[1] = hazards; h[2] = hazards; h[3] = 1;
+    h[0] = braking > 0.05 || sim.wrecked ? 1 : 0; h[1] = hazards; h[2] = hazards; h[3] = 1;
     const flashT = s[2] = s[2]! + dt;
     const on = flashT < PULL || (flashT > PULL * 1.8 && flashT < PULL * 4);
     const beams = s[3] = on ? 1 : s[3]! * Math.exp(-dt * 12);
@@ -268,8 +274,8 @@ export class Hero {
       h[11] = h[11]! + dt;
     }
     // The discs come up to a dull glow in a second or two of hard braking, and take several to fade.
-    this.heat.value += (player.braking * Math.min(1, pose.v / 45) - this.heat.value) * (1 - Math.exp(-dt * (player.braking > .05 ? .9 : .28)));
-    shared.uHeadPower.value = sim.wrecked ? .8 * this.dying : 1.25 + FLASH * beams;
+    h[27] = h[27]! + (braking * Math.min(1, poseV / 45) - h[27]!) * (1 - Math.exp(-dt * (braking > .05 ? .9 : .28)));
+    shared.uFrame.value[27] = sim.wrecked ? .8 * this.dying : 1.25 + FLASH * beams;
     this.field.overhead(f, this.lamp);
     this.cabinLamp.set(this.lamp);
     this.cabinLamp[3]! *= 0.55;
@@ -281,15 +287,15 @@ export class Hero {
 
   /** Part matrices relative to the camera. Runs after the camera has moved. */
   pose(sim: Sim, camera: Vector3, inside = false): void {
-    const { position, right, up, fwd } = this.body, { pose } = sim;
+    const { position, right, up, fwd } = this.body, pf = sim.pose.f;
     const x = position.x - camera.x, y = position.y - camera.y, z = position.z - camera.z;
-    const lift = pose.heave;
+    const lift = pf[Po.Heave]!, steer = pf[Po.Steer]!, pv = pf[Po.V]!;
     const ce = this.chassis.makeBasis(right, up, this.scratch.copy(fwd).negate()).elements;
     ce[12] = x + up.x * lift; ce[13] = y + up.y * lift; ce[14] = z + up.z * lift;
     const we = this.wheels.elements;
     we[12] = x; we[13] = y; we[14] = z;
     const wipe = sim.windshield.sweep;
-    const frontSteer = !inside ? -pose.steer * 0.42 * Math.min(1, 26 / Math.max(pose.v, 1)) : 0;
+    const frontSteer = !inside ? -steer * 0.42 * Math.min(1, 26 / Math.max(pv, 1)) : 0;
     if (!inside) this.roll.makeRotationX(-this.f[0]!);
     for (let i = 0; i < this.parts.length; i++) {
       const part = this.parts[i]!;
@@ -304,7 +310,7 @@ export class Hero {
         continue;
       }
       out.multiplyMatrices(this.chassis, rest);
-      if (kind === PartKind.Steering) out.multiply(this.turn.makeRotationZ(-pose.steer * 1.15));
+      if (kind === PartKind.Steering) out.multiply(this.turn.makeRotationZ(-steer * 1.15));
       else if (kind === PartKind.WiperL) out.multiply(this.turn.makeRotationY(this.fittings.wipers[0]!.sweep * wipe));
       else if (kind === PartKind.WiperR) out.multiply(this.turn.makeRotationY(this.fittings.wipers[1]!.sweep * wipe));
     }

@@ -1,7 +1,8 @@
 import { BufferAttribute, BufferGeometry, InstancedBufferAttribute, InstancedBufferGeometry, InterleavedBufferAttribute, type IUniform, type Mesh, Vector3, Vector4 } from 'three';
 import { FLEET } from '../sim/fleet';
 import { rng } from '../sim/rng';
-import type { Sim } from '../sim/sim';
+import { Sc } from '../sim/scoring';
+import { Po, type Sim } from '../sim/sim';
 import { CREST } from '../sim/storm';
 import { LANE } from '../world/corridor';
 import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
@@ -330,35 +331,37 @@ export class Effects {
   }
 
   update(sim: Sim, body: CarBody, dt: number, driving: boolean, flush = true): void {
-    const { pose, player, scoring } = sim, { gusts, lead, glow, f } = this, now = sim.time % 3600;
+    const { player, scoring } = sim, pf = sim.pose.f, { gusts, lead, glow, f } = this, now = sim.f[2]! % 3600;
+    const poseV = pf[Po.V]!;
     gusts.x += dt;
     gusts.z += dt;
     const thrill = f[E.Thrill] = f[E.Thrill]! * Math.exp(-dt * 3.6);
     glow[3] = 1 + 1.3 * thrill;
     if (sim.wrecked) this.smoulder(sim, body, dt);
     // Grinding along a wall sheds a steady stream.
-    let scraped = player.contact.side && pose.v > 8 && !sim.wrecked ? f[E.Scraped]! + dt * 90 : 0;
+    let scraped = player.contact.side && poseV > 8 && !sim.wrecked ? f[E.Scraped]! + dt * 90 : 0;
     for (; scraped >= 1; scraped--) {
       this.draw(1);
       this.shower(sim, body, player.contact.side, 1.7 - 3 * this.rnd[0]!, 1, 4);
     }
     f[E.Scraped] = scraped;
 
-    lead.w = driving && scoring.draft > .06 && !sim.wrecked ? scoring.draft : 0;
+    const draft = scoring.f[Sc.Draft]!;
+    lead.w = driving && draft > .06 && !sim.wrecked ? draft : 0;
     if (lead.w) this.tail(sim);
     const showAir = lead.w > 0 || gusts.x < GUST || gusts.z < GUST;
     this.air.visible = showAir;
     if (showAir && flush) {
       const a = this.airData;
       const { position: p, fwd, right } = body;
-      a[0] = p.x; a[1] = p.y; a[2] = p.z; a[3] = pose.v;
+      a[0] = p.x; a[1] = p.y; a[2] = p.z; a[3] = poseV;
       a[4] = fwd.x; a[5] = fwd.y; a[6] = fwd.z;
       a[8] = right.x; a[9] = right.y; a[10] = right.z;
       a[12] = gusts.x; a[13] = gusts.y; a[14] = gusts.z; a[15] = gusts.w;
       a[16] = lead.x; a[17] = lead.y; a[18] = lead.z; a[19] = lead.w;
     }
     if (!flush) return;
-    this.beam.visible = shared.uHeadPower.value > 1.6;
+    this.beam.visible = shared.uFrame.value[27]! > 1.6;
     if (this.spectrum) {
       const t = now * .55;
       glow[0] = .5 + .5 * Math.cos(t); glow[1] = .5 + .5 * Math.cos(t - 2.09); glow[2] = .5 + .5 * Math.cos(t + 2.09);

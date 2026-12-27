@@ -1,4 +1,4 @@
-import { Euler, Matrix4, type BufferGeometry, type IUniform, type Mesh, type RawShaderMaterial, type Vector3, Vector4 } from 'three';
+import { Euler, Matrix4, type BufferGeometry, type IUniform, type Mesh, type RawShaderMaterial, type Vector3 } from 'three';
 import { coatOf, FINISHES, GLOWS } from '../career/shop';
 import { RIVALS } from '../sim/rivals';
 import type { Frame } from '../world/track';
@@ -15,21 +15,20 @@ export class RivalCar {
   readonly road = new Float32Array(16);
   readonly glow = new Float32Array(4);
   private readonly slot;
-  private readonly hero = new Float32Array([0, 0, 0, 1, 9, 0, 9, 0, 0, 0, 0, 0]);
+  /** Packed uHero[7]: [0..3] uState, [4..7] uGlint, [8..11] uCrush, [12..15] uTint, [16..19] uLivery, [20..22] uTrim, [23] uShow, [24..26] uStitch, [27] uHeat. */
+  private readonly hero = new Float32Array(28);
   /** Where each wheel goes and how much taller it is than it was drawn, then how far round they all are. */
   private readonly hubs = new Float32Array(20);
-  private readonly tint = new Vector4();
-  private readonly livery = new Vector4();
   private readonly lamp = new Float32Array(4);
   private wearing = -1;
 
   constructor(private readonly cars: CarData, private readonly field: LampField, uniforms: Record<string, IUniform>) {
+    this.hero.set([0, 0, 0, 1, 9, 0, 9, 0, 0, 0, 0, 0]);
     this.slot = new Slot(cars.rivals, RIVALS[0].id);
     this.mesh = plainMesh(this.slot.parts.car, shader({
       vert: 'solid', defines: materialDefines, doubleSided: true,
       uniforms: {
-        ...materialUniforms, ...uniforms, uHero: { value: this.hero }, uTint: { value: this.tint }, uLivery: { value: this.livery }, uLamp: { value: this.lamp }, uHubs: { value: this.hubs },
-        uTrim: { value: this.tint }, uStitch: { value: this.tint }, uShow: { value: 0 }, uHeat: { value: 0 },
+        ...materialUniforms, ...uniforms, uHero: { value: this.hero }, uLamp: { value: this.lamp }, uHubs: { value: this.hubs },
       },
     }), 5);
     this.mesh.matrixWorldAutoUpdate = false;
@@ -40,10 +39,11 @@ export class RivalCar {
   dress(rival: number): void {
     if (rival === this.wearing) return;
     this.wearing = rival;
-    const { id, car } = RIVALS[rival]!, { color, finish, livery } = coatOf(id);
+    const { id, car } = RIVALS[rival]!, { color, finish, livery } = coatOf(id), h = this.hero;
     this.slot.fill(id);
-    this.tint.set(...color, FINISHES.indexOf(finish) + .22);
-    this.livery.fromArray(livery!);
+    h[12] = color[0]; h[13] = color[1]; h[14] = color[2]; h[15] = FINISHES.indexOf(finish) + .22;
+    h[16] = livery![0]; h[17] = livery![1]; h[18] = livery![2]; h[19] = livery![3];
+    h[20] = h[24] = color[0]; h[21] = h[25] = color[1]; h[22] = h[26] = color[2];
     this.cars.fittings[car].hubs.forEach((hub, i) => this.hubs.set([hub[0]!, hub[1]!, hub[2]!, hub[1]! / WHEEL_RADIUS], i * 4));
   }
 

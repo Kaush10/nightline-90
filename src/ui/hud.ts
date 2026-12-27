@@ -1,7 +1,7 @@
-import { BOOST_READY, MPH } from '../sim/player';
-import { COMBO_TIME, type ScoreEvent, TIERS } from '../sim/scoring';
+import { BOOST_READY, MPH, Pl } from '../sim/player';
+import { COMBO_TIME, Sc, type ScoreEvent, TIERS } from '../sim/scoring';
 import { CLEAR, type Duel, type DuelEvent, RIVALS, SECTOR } from '../sim/rivals';
-import type { Sim, SimEvent } from '../sim/sim';
+import { Po, type Sim, type SimEvent } from '../sim/sim';
 import type { Challenge, Verdict } from '../career/challenges';
 import { CAMERA_MODES, CAMERA_NAMES, type CameraMode } from '../render/cameraRig';
 import type { District } from '../world/corridor';
@@ -123,8 +123,6 @@ export class Hud {
   private readonly hurt = new Flag('.damage', 'low');
   private readonly mending = new Flag('.damage', 'mend');
   private readonly struck = element('.damage');
-  private chassis = 1;
-  private mendT = 0;
   private readonly sign = element('#district');
   private readonly signName = new Readout(element('#district-name'));
   private readonly signDetail = new Readout(element('#district-detail'));
@@ -144,13 +142,12 @@ export class Hud {
   private readonly duelLead = new Bar('#duel-lead');
   private readonly duelTrail = new Bar('#duel-trail');
   private readonly duelRoad = new Bar('#duel-road');
-  /** Seconds the result of a duel has left on the display. */
-  private resultT = 0;
   private dueled = false;
   private opponent = -1;
+  private lastDuelKey = NaN;
+  private lastGhostKey = NaN;
   private readonly gap = new Readout(element('#ghost-gap'));
   private readonly behind = new Flag('#ghost-gap', 'behind');
-  private gapT = 0;
   private readonly goalBox = new Flag('#goal');
   private readonly goalTask = new Readout(element('#goal-task'));
   private readonly goalValue = new Readout(element('#goal-value'));
@@ -169,9 +166,9 @@ export class Hud {
   private nextShout = 0;
   private readonly calls: { node: HTMLElement; label: Readout; points: Readout }[] = [];
   private nextCall = 0;
-  private shown = 0;
-  private scoreTime = Infinity;
-  private gaugeTime = Infinity;
+  /** Unboxed timers and smoothed values: 0=shown, 1=scoreTime, 2=gaugeTime, 3=chassis, 4=mendT, 5=resultT, 6=gapT. */
+  private readonly f = new Float64Array([0, Infinity, Infinity, 1, 0, 0, 0]);
+  private readonly coarse = matchMedia('(pointer: coarse)');
   private district: District | null = null;
   private combo = 0;
 
@@ -201,21 +198,21 @@ export class Hud {
 
   show(on: boolean): void {
     this.root.classList.toggle('on', on);
-    if (on) this.gaugeTime = this.scoreTime = Infinity;
+    if (on) this.f[1] = this.f[2] = Infinity;
     else this.district = null;
   }
 
   reset(): void {
-    this.shown = this.combo = this.gapT = 0;
-    this.gaugeTime = this.scoreTime = Infinity;
+    this.combo = 0;
+    this.f[0] = this.f[4] = this.f[5] = this.f[6] = 0;
+    this.f[1] = this.f[2] = Infinity;
+    this.f[3] = 1;
+    this.lastDuelKey = this.lastGhostKey = NaN;
     this.score.set(0);
-    for (const { node } of this.calls) node.className = 'call';
-    for (const { node } of this.shouts) node.className = '';
+    for (let i = 0; i < this.calls.length; i++) this.calls[i]!.node.className = 'call';
+    for (let i = 0; i < this.shouts.length; i++) this.shouts[i]!.node.className = '';
     this.district = null;
-    this.resultT = 0;
     this.dueling.set(false);
-    this.chassis = 1;
-    this.mendT = 0;
     this.gap.set('');
   }
 
@@ -265,61 +262,64 @@ export class Hud {
 
   /** `lead` is how far ahead of the ghost the car runs, metres. */
   update(sim: Sim, dt: number, seated: boolean, lead: number | null = null): void {
-    const { player, scoring, pose } = sim;
+    const { player, scoring } = sim, pf = sim.pose.f, plf = player.f, scf = scoring.f, f = this.f;
+    const poseS = pf[Po.S]!, poseD = pf[Po.D]!, poseV = pf[Po.V]!;
     this.seated.set(seated);
-    this.shown += (scoring.score - this.shown) * (dt * 9 < 1 ? dt * 9 : 1);
+    const shown = f[0] = f[0]! + (scf[Sc.Score]! - f[0]!) * (dt * 9 < 1 ? dt * 9 : 1);
     // Let the digits settle between readings while the gauge continues at display rate.
-    this.scoreTime += dt;
-    const reading = this.scoreTime >= 1 / 12;
+    const scoreT = f[1]! + dt;
+    const reading = scoreT >= 1 / 12;
     if (reading) {
-      this.scoreTime = this.scoreTime < 1 ? this.scoreTime % (1 / 12) : 0;
-      this.score.set(Math.round(this.shown));
-      this.speed.set(Math.round(pose.v * (this.metric ? 3.6 : MPH)));
+      f[1] = scoreT < 1 ? scoreT % (1 / 12) : 0;
+      this.score.set(Math.round(shown));
+      this.speed.set(Math.round(poseV * (this.metric ? 3.6 : MPH)));
       this.unit.set(this.metric ? 'km/h' : 'mph');
       this.gear.set(player.tune.gears.length > 1 ? player.gear : 'D');
-    }
-    const chassis = 1 - (player.damage < 1 ? player.damage : 1);
+    } else f[1] = scoreT;
+    const dmg = plf[Pl.Damage]!, chassis = 1 - (dmg < 1 ? dmg : 1), prevChassis = f[3]!;
     // Flash on a knock, glow for a moment on a repair.
-    if (chassis < this.chassis - .02) replay(this.struck, 'struck');
-    if (chassis > this.chassis + .005) this.mendT = .7;
-    this.mendT -= dt;
-    this.chassis = chassis;
+    if (chassis < prevChassis - .02) replay(this.struck, 'struck');
+    if (chassis > prevChassis + .005) f[4] = .7;
+    const mendT = f[4] = f[4]! - dt;
+    f[3] = chassis;
     const { combo } = scoring;
     if (combo > this.combo) replay(this.comboBox, 'bump');
     this.combo = combo;
     // Cap continuous DOM gauge writes to 60 Hz so uncapped 200-300 fps rendering does not churn Blink style recalculations.
-    this.gaugeTime += dt;
-    if (this.gaugeTime >= 1 / 60) {
-      this.gaugeTime = this.gaugeTime < 1 ? this.gaugeTime % (1 / 60) : 0;
-      const rpm = player.rpm < 1 ? player.rpm : 1, shift = Math.round(rpm * 250);
+    const gaugeT = f[2]! + dt;
+    if (gaugeT >= 1 / 60) {
+      f[2] = gaugeT < 1 ? gaugeT % (1 / 60) : 0;
+      const rawRpm = plf[Pl.Rpm]!, rpm = rawRpm < 1 ? rawRpm : 1, shift = Math.round(rpm * 250);
       this.revs0.set(shift);
       this.revs1.set(500 - shift);
       this.redlining.set(rpm >= redline);
-      const boostIdx = Math.round(player.boost * 500);
+      const boost = plf[Pl.Boost]!, boostIdx = Math.round(boost * 500);
       this.boost.set(boostIdx);
-      this.pedal.set(boostIdx);
-      this.primed.set(player.boosting || player.boost >= BOOST_READY);
+      if (this.coarse.matches) {
+        this.pedal.set(boostIdx);
+        this.primed.set(player.boosting || boost >= BOOST_READY);
+      }
       this.boosting.set(player.boosting);
-      this.spent.set(!player.boosting && player.boost < BOOST_READY);
+      this.spent.set(!player.boosting && boost < BOOST_READY);
       this.damage.set(Math.round(chassis * 500));
       this.hurt.set(chassis < .35);
-      this.mending.set(this.mendT > 0);
-      const drafting = scoring.draft > .18;
+      this.mending.set(mendT > 0);
+      const draft = scf[Sc.Draft]!, drafting = draft > .18;
       this.draft.set(drafting);
-      if (drafting) this.wake.set(Math.round(scoring.draft * 500));
-      this.wash.set(player.standing > .7);
+      if (drafting) this.wake.set(Math.round(draft * 500));
+      this.wash.set(plf[Pl.Standing]! > .7);
       this.chained.set(combo > 0);
       if (combo > 0) {
         this.multiplier.set(TIERS[scoring.tier]!.factor * scoring.multiplier);
         this.chain.set(combo);
-        const ct = scoring.comboT / COMBO_TIME;
+        const ct = scf[Sc.ComboT]! / COMBO_TIME;
         this.comboTime.set(Math.round((ct < 1 ? ct : 1) * 500));
       }
-    }
+    } else f[2] = gaugeT;
     this.race(sim.duel, dt, reading);
-    this.preview(pose.s, pose.d);
-    this.follow(pose.v, dt, lead);
-    const district = routeDistrict(pose.s, pose.d);
+    this.preview(poseS, poseD);
+    if (lead !== null) this.follow(poseV, dt, lead);
+    const district = routeDistrict(poseS, poseD);
     if (district !== this.district) {
       this.district = district;
       this.sign.dataset.district = district.id;
@@ -355,18 +355,28 @@ export class Hud {
 
   /** The race with a rival: who, how far apart, and how much road is left to settle it. The player sits at the middle of the bar. */
   private race(duel: Duel, dt: number, reading: boolean): void {
-    this.resultT -= dt;
-    const racing = duel.phase === 'race', on = racing || duel.phase === 'challenge' || this.resultT > 0, opened = on && !this.dueled;
+    const resultT = this.f[5] = this.f[5]! - dt;
+    const racing = duel.phase === 'race', on = racing || duel.phase === 'challenge' || resultT > 0, opened = on && !this.dueled;
     this.dueling.set(this.dueled = on);
     // The gap moves slowly enough that the bars need no more readings than the figure.
-    if (!on || !reading && !opened || !racing && this.resultT > 0) return;
+    if (!on || !reading && !opened || !racing && resultT > 0) return;
     const share = duel.gap / CLEAR, ahead = duel.gap > 0;
     if (duel.rival !== this.opponent) {
       const { id, name } = RIVALS[this.opponent = duel.rival]!;
       this.duel.style.setProperty('--rival', GLOWS[id].css);
       this.rivalName.set(name);
     }
-    this.rivalGap.set(racing ? `${ahead ? '+' : '−'}${Math.abs(Math.round(this.metric ? duel.gap : duel.gap * 3.281))} ${this.metric ? 'm' : 'ft'}` : 'Challenge');
+    if (racing) {
+      const shown = Math.round(this.metric ? duel.gap : duel.gap * 3.281);
+      const key = shown * 4 + (ahead ? 2 : 0) + (this.metric ? 1 : 0);
+      if (key !== this.lastDuelKey) {
+        this.lastDuelKey = key;
+        this.rivalGap.set(`${ahead ? '+' : '−'}${Math.abs(shown)} ${this.metric ? 'm' : 'ft'}`);
+      }
+    } else if (this.lastDuelKey !== Infinity) {
+      this.lastDuelKey = Infinity;
+      this.rivalGap.set('Challenge');
+    }
     this.leading.set(ahead);
     this.duelLead.set(Math.round(500 * Math.min(1, Math.max(0, share))));
     this.duelTrail.set(Math.round(500 * Math.min(1, Math.max(0, -share))));
@@ -375,7 +385,8 @@ export class Hud {
 
   /** Leave how it ended on the display for a moment. */
   private settled(text: string, won: boolean): void {
-    this.resultT = 2.8;
+    this.f[5] = 2.8;
+    this.lastDuelKey = NaN;
     this.rivalGap.set(text);
     this.leading.set(won);
   }
@@ -383,11 +394,20 @@ export class Hud {
   /** The gap to the ghost. */
   private follow(speed: number, dt: number, lead: number | null): void {
     // Four readings a second are as many as anyone can use.
-    if (lead === null || (this.gapT += dt) < .25) return;
-    this.gapT = 0;
+    if (lead === null) return;
+    const t = this.f[6]! + dt;
+    if (t < .25) {
+      this.f[6] = t;
+      return;
+    }
+    this.f[6] = 0;
     const seconds = lead / Math.max(20, speed);
     this.behind.set(seconds < 0);
-    this.gap.set(`Best run ${seconds < 0 ? '+' : '−'}${Math.abs(seconds).toFixed(1)} s`);
+    const tenths = Math.round(Math.abs(seconds) * 10), key = seconds < 0 ? -tenths - 1 : tenths;
+    if (key !== this.lastGhostKey) {
+      this.lastGhostKey = key;
+      this.gap.set(`Best run ${seconds < 0 ? '+' : '−'}${(tenths / 10).toFixed(1)} s`);
+    }
   }
 
   event(e: ScoreEvent | DuelEvent | Extract<SimEvent, { kind: 'route' }>): void {
@@ -415,7 +435,7 @@ export class Hud {
 
   /** Is something being called out in the middle of the road? */
   get shouting(): boolean {
-    return this.shouts.some(({ node }) => node.className);
+    return Boolean(this.shouts[0]!.node.className || this.shouts[1]!.node.className);
   }
 
   /** Big, brief and in the middle of the road, thrown in from the side it happened on. */

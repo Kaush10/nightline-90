@@ -1,10 +1,14 @@
 import { FORK } from '../world/corridor';
-import { DECK, peeled } from '../world/fork';
+import { DECK, GORE_D, peeled } from '../world/fork';
 import type { Layout } from '../world/layout';
 import type { Frame, Track } from '../world/track';
 
 const REACH = 95;
 const CELL = 10;
+const FORK_LEN = FORK.to - FORK.from;
+const FORK_HALF = FORK_LEN * 0.5;
+const FORK_OVER = FORK_LEN * 0.42;
+const RAMP_MAX_D = (FORK.gore + 3) * 3.7 + 6;
 
 export type StreetLights = ReturnType<typeof streetLights>;
 
@@ -121,12 +125,41 @@ export class LampField {
   overhead(frame: Frame, out: Float32Array, o = 0, way = 1): void {
     const s = frame.s, d = frame.d;
     const upper = s > DECK.from && s < DECK.to && d > DECK.divider && d < 21;
-    const aside = upper ? 0 : peeled(s, d);
-    const open = upper ? 1 : this.open(s, d);
+    let aside = 0;
+    if (!upper && s > FORK.from && s < FORK.to && d > GORE_D && d < RAMP_MAX_D) {
+      const u = s - FORK.from, raw = (u < FORK_HALF ? u : FORK_LEN - u) / FORK_OVER, t = raw < 1 ? raw : 1;
+      aside = t * t * t * (t * (t * 6 - 15) + 10);
+    }
     const ld = d + aside * FORK.spread, lh = 1 + aside * FORK.lift;
+    const cell = Math.floor(s / CELL);
+    let open = 1;
+    if (!upper) {
+      const coverFrom = this.coverFrom, coverTo = this.coverTo, coverSpan = this.coverSpan, cn = coverFrom.length;
+      const limit = s + 7;
+      for (let i = this.coverStart[cell]!; i < cn; i++) {
+        const from = coverFrom[i]!;
+        if (from >= limit) break;
+        if (coverSpan[i]) {
+          const as = this.spanAS[i]!, ad = this.spanAD[i]!, sds = this.spanDS[i]!, sdd = this.spanDD[i]!;
+          let t = ((s - as) * sds + (ld - ad) * sdd) * this.spanInvLen2[i]!;
+          if (t < 0) t = 0;
+          else if (t > 1) t = 1;
+          const x = s - as - sds * t, y = ld - ad - sdd * t;
+          const v = (Math.sqrt(x * x + y * y) - 4.9 + this.spanSoft[i]!) * this.spanInv2Soft[i]!;
+          const c = v > 0 ? v : 0;
+          if (c < open) open = c;
+          continue;
+        }
+        const a = s - from, b = coverTo[i]! - s, inside = a < b ? a : b;
+        if (inside > -7) {
+          const shade = (inside + 7) / 9;
+          const c = 1 - (shade < 1 ? shade : 1);
+          if (c < open) open = c;
+        }
+      }
+    }
     const along = this.along, offset = this.offset, height = this.height, power = this.power, under = this.under;
     const n = along.length, L = this.track.length, half = L * 0.5;
-    const cell = Math.floor(s / CELL);
     const start = this.first[cell < this.first.length ? cell : this.first.length - 1]!;
     let sky = 0, roof = 0;
     for (let k = 0; k < n; k++) {

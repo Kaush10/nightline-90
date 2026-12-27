@@ -67,10 +67,12 @@ export type DuelEvent =
 /** One race at a time against whoever owns the road. The rival itself is a vehicle in the traffic. */
 export class Duel {
   phase: 'idle' | 'approach' | 'challenge' | 'race' = 'idle';
+  /** Unboxed per-step scalars: 0=gap, 1=raced, 2=t, 3=due, 4=from. */
+  private readonly f = new Float64Array([0, 0, 0, OPENING, 0]);
   /** Metres the player is ahead of the rival, negative when behind. */
-  gap = 0;
+  get gap(): number { return this.f[0]!; } set gap(v: number) { this.f[0] = v; }
   /** Metres of the sector the leader has covered. */
-  raced = 0;
+  get raced(): number { return this.f[1]!; } set raced(v: number) { this.f[1] = v; }
   /** Index in RIVALS of whoever was met last. */
   rival = 0;
   /** Beaten on this run. */
@@ -80,82 +82,79 @@ export class Duel {
   private guests: 'nobody' | 'locals' | RivalId = 'nobody';
   /** One bit for each rival already met on this run. */
   private met = 0;
-  private t = 0;
-  /** Metres into the run when the next rival is due, and when this race began. */
-  private due = OPENING;
-  private from = 0;
   private leading = false;
   /** Knocks taken when the lead last changed hands. */
   private hits = 0;
 
   reset(): void {
     this.phase = 'idle';
-    this.gap = this.raced = this.met = this.t = this.from = this.hits = 0;
+    this.f.fill(0);
+    this.met = this.hits = 0;
     this.beaten.length = this.events.length = 0;
     this.invite('nobody');
   }
 
   invite(guests: Duel['guests']): void {
     this.guests = guests;
-    this.due = guests === 'locals' || guests === 'nobody' ? OPENING : APPOINTMENT;
+    this.f[3] = guests === 'locals' || guests === 'nobody' ? OPENING : APPOINTMENT;
   }
 
   step(dt: number, sim: Sim): void {
     if (this.guests === 'nobody') return;
-    const { player, traffic, scoring, track } = sim, i = traffic.rivalAt();
+    const { player, traffic, scoring, track } = sim, i = traffic.rivalAt(), f = this.f;
     if (this.phase === 'idle') {
-      if (scoring.distance >= this.due && i < 0) this.meet(sim);
+      if (scoring.distance >= f[3]! && i < 0) this.meet(sim);
       return;
     }
     const { pace } = RIVALS[this.rival]!;
     if (i < 0) return this.end(scoring.distance);
-    this.gap = track.delta(traffic.s[i]!, player.s);
-    this.t += dt;
+    const gap = f[0] = track.delta(traffic.s[i]!, player.s);
+    const t = f[2] = f[2]! + dt;
     if (this.phase === 'approach') {
       // It comes up quickly from behind, or idles along and gets moving as the player closes in.
-      traffic.cruise[i] = this.gap > 0 ? player.v + 15 : Math.max(24, player.v - Math.max(4, Math.min(30, -this.gap / 8)));
-      if (Math.abs(this.gap) < LEVEL) {
+      traffic.cruise[i] = gap > 0 ? player.v + 15 : Math.max(24, player.v - Math.max(4, Math.min(30, -gap / 8)));
+      if (Math.abs(gap) < LEVEL) {
         this.phase = 'challenge';
-        this.t = 0;
+        f[2] = 0;
         this.events.push({ kind: 'challenge' });
-      } else if (this.t > PATIENCE) {
+      } else if (t > PATIENCE) {
         // Never got near. It turns off, and tries again shortly.
         traffic.cruise[i] = 26;
         this.phase = 'idle';
-        this.due = scoring.distance + 300;
+        f[3] = scoring.distance + 300;
       }
       return;
     }
     if (this.phase === 'challenge') {
       // Three pulls on the stalk, and it keeps the player company until they are done.
-      traffic.beams = this.t < 1.2 && this.t % .4 < .2 ? 1 : 0;
-      traffic.cruise[i] = Math.max(30, player.v + (this.gap > 4 ? 5 : this.gap < -14 ? -4 : 1));
-      if (this.t < CALL) return;
-      if (Math.abs(this.gap) > START) {
+      traffic.beams = t < 1.2 && t % .4 < .2 ? 1 : 0;
+      traffic.cruise[i] = Math.max(30, player.v + (gap > 4 ? 5 : gap < -14 ? -4 : 1));
+      if (t < CALL) return;
+      if (Math.abs(gap) > START) {
         this.phase = 'approach';
-        this.t = 0;
+        f[2] = 0;
         return;
       }
       this.phase = 'race';
       this.met |= 1 << this.rival;
-      this.from = scoring.distance;
-      this.leading = this.gap > 0;
+      f[4] = scoring.distance;
+      this.leading = gap > 0;
       this.hits = scoring.hits;
       traffic.cruise[i] = pace;
       this.events.push({ kind: 'duel' });
       return;
     }
-    this.raced = scoring.distance - this.from + Math.max(0, -this.gap);
-    if (this.leading ? this.gap < -NOSE : this.gap > NOSE) {
+    const raced = f[1] = scoring.distance - f[4]! + Math.max(0, -gap);
+    if (this.leading ? gap < -NOSE : gap > NOSE) {
       this.leading = !this.leading;
       if (this.leading && scoring.hits === this.hits) scoring.overtake();
       this.hits = scoring.hits;
     }
-    const result = verdict(this.gap, this.raced);
+    const result = verdict(gap, raced);
     if (!result) return;
     if (result === 'won') {
       this.beaten.push(RIVALS[this.rival]!.id);
-      scoring.beat(this.gap >= CLEAR);
+      scoring.beat(gap >= CLEAR);
       traffic.cruise[i] = 33;
     } else this.events.push({ kind: 'lost' });
     this.end(scoring.distance);
@@ -163,22 +162,28 @@ export class Duel {
 
   private end(distance: number): void {
     this.phase = 'idle';
-    this.t = this.raced = 0;
-    this.due = distance + REST;
+    this.f[2] = this.f[1] = 0;
+    this.f[3] = distance + REST;
     if (this.guests !== 'nobody') this.guests = 'locals';
   }
 
   /** Bring on whoever is next, once the road here allows it. */
   private meet({ player, traffic, scoring, track }: Sim): void {
     const { guests } = this;
-    this.due = scoring.distance + 20;
-    const next = RIVALS.findIndex((r) => guests === 'locals' ? r.district === districtAt(player.s).id : r.id === guests);
+    this.f[3] = scoring.distance + 20;
+    let next = -1;
+    if (guests === 'locals') {
+      const id = districtAt(player.s).id;
+      for (let i = 0; i < RIVALS.length; i++) if (RIVALS[i]!.district === id) { next = i; break; }
+    } else {
+      for (let i = 0; i < RIVALS.length; i++) if (RIVALS[i]!.id === guests) { next = i; break; }
+    }
     // Not with the road about to divide, when the two could end up on different halves of it.
     if (this.met >> next & 1 || splitAt(player.s) !== splitAt(track.wrap(player.s + 500))) return;
     const flying = player.v > FLYING;
     if (!traffic.send(next, player, flying ? FROM.ahead : FROM.behind, flying ? 38 : player.v + 10)) return;
     this.rival = next;
     this.phase = 'approach';
-    this.t = 0;
+    this.f[2] = 0;
   }
 }

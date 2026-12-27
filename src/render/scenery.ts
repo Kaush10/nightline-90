@@ -127,7 +127,7 @@ export class Scenery {
     this.view.eye.copy(view.eye);
     this.view.right.copy(view.right);
     this.view.forward.copy(view.forward);
-    for (const layer of this.layers) this.fill(layer, s);
+    for (let i = 0; i < this.layers.length; i++) this.fill(this.layers[i]!, s);
     this.smoke.visible = false;
     for (let i = 0; i < this.stacks.length; i += 4) {
       const dx = this.stacks[i]! - view.eye.x, dz = this.stacks[i + 2]! - view.eye.z;

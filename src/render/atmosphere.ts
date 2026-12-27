@@ -28,6 +28,6 @@ export function setAtmosphere(track: Track, s: number, storm: number, upper: boo
   mix(from.fogHigh, to.fogHigh, t, shared.uFogHigh.value);
   mix(from.glow, to.glow, t, shared.uGlowColor.value);
   mix(from.lamp, to.lamp, t, shared.uLampColor.value);
-  shared.uStorm.value = storm;
-  shared.uFogDensity.value = (from.density + (to.density - from.density) * t) * (1 + .32 * (1 - storm));
+  shared.uFrame.value[15] = storm;
+  shared.uFrame.value[11] = (from.density + (to.density - from.density) * t) * (1 + .32 * (1 - storm));
 }

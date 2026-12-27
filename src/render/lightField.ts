@@ -23,7 +23,10 @@ export class LightField {
     const indices = [0, 1, 2, 0, 2, 3];
     this.geometries = [this.build(quad, indices), this.build(strip, indices)];
     this.halos = plainMesh(this.geometries[0]!, shader({ vert: 'lights', blend: 'add', depthWrite: false }), 60);
-    this.pillars = plainMesh(this.geometries[1]!, shader({ vert: 'lights', blend: 'add', depthTest: false, defines: { PILLAR: 1 }, doubleSided: true }), 40);
+    // Keep additive blending while entering the opaque render list at order -100 so pillars render first into the streaks target.
+    const pillarMat = shader({ vert: 'lights', blend: 'add', depthTest: false, defines: { PILLAR: 1 }, doubleSided: true });
+    pillarMat.transparent = false;
+    this.pillars = plainMesh(this.geometries[1]!, pillarMat, -100);
   }
 
   get data(): Float32Array {
@@ -42,7 +45,7 @@ export class LightField {
   }
 
   end(count: number): void {
-    for (const g of this.geometries) g.instanceCount = count;
+    for (let i = 0; i < this.geometries.length; i++) this.geometries[i]!.instanceCount = count;
     const from = this.stale ? 0 : this.fixed;
     this.stale = false;
     this.buffer.upload(count, from);

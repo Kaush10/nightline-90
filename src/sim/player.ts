@@ -1,6 +1,6 @@
 import { LANE } from '../world/corridor';
 import { pavement } from '../world/fork';
-import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
+import { Fr, makeFrame, makeSection, Sec, sectionAt, type Track } from '../world/track';
 import { CARS, ROLLING, type Tune } from './cars';
 
 /** Everything the driver can ask for, already merged from keyboard, gamepad and touch. */
@@ -39,6 +39,10 @@ export interface Contact {
   hit: number;
 }
 
+export const enum Pl {
+  S, D, Psi, V, Standing, Slip, YawRate, Steer, Pitch, Roll, Heave, Rpm, Boost, Throttle, Braking,
+  Slide, Ay, Ax, Damage, Grace, Draft, Sprawl, PitchV, RollV, HeaveV, ShiftT, Count,
+}
 const enum P {
   S, D, Psi, V, Standing, Slip, YawRate, Steer, Pitch, Roll, Heave, Rpm, Boost, Throttle, Braking,
   Slide, Ay, Ax, Damage, Grace, Draft, Sprawl, PitchV, RollV, HeaveV, ShiftT, Count,
@@ -183,8 +187,9 @@ export class Player {
   step(dt: number, input: Controls, rain = 1, crosswind = 0): void {
     const f = this.f;
     const s0 = f[P.S]!, d0 = f[P.D]!;
-    const road = this.track.sampleAt(s0, d0, this.frame);
+    const road = this.track.sampleAt(s0, d0, this.frame).f;
     const cross = sectionAt(s0, this.section);
+    const rKappa = road[Fr.Kappa]!, rBank = road[Fr.Bank]!, rRun = road[Fr.Run]!, rGrade = road[Fr.Grade]!;
     const v = f[P.V]!, { tune } = this;
     // Count the last full step of immunity once, even with fractional seconds.
     const g0 = f[P.Grace]!;
@@ -196,7 +201,7 @@ export class Player {
     const st = st0 + clamp(input.steer - st0, -rack, rack);
     f[P.Steer] = st;
 
-    const right = cross.lanes * LANE;
+    const right = cross.f[Sec.Lanes]! * LANE;
     const onShoulder = d0 < 0.4 || d0 > right - 0.4;
     // The tread clears a thin film. At speed the deeper pools between
     // wheel tracks lift one side first. Sample by road position for replays.
@@ -205,7 +210,8 @@ export class Player {
     const pool = standing * (.5 + .5 * Math.sin(s0 * .37 + d0 * 1.8));
     const lift = tune.wetLoss * (standing * .48 + pool * .76);
     const contact = (1 - tune.wetLoss * rain - lift) * (onShoulder ? .86 : 1);
-    const bankLoad = v * v * road.kappa * Math.sin(road.bank) / G;
+    const sinBank = Math.sin(rBank);
+    const bankLoad = v * v * rKappa * sinBank / G;
     const braking = f[P.Braking] = Math.max(input.brake, input.stabilise ? .35 : 0);
     // ABS leaves steering authority. Cornering also reduces usable braking below.
     const air = 1 + tune.downforce * (v / 89) ** 2;
@@ -216,14 +222,14 @@ export class Player {
     const psi0 = f[P.Psi]!, slip0 = f[P.Slip]!, slide0 = f[P.Slide]!;
     const cosPsi = Math.cos(psi0), sinPsi = Math.sin(psi0);
     const along = v * cosPsi - slip0 * sinPsi;
-    const ds = along / (road.run - road.kappa * d0);
+    const ds = along / (rRun - rKappa * d0);
     const hands = 1 - Math.min(1, Math.abs(input.steer) * 1.6);
     // Steering into the slide, the way out of it. The nose comes back with the wheel instead of whipping past straight.
     const counter = clamp(input.steer * slip0 * .55, 0, 1) * slide0;
     const settle = (input.stabilise ? 4.6 : 1.5 + .42 * fast) * Math.max(hands, .12 * counter, input.stabilise ? 1 : 0);
     // Drive to the rear wheels swings the tail out of a corner. Drive to the front pulls the nose wide of one.
     const swing = tune.swing * input.throttle;
-    const wanted = (v * lock * shape(st) * (1 + swing)) / WHEELBASE + road.kappa * ds * 0.93 - psi0 * settle;
+    const wanted = (v * lock * shape(st) * (1 + swing)) / WHEELBASE + rKappa * ds * 0.93 - psi0 * settle;
     const yawRate = f[P.YawRate]! + (wanted - f[P.YawRate]!) * Math.min(1, dt * tune.turnIn * (1 - .12 * fast));
     f[P.YawRate] = yawRate;
 
@@ -232,10 +238,10 @@ export class Player {
     const stiffness = (input.stabilise ? Math.max(11, tune.bite) : tune.bite * (1 - Math.max(0, swing)) + 3.4 * recovery) * slip0 * (1 - lift * (1 - .6 * recovery));
     const side = -grip * Math.tanh(stiffness / grip);
     f[P.Slide] = Math.max(slide0 - dt * 3, ramp(Math.abs(stiffness), grip * 0.85, grip * 1.6));
-    const gravity = G * Math.sin(road.bank);
+    const gravity = G * sinBank;
     const squirm = lift * 4 * Math.sin(s0 * .63 - d0);
     const slip = slip0 + (side - v * yawRate + gravity + squirm + crosswind * v * .0011) * dt;
-    const psi = psi0 + (yawRate - road.kappa * ds) * dt;
+    const psi = psi0 + (yawRate - rKappa * ds) * dt;
     f[P.Slip] = slip;
     f[P.Psi] = psi;
     f[P.Ay] = side;
@@ -247,7 +253,7 @@ export class Player {
     const shiftT = Math.max(0, f[P.ShiftT]! - dt);
     f[P.ShiftT] = shiftT;
 
-    let a = -tune.drag * v * v - ROLLING - G * road.grade;
+    let a = -tune.drag * v * v - ROLLING - G * rGrade;
     if (shiftT === 0) {
       const pull = tune.low + (1 - tune.low) * Math.min(1, f[P.Rpm]! / FULL);
       a += input.throttle * Math.min(tune.traction * (1 - .46 * (1 - contact)), tune.power * pull / Math.max(v, 8));
