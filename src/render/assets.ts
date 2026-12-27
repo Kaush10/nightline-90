@@ -1,5 +1,6 @@
 import type { BufferGeometry, Matrix4, TypedArray } from 'three';
 import type { CarId } from '../sim/cars';
+import type { RivalId } from '../sim/rivals';
 import type { RimId, WheelId } from './garage';
 import type { TrackTable } from '../world/track';
 import type { SceneryData } from './sceneData';
@@ -74,6 +75,8 @@ export interface CarData {
   readonly bodies: Record<CarId, Store<'shell' | 'panes' | 'outline'>>;
   readonly cabins: Record<CarId, Store<'cabin' | 'steering' | 'wiper_l' | 'wiper_r'>>;
   readonly rims: Record<RimId, Store<WheelId>>;
+  /** Each rival's car on its wheels, in one piece. */
+  readonly rivals: Record<RivalId, Store<'car'>>;
   readonly fittings: Record<CarId, Fittings>;
 }
 

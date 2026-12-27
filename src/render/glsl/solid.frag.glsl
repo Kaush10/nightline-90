@@ -75,6 +75,12 @@ vec3 livery(vec3 base, vec3 N) {
     second *= smoothstep(.35, .5, side) * step(p.y, .93);
     /* The end plates of the wing match. */
     second += step(1.95, p.z) * step(.84, abs(p.x)) * step(1.05, p.y);
+  } else if (uLivery.w > 2.5) {
+    /* A wedge that starts at the front wheel and climbs to the tail lamps, with a hairline of the body colour let into it. */
+    float line = p.y - .30 - .125 * (p.z + 2.1), aa = fwidth(line);
+    second = (1. - smoothstep(-aa, aa, line)) * (1. - pulse(line + .055, .018, aa)) * smoothstep(.3, .45, side);
+    dark = (1. - smoothstep(-aa, aa, p.y - .27)) * smoothstep(.3, .45, side);
+    second *= 1. - dark;
   } else {
     /* Twin stripes from nose to tail, over a dark sill with a pinstripe. */
     float x = abs(p.x), aa = fwidth(x), y = fwidth(p.y);

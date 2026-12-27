@@ -20,6 +20,7 @@ const menu = new Menu(saved, {
     game?.play();
   },
   challenge: (challenge) => game?.dip(() => game?.attempt(challenge)),
+  duel: ({ id, district }) => game?.dip(() => game?.duel(id, district)),
   raceBest: () => game?.dip(() => game?.raceBest()),
   resume: () => game?.setPaused(false),
   restart: () => game?.dip(() => game?.restart()),

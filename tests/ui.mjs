@@ -1056,10 +1056,155 @@ async function checkCloud(url, engine) {
   console.log(engine, 'passed cloud saves');
 }
 
+/** A rival from its place on the line to its paint on the car: the race, the display, the pay, the save and the replay. */
+async function checkRivals(url, engine) {
+  const { browser, page, problems } = await openGame(url, { engine, width: 390, height: 844, touch: true, scale: 2, prepare: (page) => page.addInitScript(seed) });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.waitForSelector('#hub.on');
+  await page.evaluate(() => qa.hold(true));
+  const text = (selector) => page.textContent(selector), step = (seconds) => page.evaluate((seconds) => qa.step(seconds), seconds);
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.nightline90));
+  const shot = async (name) => process.env.UI_SHOTS && engine === 'chromium' && page.screenshot({ path: `${process.env.UI_SHOTS}/rival-${name}.png` });
+  const reading = () => page.evaluate(() => {
+    const along = (id) => new DOMMatrix(getComputedStyle(document.querySelector(id)).transform).a, { gap, raced } = qa.sim.duel;
+    return { gap, raced, says: document.querySelector('#duel-gap').textContent, lead: along('#duel-lead'), trail: along('#duel-trail'), road: along('#duel-road') };
+  });
+
+  // Not for sale until it is won.
+  await page.tap('[data-go=garage]');
+  await page.tap('[data-tab=paint]');
+  await page.tap('[data-ware=exactchange]');
+  assert.equal(await text('#deal'), 'Beat Exact Change');
+  assert.ok(await page.isDisabled('#deal'));
+  await page.tap('#garage .back');
+
+  await page.tap('[data-go=career]');
+  assert.match(await text('.rival'), /Exact Change.*800/);
+  await page.tap('.rival .slab');
+  await step(.3);
+  assert.equal(await page.isVisible('#duel'), false);
+  await page.evaluate(() => {
+    const { game, sim, autopilot } = qa;
+    game.driver = (c) => autopilot(sim, 56, c);
+    window.until = (done, limit = 90) => { for (let t = 0; t < limit && !done(); t += 1 / 30) game.frame(1 / 30); return done(); };
+  });
+  assert.ok(await page.evaluate(() => until(() => qa.sim.duel.phase === 'challenge')), 'It comes to find the player');
+  await step(.1);
+  assert.deepEqual([await text('#duel-name'), await text('#duel-gap')], ['Exact Change', 'Challenge']);
+  assert.ok(await page.evaluate(() => until(() => qa.sim.duel.phase === 'race')));
+
+  // The bar and the figure say the same as the road, on either side of the middle and in every shape of screen.
+  for (const ahead of [30, -45]) {
+    await page.evaluate((ahead) => {
+      const { traffic, player, track } = qa.sim, i = traffic.rivalAt();
+      traffic.s[i] = traffic.prevS[i] = track.wrap(player.s - ahead);
+      qa.step(.1);
+    }, ahead);
+    const { gap, raced, says, lead, trail, road } = await reading();
+    assert.equal(Math.sign(gap), Math.sign(ahead));
+    assert.ok(Math.abs(Number(says.replace('−', '-').replace(' ft', '')) - gap * 3.281) < 12, `${says} at ${gap} m`);
+    assert.ok(Math.abs((ahead > 0 ? lead : trail) - Math.abs(gap) / 150) < .03 && (ahead > 0 ? trail : lead) === 0, `${lead} and ${trail} at ${gap} m`);
+    assert.ok(Math.abs(road - raced / 2800) < .02);
+  }
+  for (const [width, height] of [[390, 844], [844, 390], [390, 664], [844, 340], [375, 667], [667, 375], [320, 568], [820, 1180], [1440, 900]]) {
+    await page.setViewportSize({ width, height });
+    await step(.05);
+    const clash = await page.evaluate(() => {
+      const box = (node) => node.getBoundingClientRect(), fork = document.querySelector('#fork');
+      const under = (selector) => {
+        const panel = box(document.querySelector('#duel')), others = [...document.querySelectorAll(selector)].filter((node) => node.getClientRects().length);
+        return [...panel.left < 0 || panel.right > innerWidth || !panel.height ? ['the edge of the screen'] : [],
+          ...others.filter((node) => { const b = box(node); return b.left < panel.right && panel.left < b.right && b.top < panel.bottom && panel.top < b.bottom; }).map((node) => node.id || node.className)];
+      };
+      // The list beside it at its fullest, between the chain above and the chassis below.
+      for (let i = 0; i < 3; i++) qa.game.hud.event({ kind: 'overtake', points: 1500 });
+      const listed = [...document.querySelectorAll('.call')].map(box).filter(({ height }) => height), rest = [...document.querySelectorAll('.gauge, #combo, #score, #steer-pad')].filter((node) => node.getClientRects().length);
+      const crowded = rest.filter((node) => { const b = box(node); return listed.some((a) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom); }).map((node) => `${node.id || node.className} and the list`);
+      const clear = under('#touch button, .corner button, #steer-pad, #views, .drive, .gauge, #score, #pill, #combo, #callouts');
+      // The road divides in the middle of it all.
+      fork.classList.add('on');
+      const divided = under('#fork, #fork .sign, #fork-distance, #callouts, #touch button, .drive, .gauge, #steer-pad');
+      fork.classList.remove('on');
+      return [...clear, ...crowded, ...divided.map((name) => `${name}, at a fork`)];
+    });
+    assert.deepEqual(clash, [], `The duel has its own space at ${width}×${height}`);
+    await shot(`${width}x${height}`);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  // Left standing: the points, the purse, and the paint that comes with them.
+  await page.evaluate(() => {
+    const { traffic, player, track } = qa.sim, i = traffic.rivalAt();
+    traffic.s[i] = traffic.prevS[i] = track.wrap(player.s - 151);
+    qa.step(.1);
+  });
+  assert.deepEqual([await text('#duel-gap'), await text('#callouts .on b')], ['Beaten', 'Left standing']);
+  await page.evaluate(() => {
+    qa.sim.player.damage = 1;
+    qa.step(2.5);
+  });
+  assert.match(await text('#result-lines'), /Beat Exact Change\+800/);
+  assert.match(await text('#result-news'), /Exact Change paint and glow/);
+
+  // The rival is in the film of it, from all four cameras.
+  await page.tap('#result-replay');
+  await step(.3);
+  for (const view of ['close', 'gantry', 'hood', 'bumper']) {
+    const cast = await page.evaluate((view) => {
+      const { replay } = qa.game, { traffic } = qa.stage.shown;
+      replay.look(view);
+      let frames = 0, drawn = 0, best = 0, nearest = Infinity;
+      for (let at = 0; at < replay.length; at += .5) {
+        replay.seek(at);
+        qa.game.frame(1 / 60);
+        const i = traffic.rivalAt();
+        if (i < 0) continue;
+        frames++;
+        if (qa.rivals[traffic.rival].id !== 'exactchange' || !qa.stage.vehicles.rival.mesh.visible) continue;
+        drawn++;
+        const away = Math.abs(qa.sim.track.delta(qa.stage.shown.pose.s, traffic.s[i]) - 9);
+        if (away < nearest) [nearest, best] = [away, at];
+      }
+      replay.seek(best);
+      qa.game.frame(1 / 60);
+      return { frames, drawn, playing: replay.view };
+    }, view);
+    assert.equal(cast.playing, view);
+    assert.ok(cast.frames > 4 && cast.drawn > 0, `${view}: on the tape in ${cast.frames} frames and drawn in ${cast.drawn}`);
+    await shot(`replay-${view}`);
+  }
+  await page.tap('#replay-back');
+  await step(.3);
+  await page.tap('#results [data-title]');
+  await step(.3);
+  assert.deepEqual((await saved()).career.rivals, ['exactchange']);
+
+  // Still won after a reload, and worn like anything else.
+  await page.reload();
+  await page.waitForSelector('#hub.on');
+  await page.evaluate(() => qa.hold(true));
+  await page.tap('[data-go=garage]');
+  for (const shelf of ['paint', 'glow']) {
+    await page.tap(`[data-tab=${shelf}]`);
+    await page.tap('[data-ware=exactchange]');
+    assert.equal(await text('#deal'), 'Put it on');
+    await page.tap('#deal');
+    assert.equal((await saved())[shelf], 'exactchange');
+  }
+  await step(1);
+  await shot('garage');
+  await page.tap('#garage .back');
+  await page.tap('[data-go=career]');
+  assert.match(await text('.rival'), /Exact Change.*Beaten/);
+  assert.deepEqual(problems, []);
+  await browser.close();
+  console.log(engine, 'passed a duel, its display, its prize and its replay');
+}
+
 const server = await preview({ logLevel: 'warn' });
 try {
   // Name one to run it alone: node tests/ui.mjs checkCloud
-  const checks = [checkUI, checkThumbs, checkWords, checkViews, checkFleet, checkCloud].filter(({ name }) => !process.argv[2] || name === process.argv[2]).flatMap((check) => ENGINES.map((engine) => () => check(server.resolvedUrls.local[0], engine)));
+  const checks = [checkUI, checkThumbs, checkWords, checkViews, checkFleet, checkRivals, checkCloud].filter(({ name }) => !process.argv[2] || name === process.argv[2]).flatMap((check) => ENGINES.map((engine) => () => check(server.resolvedUrls.local[0], engine)));
   await Promise.all(checks.map((check) => withSlot(check)));
 } finally {
   await closeGames();

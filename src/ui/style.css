@@ -210,6 +210,13 @@ nav .eq { font-size: 1.9rem; }
 #line [aria-selected=true] > b { color: #fff; font-weight: 900; }
 #cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.1rem 1.4rem; margin-top: auto; }
 #cards > .sign { grid-column: 1 / -1; justify-self: start; column-gap: 1em; font-size: 1.15rem; }
+/* The rival of the stretch: a plate in their colours rather than a third card. */
+.rival { grid-column: 1 / -1; display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: .1rem 1.4rem; padding: .9rem 1.4rem .9rem 1.6rem; }
+.rival .swatch { grid-row: span 2; }
+.rival h3 { align-self: end; font-size: 2.1rem; font-weight: 900; white-space: nowrap; }
+.rival p { grid-area: 2 / 2; align-self: start; font: 500 1.1rem/1.3 Overpass, sans-serif; letter-spacing: 0; text-transform: none; color: var(--soft); }
+.rival > :is(.price, .tag) { grid-area: 1 / 3 / span 2; font-size: 1.45rem; }
+.rival .slab { grid-area: 1 / 4 / span 2; min-width: 9rem; }
 article { display: grid; grid-template: auto auto auto 1fr auto / minmax(0, 1fr); padding: 1.6rem 1.9rem 1.8rem; }
 article header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 article h3 { font-size: 2.7rem; }
@@ -260,6 +267,7 @@ article .gate { display: flex; align-items: center; gap: .6em; min-height: 3.5re
 .swatch.shift { background: radial-gradient(circle at 32% 26%, #fff9, transparent 24%), conic-gradient(from 210deg, #5b2bd6, #1fa7c9, #35d59a, #b13bd0, #5b2bd6); }
 .swatch.pearl { background: radial-gradient(circle at 32% 26%, #fff, transparent 24%), radial-gradient(circle at 78% 74%, #ffb3d9a6, transparent 52%), radial-gradient(circle at 24% 82%, #9cc4ffb0, transparent 56%), var(--c); }
 .swatch.candy { background: radial-gradient(circle at 32% 26%, #ffffffd9, transparent 22%), radial-gradient(circle at 42% 38%, #ffffff40, transparent 46%), radial-gradient(circle at 60% 78%, #000c, transparent 66%), var(--c); }
+.swatch.wrap { background: radial-gradient(circle at 32% 26%, #ffffffb3, transparent 24%), radial-gradient(circle at 60% 82%, #0008, transparent 58%), var(--c); }
 .swatch.light { background: var(--c); box-shadow: 0 0 0 1px #ffffff40, 0 0 1.4rem -.1rem var(--c); }
 .rim { width: 3.8rem; height: 3.8rem; color: #cfd6dc; }
 .parts { display: grid; gap: .45rem; }
@@ -593,7 +601,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 .sign img { width: 2.1em; grid-row: span 2; }
 .sign b { font-weight: 800; font-size: 1.35em; letter-spacing: -.015em; }
 .sign span { font-size: .95em; }
-#district, #fork { top: var(--top); left: 50%; translate: -50%; }
+#district, #fork, #duel { top: var(--top); left: 50%; translate: -50%; }
 #district { opacity: 0; }
 #fork { display: none; grid-template-columns: 1fr 1fr; gap: 0 .9rem; padding-top: 1.5rem; }
 #fork.on { display: grid; }
@@ -617,6 +625,21 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   font: 800 1.1rem/1.3 Overpass, sans-serif; letter-spacing: 0; text-transform: none; color: #111; text-shadow: none; background: #ffc72c; box-shadow: inset 0 0 0 .12em #ffc72c, inset 0 0 0 .2em #111;
 }
 .right #fork-distance { grid-column: 2; }
+
+/* The duel: whose colours, how far apart, and the road left to settle it. The tick in the middle is the player's own car. */
+#duel { display: none; grid-template-columns: 1fr 1fr; align-items: end; gap: .4rem 3px; width: 25rem; padding: .7rem 1.3rem .75rem; margin-top: -.3rem; }
+#duel.on { display: grid; }
+#duel::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 3px; background: linear-gradient(90deg, var(--rival) .3rem, #080b11cc .3rem); box-shadow: 0 .3em 1.2em #0006; transform: skewX(var(--lean)); }
+#duel b { font-size: 1.9rem; font-weight: 900; white-space: nowrap; }
+#duel output { justify-self: end; font-size: 1.9rem; font-weight: 900; font-variant-numeric: tabular-nums; white-space: nowrap; color: #ff9aa0; }
+#duel.ahead output { color: #8df0b8; }
+#duel .bar { height: .55rem; background: #ffffff24; transform: skewX(var(--lean)); }
+#duel .trail i { background: var(--ruby); transform-origin: right; }
+#duel .lead { box-shadow: -3px 0 #fff; overflow: visible; }
+#duel .lead i { background: var(--mint); }
+#duel .road { grid-column: 1 / -1; height: 2px; background: #ffffff1f; }
+#fork.on ~ #duel { top: calc(var(--top) + 8.4rem); }
+#fork.on ~ #duel.on ~ #callouts { top: max(26vh, var(--top) + 13.5rem); }
 
 #toast.on {
   position: fixed; bottom: 21vh; left: 50%; translate: -50%; display: block; white-space: nowrap;
@@ -756,7 +779,11 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .lens-controls { width: 100%; justify-content: center; }
 }
 @media (max-aspect-ratio: 1) {
-  #district, #fork { top: calc(var(--top) + 104px); }
+  #district, #fork, #duel { top: calc(var(--top) + 104px); }
+  /* Below the chain, which reaches as far across as this does. */
+  #duel { margin-top: 2.6rem; }
+  #fork.on ~ #duel { top: calc(var(--top) + 104px + 8.4rem); }
+  #fork.on ~ #duel.on ~ #callouts { top: calc(var(--top) + 104px + 16.4rem); }
   .trial :is(#district, #fork) { top: calc(var(--top) + 128px); }
 }
 /* Phones */
@@ -807,6 +834,10 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #fork { padding-top: 18px; gap: 0 8px; }
   #fork::before { height: 13px; inset-inline: -8px; }
   #ghost-gap { font-size: 17px; white-space: nowrap; }
+  #duel { width: 236px; gap: 5px 3px; margin-top: 0; padding: 7px 12px 8px; }
+  #duel :is(b, output) { font-size: 21px; }
+  #duel .bar { height: 6px; }
+  #duel .road { height: 2px; }
   .tally::before { inset: -2rem -5rem; }
   .gauges::before { inset: -2rem -1rem -2rem -5rem; }
   .gauge { font-size: 16px; }
@@ -891,6 +922,12 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #line button > b { font-size: 18px; white-space: nowrap; }
   #line button > span { font-size: 14px; }
   #cards { grid-template-columns: minmax(0, 1fr); align-content: start; margin: 0; overflow: auto; scrollbar-width: none; overscroll-behavior: contain; gap: 12px; min-height: 0; padding-bottom: 24px; mask: linear-gradient(#000 calc(100% - 24px), transparent); }
+  /* The stop is named on the line above, so the sign makes way for the rival. */
+  #cards > .sign, .rival p { display: none; }
+  .rival { grid-template-columns: auto 1fr auto; gap: 2px 12px; padding: 7px 14px; }
+  .rival h3 { font-size: 24px; }
+  .rival > :is(.price, .tag) { grid-area: 2 / 2; justify-self: start; font-size: 17px; }
+  .rival .slab { grid-column: 3; min-width: 96px; min-height: 46px; padding: 0 14px; font-size: 22px; }
   article { padding: 16px 16px 18px; }
   article h3 { font-size: 30px; }
   article header .stars { font-size: 20px; }
@@ -953,7 +990,9 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #results .row .card { flex: 1; }
   #results .row #result-next.card { flex: 1 0 100%; }
   .bindings { column-gap: 18px; font-size: 14px; }
-  #district, #fork { top: calc(var(--top) + 118px); }
+  #district, #fork, #duel { top: calc(var(--top) + 118px); }
+  #fork.on ~ #duel { top: calc(var(--top) + 212px); }
+  #fork.on ~ #duel.on ~ #callouts { top: max(30vh, var(--top) + 274px); }
   .trial :is(#district, #fork) { top: calc(var(--top) + 142px); }
   /* Room for a long title on two lines, clear of the buttons above and the sign below. */
   #pill { width: 142px; font-size: 15px; }
@@ -1038,12 +1077,15 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #career { gap: 4px; }
   #line { margin-top: 0; }
   #cards { gap: 9px; padding-bottom: 14px; mask-image: linear-gradient(#000 calc(100% - 14px), transparent); }
-  #cards > .sign { display: none; }
-  article { padding: 12px 14px 13px; }
+  .rival { padding-block: 4px; }
+  .rival h3 { font-size: 22px; }
+  .rival .swatch { width: 34px; height: 34px; }
+  .rival .slab { min-height: 44px; }
+  article { padding: 8px 14px 9px; }
   article h3 { font-size: 25px; }
-  .meter { margin-top: 9px; }
-  article ul { margin: 7px 0 10px; }
-  article li { padding: 3px 0 7px 10px; }
+  .meter { display: none; }
+  article ul { margin: 4px 0 7px; }
+  article li { padding: 2px 0 6px 10px; }
   article li b { font-size: 23px; }
   article .slab { min-height: 46px; }
   .sheet { padding-block: 10px; }
@@ -1071,7 +1113,11 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 @media (max-width: 760px) and (max-height: 600px) and (orientation: portrait) {
   /* A challenge pushes the shout down beside the rev counter, which leaves room for the points alone. */
   .trial #callouts i { display: none; }
-  #district, #fork { top: calc(var(--top) + 84px); }
+  #district, #fork, #duel { top: calc(var(--top) + 84px); }
+  #duel { margin-top: 4px; gap: 4px 3px; padding-block: 5px 6px; }
+  #duel :is(b, output) { font-size: 18px; }
+  #fork.on ~ #duel { top: calc(var(--top) + 172px); }
+  #fork.on ~ #duel.on ~ #callouts { top: calc(var(--top) + 224px); }
   .trial :is(#district, #fork) { top: calc(var(--top) + 134px); }
   #callouts { inset: calc(var(--top) + 136px) 0 auto; }
   .trial #callouts { inset: calc(var(--top) + 180px) 0 auto; }
@@ -1116,6 +1162,14 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #line button > span { font-size: 12.5px; }
   #cards { min-height: 0; overflow: auto; overscroll-behavior: contain; gap: 10px; }
   #cards > .sign { display: none; }
+  /* Up beside the title, where nothing else is, so the challenges keep their height. */
+  .rival { position: fixed; top: var(--top); left: 50%; translate: -50%; gap: 0 12px; padding: 0 0 0 14px; white-space: nowrap; }
+  .rival p { display: none; }
+  .rival h3 { grid-area: 1 / 2 / span 2; align-self: center; font-size: 21px; }
+  .rival .swatch { width: 28px; height: 28px; }
+  .rival > :is(.price, .tag) { font-size: 17px; }
+  .rival .slab { min-width: 84px; min-height: 44px; padding: 0 16px; font-size: 20px; }
+  .rival.shut { padding-block: 8px; padding-right: 14px; }
   article { padding: 10px 14px 12px; }
   article h3 { font-size: 24px; }
   article header .stars { font-size: 15px; }
@@ -1216,6 +1270,8 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #results .row .slab { min-height: 54px; margin: 0 6px 4px; padding-inline: 14px; font-size: 26px; white-space: normal; text-wrap: balance; }
   #results .row #result-next.slab { font-size: 20px; }
   #callouts { inset: 27vh 0 auto; }
+  #fork.on ~ #duel { top: calc(var(--top) + 86px); }
+  #fork.on ~ #duel.on ~ #callouts { top: calc(var(--top) + 148px); }
   .photograph:not(.clean) #photo { gap: 8px 16px; padding-top: 3rem; }
   .photograph:not(.clean) #photo::before { height: 44vh; }
   /* The way out goes up beside the title, so that the rest fits on one line below the car. */
@@ -1232,6 +1288,8 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   :root { --gas: 104px; --brake: 80px; --tall: 112px; --rail: 236px; }
   #steer-pad { height: 150px; }
   .gauges { bottom: calc(var(--bottom) + 162px); width: 150px; }
+  /* Between the chain above and the chassis below there is room for the newest two. */
+  .call:nth-last-child(n + 3) { display: none; }
   /* Beside the pedals, clear of the car. */
   .drive { right: calc(var(--right) + var(--feet) + 18px); bottom: var(--bottom); width: 150px; }
   #speed { font-size: 57px; }
@@ -1247,6 +1305,8 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .slab.small { min-height: 40px; }
   #steer-pad { height: 130px; }
   .gauges { bottom: calc(var(--bottom) + 138px); }
+  #calls, .trial #calls { top: calc(var(--top) + 102px); }
+  .call.tier { font-size: 19px; }
 }
 @media (max-height: 560px) and (orientation: landscape) and (max-width: 700px) {
   :root { --gas: 92px; --brake: 70px; --tall: 104px; --rail: 190px; }
@@ -1323,7 +1383,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #result-stars .lit:nth-child(2) { animation-delay: .55s; }
   #result-stars .lit:nth-child(3) { animation-delay: .8s; }
   #result-news, #results .row { animation-delay: .5s !important; }
-  #fork.on { animation: drop .3s var(--out); }
+  #fork.on, #duel.on { animation: drop .3s var(--out); }
   #combo.bump { animation: bump .22s var(--out); transform-origin: left; }
   .damage.struck { animation: jolt .32s linear; }
   .pips .fresh { animation: fit .5s var(--out); }

@@ -93,6 +93,8 @@ export const materialUniforms = {
   uMatFx: { value: new Int32Array(registry.map((m) => effects.indexOf(m.fx ?? 'plain'))) },
   /** Second colour and pattern of the paintwork. Plain on everything but the player's car. */
   uLivery: { value: new Vector4() },
+  /** Where the wheels go on a car drawn in one piece, and how far round they are. */
+  uHubs: { value: new Float32Array(20) },
 };
 export const materialDefines: Record<string, string | number> = {
   MATERIALS: registry.length,

@@ -1,5 +1,5 @@
 import { BackSide, LineSegments, type BufferGeometry, type IUniform, Matrix4, type Mesh, type RawShaderMaterial, Vector3, Vector4 } from 'three';
-import { FINISHES, PAINTS, type Style } from '../career/shop';
+import { coatOf, FINISHES, type Style } from '../career/shop';
 import { replayAt, type Replay } from '../sim/replay';
 import type { Sim } from '../sim/sim';
 import { makeFrame, type Track } from '../world/track';
@@ -24,6 +24,8 @@ interface HeroPart { readonly name: string; readonly kind: PartKind; readonly in
 
 /** Two pulls on the high-beam stalk, seconds on and off, and how much brighter they are than the low beams. */
 const PULL = 0.13, FLASH = 9;
+
+const PLAIN = [0, 0, 0, 0] as const;
 
 /** Windshield plane and wiper arcs in cockpit space, read from the marks on the car being driven. */
 export interface Windshield {
@@ -133,7 +135,7 @@ export class Hero {
 
   /** Change cars where they stand. The meshes, and so the draw calls, stay the same. */
   wear({ car, paint, wheels }: Pick<Style, 'car' | 'paint' | 'wheels'>): void {
-    const look = LOOKS[car], factory = paint === 'factory', { color, finish } = factory ? look.body : PAINTS[paint];
+    const look = LOOKS[car], factory = paint === 'factory', { color, finish } = factory ? look.body : coatOf(paint);
     const { slots, windshield: { origin, x, y, wipers } } = this, fit = this.fittings = this.cars.fittings[car];
     slots.body.fill(car);
     slots.cabin.fill(car);
@@ -158,9 +160,8 @@ export class Hero {
     });
 
     this.paint.set(...color, FINISHES.indexOf(finish) + .3);
-    this.livery.fromArray(look.livery);
-    // A respray covers the stripes.
-    if (!factory) this.livery.w = 0;
+    // A respray covers the stripes, unless it brings its own.
+    this.livery.fromArray(factory ? look.livery : coatOf(paint).livery ?? PLAIN);
     this.trim.uTrim.value.fromArray(look.trim);
     this.trim.uStitch.value.fromArray(look.stitch);
     this.trim.uDials.value.fromArray(fit.dials);

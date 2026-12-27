@@ -16,6 +16,12 @@ Sign in to sync career progress across devices. Your settings and best-run ghost
 
 A patrol car with its lights going sees a driverless truck through town. Road crews close a lane behind flares, barrels and an arrow board. In a squall, waves come over the wall on Lake Shore Drive. Traffic is steered to leave you a way past all three.
 
+## Midnight rivals
+
+Every district has a driver who thinks it is theirs. A mile or so into a quick run one pulls up beside you, or lets you catch them, and flashes their beams three times. Then it is a race: get 150 metres clear, or be the one in front after 2.8 kilometres. They weave through the same traffic, brake for the same trucks and never go faster than their own car can. Tuck in behind to use their slipstream.
+
+The bar at the top shows the gap, with you in the middle, and the thin line under it shows the road left. Beat one for their purse, their paint and their underglow. To go looking for one, pick a stop in **Career** and press **Race**.
+
 ## Watch it again
 
 When a run is over, **Watch replay** plays back the last 15 seconds. Pick the chase, trackside, hood or bumper camera, drop to half speed, or drag the bar to one frame and open it in Photo Mode. On a keyboard, `C` changes camera, `H` halves the speed, `R` starts the clip over and `P` takes the photo.

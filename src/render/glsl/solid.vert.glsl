@@ -49,6 +49,9 @@ uniform vec4 uHero[3];
 #define uCrush uHero[2]
 uniform vec4 uTint;
 uniform vec4 uLamp[1];
+#ifndef CABIN
+uniform vec4 uHubs[5];
+#endif
 #endif
 
 void main() {
@@ -102,6 +105,15 @@ void main() {
   vBasis = mat3(modelMatrix[0].xyz, modelMatrix[1].xyz, -modelMatrix[2].xyz);
   vec3 local = position, bent = normal;
 #ifndef CABIN
+  // On a rival's car the wheels are part of the body, told apart by this. Bodywork goes no lower than -.5.
+  int hub = int(.25 - uv.y);
+  if (hub > 0) {
+    vec4 axle = uHubs[hub - 1];
+    float c = cos(uHubs[4].x), s = sin(uHubs[4].x);
+    mat2 roll = mat2(c, s, -s, c);
+    local = axle.xyz + vec3(position.x, roll * position.yz * axle.w);
+    bent = vec3(normal.x, roll * normal.yz);
+  }
   if (uCrush.z > 0.) {
     // The nose folds back and the hood rides up. A blow to one side pushes that flank and corner in.
     // Sheet metal folds along straight creases, and each facet between them faces its own way.

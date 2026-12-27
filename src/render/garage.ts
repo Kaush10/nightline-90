@@ -1,6 +1,8 @@
 import { BufferAttribute, BufferGeometry, EdgesGeometry } from 'three';
-import type { Finish } from '../career/shop';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { Finish, Livery } from '../career/shop';
 import type { CarId } from '../sim/cars';
+import { type RivalId, RIVALS } from '../sim/rivals';
 import { mapValues, need, type CarData, type Model } from './assets';
 import { materialIndex } from './materials';
 import { stores } from './slot';
@@ -20,8 +22,7 @@ export interface Look {
   readonly badge: string;
   readonly body: { readonly css: string; readonly color: Rgb; readonly finish: Finish };
   readonly rim: RimId;
-  /** Second colour of the paintwork, then the pattern: 0 none, 1 roof and slashes, 2 twin stripes. */
-  readonly livery: readonly [r: number, g: number, b: number, pattern: number];
+  readonly livery: Livery;
   /** Where the red begins on the rev counter, 0 to 1. */
   readonly red: number;
   /** Hide and thread. */
@@ -190,6 +191,16 @@ function glazing(body: BufferGeometry): { shell: BufferGeometry; panes: BufferGe
   return { shell: take(false), panes: take(true) };
 }
 
+/** A car standing on its wheels. The wheels stay about their own axles, and a second texture coordinate of -1 to -4 says which is which. */
+function whole(body: BufferGeometry, rim: RimId): BufferGeometry {
+  const wheels = [-1, 1, -1, 1].map((side, i) => {
+    const g = wheel(rim, side, i < 2 ? .1275 : .1425), uv = g.getAttribute('uv');
+    for (let k = 0; k < uv.count; k++) uv.setY(k, -1 - i);
+    return g;
+  });
+  return mergeGeometries([body, ...wheels]);
+}
+
 /** Every car and wheel set, ready for the slots they are shown from. */
 export function garage(kit: ReadonlyMap<string, Model>): CarData {
   const ids = mapValues(LOOKS, (_, id) => id);
@@ -206,6 +217,7 @@ export function garage(kit: ReadonlyMap<string, Model>): CarData {
     rims: stores(mapValues(FACES, (_, id) => ({
       wheel_fl: wheel(id, -1, .1275), wheel_fr: wheel(id, 1, .1275), wheel_rl: wheel(id, -1, .1425), wheel_rr: wheel(id, 1, .1425),
     }))),
+    rivals: stores(Object.fromEntries(RIVALS.map(({ id, car }) => [id, { car: whole(need(kit, car).lod0, LOOKS[car].rim) }])) as Record<RivalId, { car: BufferGeometry }>),
     fittings: mapValues(cabins, ({ parts }, id) => {
       const body = need(kit, id), at = (name: string) => Float64Array.from((parts.get(name) ?? body.parts.get(name))!.matrix.elements);
       const point = (name: string) => at(name).slice(12, 15);

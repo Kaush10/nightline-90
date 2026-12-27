@@ -23,5 +23,8 @@ export const FLEET = [
   { id: 'hauler', length: 17.4, width: 2.6, height: 3.9, share: 5, heavy: true },
   // Never met by chance. It only comes along with an escort.
   { id: 'patrol', length: 4.8, width: 1.95, height: 1.94, share: 0, heavy: false },
+  // One of eight player cars, measured in rivals.ts. This is the size of the silhouette it has from far off.
+  { id: 'rival', length: 4.7, width: 2, height: 1.25, share: 0, heavy: false },
 ] as const satisfies readonly Archetype[];
-export const HAULER = FLEET.findIndex(({ id }) => id === 'hauler'), PATROL = FLEET.findIndex(({ id }) => id === 'patrol');
+const kindOf = (id: (typeof FLEET)[number]['id']) => FLEET.findIndex((f) => f.id === id);
+export const HAULER = kindOf('hauler'), PATROL = kindOf('patrol'), RIVAL = kindOf('rival');

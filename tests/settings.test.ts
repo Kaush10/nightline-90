@@ -108,6 +108,21 @@ describe('saved settings', () => {
     }
   });
 
+  it('leaves a save from before there were rivals exactly as it was', () => {
+    const before = { credits: 5120, rep: 9000, owned: ['paint:ember'], stages: {}, stars: { 'first-shift': 2 }, marks: { 'first-shift': 12 } };
+    stored(JSON.stringify({ version: 2, paint: 'ember', career: before }));
+    const saved = loadSaved(5);
+    expect(JSON.stringify(saved.career)).toBe(JSON.stringify(before));
+    expect(progressOf(saved)).not.toHaveProperty('career.rivals');
+  });
+
+  it('keeps the rivals beaten and what was won off them, and only the ones there are', () => {
+    stored(JSON.stringify({ version: 2, paint: 'whitecap', glow: 'lastexit', career: { credits: 0, rep: 0, owned: [], stages: {}, stars: {}, rivals: ['whitecap', 'nobody', 'redeye', 'whitecap', 7] } }));
+    const saved = loadSaved(5);
+    expect(saved.career.rivals).toEqual(['redeye', 'whitecap']);
+    expect([saved.paint, saved.glow]).toEqual(['whitecap', 'none']);
+  });
+
   it('throws out what a hand-edited career could not hold', () => {
     stored(JSON.stringify({ career: { credits: -5, rep: 1.5, owned: ['car:zephyr', 'car:zephyr', 'car:tank', 'toString:x', 9], stages: { gt90: { turbo: 2, tyres: 40 }, tank: { turbo: 1 } }, stars: { 'first-shift': 3, 'loop-trap': 12, nowhere: 3 }, marks: { 'first-shift': 18, 'loop-trap': 'fast', runway: -4, nowhere: 9 } } }));
     expect(loadSaved(5).career).toEqual({

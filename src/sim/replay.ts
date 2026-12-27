@@ -1,6 +1,6 @@
 import type { Track } from '../world/track';
 import type { CarId } from './cars';
-import { FLEET } from './fleet';
+import { FLEET, RIVAL } from './fleet';
 import { type Player, STATE } from './player';
 import type { Sim, SimEvent } from './sim';
 import { SKY } from './storm';
@@ -114,7 +114,8 @@ export class Recorder {
       cars[o + C.Startled] = startled[i]!;
       cars[o + C.MoveT] = moveT[i]!;
       cars[o + C.Seed] = seed[i]!;
-      cars[o + C.Bits] = kind[i]! | move[i]! << 4 | lane[i]! << 6 | target[i]! << 9 | (yielding[i]! > 0 ? 1 : 0) << 12 | struck[i]! << 13;
+      cars[o + C.Bits] = kind[i]! | move[i]! << 4 | lane[i]! << 6 | target[i]! << 9 | (yielding[i]! > 0 ? 1 : 0) << 12 | struck[i]! << 13
+        | (kind[i] === RIVAL ? traffic.rival << 14 | traffic.beams << 17 : 0);
     }
     for (let i = 0, o = frame * MAX_ONCOMING; i < MAX_ONCOMING; i++) {
       const rel = oncoming.s[i]! - from;
@@ -187,6 +188,10 @@ export class Recorder {
       traffic.seed[i] = cars[p + C.Seed]!;
       traffic.kind[i] = kind;
       traffic.length[i] = FLEET[kind]!.length;
+      if (kind === RIVAL) {
+        traffic.rival = bits >> 14 & 7;
+        traffic.beams = bits >> 17 & 1;
+      }
       traffic.move[i] = bits >> 4 & 3;
       traffic.lane[i] = bits >> 6 & 7;
       traffic.target[i] = bits >> 9 & 7;

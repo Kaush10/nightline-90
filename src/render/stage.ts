@@ -106,7 +106,7 @@ export class Stage {
     this.road = kits.road;
     this.scenery = new Scenery(track, kits.scene, kits.models, uniforms);
     this.lights = new LightField(this.scenery.lights, MAX_RANGE + BACK);
-    this.vehicles = new Vehicles(kits.models, field, uniforms);
+    this.vehicles = new Vehicles(kits.models, kits.cars, field, uniforms);
     this.hero = new Hero(kits.cars, track, field, uniforms);
     this.movers = new Movers(track, kits.models, this.scenery.material);
     this.backdrop = new Backdrop(track, kits.skyline);
@@ -115,7 +115,7 @@ export class Stage {
     this.surf = breakers(track, this.surge);
     this.works = new Works(track);
     this.skyways = new SkywayTraffic(track);
-    this.effects = new Effects(track, this.hero);
+    this.effects = new Effects(track, this.hero, this.vehicles.rival);
     this.pipeline.reflections.add(this.lights.pillars);
     const pavement = { vert: 'road', defines: routeDefines, doubleSided: true, uniforms: { uStreaks: this.pipeline.roadLight, uMirror: this.pipeline.roadMirror, uHistory: this.pipeline.history } };
     const ramp = shader({ ...pavement, onTop: true });
@@ -217,7 +217,7 @@ export class Stage {
         return hero.flash();
       case 'wave':
         return effects.wave(sim);
-      case 'thunder': case 'pass': case 'slipstream': case 'tier': case 'flyover': case 'route':
+      case 'thunder': case 'pass': case 'slipstream': case 'tier': case 'flyover': case 'route': case 'overtake': case 'beaten': case 'challenge': case 'duel': case 'lost':
         return;
     }
     const _exhaustive: never = e;

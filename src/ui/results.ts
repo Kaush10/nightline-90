@@ -1,5 +1,5 @@
 import { type Attempt, type Settlement, levelOf, repFor } from '../career/career';
-import { type Shelf, SHELVES, type Ware } from '../career/shop';
+import { coatOf, type Shelf, SHELVES, type Ware } from '../career/shop';
 import { goalText } from './careerScreen';
 import { countUp, distanceText, element, figures, h, icon, speedText, starRow } from './dom';
 import type { BestRun, Saved } from './settings';
@@ -18,7 +18,7 @@ export interface Outcome {
 /** What a new level puts on sale, dearest first. */
 function opened(from: number, to: number): string[] {
   const wares: Ware[] = [];
-  for (const shelf of Object.keys(SHELVES) as Shelf[]) for (const ware of Object.values(SHELVES[shelf]) as Ware[]) if (ware.level > from && ware.level <= to) wares.push(ware);
+  for (const shelf of Object.keys(SHELVES) as Shelf[]) for (const ware of Object.values(SHELVES[shelf]) as Ware[]) if (!ware.prize && ware.level > from && ware.level <= to) wares.push(ware);
   return wares.sort((a, b) => b.price - a.price).map((w) => w.name);
 }
 
@@ -45,7 +45,7 @@ export function showResults({ run, best, record, looped, wrecked, settlement, at
 
   element('#result-lines').replaceChildren(...lines.map(({ label, count, unit, pay }, i) =>
     h('li', { style: `--i:${i}` }, h('span', { text: label }), h('b', {
-      text: unit === 'metres' ? distanceText(count, metric) : unit === 'mph' ? speedText(count, metric) : String(count),
+      text: unit === 'rival' ? '' : unit === 'metres' ? distanceText(count, metric) : unit === 'mph' ? speedText(count, metric) : String(count),
     }), h('output', { text: `+${figures(pay)}` }))));
   countUp(element('#result-pay output'), credits, 250 + lines.length * 70);
 
@@ -61,9 +61,11 @@ export function showResults({ run, best, record, looped, wrecked, settlement, at
   box.classList.toggle('up', level > before.level);
   box.querySelector('span')!.textContent = level > before.level ? `Level ${level}` : `${figures(repFor(levelOf(after) + 1) - after)} rep to level ${level + 1}`;
 
-  const news = element('#result-news'), names = level > before.level ? opened(before.level, level) : [];
+  const news = element('#result-news'), names = [
+    ...settlement.newRivals.map((id) => `${coatOf(id).name} paint and glow`), ...level > before.level ? opened(before.level, level) : [],
+  ];
   news.hidden = !names.length;
   news.replaceChildren(icon('garage-icon'), h('span', { text: `New in the garage: ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}` }));
-  if (settlement.newStars) sound('star');
+  if (settlement.newStars || settlement.newRivals.length) sound('star');
   if (level > before.level) setTimeout(() => sound('level'), 700);
 }
