@@ -188,8 +188,8 @@ export class Hero {
   /** A non-colliding replay on the original road, including the elevated fork and lap seam. */
   trace(sim: Sim, camera: Vector3): void {
     const { replay, ghostPose: pose, track } = this;
-    if (!replay && !this.ghost[0]!.visible) return;
     this.lead = null;
+    if (!replay && !this.ghost[0]!.visible) return;
     const visible = replay && !sim.wrecked && replayAt(track, replay.path, sim.raced, pose);
     const gap = track.delta(sim.pose.s, pose.s);
     if (visible) this.lead = -gap;
@@ -216,6 +216,9 @@ export class Hero {
   }
 
   mend(): void {
+    // A seek rebuilds wheel rotation, rain travel and high beams from the start of the clip.
+    this.f.fill(0);
+    this.f[2] = Infinity;
     const h = this.heroData;
     h[8] = h[9] = h[10] = h[11] = h[27] = 0;
   }

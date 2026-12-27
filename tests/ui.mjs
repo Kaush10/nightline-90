@@ -421,6 +421,8 @@ async function checkUI(url, engine) {
   await dip();
   await tap('#career .back');
 
+  // A short ghost runs out of road while the driver keeps going.
+  await page.evaluate(() => { qa.game.saved.best.replay.path.length = 15; });
   await tap('#race');
   await dip();
   assert.equal(await page.evaluate(() => qa.game.phase === 'drive' && !!qa.stage.hero.replay), true);
@@ -429,6 +431,21 @@ async function checkUI(url, engine) {
     qa.step(.1);
   });
   assert.equal(await text('#callouts .on b'), 'New best');
+  await page.evaluate(() => qa.step(.05));
+  assert.match(await text('#ghost-gap'), /Best run/);
+  await page.evaluate(() => qa.step(.4));
+  assert.equal(await text('#ghost-gap'), '');
+  // At the grid the cars overlap, so the ghost is hidden even though it has a lead.
+  assert.equal(await page.evaluate(() => {
+    const { game, stage: { hero } } = qa;
+    game.restart();
+    qa.step(.02);
+    const overlapping = hero.lead !== null && !hero.ghost[0].visible;
+    game.title(0);
+    qa.step(.02);
+    game.play();
+    return overlapping && hero.lead === null;
+  }), true);
   // At 2× density these viewports exercise UHD and native 1080p in one session.
   await key('Escape');
   await tap('#pause [data-open=settings]');
@@ -1149,6 +1166,15 @@ async function checkRivals(url, engine) {
   // The rival is in the film of it, from all four cameras.
   await page.tap('#result-replay');
   await step(.3);
+  const flow = await page.evaluate(() => {
+    const { game: { replay }, stage: { hero } } = qa;
+    replay.seek(1);
+    const first = hero.flow;
+    replay.seek(replay.length);
+    replay.seek(1);
+    return [first, hero.flow];
+  });
+  assert.equal(flow[1], flow[0], 'Seeking back restores the same windshield flow');
   for (const view of ['close', 'gantry', 'hood', 'bumper']) {
     const cast = await page.evaluate((view) => {
       const { replay } = qa.game, { traffic } = qa.stage.shown;

@@ -121,7 +121,7 @@ export class Traffic {
   private readonly rel = new Float32Array(MAX_TRAFFIC);
   private readonly section = makeSection();
   private readonly bend = makeFrame();
-  private readonly random: () => number;
+  private random: () => number;
   private tick = 0;
 
   constructor(
@@ -134,7 +134,8 @@ export class Traffic {
   }
 
   /** Clear the road and fill it around the player, leaving a calm pocket right ahead. */
-  reset(player: PlayerView): void {
+  reset(player: PlayerView, seed?: number): void {
+    if (seed !== undefined) this.random = rng(seed);
     this.count = this.beams = 0;
     this.tick = 0;
     this.f[1] = 0;

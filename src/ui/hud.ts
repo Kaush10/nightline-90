@@ -145,7 +145,7 @@ export class Hud {
   private dueled = false;
   private opponent = -1;
   private lastDuelKey = NaN;
-  private lastGhostKey = NaN;
+  private lastGhostKey: number | null = null;
   private readonly gap = new Readout(element('#ghost-gap'));
   private readonly behind = new Flag('#ghost-gap', 'behind');
   private readonly goalBox = new Flag('#goal');
@@ -207,13 +207,13 @@ export class Hud {
     this.f[0] = this.f[4] = this.f[5] = this.f[6] = 0;
     this.f[1] = this.f[2] = Infinity;
     this.f[3] = 1;
-    this.lastDuelKey = this.lastGhostKey = NaN;
+    this.lastDuelKey = NaN;
     this.score.set(0);
     for (let i = 0; i < this.calls.length; i++) this.calls[i]!.node.className = 'call';
     for (let i = 0; i < this.shouts.length; i++) this.shouts[i]!.node.className = '';
     this.district = null;
     this.dueling.set(false);
-    this.gap.set('');
+    this.clearGhost();
   }
 
   /** Light the camera in use. */
@@ -319,6 +319,7 @@ export class Hud {
     this.race(sim.duel, dt, reading);
     this.preview(poseS, poseD);
     if (lead !== null) this.follow(poseV, dt, lead);
+    else if (this.lastGhostKey !== null) this.clearGhost();
     const district = routeDistrict(poseS, poseD);
     if (district !== this.district) {
       this.district = district;
@@ -391,10 +392,15 @@ export class Hud {
     this.leading.set(won);
   }
 
+  private clearGhost(): void {
+    this.lastGhostKey = null;
+    this.gap.set('');
+    this.behind.set(false);
+  }
+
   /** The gap to the ghost. */
-  private follow(speed: number, dt: number, lead: number | null): void {
+  private follow(speed: number, dt: number, lead: number): void {
     // Four readings a second are as many as anyone can use.
-    if (lead === null) return;
     const t = this.f[6]! + dt;
     if (t < .25) {
       this.f[6] = t;

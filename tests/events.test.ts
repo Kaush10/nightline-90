@@ -116,11 +116,25 @@ describe('lake wave', () => {
   /** On Lake Shore Drive in a squall, with a wave due. */
   const shore = (seed = 4, lane = 2) => {
     const sim = new Sim(track, seed);
-    sim.storm.held = 1;
-    sim.reset(26200, lane, FAST);
+    sim.reset(26200, lane, FAST, 1);
     sim.storm.f[9] = 0;
     return sim;
   };
+
+  it('releases the lake squall before the next duel starts', () => {
+    const sim = shore(), controls = makeControls();
+    sim.advance(STEP, controls);
+    expect(sim.storm.intensity).toBe(1);
+    sim.reset(1900, 2, 140 / 2.237);
+    sim.traffic.reset(sim.player, 4);
+    sim.duel.invite('lastexit');
+    expect(sim.storm.held).toBeNull();
+    expect(sim.windshield.water).toBe(.78);
+    sim.advance(STEP, autopilot(sim, 72, controls));
+    expect(sim.storm.intensity).toBe(.78);
+    for (let i = 0; i < 120 * 60 && sim.duel.phase !== 'race'; i++) sim.advance(1 / 60, autopilot(sim, 72, controls));
+    expect(sim.duel.phase).toBe('race');
+  });
 
   it('is seen rearing up two seconds before the car reaches it, and only in a squall by the lake', () => {
     const sim = shore();
@@ -129,8 +143,7 @@ describe('lake wave', () => {
     expect(sim.storm.broke).toBeLessThan(0);
     for (const [rain, s] of [[.5, 26200], [1, 6000]] as const) {
       const calm = shore();
-      calm.storm.held = rain;
-      calm.reset(s, 2, FAST);
+      calm.reset(s, 2, FAST, rain);
       const { wave } = calm.storm;
       for (let i = 0; i < 240; i++) calm.advance(STEP, makeControls());
       expect(calm.storm.wave).toBe(wave);
@@ -158,7 +171,7 @@ describe('lake wave', () => {
       const sim = shore(4, 3), controls = makeControls();
       if (calm) sim.storm.f[9] = 1e9;
       sim.traffic.crowd = 0;
-      sim.reset(26200, 3, FAST);
+      sim.reset(26200, 3, FAST, 1);
       let spray = 0;
       for (let i = 0; i < 3.4 / STEP; i++) {
         sim.advance(STEP * 1.0001, controls);

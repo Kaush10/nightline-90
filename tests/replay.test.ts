@@ -52,6 +52,24 @@ function film(track: Track, hz: number, seconds: number, start = track.length - 
 describe('the tape of a run', () => {
   const track = new Track();
 
+  it('seeks to the final frame with its own traffic and wreck state across the lap seam', () => {
+    const sim = new Sim(track), copy = new Sim(track, 90, sim.recording);
+    sim.reset(track.length - 1.5, 2, 60);
+    sim.advance(FRAME, makeControls());
+    sim.traffic.count = 0;
+    sim.player.damage = 1;
+    sim.advance(FRAME, makeControls());
+    copy.recall(FRAME / 2);
+    expect(Math.abs(track.delta(copy.pose.s, 0))).toBeLessThan(.01);
+    expect(copy.wrecked).toBe(false);
+    copy.recall(sim.recording.length);
+    expect(copy.wrecked).toBe(true);
+    expect(copy.traffic.count).toBe(sim.traffic.count);
+    copy.recall(0);
+    expect(copy.wrecked).toBe(false);
+    expect(copy.traffic.count).toBeGreaterThan(0);
+  });
+
   it('shows every frame as it was lived, across the lap seam and through vehicles coming and going', () => {
     const { sim, seen, at } = film(track, 120, 21);
     expect(sim.recording.length).toBeCloseTo(899 / 60);
@@ -89,8 +107,7 @@ describe('the tape of a run', () => {
 
   it('never shows a wave half way between where one broke and where the next one will', () => {
     const sim = new Sim(track), still = new Sim(track, 90, sim.recording), controls = makeControls();
-    sim.storm.held = 1;
-    sim.reset(25000, 2, 62);
+    sim.reset(25000, 2, 62, 1);
     for (let i = 0; i < 15 * 60; i++) sim.advance(1 / 60, autopilot(sim, 66, controls));
     let height = 0, tallest = 0;
     for (let t = 0; t < sim.recording.length; t += 1 / 240) {
@@ -126,6 +143,7 @@ describe('the tape of a run', () => {
     sim.advance(.1, makeControls());
     expect(at(recording.length)).toEqual(end);
     sim.reset(3000, 2, 50);
+    expect(sim.raced).toBe(0);
     expect([recording.wrapped, recording.length, recording.lastNote]).toEqual([false, 0, 0]);
   });
 });

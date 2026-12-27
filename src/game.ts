@@ -179,10 +179,9 @@ export class Game {
     void this.mixer.unlock();
   }
 
-  /** Set the weather and traffic a challenge asks for, or put them back. */
+  /** Set the challenge and its traffic, or put them back. */
   private enter(challenge: Challenge | null): void {
     this.challenge = challenge;
-    this.sim.storm.held = challenge?.storm ?? null;
     this.sim.traffic.crowd = challenge?.crowd ?? 1;
   }
 
@@ -414,7 +413,7 @@ export class Game {
   private place(s: number, v: number, lane = districtAt(s).id === 'wacker' ? 1 : START_LANE): void {
     const { sim, stage } = this;
     this.dress(this.saved);
-    sim.reset(s, lane, v);
+    sim.reset(s, lane, v, this.challenge?.storm);
     stage.knock(null);
     stage.effects.clear();
     stage.hero.mend();
