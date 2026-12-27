@@ -2,8 +2,10 @@ import { nextStage, offer, stagesOf } from '../career/career';
 import { ACCENTS, GLOWS, PAINTS, type Shelf, SHELVES, type Style, wareOf, WHEELS } from '../career/shop';
 import type { Shot } from '../render/cameraRig';
 import { LOOKS, type RimId } from '../render/garage';
+import { type RivalId, RIVALS } from '../sim/rivals';
 import { type CarId, carOf, fitted, type PartId, PARTS, STAGES, topSpeed, type Tune } from '../sim/cars';
 import { MPH } from '../sim/player';
+import { DISTRICTS } from '../world/corridor';
 import { element, figures, h, icon, portrait, price } from './dom';
 import type { Saved } from './settings';
 
@@ -24,6 +26,8 @@ export interface GarageActions {
   /** Keep what is on the car. */
   wear(style: Style): void;
 }
+
+const road = (rival: RivalId) => DISTRICTS.find((d) => d.id === RIVALS.find((r) => r.id === rival)!.district)!.name;
 
 /** Spokes of a wheel seen face on: how many, how thick, and whether they fork at the rim. */
 const SPOKES: Record<RimId, readonly [n: number, width: number, fork: number]> = {
@@ -117,6 +121,7 @@ export class GarageScreen {
       const key = id as Style[typeof shelf], { name, level } = wareOf(shelf, key), state = offer(career, shelf, key);
       const on = this.style[shelf] === id, worn = this.saved[shelf] === id;
       const tag = worn ? h('span', { class: 'tag', text: shelf === 'car' ? 'Driving' : 'On' }) : state === 'owned' ? h('span', { class: 'tag quiet', text: 'Owned' })
+        : state === 'rival' ? h('span', { class: 'tag quiet' }, icon('lock'), 'Rival')
         : state === 'level' ? h('span', { class: 'tag quiet' }, icon('lock'), `Level ${level}`) : price(wareOf(shelf, key).price);
       const node = h('button', { class: 'card', data: { ware: id }, onclick: () => {
         this.actions.press();
@@ -124,7 +129,7 @@ export class GarageScreen {
         this.shelf.querySelector('[aria-pressed=true]')!.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
       } }, ...this.face(shelf, id), h('b', { text: name }), ...shelf === 'car' ? [h('small', { text: carOf(id as CarId).make })] : [], tag);
       node.ariaPressed = String(on);
-      node.classList.toggle('locked', state === 'level');
+      node.classList.toggle('locked', state === 'level' || state === 'rival');
       return node;
     });
   }
@@ -134,6 +139,7 @@ export class GarageScreen {
     if (shelf === 'wheels') return [rim(id === 'factory' ? LOOKS[this.style.car].rim : id as keyof typeof WHEELS & RimId)];
     const css = shelf === 'paint' ? (id === 'factory' ? LOOKS[this.style.car].body.css : PAINTS[id as keyof typeof PAINTS].css)
       : shelf === 'glow' ? GLOWS[id as keyof typeof GLOWS].css : ACCENTS[id as keyof typeof ACCENTS].css;
+    if (shelf === 'paint' && 'livery' in PAINTS[id as keyof typeof PAINTS]) return [h('i', { class: 'swatch wrap', style: `--c:${css}` })];
     const finish = shelf === 'paint' ? PAINTS[id as keyof typeof PAINTS].finish : 'light';
     return [h('i', { class: `swatch ${finish}`, style: `--c:${css || 'transparent'}` })];
   }
@@ -174,12 +180,13 @@ export class GarageScreen {
     const id = style[tab], ware = wareOf(tab, id), state = offer(career, tab, id), worn = saved[tab] === id;
     if (tab !== 'car') {
       element('#ware').textContent = ware.name;
-      element('#ware-line').textContent = '';
+      element('#ware-line').textContent = state === 'rival' ? `Not for sale. The race is on ${road(ware.prize!)}.` : '';
     }
-    deal.disabled = worn || state === 'level' || state === 'credits';
+    deal.disabled = worn || state === 'level' || state === 'credits' || state === 'rival';
     deal.replaceChildren(h('span', {}, ...worn ? [tab === 'car' ? 'Your car' : 'On the car']
       : state === 'owned' ? [tab === 'car' ? 'Drive this car' : 'Put it on']
       : state === 'level' ? [`Opens at level ${ware.level}`]
+      : state === 'rival' ? [`Beat ${ware.name}`]
       : state === 'credits' ? [`${figures(ware.price - career.credits)} credits short`]
       : ['Buy for ', price(ware.price)]));
   }

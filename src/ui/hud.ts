@@ -1,11 +1,13 @@
 import { BOOST_READY, MPH } from '../sim/player';
 import { COMBO_TIME, type ScoreEvent, TIERS } from '../sim/scoring';
+import { CLEAR, type Duel, type DuelEvent, RIVALS, SECTOR } from '../sim/rivals';
 import type { Sim, SimEvent } from '../sim/sim';
 import type { Challenge, Verdict } from '../career/challenges';
 import { CAMERA_MODES, CAMERA_NAMES, type CameraMode } from '../render/cameraRig';
 import type { District } from '../world/corridor';
 import { routeDistrict, ROUTES, type Split, splitAt } from '../world/fork';
 import { COUNTS, goalText } from './careerScreen';
+import { GLOWS } from '../career/shop';
 import { element, h, icon, starRow } from './dom';
 
 const CALLS = 3;
@@ -134,6 +136,18 @@ export class Hud {
   private readonly yours1 = new Flag('#fork > :nth-child(2)', 'yours');
   private upcoming?: Split;
   private readonly forkDistance = new Readout(element('#fork-distance'));
+  private readonly duel = element('#duel');
+  private readonly dueling = new Flag('#duel');
+  private readonly leading = new Flag('#duel', 'ahead');
+  private readonly rivalName = new Readout(element('#duel-name'));
+  private readonly rivalGap = new Readout(element('#duel-gap'));
+  private readonly duelLead = new Bar('#duel-lead');
+  private readonly duelTrail = new Bar('#duel-trail');
+  private readonly duelRoad = new Bar('#duel-road');
+  /** Seconds the result of a duel has left on the display. */
+  private resultT = 0;
+  private dueled = false;
+  private opponent = -1;
   private readonly gap = new Readout(element('#ghost-gap'));
   private readonly behind = new Flag('#ghost-gap', 'behind');
   private gapT = 0;
@@ -198,6 +212,8 @@ export class Hud {
     for (const { node } of this.calls) node.className = 'call';
     for (const { node } of this.shouts) node.className = '';
     this.district = null;
+    this.resultT = 0;
+    this.dueling.set(false);
     this.chassis = 1;
     this.mendT = 0;
     this.gap.set('');
@@ -254,7 +270,8 @@ export class Hud {
     this.shown += (scoring.score - this.shown) * (dt * 9 < 1 ? dt * 9 : 1);
     // Let the digits settle between readings while the gauge continues at display rate.
     this.scoreTime += dt;
-    if (this.scoreTime >= 1 / 12) {
+    const reading = this.scoreTime >= 1 / 12;
+    if (reading) {
       this.scoreTime = this.scoreTime < 1 ? this.scoreTime % (1 / 12) : 0;
       this.score.set(Math.round(this.shown));
       this.speed.set(Math.round(pose.v * (this.metric ? 3.6 : MPH)));
@@ -299,6 +316,7 @@ export class Hud {
         this.comboTime.set(Math.round((ct < 1 ? ct : 1) * 500));
       }
     }
+    this.race(sim.duel, dt, reading);
     this.preview(pose.s, pose.d);
     this.follow(pose.v, dt, lead);
     const district = routeDistrict(pose.s, pose.d);
@@ -315,7 +333,8 @@ export class Hud {
   private preview(s: number, d: number): void {
     const split = splitAt(s, FORK_NOTICE), toFork = split ? split.from - s : 0, choosing = toFork > 0;
     this.choosing.set(choosing);
-    if (this.sign.hidden !== choosing) this.sign.hidden = choosing;
+    const covered = choosing || this.dueled;
+    if (this.sign.hidden !== covered) this.sign.hidden = covered;
     if (!choosing || !split) return;
     if (split !== this.upcoming) {
       this.upcoming = split;
@@ -334,6 +353,33 @@ export class Hud {
       : toFork > MILE / 4 ? miles[Math.ceil(toFork / MILE * 10)]! : feet[Math.ceil(toFork * 3.281 / 100)]!);
   }
 
+  /** The race with a rival: who, how far apart, and how much road is left to settle it. The player sits at the middle of the bar. */
+  private race(duel: Duel, dt: number, reading: boolean): void {
+    this.resultT -= dt;
+    const racing = duel.phase === 'race', on = racing || duel.phase === 'challenge' || this.resultT > 0, opened = on && !this.dueled;
+    this.dueling.set(this.dueled = on);
+    // The gap moves slowly enough that the bars need no more readings than the figure.
+    if (!on || !reading && !opened || !racing && this.resultT > 0) return;
+    const share = duel.gap / CLEAR, ahead = duel.gap > 0;
+    if (duel.rival !== this.opponent) {
+      const { id, name } = RIVALS[this.opponent = duel.rival]!;
+      this.duel.style.setProperty('--rival', GLOWS[id].css);
+      this.rivalName.set(name);
+    }
+    this.rivalGap.set(racing ? `${ahead ? '+' : '−'}${Math.abs(Math.round(this.metric ? duel.gap : duel.gap * 3.281))} ${this.metric ? 'm' : 'ft'}` : 'Challenge');
+    this.leading.set(ahead);
+    this.duelLead.set(Math.round(500 * Math.min(1, Math.max(0, share))));
+    this.duelTrail.set(Math.round(500 * Math.min(1, Math.max(0, -share))));
+    this.duelRoad.set(Math.round(500 * Math.min(1, duel.raced / SECTOR)));
+  }
+
+  /** Leave how it ended on the display for a moment. */
+  private settled(text: string, won: boolean): void {
+    this.resultT = 2.8;
+    this.rivalGap.set(text);
+    this.leading.set(won);
+  }
+
   /** The gap to the ghost. */
   private follow(speed: number, dt: number, lead: number | null): void {
     // Four readings a second are as many as anyone can use.
@@ -344,13 +390,21 @@ export class Hud {
     this.gap.set(`Best run ${seconds < 0 ? '+' : '−'}${Math.abs(seconds).toFixed(1)} s`);
   }
 
-  event(e: ScoreEvent | Extract<SimEvent, { kind: 'route' }>): void {
+  event(e: ScoreEvent | DuelEvent | Extract<SimEvent, { kind: 'route' }>): void {
     switch (e.kind) {
       case 'near-miss': return this.shout(GRADE[e.grade], e.points, `${e.grade} ${e.side < 0 ? 'left' : 'right'}`, this.metric ? centimetres[Math.ceil(e.room * 100)] : inches[Math.ceil(e.room * 39.37)]);
       case 'needle': return this.shout('Thread the needle!', e.points, 'needle');
       case 'slipstream': return this.call('Slipstream', e.points, '');
       case 'flyover': return this.shout('Flyover clear', e.points, 'needle');
       case 'route': return this.call(ROUTES[e.branch].name, 0, 'tier');
+      // The panel drops in by itself.
+      case 'challenge': return;
+      case 'duel': return this.shout('Race!', 0, 'needle');
+      case 'overtake': return this.call('Overtake', e.points, '');
+      case 'beaten':
+        this.settled('Beaten', true);
+        return this.shout(e.clear ? 'Left standing' : 'First to the line', e.points, 'needle');
+      case 'lost': return this.settled('Got away', false);
       case 'tier': return this.call(TIERS[e.tier]!.name, 0, 'tier');
     }
     const _exhaustive: never = e;

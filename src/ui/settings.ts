@@ -4,6 +4,7 @@ import { isShelfItem, type Shelf, SHELVES, type Style } from '../career/shop';
 import { CAMERA_MODES, type CameraMode } from '../render/cameraRig';
 import { CARS, PARTS, STAGES, STOCK, type Stages } from '../sim/cars';
 import { CAPACITY, type Replay } from '../sim/replay';
+import { RIVALS } from '../sim/rivals';
 
 export const KEY = 'nightline90';
 /** Before version 2 a touch screen held the gas by itself unless told otherwise, so `autoGas` in those saves was never a choice. */
@@ -86,6 +87,10 @@ function parseCareer(x: unknown): Career {
   if (isRecord(x.marks)) for (const { id } of CHALLENGES) {
     const mark = x.marks[id];
     if (typeof mark === 'number' && mark > 0) career.marks[id] = mark;
+  }
+  if (Array.isArray(x.rivals)) {
+    const beaten = x.rivals as unknown[], rivals = RIVALS.map(({ id }) => id).filter((id) => beaten.includes(id));
+    if (rivals.length) career.rivals = rivals;
   }
   return career;
 }

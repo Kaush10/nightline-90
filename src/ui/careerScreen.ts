@@ -1,5 +1,8 @@
-import { type Career, isOpen, MOST_STARS, starPay, starsOf } from '../career/career';
+import { type Career, hasBeaten, isOpen, MOST_STARS, starPay, starsOf } from '../career/career';
 import { type Challenge, CHALLENGES, type ChallengeId, gateOf } from '../career/challenges';
+import { coatOf } from '../career/shop';
+import { carOf } from '../sim/cars';
+import { rivalOf } from '../sim/rivals';
 import { type District, DISTRICTS } from '../world/corridor';
 import { distanceText, element, h, icon, price, speedText, starRow } from './dom';
 import type { Saved } from './settings';
@@ -39,7 +42,7 @@ export class CareerScreen {
   private readonly line = element('#line');
   private readonly cards = element('#cards');
 
-  constructor(private readonly saved: Saved, private readonly start: (challenge: Challenge) => void, private readonly press: () => void) {
+  constructor(private readonly saved: Saved, private readonly start: (challenge: Challenge) => void, private readonly race: (rival: ReturnType<typeof rivalOf>) => void, private readonly press: () => void) {
     DISTRICTS.forEach((district, i) => {
       const stop = h('button', { onclick: () => this.pick(i) }, h('i'), h('b', { text: district.short }), h('span'));
       stop.role = 'tab';
@@ -78,7 +81,17 @@ export class CareerScreen {
     const stop = this.line.children[i] as HTMLElement;
     this.line.scrollTo({ left: stop.offsetLeft - (this.line.clientWidth - stop.offsetWidth) / 2, behavior: 'smooth' });
     const { id, name, detail } = DISTRICTS[i]!;
-    this.cards.replaceChildren(h('div', { class: 'sign', data: { district: id } }, h('b', { text: name }), h('span', { text: detail })), ...pair(id).map((c) => this.card(c, total)));
+    this.cards.replaceChildren(h('div', { class: 'sign', data: { district: id } }, h('b', { text: name }), h('span', { text: detail })), this.rival(id, total >= gateOf(id)), ...pair(id).map((c) => this.card(c, total)));
+  }
+
+  /** Whoever owns this stretch, and what there is to win off them. */
+  private rival(district: District['id'], open: boolean): HTMLElement {
+    const rival = rivalOf(district), { id, name, car, line, purse } = rival, beaten = hasBeaten(this.saved.career, id);
+    return h('div', { class: `card rival ${open ? '' : 'shut'} ${beaten ? 'done' : ''}`, data: { rival: id } },
+      h('i', { class: 'swatch wrap', style: `--c:${coatOf(id).css}` }),
+      h('h3', { text: name }), beaten ? h('span', { class: 'tag' }, icon('check'), 'Beaten') : price(purse),
+      h('p', { text: `${carOf(car).name}. ${line}` }),
+      ...open ? [h('button', { class: 'slab small', label: `Race ${name}`, onclick: () => this.race(rival) }, h('span', { text: 'Race' }))] : []);
   }
 
   private card(challenge: Challenge & { readonly id: ChallengeId }, total: number): HTMLElement {

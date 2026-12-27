@@ -2,6 +2,7 @@ import type { Game } from './game';
 import type { Stage } from './render/stage';
 import { CARS } from './sim/cars';
 import { PATROL } from './sim/fleet';
+import { RIVALS } from './sim/rivals';
 import { autopilot } from './sim/sim';
 import { CLOSURES, DISTRICTS } from './world/corridor';
 
@@ -24,7 +25,7 @@ export function attach(game: Game, stage: Stage, frame: (now: number) => void): 
   requestAnimationFrame(run);
   Object.assign(window, {
     qa: {
-      game, stage, sim: game.sim, autopilot, districts: DISTRICTS.length, cars: CARS.map(({ id }) => id), closures: CLOSURES, patrol: PATROL,
+      game, stage, sim: game.sim, autopilot, districts: DISTRICTS.length, cars: CARS.map(({ id }) => id), closures: CLOSURES, patrol: PATROL, rivals: RIVALS,
       /** Freeze the loop so frames can be stepped by hand. */
       hold: (on: boolean) => (held = on),
       step: (seconds: number, dt = 1 / 60) => {

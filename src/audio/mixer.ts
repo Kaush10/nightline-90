@@ -374,6 +374,20 @@ export class Mixer {
         return this.peal([0, 4, 7, 12], .1);
       case 'slipstream': return this.play('pass_car_a', .22, 0, 1.24);
       case 'tier': case 'flyover': case 'route': return;
+      case 'challenge':
+        // The stalk going three times, and two notes that ask a question.
+        this.sound(this.click, .5, 0, .9, this.world);
+        return this.peal([0, 5], .1);
+      case 'duel':
+        this.play('surge', .5, 0, 1.3);
+        this.dip(.55);
+        return this.peal([0, 7, 12], .12);
+      case 'overtake': return this.peal([7, 12], .08);
+      case 'beaten':
+        this.play('surge', .46, 0, 1.65);
+        this.dip(.5);
+        return this.peal([0, 4, 7, 12, 16], .14);
+      case 'lost': return this.peal([7, 3, 0], .08);
       case 'flash': return this.sound(this.click, 0.5, 0, 1, this.world);
     }
     const _exhaustive: never = e;

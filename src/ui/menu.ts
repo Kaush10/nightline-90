@@ -5,6 +5,7 @@ import { ACCENTS, type Style } from '../career/shop';
 import { CAMERA_MODES, CAMERA_NAMES, type Shot } from '../render/cameraRig';
 import { LEVELS } from '../render/quality';
 import { carOf, CARS } from '../sim/cars';
+import { RIVALS } from '../sim/rivals';
 import { DISTRICTS } from '../world/corridor';
 import { CareerScreen, held, nextUp, starCount } from './careerScreen';
 import { element, figures, h, icon, portrait } from './dom';
@@ -21,6 +22,8 @@ const FRAMES: Partial<Record<Screen, Shot>> = { hub: 'hub', career: 'career', ga
 export interface MenuActions {
   play(): void;
   challenge(challenge: Challenge): void;
+  /** Meet a rival on their own road. */
+  duel(rival: (typeof RIVALS)[number]): void;
   raceBest(): void;
   resume(): void;
   restart(): void;
@@ -96,6 +99,9 @@ export class Menu {
     this.career = new CareerScreen(saved, (challenge) => {
       click();
       actions.challenge(challenge);
+    }, (rival) => {
+      click();
+      actions.duel(rival);
     }, click);
     this.garage = new GarageScreen(saved, {
       frame: actions.frame, preview: actions.dress, press: click,
@@ -147,7 +153,7 @@ export class Menu {
     }
     // The main button takes the keyboard, so Enter works the moment a screen opens.
     const sheet = this.screens.get(screen)!;
-    (sheet.querySelector<HTMLElement>('.slab:enabled') ?? sheet.querySelector<HTMLElement>('.back'))?.focus({ preventScroll: true });
+    (sheet.querySelector<HTMLElement>('article .slab') ?? sheet.querySelector<HTMLElement>('.slab:enabled') ?? sheet.querySelector<HTMLElement>('.back'))?.focus({ preventScroll: true });
   }
 
   /** Show the driver's progress as it stands. */
@@ -250,7 +256,7 @@ export class Menu {
 
   private showHub(): void {
     const { career, best, car, accent } = this.saved, next = nextUp(career);
-    element('#career-status').textContent = starsOf(career) && next ? starCount(career) : next ? `Start with ${next.name}` : 'Every star won';
+    element('#career-status').textContent = starsOf(career) && next ? `${starCount(career)}${career.rivals ? ` · ${career.rivals.length} of ${RIVALS.length} rivals` : ''}` : next ? `Start with ${next.name}` : 'Every star won';
     // Point at the nearest car the driver could be saving for.
     const wanted = CARS.find(({ id }) => offer(career, 'car', id) !== 'owned'), part = nextStage(career, car, 'turbo');
     element('#garage-status').textContent = !wanted ? 'Every car is yours' : offer(career, 'car', wanted.id) === 'ready' ? 'You can afford a new car'

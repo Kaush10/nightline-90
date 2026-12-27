@@ -7,6 +7,7 @@ import { CARS } from './cars';
 import { FLEET } from './fleet';
 import { type Controls, Player } from './player';
 import { Recorder } from './replay';
+import { Duel, type DuelEvent } from './rivals';
 import { NEEDLE_ROOM, type ScoreEvent, Scoring } from './scoring';
 import { Storm, Windshield } from './storm';
 import { Move, Oncoming, Traffic } from './traffic';
@@ -30,6 +31,7 @@ const PART = 0.14;
 
 export type SimEvent =
   | ScoreEvent
+  | DuelEvent
   | { readonly kind: 'thunder' }
   /** The lake has come over the wall. The storm knows where. */
   | { readonly kind: 'wave' }
@@ -49,7 +51,7 @@ export type SimEvent =
 /** Overdrive charge and chassis repair each kind of score is worth, before the chain adds to it. */
 const REWARD = {
   'near-miss': { charge: 0.1, repair: 0.03 }, needle: { charge: 0.24, repair: 0.09 }, slipstream: { charge: 0.1, repair: 0.02 },
-  flyover: { charge: 0.5, repair: 0.12 }, tier: { charge: 0, repair: 0 },
+  flyover: { charge: 0.5, repair: 0.12 }, overtake: { charge: 0.2, repair: 0.04 }, beaten: { charge: 0.6, repair: 0.2 }, tier: { charge: 0, repair: 0 },
 } as const satisfies Record<ScoreEvent['kind'], { readonly charge: number; readonly repair: number }>;
 
 /** Player pose for one rendered frame, between two fixed steps. */
@@ -79,6 +81,7 @@ export class Sim {
   readonly storm = new Storm();
   readonly windshield = new Windshield();
   readonly scoring = new Scoring();
+  readonly duel = new Duel();
   readonly events: SimEvent[] = [];
   readonly pose: Pose = new PoseData();
   /** Fraction of a step between the last two states, for drawing. */
@@ -107,6 +110,7 @@ export class Sim {
     this.player.reset(s, laneCentre(lane), v);
     this.windshield.reset(this.storm.intensity * (1 - tunnelAt(s, this.player.d)));
     this.scoring.reset();
+    this.duel.reset();
     this.recording.start(this.player);
     this.events.length = 0;
     this.hitBarrels.clear();
@@ -123,6 +127,7 @@ export class Sim {
   /** Start scoring from zero without touching the car or the traffic, for the title-to-drive handover. */
   beginRun(): void {
     this.scoring.reset();
+    this.duel.reset();
     this.recording.start(this.player);
     this.player.damage = this.player.grace = 0;
     this.player.boost = 1;
@@ -216,6 +221,9 @@ export class Sim {
     if (player.damage >= 1) this.wreck(0, player.tune.length / 2);
     if (this.wrecked) return;
     scoring.step(STEP, player.v, tucked);
+    this.duel.step(STEP, this);
+    for (const e of this.duel.events) this.emit(e);
+    this.duel.events.length = 0;
     this.recording.step(player);
     // Every link in the chain makes the next one worth more.
     const chain = 1 + 0.12 * Math.min(8, Math.max(0, scoring.combo - 1));

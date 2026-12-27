@@ -1,4 +1,5 @@
 import { type CarId, type PartId, STAGES, type Stages, STOCK } from '../sim/cars';
+import { type RivalId, RIVALS } from '../sim/rivals';
 import { DISTRICTS, LOOP_LENGTH } from '../world/corridor';
 import { type Challenge, CHALLENGES, type ChallengeId, gateOf, type Reading, type Verdict } from './challenges';
 import { type Shelf, type Style, wareOf } from './shop';
@@ -13,6 +14,8 @@ export interface Career {
   stars: Partial<Record<ChallengeId, number>>;
   /** Best figure at each challenge, in its own unit. */
   marks: Partial<Record<ChallengeId, number>>;
+  /** Rivals beaten, in the order of RIVALS. Left out until there is one, so a save without any reads as it always has. */
+  rivals?: RivalId[];
 }
 
 /** One go at a challenge and how it went. */
@@ -31,14 +34,19 @@ export function levelOf(rep: number): number {
 export const starsOf = (career: Career): number => Object.values(career.stars).reduce((sum, n) => sum + n, 0);
 export const isOpen = (career: Career, challenge: Challenge): boolean => starsOf(career) >= gateOf(challenge.district);
 
-export const owns = <S extends Shelf>(career: Career, shelf: S, id: Style[S]): boolean =>
-  wareOf(shelf, id).price === 0 || career.owned.includes(`${shelf}:${id}`);
+export const hasBeaten = (career: Career, rival: RivalId): boolean => career.rivals?.includes(rival) ?? false;
+
+export function owns<S extends Shelf>(career: Career, shelf: S, id: Style[S]): boolean {
+  const { price, prize } = wareOf(shelf, id);
+  return prize ? hasBeaten(career, prize) : price === 0 || career.owned.includes(`${shelf}:${id}`);
+}
 
 /** What stands between a driver and something on the shelf. */
-export type Offer = 'owned' | 'level' | 'credits' | 'ready';
+export type Offer = 'owned' | 'rival' | 'level' | 'credits' | 'ready';
 export function offer<S extends Shelf>(career: Career, shelf: S, id: Style[S]): Offer {
-  const { price, level } = wareOf(shelf, id);
+  const { price, level, prize } = wareOf(shelf, id);
   if (owns(career, shelf, id)) return 'owned';
+  if (prize) return 'rival';
   if (levelOf(career.rep) < level) return 'level';
   return career.credits < price ? 'credits' : 'ready';
 }
@@ -65,7 +73,7 @@ export function upgrade(career: Career, car: CarId, part: PartId): boolean {
   return true;
 }
 
-export interface TallyLine { readonly label: string; readonly count: number; readonly unit?: 'metres' | 'mph'; readonly pay: number }
+export interface TallyLine { readonly label: string; readonly count: number; readonly unit?: 'metres' | 'mph' | 'rival'; readonly pay: number }
 
 /** Districts entered on a run of `metres` from `start`. */
 export function crossings(start: number, metres: number): number {
@@ -88,6 +96,9 @@ export function tally(run: Reading, start: number): TallyLine[] {
   return lines.map((line) => ({ ...line, pay: Math.round(line.pay) })).filter((line) => line.pay > 0);
 }
 
+/** Share of the purse for beating a rival again, and the rep for the first time. */
+const REMATCH = .2, RIVAL_REP = 300;
+
 const STAR_PAY = [300, 600, 1200] as const, STAR_REP = 250;
 /** Prize for reaching each star the first time. Later districts pay better. */
 export const starPay = (challenge: Challenge, star: number): number =>
@@ -104,10 +115,12 @@ export interface Settlement {
   /** The driver's best at this challenge before the run, and whether the run beat it. */
   readonly mark?: number;
   readonly beaten: boolean;
+  /** Rivals beaten for the first time. */
+  readonly newRivals: readonly RivalId[];
 }
 
 /** Bank a finished run: pay it, count new stars, keep a new best, and report what changed. */
-export function settle(career: Career, run: Reading, start: number, attempt?: Attempt): Settlement {
+export function settle(career: Career, run: Reading, start: number, attempt?: Attempt, beatenRivals: readonly RivalId[] = []): Settlement {
   const lines = tally(run, start), before = { rep: career.rep, level: levelOf(career.rep) };
   const earned = lines.reduce((sum, line) => sum + line.pay, 0);
   let prize = 0, newStars = 0, mark: number | undefined, beaten = false;
@@ -122,10 +135,18 @@ export function settle(career: Career, run: Reading, start: number, attempt?: At
     if (newStars) career.stars[id] = stars;
     if (prize) lines.push({ label: newStars > 1 ? 'New stars' : 'New star', count: newStars, pay: prize });
   }
-  const rep = earned + newStars * STAR_REP;
+  const newRivals = beatenRivals.filter((id) => !hasBeaten(career, id));
+  for (const { id, name, purse } of RIVALS) {
+    if (!beatenRivals.includes(id)) continue;
+    const pay = newRivals.includes(id) ? purse : purse * REMATCH;
+    lines.push({ label: `Beat ${name}`, count: 0, unit: 'rival', pay });
+    prize += pay;
+  }
+  if (newRivals.length) career.rivals = RIVALS.map(({ id }) => id).filter((id) => hasBeaten(career, id) || newRivals.includes(id));
+  const rep = earned + newStars * STAR_REP + newRivals.length * RIVAL_REP;
   career.credits += earned + prize;
   career.rep += rep;
-  return { lines, credits: earned + prize, rep, before, level: levelOf(career.rep), newStars, mark, beaten };
+  return { lines, credits: earned + prize, rep, before, level: levelOf(career.rep), newStars, mark, beaten, newRivals };
 }
 
 export const MOST_STARS = CHALLENGES.length * 3;

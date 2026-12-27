@@ -133,7 +133,7 @@ export const fleetKit = (): ReadonlyMap<string, Model> => new Map([coach(), box(
 export const CONTACTS = {
   sedan: [1.50, 1.35, .79], ev: [1.46, 1.44, .81], coupe: [1.30, 1.32, .80],
   suv: [1.42, 1.42, .84], pickup: [1.95, 1.72, .87], van: [2.72, 1.75, 1.03],
-  semi: [9.62, 8.80, 1.115], coach: [3.75, 4.40, 1.085], box: [2.95, 2.35, .95], hauler: [6.6, 6.4, 1.09], patrol: [1.42, 1.42, .84],
+  semi: [9.62, 8.80, 1.115], coach: [3.75, 4.40, 1.085], box: [2.95, 2.35, .95], hauler: [6.6, 6.4, 1.09], patrol: [1.42, 1.42, .84], rival: [1.40, 1.36, .84],
 } as const;
 
 /** What turns the SUV into a patrol car: a bar of red and blue across the roof, and two more lamps in the back window. */

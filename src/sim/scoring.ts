@@ -15,6 +15,10 @@ export type ScoreEvent =
   | { readonly kind: 'needle'; readonly points: number }
   | { readonly kind: 'slipstream'; readonly points: number }
   | { readonly kind: 'flyover'; readonly points: number }
+  /** Took the lead from a rival without touching anything since it was last lost. */
+  | { readonly kind: 'overtake'; readonly points: number }
+  /** Beat a rival. `clear` when it was left standing, and not settled at the end of the sector. */
+  | { readonly kind: 'beaten'; readonly points: number; readonly clear: boolean }
   | { readonly kind: 'tier'; readonly tier: number };
 
 /** Seconds a chain lasts without another link. */
@@ -136,6 +140,14 @@ export class Scoring {
   /** The player came down off the flyover in one piece. */
   flyover(): void {
     this.events.push({ kind: 'flyover', points: this.award(1000) });
+  }
+
+  overtake(): void {
+    this.events.push({ kind: 'overtake', points: this.award(500) });
+  }
+
+  beat(clear: boolean): void {
+    this.events.push({ kind: 'beaten', clear, points: this.award(clear ? 3000 : 2000) });
   }
 
   breakCombo(): void {

@@ -1,10 +1,11 @@
 import { FORK, LANE } from '../world/corridor';
 import { branchMask, laneRank, lanesInReach, nearFork, splitAt } from '../world/fork';
 import { laneCentre, MAX_LANES, type LaneSchedule } from '../world/lanes';
-import { makeSection, sectionAt, type Track } from '../world/track';
-import type { Tune } from './cars';
-import { FLEET, HAULER, PATROL } from './fleet';
+import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
+import { carOf, ROLLING, type Tune } from './cars';
+import { FLEET, HAULER, PATROL, RIVAL } from './fleet';
 import { CHANGE_ROWS, ROWS, scanGaps, SLICE } from './gaps';
+import { RIVALS } from './rivals';
 import { rng } from './rng';
 import { NEEDLE_ROOM } from './scoring';
 import type { Storm } from './storm';
@@ -37,6 +38,10 @@ const RECYCLE = 0.12;
 const FIRST_ESCORT = 24, NEXT_ESCORT = 85;
 /** How far up the road an escort joins, the clear lane it needs there, and how far the patrol car starts behind its charge, metres. */
 const ESCORT = { ahead: 1380, room: 75, gap: 34, pace: 29 } as const;
+/** A rival's signal, headway in seconds, the braking it plans on, m/s2, and the clear road it needs to join, metres. */
+const RACER = { signal: .3, headway: .4, brakes: 9, room: 40 } as const;
+/** Seconds between two flashes of a rival's beams at a car in its way, and how long each lasts. */
+const ASK = { every: 2.6, lit: .25 } as const;
 
 /** What a driver is doing about lanes. */
 export const enum Move { Cruise, Signal, Change }
@@ -97,6 +102,10 @@ export class Traffic {
   /** Seconds until the next patrol escort is due. */
   escortT = FIRST_ESCORT;
 
+  /** Index in RIVALS of the one on the road, and whether its high beams are on. */
+  rival = 0;
+  beams = 0;
+
   /** Rows of clear line ahead of the player at the latest think, before the solver acts. */
   clearRows = ROWS;
 
@@ -104,6 +113,7 @@ export class Traffic {
   private readonly order = new Int16Array(MAX_TRAFFIC);
   private readonly rel = new Float32Array(MAX_TRAFFIC);
   private readonly section = makeSection();
+  private readonly bend = makeFrame();
   private readonly random: () => number;
   private tick = 0;
   private spawnT = 0;
@@ -119,7 +129,7 @@ export class Traffic {
 
   /** Clear the road and fill it around the player, leaving a calm pocket right ahead. */
   reset(player: PlayerView): void {
-    this.count = 0;
+    this.count = this.beams = 0;
     this.tick = this.spawnT = 0;
     this.escortT = FIRST_ESCORT;
     const goal = this.goal(player.s);
@@ -166,7 +176,7 @@ export class Traffic {
       } else if (mi === Move.Signal) {
         moveT[i] = moveT[i]! + dt;
       } else {
-        const time = FLEET[kind[i]!]!.heavy ? 3.4 : yielding[i]! > 0 ? 1.42 : 2.3;
+        const time = this.crossing(i);
         const t = Math.min(1, moveT[i]! / time + dt / time);
         moveT[i] = t * time;
         const from = (lane[i]! + 0.5) * LANE, to = (target[i]! + 0.5) * LANE;
@@ -177,7 +187,7 @@ export class Traffic {
           move[i] = Move.Cruise;
           yielding[i] = 0;
           cruise[i] = this.settle(i, lane[i]!);
-          patience[i] = 4 + this.random() * 9;
+          patience[i] = kind[i] === RIVAL ? 0 : 4 + this.random() * 9;
         }
       }
       const rv = rockV[i]! - (rock[i]! * 58 + rockV[i]! * 2.6) * dt;
@@ -193,14 +203,14 @@ export class Traffic {
     }
   }
 
-  /** The player flashed the high beams: the nearest car ahead in the same lane makes room. Returns it, or -1. */
-  flash(player: PlayerView): number {
+  /** Someone flashed their high beams: the nearest car ahead in the same lane makes room. Returns it, or -1. */
+  flash(player: Pick<PlayerView, 's' | 'd'>): number {
     const split = splitAt(player.s);
     let best = -1, nearest = 170;
     for (let i = 0; i < this.count; i++) {
       const gap = this.track.delta(player.s, this.s[i]!);
       if (split && (this.d[i]! > split.divider) !== (player.d > split.divider)) continue;
-      if (gap > 0 && gap < nearest && this.move[i] !== Move.Change && Math.abs(this.d[i]! - player.d) < LANE * 0.6) {
+      if (gap > 0 && gap < nearest && this.kind[i] !== RIVAL && this.move[i] !== Move.Change && Math.abs(this.d[i]! - player.d) < LANE * 0.6) {
         best = i;
         nearest = gap;
       }
@@ -245,9 +255,18 @@ export class Traffic {
       this.accel[i] = this.struck[i] ? -6.5 : this.follow(i, rank, player);
       if (this.struck[i]) continue;
       if (this.move[i] === Move.Cruise) this.considerLane(i, player);
-      else if (this.move[i] === Move.Signal && this.moveT[i]! >= (this.yielding[i]! > 0 ? YIELD_LEAD : SIGNAL_LEAD)) this.finishSignal(i, player);
+      else if (this.move[i] === Move.Signal && this.moveT[i]! >= this.lead(i)) this.finishSignal(i, player);
     }
     this.solveGaps();
+  }
+
+  /** Seconds vehicle i signals before it moves over, and seconds the move takes. */
+  private lead(i: number): number {
+    return this.kind[i] === RIVAL ? RACER.signal : this.yielding[i]! > 0 ? YIELD_LEAD : SIGNAL_LEAD;
+  }
+
+  private crossing(i: number): number {
+    return this.kind[i] === RIVAL ? RIVALS[this.rival]!.weave : isHeavy(this.kind[i]!) ? 3.4 : this.yielding[i]! > 0 ? 1.42 : 2.3;
   }
 
   private occupies(i: number, lane: number): boolean {
@@ -256,6 +275,7 @@ export class Traffic {
 
   /** Intelligent-driver model against the nearest vehicle, the player and the end of an open lane. */
   private follow(i: number, rank: number, player: PlayerView): number {
+    if (this.kind[i] === RIVAL) return this.chase(i, player);
     const v = this.v[i]!, lane = this.lane[i]!;
     const heavy = isHeavy(this.kind[i]!);
     const nudge = this.nudge[i]!;
@@ -283,9 +303,41 @@ export class Traffic {
     return Math.max(-8.5, a);
   }
 
+  /** A rival drives what its own engine, brakes and tyres allow, and never harder for being behind. */
+  private chase(i: number, player: PlayerView): number {
+    const { car, pace } = RIVALS[this.rival]!, { tune } = carOf(car), { bend, track } = this, v = this.v[i]!, lane = this.lane[i]!;
+    const grip = tune.grip * (1 - tune.wetLoss * this.storm.intensity) * .8;
+    // The gap solver may hold it back, or hurry it along up to its own pace and no further.
+    const nudge = this.nudge[i]!;
+    let wish = nudge < 0 ? this.cruise[i]! * .84 : nudge > 0 ? Math.max(this.cruise[i]!, Math.min(pace, this.cruise[i]! * 1.42)) : this.cruise[i]!;
+    for (let ahead = 0; ahead <= 180; ahead += 60) {
+      bend.s = track.wrap(this.s[i]! + ahead);
+      bend.d = this.d[i]!;
+      track.resolve(bend);
+      const curve = Math.abs(bend.kappa), hold = grip + Math.sign(bend.kappa) * 9.81 * Math.sin(bend.bank);
+      if (curve * wish * wish > hold) wish = Math.min(wish, Math.sqrt(hold / curve + 2 * RACER.brakes * .6 * ahead));
+    }
+    const pull = Math.max(.5, Math.min(tune.traction * .8, tune.power / Math.max(v, 12)) - tune.drag * v * v - ROLLING);
+    wish = Math.min(wish, this.prospect(i, lane, player), this.move[i] === Move.Change ? this.prospect(i, this.target[i]!, player) : Infinity);
+    return Math.max(-tune.brakes * (1 - tune.wetLoss * this.storm.intensity), Math.min(pull, (wish - v) * (wish < v ? 3.5 : 1.6)));
+  }
+
+  /** The speed vehicle i can carry in `lane`: what lets it slow for the next car there, or for the end of the lane, or its own pace. */
+  private prospect(i: number, lane: number, player: PlayerView): number {
+    const { headway, brakes } = RACER, half = this.length[i]! / 2, at = this.rel[i]!, own = this.v[i]!;
+    const behind = (pace: number, gap: number) => pace + (gap < 5 ? gap - 5 : Math.sqrt(brakes * Math.max(0, gap - 5 - headway * Math.min(own, pace))));
+    let pace = Math.min(this.cruise[i]!, Math.sqrt(brakes * Math.max(0, this.lanes.openAhead(lane, this.s[i]!) - 40)));
+    for (let j = 0; j < this.count; j++) {
+      const gap = this.rel[j]! - at - half - this.length[j]! / 2;
+      if (j !== i && this.rel[j]! > at && gap < 240 && this.occupies(j, lane)) pace = Math.min(pace, behind(this.v[j]!, gap));
+    }
+    if (at < 0 && Math.abs(player.d - laneCentre(lane)) < 2.2 + player.sprawl) pace = Math.min(pace, behind(player.v, -at - half - player.tune.length / 2));
+    return Math.max(0, pace);
+  }
+
   /** Room for vehicle i in `lane`, looking `scale` times the usual safety distance. */
   private fits(i: number, lane: number, scale: number, player: PlayerView): boolean {
-    const s = this.s[i]!, v = this.v[i]!;
+    const s = this.s[i]!, v = this.v[i]!, reaction = this.kind[i] === RIVAL ? this.crossing(i) * .8 / scale : 2.4;
     if (!(lanesInReach(s, this.d[i]!) & (1 << lane))) return false;
     // A lane that will close too is still the way out of one that ends first.
     if (this.lanes.openAhead(lane, s) < Math.min(720, this.lanes.openAhead(this.lane[i]!, s) + 200)) return false;
@@ -294,7 +346,7 @@ export class Traffic {
       const gap = this.rel[j]! - this.rel[i]!;
       const bodies = (this.length[i]! + this.length[j]!) / 2;
       const closing = gap > 0 ? v - this.v[j]! : this.v[j]! - v;
-      if (Math.abs(gap) < bodies + scale * (7 + Math.max(0, closing) * 2.4)) return false;
+      if (Math.abs(gap) < bodies + scale * (7 + Math.max(0, closing) * reaction)) return false;
     }
     const toPlayer = -this.rel[i]!;
     const lateral = Math.abs(player.d - laneCentre(lane));
@@ -313,7 +365,7 @@ export class Traffic {
 
   /** The signal has been on long enough: go if the gap is still there, give up if it never comes. */
   private finishSignal(i: number, player: PlayerView): void {
-    const scale = this.lanes.openAhead(this.lane[i]!, this.s[i]!) < 220 ? .3 : 1;
+    const scale = this.kind[i] === RIVAL ? RIVALS[this.rival]!.nerve : this.lanes.openAhead(this.lane[i]!, this.s[i]!) < 220 ? .3 : 1;
     if (this.fits(i, this.target[i]!, scale, player)) {
       this.move[i] = Move.Change;
       this.moveT[i] = 0;
@@ -323,7 +375,29 @@ export class Traffic {
     }
   }
 
+  /** A rival takes whichever lane beside it is quicker, or leads to one that is. */
+  private weave(i: number, player: PlayerView): void {
+    const lane = this.lane[i]!, { nerve } = RIVALS[this.rival]!;
+    let best = this.prospect(i, lane, player) + 1.5, next = lane;
+    for (let way = -1; way <= 1; way += 2) {
+      if (!this.fits(i, lane + way, nerve, player)) continue;
+      const pace = Math.max(this.prospect(i, lane + way, player), Math.min(this.v[i]! - 2, this.prospect(i, lane + 2 * way, player) - 5));
+      if (pace > best && this.keepsLineOpen(i, lane + way)) {
+        best = pace;
+        next = lane + way;
+      }
+    }
+    this.beams = this.patience[i]! > ASK.every - ASK.lit ? 1 : 0;
+    if (next !== lane) return this.begin(i, next);
+    // Boxed in, it asks the car ahead to move over, as the player can.
+    if (best < this.cruise[i]! - 6 && !this.patience[i]) {
+      this.patience[i] = ASK.every;
+      this.flash({ s: this.s[i]!, d: this.d[i]! });
+    }
+  }
+
   private considerLane(i: number, player: PlayerView): void {
+    if (this.kind[i] === RIVAL) return this.weave(i, player);
     const lane = this.lane[i]!, s = this.s[i]!;
     const open = this.lanes.openAhead(lane, s);
     if (open < 700) {
@@ -372,7 +446,7 @@ export class Traffic {
   /** Sweep the road ahead, optionally with vehicle `moved` displaced or also filling `extraLane`. */
   private sweep(moved = -1, extra = 0, extraLane = -1): number {
     this.free.set(this.base);
-    const { count, length, v, rel, shift, lane, target, move, moveT, yielding, kind, free } = this, pace = this.pace, maxT = ROWS * SLICE;
+    const { count, length, v, rel, shift, lane, target, move, moveT, free } = this, pace = this.pace, maxT = ROWS * SLICE;
     for (let i = 0; i < count; i++) {
       const gapV = pace - v[i]!, closing = gapV > 3 ? gapV : 3;
       // Even a fast pass must occupy at least one row after rounding.
@@ -383,8 +457,8 @@ export class Traffic {
       // A lane is blocked only while the car can reach it during the pass.
       // A signalled move can still be cancelled, so keep the original lane until it starts.
       if (move[i] !== Move.Cruise) {
-        const changing = move[i] === Move.Change, duration = FLEET[kind[i]!]!.heavy ? 3.4 : yielding[i]! > 0 ? 1.42 : 2.3;
-        const start = (changing ? 0 : yielding[i]! ? YIELD_LEAD : SIGNAL_LEAD) - moveT[i]!;
+        const changing = move[i] === Move.Change, duration = this.crossing(i);
+        const start = (changing ? 0 : this.lead(i)) - moveT[i]!;
         if (changing && at - half > start + duration * .7) mask = 0;
         if (at + half > start + duration * .3) mask |= 1 << target[i]!;
       }
@@ -490,8 +564,9 @@ export class Traffic {
   private settle(i: number, lane: number): number {
     const own = this.seed[i]! - 0.5;
     // Similar speeds preserve the stagger on the two-lane flyover.
-    if (nearFork(this.s[i]!) && lane > FORK.gore) return 36 + own * 2;
+    if (nearFork(this.s[i]!) && lane > FORK.gore && this.kind[i] !== RIVAL) return 36 + own * 2;
     if (this.kind[i] === PATROL) return ESCORT.pace;
+    if (this.kind[i] === RIVAL) return this.cruise[i]!;
     if (isHeavy(this.kind[i]!)) return 27 + own * 3;
     return 28.5 + (1 - laneRank(this.s[i]!, lane, sectionAt(this.s[i]!, this.section).lanes)) * 13 + own * 4;
   }
@@ -555,7 +630,7 @@ export class Traffic {
 
   /** Put the drafted vehicle i on the road. */
   private join(i: number, lane: number, speed: number, ahead: boolean, patience: number): void {
-    const { length, width } = FLEET[this.kind[i]!]!;
+    const { length, width } = this.kind[i] === RIVAL ? carOf(RIVALS[this.rival]!.car).tune : FLEET[this.kind[i]!]!;
     this.count++;
     this.prevS[i] = this.s[i]!;
     this.d[i] = this.prevD[i] = laneCentre(lane);
@@ -586,6 +661,32 @@ export class Traffic {
     // The seeds only choose the paint: a white trailer and a white car.
     this.join(this.draft(HAULER, s, .1), lane, ESCORT.pace - 2, true, 0);
     this.join(this.draft(PATROL, behind, .37), lane, ESCORT.pace, true, 0);
+  }
+
+  /** Index of the rival's car, or -1 with none on the road. */
+  rivalAt(): number {
+    for (let i = 0; i < this.count; i++) if (this.kind[i] === RIVAL) return i;
+    return -1;
+  }
+
+  /** Put a rival on the player's road, `at` metres from the player, in the lane there with the most room. False when none has enough. */
+  send(rival: number, player: PlayerView, at: number, speed: number): boolean {
+    const s = this.track.wrap(player.s + at), reach = lanesInReach(player.s, player.d);
+    let best = -1, most: number = RACER.room;
+    for (let lane = 0; lane < MAX_LANES; lane++) {
+      if (!(reach & (1 << lane)) || this.lanes.openAhead(lane, s) < 900) continue;
+      let room = 200;
+      for (let j = 0; j < this.count; j++) if (this.occupies(j, lane)) room = Math.min(room, Math.abs(this.track.delta(s, this.s[j]!)));
+      if (room > most) {
+        most = room;
+        best = lane;
+      }
+    }
+    if (best < 0 || this.count === MAX_TRAFFIC) return false;
+    this.rival = rival;
+    this.beams = 0;
+    this.join(this.draft(RIVAL, s, .5), best, speed, at > 0, 0);
+    return true;
   }
 }
 

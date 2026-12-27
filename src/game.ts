@@ -11,7 +11,8 @@ import { LOOKS } from './render/garage';
 import type { Stage } from './render/stage';
 import { type Controls, makeControls, MPH } from './sim/player';
 import { autopilot, type Sim, type SimEvent, STEP } from './sim/sim';
-import { DISTRICTS, districtAt, LANE } from './world/corridor';
+import type { RivalId } from './sim/rivals';
+import { type DistrictId, DISTRICTS, districtAt, LANE } from './world/corridor';
 import { taskText } from './ui/careerScreen';
 import { distanceText, figures, speedText } from './ui/dom';
 import { dial, type Hud } from './ui/hud';
@@ -47,6 +48,8 @@ export class Game {
   /** Set by the verification harness to drive the car itself. */
   driver: ((controls: Controls) => void) | null = null;
   challenge: Challenge | null = null;
+  /** The rival this run was set up to meet, if any. */
+  private guest: RivalId | null = null;
   /** The end of the last run, played back over its results. */
   readonly replay: Director;
   private readonly deck: ReplayDeck;
@@ -91,6 +94,7 @@ export class Game {
   title(startS: number, screen: Screen = 'hub'): void {
     const banked = this.keep();
     this.startS = startS;
+    this.guest = null;
     this.stage.hero.replay = undefined;
     this.enter(null);
     this.phase = 'title';
@@ -108,6 +112,7 @@ export class Game {
     if (this.phase !== 'title') return;
     this.handing = 1;
     this.sim.beginRun();
+    this.sim.duel.invite('locals');
     this.stage.rig.go('drive', 2.1);
     this.begin();
   }
@@ -116,7 +121,18 @@ export class Game {
   attempt(challenge: Challenge): void {
     this.keep();
     this.stage.hero.replay = undefined;
+    this.guest = null;
     this.enter(challenge);
+    this.launch();
+  }
+
+  /** A quick run from the top of a rival's district, who turns up as soon as it is under way. */
+  duel(rival: RivalId, district: DistrictId): void {
+    this.keep();
+    this.stage.hero.replay = undefined;
+    this.guest = rival;
+    this.startS = DISTRICTS.find((d) => d.id === district)!.start;
+    this.enter(null);
     this.launch();
   }
 
@@ -140,6 +156,8 @@ export class Game {
     if (replay) this.place(sim.track.wrap(replay.path[0]! / 100), replay.speed, replay.path[1]! / (100 * LANE) - .5);
     else if (challenge) this.place(sim.track.wrap(DISTRICTS.find((d) => d.id === challenge.district)!.start + challenge.offset), START_SPEED);
     else this.place(this.startS, START_SPEED);
+    // Challenges and ghosts are raced alone.
+    sim.duel.invite(challenge || replay ? 'nobody' : this.guest ?? 'locals');
     rig.cut(sim, 'grid');
     rig.go('drive', 1.5);
     this.begin();
@@ -432,6 +450,7 @@ export class Game {
       if (this.phase !== 'drive' && e.kind !== 'pass' && e.kind !== 'thunder' && e.kind !== 'wave' && e.kind !== 'barrel' && e.kind !== 'crunch') continue;
       switch (e.kind) {
         case 'near-miss': case 'needle': case 'slipstream': case 'tier': case 'flyover': case 'route':
+        case 'overtake': case 'beaten': case 'challenge': case 'duel': case 'lost':
           hud.event(e);
           break;
         case 'wreck':
@@ -475,6 +494,10 @@ export class Game {
         shock.value = 1;
         return;
       case 'crunch': return rig.shake(.2 + .5 * e.force);
+      case 'duel': return rig.kick(3);
+      case 'beaten':
+        rig.kick(5);
+        if (!rig.calm) shock.value = Math.max(shock.value, .4);
     }
   }
 
@@ -513,7 +536,7 @@ export class Game {
     const best = saved.best, record = !challenge && run.score > (best?.score ?? 0);
     if (record) saved.best = { ...run, replay: this.sim.recording.save(this.stage.style.car) };
     const reading = this.reading(), attempt = challenge ? { challenge, verdict: verdict ?? judge(challenge, reading) } : undefined;
-    const settlement = settle(saved.career, reading, this.runFrom, attempt);
+    const settlement = settle(saved.career, reading, this.runFrom, attempt, this.sim.duel.beaten);
     store(saved);
     return { run, best, record, wrecked, looped: scoring.distance >= this.sim.track.length, settlement, attempt };
   }

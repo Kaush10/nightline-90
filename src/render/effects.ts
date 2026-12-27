@@ -6,6 +6,7 @@ import { CREST } from '../sim/storm';
 import { LANE } from '../world/corridor';
 import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
 import type { CarBody, Hero } from './hero';
+import type { RivalCar } from './rivalCar';
 import { plainMesh, shader, shared } from './shaders';
 import { InstanceStream } from './stream';
 
@@ -95,7 +96,9 @@ export class Effects {
   private readonly gusts: Vector4;
   /** Tail of the car being drafted, and how firmly the slipstream holds. */
   private readonly lead = new Vector4();
-  private readonly glow = new Float32Array(4);
+  /** Light under the player's car and then a rival's, and the road each lies on. */
+  private readonly glow = new Float32Array(8);
+  private readonly roads = new Float32Array(32);
   private readonly airData = new Float32Array(20);
   private readonly frame = makeFrame();
   private readonly section = makeSection();
@@ -117,7 +120,7 @@ export class Effects {
     this.seed[0] = s;
   }
 
-  constructor(private readonly track: Track, hero: Hero) {
+  constructor(private readonly track: Track, private readonly hero: Hero, private readonly rival: RivalCar) {
     this.gusts = hero.glint.value;
     this.shards = new Pool(112, 5, 'shard', 'over', 71, { uTint: { value: hero.paint } });
     const ribbons = strip(8), seeds = new Float32Array(RIBBONS * 4), random = rng(23);
@@ -133,7 +136,9 @@ export class Effects {
     sheet.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
     sheet.setIndex([0, 1, 2, 0, 2, 3]);
     this.beam = plainMesh(sheet, shader({ vert: 'beam', blend: 'add', depthWrite: false, doubleSided: true }), 73);
-    this.aura = plainMesh(sheet, shader({ vert: 'aura', blend: 'add', depthWrite: false, doubleSided: true, uniforms: { uRoad: { value: hero.wheels }, uGlow: { value: this.glow } } }), 32);
+    const pair = new InstancedBufferGeometry().copy(sheet as InstancedBufferGeometry);
+    pair.instanceCount = 2;
+    this.aura = plainMesh(pair, shader({ vert: 'aura', blend: 'add', depthWrite: false, doubleSided: true, uniforms: { uRoad: { value: this.roads }, uGlow: { value: this.glow } } }), 32);
     this.meshes = [this.sparks.mesh, this.smoke.mesh, this.shards.mesh, this.air, this.beam, this.aura];
   }
 
@@ -358,7 +363,12 @@ export class Effects {
       const t = now * .55;
       glow[0] = .5 + .5 * Math.cos(t); glow[1] = .5 + .5 * Math.cos(t - 2.09); glow[2] = .5 + .5 * Math.cos(t + 2.09);
     }
-    this.aura.visible = glow[0]! + glow[1]! + glow[2]! > 0;
+    glow.set(this.rival.glow, 4);
+    this.aura.visible = glow[0]! + glow[1]! + glow[2]! + glow[7]! > 0;
+    if (this.aura.visible) {
+      this.hero.wheels.toArray(this.roads);
+      this.roads.set(this.rival.road, 16);
+    }
     this.sparks.flush(now, this.dirty);
     this.smoke.flush(now, this.dirty);
     this.shards.flush(now, this.dirty);

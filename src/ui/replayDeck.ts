@@ -7,7 +7,7 @@ import type { Action } from './input';
 /** The bar moves this many times a second. */
 const TICKS = 30;
 /** How each thing worth finding is marked on the bar. */
-const MARKS: Partial<Record<SimEvent['kind'], string>> = { 'near-miss': 'miss', needle: 'needle', bump: 'hit', wreck: 'wreck' };
+const MARKS: Partial<Record<SimEvent['kind'], string>> = { 'near-miss': 'miss', needle: 'needle', overtake: 'miss', beaten: 'needle', bump: 'hit', wreck: 'wreck' };
 
 /** The controls of the replay: a bar to scrub, how fast it runs and where it is seen from. */
 export class ReplayDeck {

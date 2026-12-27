@@ -10,7 +10,7 @@ import { build, preview } from 'vite';
 import { closeGames, ENGINES, openGame, watchShaders } from './browser.mjs';
 import { withSlot } from './gate.mjs';
 
-const BUDGET = { frameMs: 8.33, fps: 120, cpuMs: 3.5, calls: 90, distMb: 80 };
+const BUDGET = { frameMs: 8.33, fps: 120, cpuMs: 3.5, calls: 86, distMb: 80 };
 /** Where the timing run drives, and through which camera. */
 const DISTRICTS = [
   ['Jane Addams', 1900, 'close'], ["O'Hare", 7000, 'cockpit'], ['Kennedy', 11000, 'far'],
@@ -18,7 +18,7 @@ const DISTRICTS = [
   ['Lake Shore Drive', 24600, 'far'], ['Calumet Skyway', 32700, 'close'],
 ];
 /** What happens on the road, where it is met, and how far off it is when the clock starts, metres. */
-const EVENTS = [['patrol escort', 6400, 190], ['lane closure', 8000, 190], ['lake wave', 26200, 190]];
+const EVENTS = [['patrol escort', 6400, 190], ['lane closure', 8000, 190], ['lake wave', 26200, 190], ['rival duel', 1900, 190]];
 const REPLAYS = ['close', 'gantry', 'hood', 'bumper'];
 const MODES = ['close', 'cockpit', 'far', 'hood'];
 const LOOPS = 8;
@@ -48,10 +48,13 @@ const MEET = ({ name, metres }) => {
   const controls = { steer: 0, throttle: 0, brake: 0, boost: false, stabilise: false };
   if (name === 'lake wave') Object.assign(storm, { held: 1 }).f[9] = 0;
   if (name === 'patrol escort') traffic.escortT = 0;
+  // The quickest of them, on the road that asks the most of the renderer.
+  if (name === 'rival duel') sim.duel.invite('lastexit');
   const places = {
     'patrol escort': () => traffic.s[traffic.kind.subarray(0, traffic.count).indexOf(qa.patrol)],
     'lane closure': () => qa.closures.find(({ from }) => from > player.s - 100).from,
     'lake wave': () => storm.broke < 0 ? storm.wave : undefined,
+    'rival duel': () => sim.duel.phase === 'race' ? traffic.s[traffic.rivalAt()] : undefined,
   };
   let away = Infinity;
   for (let t = 0; t < 120 && away > metres; t += 1 / 60) {
@@ -690,7 +693,7 @@ async function play(url, engine) {
     const beside = await page.evaluate(({ name }) => {
       const { stage, sim } = qa, { traffic: { kind, s, count }, track, player, storm } = sim, { calls } = stage.renderer.info.render;
       const patrol = kind.subarray(0, count).indexOf(qa.patrol);
-      const near = { 'patrol escort': () => track.delta(player.s, s[patrol]) < 26, 'lane closure': () => qa.closures.some(({ from }) => Math.abs(track.delta(player.s, from + 60)) < 6), 'lake wave': () => storm.broke > .25 }[name];
+      const near = { 'patrol escort': () => track.delta(player.s, s[patrol]) < 26, 'lane closure': () => qa.closures.some(({ from }) => Math.abs(track.delta(player.s, from + 60)) < 6), 'lake wave': () => storm.broke > .25, 'rival duel': () => Math.abs(sim.duel.gap) < 60 }[name];
       let peak = calls;
       for (let t = 0; t < 12 && !near(); t += 1 / 60) {
         qa.step(1 / 60);
@@ -705,7 +708,7 @@ async function play(url, engine) {
 
   // A challenge, from its card to the road.
   await page.evaluate(() => (qa.hold(false), qa.game.title(0, 'career')));
-  await page.click('#cards .slab');
+  await page.click('#cards article .slab');
   await page.waitForFunction(() => qa.game.phase === 'drive' && qa.stage.rig.settled);
   check('a challenge starts from its card, with its task on the display', await page.locator('#goal').isVisible(), await page.textContent('#goal-task'));
   await shot('6-challenge');

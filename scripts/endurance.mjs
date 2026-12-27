@@ -16,11 +16,12 @@ function start() {
   game.saved.quality = stage.manual = 0;
   dispatchEvent(new Event('resize'));
   sim.reset(0, 2, 60);
+  sim.duel.invite('locals');
   stage.rig.cut(sim);
   game.driver = c => autopilot(sim, 78, c);
   const renderer = stage.renderer;
   window.run = {
-    metres: 0, frames: 0, calls: 0, cycles: 0, switches: 0, cuts: 0, old: [],
+    metres: 0, frames: 0, calls: 0, cycles: 0, switches: 0, cuts: 0, old: [], raced: new Set(),
     districts: [new Set(), new Set()], pixel: new Uint8Array(4),
     programs: renderer.info.programs.length, geometry: renderer.info.memory.geometries,
     cars: qa.cars, cameras: ['close', 'far', 'cockpit', 'hood'],
@@ -45,11 +46,12 @@ function drive({ sync, count, width, height }) {
     run.frames++;
     run.calls = Math.max(run.calls, renderer.info.render.calls);
     if (sim.storm.phase < phase) run.cycles++;
+    if (sim.duel.phase === 'race') run.raced.add(sim.duel.rival);
   }
   const done = () => i >= count || run.metres >= sim.track.length * 2;
   const sample = () => ({
     metres: run.metres, length: sim.track.length, frames: run.frames, calls: run.calls,
-    cycles: run.cycles, cuts: run.cuts, switches: run.switches, cars: run.cars.length, districts: run.districts.map(set => [...set]),
+    cycles: run.cycles, cuts: run.cuts, switches: run.switches, cars: run.cars.length, rivals: run.raced.size, districts: run.districts.map(set => [...set]),
     error: gl.getError(), compiles, links, ...renderer.info.memory, programs: renderer.info.programs.length,
     times: [...gaps.subarray(0, i)],
   });
@@ -142,7 +144,7 @@ async function endurance(url, engine) {
     s.geometries === initial.geometries && s.textures === samples[0].textures && !s.retained);
   // Allow the first quarter for caches to warm. Keep the first census in the report.
   const growth = cdp ? samples.at(-1).heapBytes - samples[1].heapBytes : null;
-  const ok = stable && (growth === null || growth < 1024 ** 2) && state.calls <= 90 && state.metres >= state.length * 2 &&
+  const ok = stable && (growth === null || growth < 1024 ** 2) && state.calls <= 86 && state.rivals >= 4 && state.metres >= state.length * 2 &&
     state.districts.every(d => d.length === initial.districts) && state.cycles >= 2 && state.switches >= state.cars && state.cuts >= 4 &&
     totals.fps >= 120 && totals.p95 <= 8.33 && !problems.length;
   const result = { engine, ok, ...totals, stable, growth, initial, samples, problems };
