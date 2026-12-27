@@ -14,6 +14,7 @@ out vec3 vWorld;
 #else
 flat out vec4 vGeom;
 flat out float vCone;
+out float vAbove;
 #endif
 
 const float OMNI = -9.;
@@ -88,6 +89,9 @@ void main() {
   if (vCone > 0. && corner.y < 0.) corner.y = -1.65;
   clip.xy += corner * radius * vec2(projectionMatrix[0][0], projectionMatrix[1][1]);
   vUv = corner;
+  // A glow is flat and stands upright. Let it thin out towards the road, which would cut it off in a line.
+  float h = iPos.y - iFoot.y;
+  vAbove = h > 3. ? 1. : (at.y - iFoot.y + radius * (corner.x * viewMatrix[1][0] + corner.y * viewMatrix[1][1])) / clamp(h, .05, .6);
   vGeom = vec4(iPos.w / radius, .16 + .84 * smoothstep(4., 60., dist), hash(iPos.xz), .72 * smoothstep(60., 180., dist));
   float tiny = min(1., size / (dist * uPixel * 2.6));
   vColor = iColor.rgb * facing * exp(-pow(dist * uFogDensity * .72, 1.35)) * mix(tiny, 1., .35);

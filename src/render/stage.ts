@@ -288,7 +288,8 @@ export class Stage {
     if (sim.storm.flash) shared.uCell.value.copy(fwd).addScaledVector(right, bearing).setY(.18).normalize();
     const { photo } = rig;
     shared.uRainTime.value = photo.active ? photo.rainTime : sim.time % 3600;
-    this.pipeline.exposure.value = EXPOSURE * (photo.active ? 2 ** photo.ev : 1);
+    // A long lens looks along the wet road and sees little but its shine. Stop down for that.
+    this.pipeline.exposure.value = EXPOSURE * (photo.active ? 2 ** photo.ev : trackside ? .65 : 1);
     const storm = sim.storm.intensity;
     this.rain.setDensity(this.level.rain * storm);
     this.rain.shelter(at, camera.position, upper);

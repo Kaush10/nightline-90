@@ -345,6 +345,7 @@ async function checkUI(url, engine) {
     await apart('#replay button, #replay-bar, #replay-views label, #replay-head');
     const small = await page.locator('#replay button, #replay-views label').evaluateAll((nodes) => nodes.filter((node) => node.getBoundingClientRect().height < 40 || (!node.matches('.slab') && node.scrollWidth > node.clientWidth + 1)).map((node) => node.textContent));
     if (width < 1000) assert.deepEqual(small, [], `Too small for a thumb at ${width}×${height}`);
+    else assert.equal(await page.locator('#replay > .row, #replay-views').evaluateAll((nodes) => new Set(nodes.map((node) => { const { top, bottom } = node.getBoundingClientRect(); return Math.round(top + bottom); })).size), 1, `One row of buttons at ${width}×${height}`);
     for (const view of ['gantry', 'hood', 'bumper', 'close']) {
       await tap(`#replay-views label:has([value=${view}])`);
       assert.equal((await reel()).view, view);
