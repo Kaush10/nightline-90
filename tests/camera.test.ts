@@ -148,6 +148,25 @@ describe('the roadside cameras of a replay', () => {
 });
 
 describe('photo mode', () => {
+  it('opens on the selected framing and resets without finishing a previous drag', () => {
+    const { sim, camera, rig: { photo } } = road('close', 1000, 1, 60), target = new Vector3();
+    const eye = () => {
+      photo.aim(sim, camera.aspect, camera.position, target, camera.up);
+      return camera.position.clone();
+    };
+    const opening = eye();
+    photo.turn(1, 3);
+    photo.glide(FRAME, false);
+    const moving = eye();
+    photo.open(sim.time);
+    const framed = eye();
+    expect(framed).not.toEqual(moving);
+    photo.glide(FRAME, false);
+    expect(eye()).toEqual(framed);
+    photo.reset();
+    expect(eye()).toEqual(opening);
+  });
+
   it('keeps the lens over the road, under the roof and out of the car, however it is dragged, all the way round the loop', () => {
     const { sim, camera, rig: { photo }, body, step } = road('close', 1000, 1, 60), f = makeFrame(), section = makeSection(), edges = { left: 0, right: 0 };
     const roof = TUNNEL_SHAPE.ceiling - TUNNEL_SHAPE.beam, away = new Vector3();

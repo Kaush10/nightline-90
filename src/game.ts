@@ -55,6 +55,7 @@ export class Game {
   /** The end of the last run, played back over its results. */
   readonly replay: Director;
   private readonly deck: ReplayDeck;
+  private readonly restoreControls: () => void;
   /** Stars already won at this challenge, and the score a quick run has to pass to be the best yet. */
   private held = 0;
   private toBeat = Infinity;
@@ -80,7 +81,7 @@ export class Game {
     readonly sim: Sim, readonly stage: Stage, private readonly input: Input, private readonly hud: Hud, private readonly menu: Menu, private readonly mixer: Mixer, private readonly saved: Saved,
   ) {
     stage.rig.mode = saved.camera;
-    bindPhoto(stage, () => this.act('photo'), () => this.act('confirm'));
+    this.restoreControls = bindPhoto(stage, () => this.act('photo'), () => this.act('confirm'));
     this.replay = new Director(stage, (e) => this.feel(e));
     this.deck = new ReplayDeck(this.replay, (action) => this.act(action));
     this.title(0);
@@ -202,8 +203,10 @@ export class Game {
     if (this.stage.rig.photo.active) {
       if (paused) return;
       this.stage.rig.photo.active = false;
-      document.body.classList.remove('photograph', 'clean');
+      this.restoreControls();
+      document.body.classList.remove('photograph');
       paused = this.sheet;
+      if (paused) this.stage.update(0);
     }
     this.paused = paused;
     this.input.release();
@@ -244,7 +247,7 @@ export class Game {
   /** Back from the replay to the results it was opened from. */
   private unwatch(): void {
     this.replay.close();
-    document.body.classList.remove('clean');
+    this.restoreControls();
     this.stage.rig.cut(this.sim, this.phase === 'wrecked' ? 'wreck' : 'results');
     this.menu.show('results');
     this.mixer.setScene('menu');
@@ -255,7 +258,7 @@ export class Game {
     const { replay } = this;
     switch (action) {
       case 'pause':
-        if (document.body.classList.contains('clean')) return document.body.classList.remove('clean');
+        if (document.body.classList.contains('clean')) return this.restoreControls();
         return this.dip(() => this.unwatch());
       case 'confirm': return replay.play(!replay.playing);
       case 'restart':
@@ -282,14 +285,14 @@ export class Game {
     this.input.release();
     this.menu.show(null);
     this.mixer.setScene('paused');
-    rig.photo.active = true;
-    rig.photo.rainTime = shown.time % 3600;
+    rig.photo.open(shown.time);
     pipeline.rush.value = 0;
-    document.body.classList.remove('clean');
+    this.restoreControls();
     document.body.classList.add('photograph');
   }
 
   act(action: Action): void {
+    if (action === 'photo' && this.pending) return;
     if (this.stage.rig.photo.active) {
       if (action === 'photo' || action === 'pause') this.setPaused(false);
       if (action === 'confirm') savePhoto(this.stage, (message) => this.menu.toast(message));

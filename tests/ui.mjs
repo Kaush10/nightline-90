@@ -270,7 +270,9 @@ async function checkUI(url, engine) {
 
   await tap('#play');
   const impact = await page.evaluate(() => {
-    qa.step(.5);
+    qa.step(.2);
+    qa.sim.scoring.trap('loop', 150);
+    qa.step(.3);
     qa.game.saved.best = null;
     qa.sim.player.damage = 1;
     // A slow frame before impact must not consume the crash sequence.
@@ -287,6 +289,20 @@ async function checkUI(url, engine) {
   await shown('#results');
   await fits('#result-score, #result-pay, #results button');
   assert.match(await text('#result-lines'), / km/);
+  await tap('#result-replay');
+  await dip();
+  assert.equal(await text('#replay-moments .trap'), 'Trap 241 km/h');
+  await tap('#replay-moments .trap');
+  assert.equal(await page.evaluate(() => qa.game.replay.at), 0);
+  await tap('#replay-hide');
+  await key('KeyP');
+  await tap('#photo-exit');
+  assert.deepEqual(await page.evaluate(() => [document.activeElement.id, qa.game.replay.playing, qa.game.replay.at]), ['replay-play', false, 0]);
+  await key('Escape');
+  await key('KeyP');
+  await dip();
+  await shown('#results');
+  assert.equal(await page.evaluate(() => qa.game.paused), false);
   await tap('#results [data-restart]');
   await dip();
   assert.equal(await page.evaluate(() => qa.game.phase), 'drive', 'One tap drives again');
@@ -652,6 +668,27 @@ async function checkThumbs(url, engine) {
   assert.equal(await tank(.02), false);
   assert.deepEqual(await page.evaluate(() => [qa.sim.player.boosting, qa.sim.player.throttle]), [false, 1]);
   await glass.lift(1);
+
+  if (engine === 'chromium') {
+    await page.tap('#touch-photo');
+    const framing = () => page.evaluate(() => qa.stage.rig.photo.goal);
+    const start = await framing();
+    await glass.land(1, { x: 180, y: 250 });
+    await glass.land(2, { x: 340, y: 250 });
+    await glass.slide(2, { x: 420, y: 250 });
+    const pinch = await framing();
+    assert.ok(pinch.radius < start.radius && pinch.across < start.across && pinch.orbit === start.orbit);
+    await glass.lift(2);
+    await glass.slide(1, { x: 220, y: 250 });
+    const turn = await framing();
+    assert.ok(turn.orbit < pinch.orbit && turn.radius === pinch.radius);
+    await page.keyboard.press('KeyP');
+    await page.keyboard.press('KeyP');
+    await glass.slide(1, { x: 270, y: 250 });
+    await glass.lift(1);
+    assert.deepEqual(await framing(), turn, 'An old finger cannot move a new photograph');
+    await page.tap('#photo-exit');
+  }
 
   // Every way in to the loupe, the callout, a selection or a zoom is shut, on the surfaces and on what is drawn over them.
   assert.deepEqual(await page.evaluate(() => {

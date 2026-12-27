@@ -18,6 +18,7 @@ export interface Framing {
   mm: number;
 }
 const OPENING: Readonly<Framing> = { orbit: .55, radius: 7, height: 1.8, across: 0, above: 0, roll: 0, mm: 26 };
+const KEYS = Object.keys(OPENING) as (keyof Framing)[];
 /** Lowest and highest lens over open road, metres. The upper limit under a tunnel roof, a bridge or a gantry's signs is LOW_ROOF. */
 const FLOOR = .35, SKY = 12, LOW_ROOF = 4.6;
 /** Metres kept between the lens and a barrier, and between it and the bumper of the car. */
@@ -68,14 +69,21 @@ export class PhotoRig {
     goal.above = clamp(goal.above + down * metres, -.6, 2.6);
   }
 
+  open(time: number): void {
+    this.active = true;
+    this.rainTime = time % 3600;
+    Object.assign(this.at, this.goal);
+  }
+
   reset(): void {
     Object.assign(this.goal, OPENING);
+    Object.assign(this.at, OPENING);
   }
 
   /** Ease towards the controls, or go straight there for people who have asked for less motion. */
   glide(dt: number, calm: boolean): void {
     const { at, goal } = this, left = calm ? 0 : Math.exp(-16 * dt);
-    for (const key of Object.keys(at) as (keyof Framing)[]) at[key] = goal[key] + (at[key] - goal[key]) * left;
+    for (const key of KEYS) at[key] = goal[key] + (at[key] - goal[key]) * left;
   }
 
   /** Stand the camera on the road and point it at the car. Returns the vertical angle of the lens, degrees. */

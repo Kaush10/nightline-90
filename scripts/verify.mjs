@@ -595,11 +595,18 @@ async function play(url, engine) {
   /** What a photograph must leave as it was. */
   const world = () => page.evaluate(() => { const { sim, stage: { rig } } = qa; return JSON.stringify([sim.time, sim.pose, [...sim.storm.f], rig.mode, sim.recording.length]); });
   const untouched = await world();
+  const cockpit = await page.evaluate(() => qa.stage.camera.position.toArray());
+  await page.evaluate(() => document.querySelector('#view').addEventListener('pointerdown', (e) => { window.mouseId = e.pointerId; }, { once: true }));
+  const captured = () => page.evaluate(() => document.querySelector('#view').hasPointerCapture(mouseId));
+  await page.mouse.move(980, 600);
+  await page.mouse.down();
+  const drivingCapture = await captured();
+  await page.mouse.up();
   await page.keyboard.press('KeyP');
   await page.evaluate(() => qa.step(.1));
   const eye = await page.evaluate(() => qa.stage.camera.position.toArray());
-  await page.mouse.move(980, 600);
   await page.mouse.down();
+  const photoCapture = await captured();
   await page.mouse.move(770, 690, { steps: 5 });
   await page.mouse.up();
   await page.evaluate(() => qa.step(.1));
@@ -608,12 +615,37 @@ async function play(url, engine) {
   const frozen = await page.evaluate((eye) => qa.game.paused && qa.stage.camera.position.toArray().some((v, i) => Math.abs(v - eye[i]) > 1)
     && !document.querySelector('#hud').getClientRects().length && !document.querySelector('#photo').getClientRects().length && qa.sim.time, eye);
   check('photo orbit freezes driving and hides both overlays', frozen === time);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.move(850, 690);
+  const pan = await page.evaluate(() => {
+    document.querySelector('#view').releasePointerCapture(mouseId);
+    return qa.stage.rig.photo.goal.across;
+  });
+  await page.mouse.move(920, 690);
+  await page.mouse.up({ button: 'right' });
+  check('only photo mode captures a driving click, and a right drag stops on capture loss',
+    !drivingCapture && photoCapture && pan < 0 && pan === await page.evaluate(() => qa.stage.rig.photo.goal.across));
   const download = page.waitForEvent('download', { timeout: 15000 });
   await page.keyboard.press('Enter');
   const file = join(folder, '12-export.png');
   await (await download).saveAs(file);
   const png = readFileSync(file);
   check('clean 4K PNG export', png.toString('ascii', 1, 4) === 'PNG' && png.readUInt32BE(16) === 3840 && png.readUInt32BE(20) === 2160 && png.length > 100000, png.length);
+  const landscape = await page.evaluate(async () => {
+    const { stage } = qa, { manual, renderer: { domElement: canvas } } = stage;
+    stage.manual = 2;
+    // At this size, rounding up puts the buffer just over the pixel budget.
+    stage.resize(695, 390, 3);
+    const before = [canvas.width, canvas.height, stage.rig.panel, stage.manual];
+    canvas.toBlob = (send) => setTimeout(() => send(null));
+    const photo = new Promise((resolve) => stage.capture(resolve));
+    delete canvas.toBlob;
+    const restored = [canvas.width, canvas.height, stage.rig.panel, stage.manual];
+    stage.manual = manual;
+    dispatchEvent(new Event('resize'));
+    return await photo === null && before.every((value, i) => value === restored[i]);
+  });
+  check('a failed export restores the exact landscape buffer and panel before encoding finishes', landscape);
   // Out to the pause sheet's own photo mode and back, before the road starts again.
   await page.keyboard.press('KeyP');
   await page.keyboard.press('Escape');
@@ -621,7 +653,8 @@ async function play(url, engine) {
   await page.evaluate(() => qa.step(.5));
   const inside = await page.evaluate(() => qa.stage.rig.photo.active);
   await page.keyboard.press('KeyP');
-  check('photo mode leaves the road, storm, camera and tape as they were, and goes back to the pause sheet', inside && await page.isVisible('#pause.on') && await world() === untouched);
+  const restored = await page.evaluate((before) => qa.stage.camera.position.toArray().every((x, i) => Math.abs(x - before[i]) < .001), cockpit);
+  check('photo mode leaves the road, storm, camera and tape as they were, and goes back to the pause sheet', inside && restored && await page.isVisible('#pause.on') && await world() === untouched);
   await page.keyboard.press('Escape');
   check('photo mode restores the cockpit', await page.evaluate(() => (qa.step(.1), !qa.game.paused && qa.stage.rig.seated && qa.sim.time)) > time);
 
