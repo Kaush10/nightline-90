@@ -16,7 +16,7 @@ Sign in to sync career progress across devices. Your settings and best-run ghost
 
 A patrol car with its lights going sees a driverless truck through town. Road crews close a lane behind flares, barrels and an arrow board. In a squall, waves come over the wall on Lake Shore Drive. Traffic is steered to leave you a way past all three.
 
-The rain comes in fronts: drizzle, a downpour, then a squall with lightning overhead. Flash your lights and a slower driver ahead moves over when there is room. Go through the lane they leave at speed for a **Clear lane**. Each district has one speed trap on a gantry. Beat its speed to set it off, and **Career** keeps your record.
+The rain comes in fronts: drizzle, a downpour, then a squall with lightning overhead. Flash your lights and a slower driver ahead moves over when there is room. Go through the lane they leave at speed for a **Clear lane**. Each district has one speed trap on a gantry. Beat its speed to set it off. **Career** lists your record in every district, next to your best storm run.
 
 ## Midnight rivals
 
@@ -26,7 +26,11 @@ The bar at the top shows the gap, with you in the middle, and the thin line unde
 
 ## Watch it again
 
-When a run is over, **Watch replay** plays back the last 15 seconds. Pick the chase, trackside, hood or bumper camera, drop to half speed, or drag the bar to one frame and open it in Photo Mode. On a keyboard, `C` changes camera, `H` halves the speed, `R` starts the clip over and `P` takes the photo.
+When a run is over, **Watch replay** plays back the last 15 seconds. Buttons above the bar jump to your fastest speed trap, your longest run of razor-close passes and the wreck. Pick the chase, trackside, hood or bumper camera, drop to half speed, or drag the bar to one frame and open it in Photo Mode. **Hide** clears the screen until you tap or click the picture. On a keyboard, `C` changes camera, `H` halves the speed, `R` starts the clip over and `P` takes the photo.
+
+## Take a photo
+
+Press `P` on the road or pick **Photo mode** from the pause menu. Drag to walk round the car, drag with two fingers or the right mouse button to move the frame, and pinch or scroll to get closer. The sliders set the lens, tilt, exposure and rain. `H` hides the controls and `Enter` saves a 4K PNG in the shape of your screen. When you leave, the drive or replay picks up from the same frame.
 
 ## Drive
 

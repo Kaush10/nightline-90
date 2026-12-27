@@ -1,5 +1,6 @@
 import { type Attempt, type Settlement, levelOf, repFor } from '../career/career';
 import { coatOf, type Shelf, SHELVES, type Ware } from '../career/shop';
+import { DISTRICTS } from '../world/corridor';
 import { goalText } from './careerScreen';
 import { countUp, distanceText, element, figures, h, icon, speedText, starRow } from './dom';
 import type { BestRun, Saved } from './settings';
@@ -43,10 +44,12 @@ export function showResults({ run, best, record, looped, wrecked, settlement, at
     note.textContent = record ? 'New best' : best ? `Best ${figures(best.score)}` : '';
   }
 
-  element('#result-lines').replaceChildren(...lines.map(({ label, count, unit, pay }, i) =>
+  element('#result-lines').replaceChildren(...lines.map(({ label, count, unit, pay, passes = [] }, i) =>
     h('li', { style: `--i:${i}` }, h('span', { text: label }), h('b', {
       text: unit === 'rival' ? '' : unit === 'metres' ? distanceText(count, metric) : unit === 'mph' ? speedText(count, metric) : String(count),
-    }), h('output', { text: `+${figures(pay)}` }))));
+    }), h('output', { text: `+${figures(pay)}` }), ...passes.map(({ district, mph, best, record }) =>
+      h('small', { class: record ? 'new' : '' }, h('em', { text: DISTRICTS.find((d) => d.id === district)!.short }), h('em', { text: speedText(mph, metric) }),
+        h('em', { text: record ? 'New best' : `Best ${speedText(best, metric)}` }))))));
   countUp(element('#result-pay output'), credits, 250 + lines.length * 70);
 
   const box = element('#result-rep'), floor = repFor(level), share = (n: number) => Math.max(0, Math.min(1, (n - floor) / (repFor(level + 1) - floor)));

@@ -115,7 +115,7 @@ export class Stage {
     this.hero = new Hero(kits.cars, track, field, uniforms);
     this.movers = new Movers(track, kits.models, this.scenery.material);
     this.backdrop = new Backdrop(track, kits.skyline);
-    this.rig = new CameraRig(track, this.camera);
+    this.rig = new CameraRig(track, this.camera, (s, d) => field.crossing(s) > 0 || field.open(s, d) < 1);
     this.rain = new Rain(track);
     this.surf = breakers(track, this.surge);
     this.works = new Works(track);
@@ -176,21 +176,23 @@ export class Stage {
     this.camera.updateProjectionMatrix();
   }
 
-  /** Snapshot the drawing buffer before restoring the viewport and scaler. */
-  capture(receive: BlobCallback): void {
-    const { width, height, manual } = this;
+  /** Snapshot the drawing buffer before restoring the viewport and scaler. The picture has the shape of the screen it was framed on. */
+  capture(receive: (blob: Blob | null, width: number, height: number) => void): void {
+    const { width, height, manual, rig } = this, { panel } = rig, k = 3840 / Math.max(width, height);
     try {
       this.manual = 0;
       // The first pass at this shape fills the road's mirror. The second is the photograph.
       for (let pass = 0; pass < 2; pass++) {
-        this.resize(3840, 2160, 1, true);
+        this.resize(width * k, height * k, 1, true);
         this.update(0);
         this.render();
       }
-      this.renderer.domElement.toBlob(receive, 'image/png');
+      const { width: wide, height: high } = this;
+      this.renderer.domElement.toBlob((blob) => receive(blob, wide, high), 'image/png');
     } finally {
       this.manual = manual;
       this.resize(width, height, 1);
+      rig.panel = panel;
       this.update(0);
       this.render();
     }
@@ -310,7 +312,7 @@ export class Stage {
     this.pipeline.postData[5] = EXPOSURE * (photo.active ? 2 ** photo.ev : trackside ? .65 : 1)
       * (1 + (rig.calm ? .1 : .4) * this.traps.pop(simTime));
     const storm = sf[St.Intensity]!;
-    this.rain.setDensity(this.level.rain * storm);
+    this.rain.setDensity(this.level.rain * storm * (photo.active ? photo.rain : 1));
     this.rain.shelter(at, camera.position, upper);
     setAtmosphere(track, at, storm, upper);
     frame[3] = simTime % 3600;

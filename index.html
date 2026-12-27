@@ -167,7 +167,7 @@
       <p>Restart <kbd>R</kbd></p><p>Pause <kbd>Esc</kbd></p>
       <p>Next track <kbd>N</kbd></p>
     </div>
-    <p class="hint keyboard">You can also drive with the arrow keys. In a replay C changes camera, H halves the speed, R starts over and P takes a photo.</p>
+    <p class="hint keyboard">You can also drive with the arrow keys. In a replay C changes camera, H halves the speed, R starts over and P opens photo mode. In photo mode drag to orbit, right-drag to pan, scroll to move closer, H hides the controls and Enter saves.</p>
     <div class="bindings card gamepad">
       <p>Steer <kbd>Left stick</kbd></p><p>Accelerate <kbd>RT</kbd></p>
       <p>Brake <kbd>LT</kbd></p><p>Steady <kbd>B</kbd></p>
@@ -181,8 +181,8 @@
       <p><b>Gas and brake</b>Hold Gas under your right thumb. Lift off to coast, or slide left to brake.</p>
       <p><b>Boost</b>Slide up from Gas, or tap it. The gas stays on. Passing close fills the tank.</p>
       <p><b>Lights and view</b>Lights ask the driver ahead to move over. View goes round the four cameras.</p>
-      <p><b>Photo mode</b>Tap the camera at the top and drag to orbit. Tap the road to restore hidden controls.</p>
-      <p><b>Replay</b>When a run is over, tap Watch replay. Drag the bar to any moment and open it in photo mode.</p>
+      <p><b>Photo mode</b>Tap the camera at the top. Drag to orbit, use two fingers to pan and pinch to move closer. Tap the road to restore hidden controls.</p>
+      <p><b>Replay</b>When a run is over, tap Watch replay. Tap a highlight to jump to it, or drag the bar to any moment and open it in photo mode.</p>
     </div>
   </section>
 
@@ -193,6 +193,7 @@
     <div class="menu">
       <button id="resume" class="slab small"><span>Resume</span></button>
       <button class="card" data-restart>Restart <kbd>R</kbd></button>
+      <button class="card" id="pause-photo">Photo mode <kbd>P</kbd></button>
       <button class="card" data-skip>Next track <kbd>N</kbd></button>
       <button class="card" data-open="settings">Settings</button>
       <button class="card" data-title>End run</button>
@@ -220,6 +221,7 @@
 
   <section id="replay" class="screen" aria-labelledby="replay-head">
     <h2 id="replay-head">Replay</h2>
+    <div id="replay-moments" role="group" aria-label="Jump to"></div>
     <div class="scrub">
       <div id="replay-marks" aria-hidden="true"></div>
       <input id="replay-bar" type="range" min="0" step="any" value="0" aria-label="Moment in the replay, seconds">
@@ -227,10 +229,14 @@
     <div class="row">
       <button id="replay-play" class="slab small"><svg><use href="#play-icon"/></svg><svg><use href="#stop-icon"/></svg><span>Pause</span></button>
       <button id="replay-restart" class="card">Restart <kbd>R</kbd></button>
-      <button id="replay-slow" class="card" aria-pressed="false">0.5× slow-mo <kbd>H</kbd></button>
+    </div>
+    <div id="replay-speed" class="segments" role="radiogroup" aria-label="Speed">
+      <label><input type="radio" name="replay-speed" value="half">0.5×</label>
+      <label><input type="radio" name="replay-speed" value="full">1×</label>
     </div>
     <div id="replay-views" class="segments" role="radiogroup" aria-label="Camera"></div>
     <div class="row">
+      <button id="replay-hide" class="card">Hide</button>
       <button id="replay-photo" class="card">Photo mode <kbd>P</kbd></button>
       <button id="replay-back" class="card">Results <kbd>Esc</kbd></button>
     </div>
@@ -294,16 +300,19 @@
 <p id="toast" role="status"></p>
 
 <div id="photo" role="group" aria-label="Photo mode">
-  <p>Photo mode<span>Saves a native 3840 × 2160 PNG</span></p>
+  <p>Photo mode<span>Saves this frame as a 4K PNG</span></p>
   <div class="lens-controls">
-    <label>Lens <output for="photo-mm">26 mm</output><input id="photo-mm" type="range" min="16" max="90" value="26"></label>
-    <label>Exposure <output for="photo-ev">0.0 EV</output><input id="photo-ev" type="range" min="-2" max="2" step=".1" value="0"></label>
+    <label>Lens <output for="photo-mm"></output><input id="photo-mm" type="range" min="16" max="90" value="26"></label>
+    <label>Tilt <output for="photo-roll"></output><input id="photo-roll" type="range" min="-20" max="20" value="0"></label>
+    <label>Exposure <output for="photo-ev"></output><input id="photo-ev" type="range" min="-2" max="2" step=".1" value="0"></label>
+    <label>Rain <output for="photo-rain"></output><input id="photo-rain" type="range" min="0" max="100" step="5" value="100"></label>
   </div>
   <div class="row">
     <button id="photo-freeze" class="card" aria-pressed="true">Freeze rain</button>
     <button id="photo-grid" class="card" aria-pressed="false">Thirds</button>
+    <button id="photo-reset" class="card">Reset</button>
     <button id="photo-hide" class="card">Hide <kbd>H</kbd></button>
-    <button id="photo-exit" class="card">Resume <kbd>P</kbd></button>
+    <button id="photo-exit" class="card">Done <kbd>P</kbd></button>
   </div>
   <button id="photo-save" class="slab small"><span>Save 4K</span> <kbd>Enter</kbd></button>
 </div>

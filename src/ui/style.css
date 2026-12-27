@@ -222,6 +222,18 @@ nav .eq { font-size: 1.9rem; }
 .rival p { grid-area: 2 / 2; align-self: start; font: 500 1.1rem/1.3 Overpass, sans-serif; letter-spacing: 0; text-transform: none; color: var(--soft); }
 .rival > :is(.price, .tag) { grid-area: 1 / 3 / span 2; font-size: 1.45rem; }
 .rival .slab { grid-area: 1 / 4 / span 2; min-width: 9rem; }
+/* Every record at once: a figure for each trap, and the three distances of the storm run. */
+.records { grid-column: 1 / -1; display: grid; grid-template-columns: 3fr 1fr; gap: .8rem 2.4rem; padding: .9rem 1.6rem 1rem; }
+.records > div { display: grid; grid-template-columns: auto 1fr; align-content: start; align-items: baseline; gap: .6rem .9rem; }
+.records h3 { font-size: 1.6rem; }
+.records span { font: 500 1rem/1.2 Overpass, sans-serif; letter-spacing: 0; text-transform: none; color: var(--soft); font-variant-numeric: tabular-nums; }
+.records ol { grid-column: 1 / -1; display: grid; grid-auto-flow: column; grid-auto-columns: auto; gap: .5rem 0; }
+.records li { display: grid; align-content: space-between; gap: .3rem; padding-left: .8rem; border-left: 1px solid var(--hair); }
+.records li:first-child { padding-left: 0; border: 0; }
+.records li span { font-size: .92rem; }
+.records li b { font-size: 1.55rem; font-weight: 900; color: #8d969d; white-space: nowrap; }
+.records .done b { color: var(--ink); }
+.records .done .stars { color: var(--amber); }
 article { display: grid; grid-template: auto auto auto 1fr auto / minmax(0, 1fr); padding: 1.6rem 1.9rem 1.8rem; }
 article header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 article h3 { font-size: 2.7rem; }
@@ -402,6 +414,10 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 #result-lines li + li { border-top: 1px solid var(--hair); }
 #result-lines span { color: var(--soft); font: 500 1.05rem/1.3 Overpass, sans-serif; letter-spacing: 0; text-transform: none; }
 #result-lines b { font-weight: 700; }
+#result-lines small { grid-column: 1 / -1; display: flex; gap: .5em; font: 500 .95rem/1.3 Overpass, sans-serif; letter-spacing: 0; text-transform: none; color: var(--soft); font-variant-numeric: tabular-nums; }
+#result-lines li:has(small) { row-gap: .15rem; padding-block: .45rem; }
+#result-lines small em:last-child { margin-left: auto; }
+#result-lines .new em:last-child { color: var(--amber); font-weight: 700; }
 #result-lines output { text-align: right; color: var(--amber); }
 #result-pay { display: flex; justify-content: space-between; align-items: center; padding: .8rem 0; border-top: 2px solid var(--ink); font-size: 1.7rem; }
 #result-pay b { display: flex; align-items: center; gap: .3em; font-size: 3.2rem; font-weight: 900; color: var(--amber); }
@@ -422,9 +438,14 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 #result-score .beaten { color: var(--amber); font-weight: 750; }
 #failure p { margin-top: 1rem; max-width: 30em; font-size: 1.15rem; }
 
-/* The replay keeps to the foot of the picture. The bar has a mark for everything on it worth finding. */
-#replay { inset: auto 0 0; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem 1.6rem; padding: 5rem var(--right) var(--bottom) var(--left); background: linear-gradient(transparent, #04060ab8 46%, #04060af0); }
+/* The replay keeps to the foot of the picture. The bar has a mark for everything on it worth finding, and a button for the best of it. */
+#replay { transition: opacity .18s, visibility .18s; inset: auto 0 0; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem 1.6rem; padding: 5rem var(--right) var(--bottom) var(--left); background: linear-gradient(transparent, #04060ab8 46%, #04060af0); }
 #replay-head { position: fixed; top: var(--top); left: var(--left); font-size: 2.7rem; text-shadow: 0 0 10px #000, 0 1px 3px #000; }
+.clean #replay { opacity: 0; visibility: hidden; }
+#replay-moments { display: flex; flex: 1 0 100%; gap: .6rem; }
+#replay-moments:empty { display: none; }
+#replay-moments .card::before { content: ''; width: .3rem; height: 1.1rem; border-radius: 1px; background: var(--accent); transform: skewX(var(--lean)); }
+#replay-moments .wreck::before { background: var(--ruby); }
 .scrub { position: relative; flex: 1 0 100%; }
 .scrub input { display: block; }
 #replay-marks { position: absolute; inset: 0 6px; pointer-events: none; }
@@ -436,7 +457,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 #replay .card { min-height: 3.5rem; padding-inline: 1.2rem; }
 #replay-play { min-width: 10.4rem; margin: 0 .8rem 0 .4rem; }
 #replay-play.rolling svg:first-child, #replay-play:not(.rolling) svg:nth-child(2) { display: none; }
-#replay-views label { padding-inline: 1.1rem; }
+#replay .segments label { padding-inline: 1.1rem; }
 
 /* Lane dashes going under the car while the road loads. */
 #loading { inset: 0; flex-direction: column; align-items: center; justify-content: center; background: radial-gradient(60% 50% at 50% 46%, #121926, var(--night)); }
@@ -450,15 +471,15 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 .photograph canvas { cursor: grab; }
 .photograph canvas:active { cursor: grabbing; }
 .photograph:not(.clean) #photo {
-  position: fixed; inset: auto 0 0; z-index: 1; display: flex; align-items: center; gap: 1.6rem;
+  position: fixed; inset: auto 0 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: .8rem 1.6rem;
   padding: 6rem var(--right) var(--bottom) var(--left); background: linear-gradient(transparent, #04060ab8 52%, #04060af0);
   pointer-events: none;
 }
 #photo > * { pointer-events: auto; }
-#photo p { font: 900 2.2rem/1 var(--face); text-transform: uppercase; white-space: nowrap; }
+#photo p { margin-right: auto; font: 900 2.2rem/1 var(--face); text-transform: uppercase; white-space: nowrap; }
 #photo p span { display: block; margin-top: .4rem; font: 500 .95rem/1.2 Overpass, sans-serif; text-transform: none; color: var(--soft); }
-.lens-controls { display: flex; gap: 2rem; margin: 0 auto; }
-#photo label { display: grid; grid-template-columns: 1fr auto; width: 11rem; color: var(--soft); font-weight: 600; }
+.lens-controls { display: flex; order: -1; flex: 1 0 100%; gap: 2rem; }
+#photo label { display: grid; flex: 1; grid-template-columns: 1fr auto; color: var(--soft); font-weight: 600; }
 #photo output { color: var(--ink); }
 #photo input { grid-column: span 2; height: 30px; }
 #photo .card { padding-inline: 1.1rem; }
@@ -764,7 +785,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 @media (max-width: 1400px) {
   #replay { column-gap: .8rem; }
   #replay .card { padding-inline: .85rem; }
-  #replay-views label { padding-inline: .7rem; }
+  #replay .segments label { padding-inline: .7rem; }
 }
 @media (max-width: 1300px) {
   #replay kbd { display: none; }
@@ -784,9 +805,12 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   article h3 { font-size: 2.2rem; }
   article li { padding-left: .7rem; }
   article li b { font-size: 1.85rem; }
-  .photograph:not(.clean) #photo { flex-wrap: wrap; justify-content: center; gap: .6rem; }
+  .photograph:not(.clean) #photo { justify-content: center; gap: .6rem; }
   #photo p { display: none; }
-  .lens-controls { width: 100%; justify-content: center; }
+  .records { grid-template-columns: 3fr 2fr; }
+  .records ol { grid-auto-flow: row; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .records div + div ol { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .records li:nth-child(4n + 1) { padding-left: 0; border: 0; }
 }
 @media (max-aspect-ratio: 1) {
   #district, #fork, #duel { top: calc(var(--top) + 104px); }
@@ -795,6 +819,17 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #fork.on ~ #duel { top: calc(var(--top) + 104px + 8.4rem); }
   #fork.on ~ #duel.on ~ #callouts { top: calc(var(--top) + 104px + 16.4rem); }
   .trial :is(#district, #fork) { top: calc(var(--top) + 128px); }
+}
+/* Career scrolls under its line of stops when the window is short, and keeps a district's Start buttons in sight. */
+@media (min-width: 761px) and (min-height: 561px) {
+  #cards { min-height: 0; overflow: auto; scrollbar-width: none; overscroll-behavior: contain; margin: auto -1.4rem -1.4rem; padding: 0 1.4rem 1.4rem; mask: linear-gradient(#000 calc(100% - 1.4rem), transparent); }
+}
+@media (min-width: 1051px) and (min-height: 561px) and (max-height: 920px) {
+  #career { gap: .6rem; }
+  #cards { row-gap: .8rem; }
+  article { padding-block: 1rem 1.2rem; }
+  .meter { margin-top: .8rem; }
+  article ul { margin-block: .5rem .9rem; }
 }
 /* Phones */
 @media (max-width: 760px), (max-height: 560px) {
@@ -870,6 +905,8 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .touch-help p { padding-block: 10px; font-size: 15px; }
   .touch-help b { margin-bottom: 3px; font-size: 19px; }
   #photo .card { padding-inline: 13px; }
+  .records li { padding-left: 8px; }
+  .records li b { font-size: min(4.9vw, 20px); }
 }
 /* Held upright, the car takes the top of the picture and the shelf the foot of it. */
 @media (max-width: 760px) and (min-height: 561px), (orientation: portrait) {
@@ -1013,18 +1050,20 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #pill b { white-space: normal; }
   #calls, .trial #calls { top: calc(max(30vh, var(--top) + 192px) + 88px); }
   #callouts { inset: max(30vh, var(--top) + 192px) 0 auto; }
-  .lens-controls { gap: 20px; }
-  #photo label { width: 50%; }
-  #photo .row { width: 100%; gap: 6px; }
+  .records { grid-template-columns: 1fr; gap: 16px; padding: 14px 16px; }
+  .lens-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 0 20px; }
+  #photo .row { flex-wrap: wrap; width: 100%; gap: 6px; }
+  #photo .card { padding-inline: 8px; font-size: 18px; }
   #photo .row button { flex: 1 0 auto; }
   #photo-save { flex: 1 0 calc(100% - 16px); margin: 6px 8px 0; }
   #replay { gap: 9px; }
   #replay-head { font-size: 32px; }
   #replay .row, #replay-views { width: 100%; }
+  #replay-speed { flex: 1; }
   #replay .row { flex-wrap: wrap; gap: 8px; }
   #replay .row button { flex: 1 0 auto; }
   #replay .card { padding-inline: 8px; font-size: 19px; }
-  #replay-views label { padding-inline: 4px; font-size: min(5.2vw, 20px); }
+  #replay .segments label { padding-inline: 4px; font-size: min(5.2vw, 20px); }
   #replay-play { min-height: 52px; min-width: 0; margin: 0 4px; padding-inline: 10px; font-size: 20px; }
   .photograph:not(.clean) #photo::before { height: 52vh; }
   .seated .tells { right: auto; justify-items: center; width: 100%; }
@@ -1298,7 +1337,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #replay .card, #replay-play { min-height: 44px; }
   #replay .card { padding-inline: 11px; font-size: 19px; }
   #replay-play { min-width: 104px; margin: 0 6px 0 4px; padding-inline: 10px; font-size: 21px; }
-  #replay-views label { padding-inline: 6px; font-size: 18px; }
+  #replay .segments label { padding-inline: 6px; font-size: 18px; }
 }
 @media (max-height: 560px) and (orientation: landscape) and (pointer: coarse) {
   :root { --gas: 104px; --brake: 80px; --tall: 112px; --rail: 236px; }
