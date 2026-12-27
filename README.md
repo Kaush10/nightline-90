@@ -14,7 +14,7 @@ Sign in to sync career progress across devices. Your settings and best-run ghost
 
 ## What you meet on the way
 
-A patrol car with its lights going sees a car hauler through town. Road crews close a lane behind flares, barrels and an arrow board. In a squall, waves come over the wall on Lake Shore Drive. Traffic is steered to leave you a way past all three.
+A patrol car with its lights going sees a driverless truck through town. Road crews close a lane behind flares, barrels and an arrow board. In a squall, waves come over the wall on Lake Shore Drive. Traffic is steered to leave you a way past all three.
 
 ## Watch it again
 
