@@ -1,7 +1,7 @@
 import { type DistrictId, LANE } from '../world/corridor';
 import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
 import { TRAPS } from '../world/traps';
-import { LIGHT_LOOKS, writeLight } from './lightRecord';
+import { LIGHT_LOOKS, LIGHT_STRIDE, OMNI } from './lightRecord';
 
 /** Lamps are written this far either side of the lens, metres. */
 const SEEN = 1600;
@@ -49,9 +49,10 @@ export class TrapLights {
       if (Math.abs(track.delta(at, TRAPS[i]!.s)) > SEEN) continue;
       const lit = i === this.tripped && pop > .01 ? pop : 0;
       for (let k = 0; k < (lit ? 6 : 4); k++) {
-        const o = (i * 6 + k) * 6, look = k < 4 ? blue : strobe, power = k < 4 ? 1.5 + .4 * Math.sin(time * 2.4 + k) : 2.6 * lit;
-        writeLight(out, slot++, lamps[o]!, lamps[o + 1]!, lamps[o + 2]!, lamps[o + 3]!, lamps[o + 4]!, lamps[o + 5]!,
-          look.width, look.color[0] * power, look.color[1] * power, look.color[2] * power, look.halo * (k < 4 ? 1 : .4 + .8 * lit), null);
+        const at = (i * 6 + k) * 6, o = slot++ * LIGHT_STRIDE, look = k < 4 ? blue : strobe, power = k < 4 ? 1.5 + .4 * Math.sin(time * 2.4 + k) : 2.6 * lit;
+        out[o] = lamps[at]!; out[o + 1] = lamps[at + 1]!; out[o + 2] = lamps[at + 2]!; out[o + 3] = look.width;
+        out[o + 4] = look.color[0] * power; out[o + 5] = look.color[1] * power; out[o + 6] = look.color[2] * power; out[o + 7] = look.halo * (k < 4 ? 1 : .4 + .8 * lit);
+        out[o + 8] = lamps[at + 3]!; out[o + 9] = lamps[at + 4]!; out[o + 10] = lamps[at + 5]!; out[o + 11] = OMNI;
       }
     }
     return slot;

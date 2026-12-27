@@ -2,8 +2,8 @@
 // A stopped car still sees the weather pass. The pulse and sound clocks
 // run in seconds so vehicle speed cannot stretch a lightning strike.
 const PERIOD = 64;
-/** How hard it rains through a front, by phase: drizzle, a downpour, the squall, and back to drizzle. Level between equal keys, eased between the rest. */
-const FRONT: readonly (readonly [phase: number, rain: number])[] = [[0, .2], [11, .2], [25, .78], [37, .78], [43, 1], [53, 1], [PERIOD, .2]];
+/** How hard it rains through a front, as pairs of phase and rain: drizzle, a downpour, the squall, and back to drizzle. Eased from each to the next. */
+const FRONT = new Float64Array([0, .2, 11, .2, 25, .78, 37, .78, 43, 1, 53, 1, PERIOD, .2]);
 /** Lightning in each front, by phase: the bolt overhead in the squall, and sheets that light the far cloud as it comes and goes. */
 const STRIKES = [{ at: 34, power: .42 }, { at: 47, power: 1 }, { at: 57, power: .34 }] as const;
 /** Rain hard enough to drive the lake over the wall of DuSable Lake Shore Drive, and the stretch of the loop beside it. */
@@ -77,7 +77,12 @@ export class Storm {
     const f = this.f;
     const previous = f[4]!;
     const t = f[4] = (previous + dt + metres * PERIOD / 5000) % PERIOD;
-    f[0] = this.held ?? front(t);
+    if (this.held === null) {
+      let k = 0;
+      while (t > FRONT[k + 2]!) k += 2;
+      const from = FRONT[k]!, low = FRONT[k + 1]!, x = (t - from) / (FRONT[k + 2]! - from);
+      f[0] = low + (FRONT[k + 3]! - low) * x * x * (3 - 2 * x);
+    } else f[0] = this.held;
     const gust = Math.max(0, Math.min(1, (t - 32) / 10, (58 - t) / 7));
     f[2] = sky * gust * (7 * Math.sin(t * 1.37) + 4 * Math.sin(t * .63));
     let a = f[5]! + dt;
@@ -97,13 +102,6 @@ export class Storm {
     f[6] = 0;
     return sky > 0;
   }
-}
-
-function front(t: number): number {
-  let k = 1;
-  while (t > FRONT[k]![0]) k++;
-  const [from, low] = FRONT[k - 1]!, [to, high] = FRONT[k]!, x = (t - from) / (to - from);
-  return low + (high - low) * x * x * (3 - 2 * x);
 }
 
 /** Each blade clears a fan. Store the film by angle so a stopped motor
