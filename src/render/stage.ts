@@ -1,7 +1,8 @@
 import { type Mesh, NoToneMapping, PerspectiveCamera, Scene, Vector2, Vector3, WebGLRenderer, type IUniform } from 'three';
 import { ACCENTS, GLOWS, type Style } from '../career/shop';
 import { carOf, fitted, type Stages } from '../sim/cars';
-import { Sim, type SimEvent } from '../sim/sim';
+import { Po, Sim, type SimEvent } from '../sim/sim';
+import { St } from '../sim/storm';
 import { DECK, tunnelAt, upperDeck } from '../world/fork';
 import { FORK, TUNNEL } from '../world/corridor';
 import { Track } from '../world/track';
@@ -121,13 +122,16 @@ export class Stage {
     this.traps = new TrapLights(track);
     this.skyways = new SkywayTraffic(track);
     this.effects = new Effects(track, this.hero, this.vehicles.rival);
-    this.pipeline.reflections.add(this.lights.pillars);
-    const pavement = { vert: 'road', defines: routeDefines, doubleSided: true, uniforms: { uStreaks: this.pipeline.roadLight, uMirror: this.pipeline.roadMirror, uHistory: this.pipeline.history } };
+    this.lights.pillars.onAfterRender = () => {
+      this.scenery.probe.drawPending(renderer);
+      this.pipeline.beginWorld();
+    };
+    const pavement = { vert: 'road', defines: routeDefines, doubleSided: true, uniforms: { uStreaks: this.pipeline.roadLight, uMirror: this.pipeline.roadMirror } };
     const ramp = shader({ ...pavement, onTop: true });
     this.ramp = plainMesh(kits.ramp, ramp, 21);
     this.upper = plainMesh(kits.upper, ramp, 21);
     this.world.matrixWorldAutoUpdate = this.cabin.matrixWorldAutoUpdate = false;
-    this.world.add(this.cabin,
+    this.world.add(this.cabin, this.lights.pillars,
       plainMesh(this.road, shader(pavement), 20), this.ramp, this.upper, this.backdrop.skyline, this.backdrop.sky,
       ...this.scenery.meshes, ...this.vehicles.meshes, ...this.movers.meshes, ...this.hero.exterior, ...this.hero.ghost,
       this.decals.shadows, this.decals.pools, this.lights.halos, this.spray.mesh, ...this.effects.meshes, this.rain.mesh, this.surf, this.water,
@@ -233,22 +237,23 @@ export class Stage {
 
   /** Bring the picture up to date with the simulation. `dt` is game time, and `gap` the time on the clock when the two part company. */
   update(dt: number, gap = dt): void {
-    const { shown: sim, track, hero, rig, camera } = this, { pose } = sim;
+    const { shown: sim, track, hero, rig, camera } = this, pf = sim.pose.f, sf = sim.storm.f, frame = shared.uFrame.value;
+    const poseS = pf[Po.S]!, poseD = pf[Po.D]!, poseV = pf[Po.V]!, simTime = sim.f[2]!;
     hero.place(sim, dt);
     rig.update(sim, hero, gap);
     hero.pose(sim, camera.position, rig.seated && !sim.wrecked);
     hero.trace(sim, camera.position);
 
     // The surroundings are those of the car, or of the lens when it is watching from the roadside.
-    const { trackside } = rig, at = trackside ? rig.post : pose.s, facing = trackside ? rig.facing : 1;
-    const upper = upperDeck(at, pose.d);
+    const { trackside } = rig, at = trackside ? rig.post : poseS, facing = trackside ? rig.facing : 1;
+    const upper = upperDeck(at, poseD);
     this.backdrop.update(camera, shared.uGlowDir.value, at, upper);
     this.view.set(camera);
     const moved = this.windowS === null || facing !== this.facing || Math.abs(track.delta(this.windowS, at)) >= WINDOW_STEP;
     if (moved) {
       this.windowS = at;
       this.facing = facing;
-      const on = facing > 0, inside = tunnelAt(at, pose.d) > 0;
+      const on = facing > 0, inside = tunnelAt(at, poseD) > 0;
       // The roof hides every lamp beyond the tunnel, and streaks on the road would show through it.
       const lit = inside ? Math.min(MAX_RANGE, (on ? TUNNEL.to - at : at - TUNNEL.from) + 220) : MAX_RANGE;
       const paved = inside && (on ? TUNNEL.to - at : at - TUNNEL.from) > 440 ? 520 : 1450;
@@ -273,63 +278,64 @@ export class Stage {
     // Traffic is free to cross in front of a roadside lens. From anywhere else it is left out when it hides the car.
     slot = this.vehicles.update(sim, data, slot, this.decals, this.spray, this.level.reach, this.view,
       forward || trackside ? camera.position : hero.body.position, forward && !trackside, at, facing);
-    slot = this.movers.update(pose.s, pose.v, camera.position, dt, data, slot, forward && !trackside);
-    slot = this.skyways.write(pose.s, sim.time, camera.position, data, slot);
-    slot = this.works.write(at, facing, sim.time, data, slot);
-    slot = this.traps.write(at, sim.time, data, slot);
+    slot = this.movers.update(poseS, poseV, camera.position, dt, data, slot, forward && !trackside);
+    slot = this.skyways.write(poseS, simTime, camera.position, data, slot);
+    slot = this.works.write(at, facing, simTime, data, slot);
+    slot = this.traps.write(at, simTime, data, slot);
     if (!rig.rigid) slot = hero.writeLights(data, slot, sim);
     const { position: p, fwd, right } = hero.body;
-    if (pose.v > 14 && !rig.rigid) this.spray.player(hero, pose.v, .59 * (1 - .93 * tunnelAt(pose.s, pose.d)));
+    if (poseV > 14 && !rig.rigid) this.spray.player(hero, poseV, .59 * (1 - .93 * tunnelAt(poseS, poseD)));
     this.decals.end(hero, sim.player.tune);
     this.spray.end();
     this.lights.end(slot);
     this.effects.update(sim, hero.body, dt, rig.driving);
     shared.uStrip.value.fromArray(ACCENTS[this.style.accent].glow).multiplyScalar(1 + 1.5 * this.effects.thrill);
 
-    this.surge.set(sim.storm.wave - SURF.start, sim.storm.crest);
+    this.surge.set(sf[St.Wave]! - SURF.start, sim.storm.crest);
     // In calm motion a strike is one low swell of light, with no flicker in it.
-    const { flash } = sim.storm, { glare } = this;
-    glare[0] = rig.calm ? glare[0]! + (.35 * flash - glare[0]!) * Math.min(1, dt * 4) : flash;
-    if (glare[0]! < .002) glare[0] = 0;
-    shared.uFlash.value = glare[0]!;
-    shared.uBolt.value = sim.storm.far ? 0 : 1;
-    const { wind, bearing } = sim.storm, gust = shared.uGust.value;
+    const flash = sf[St.Flash]!, { glare } = this;
+    const g = glare[0] = rig.calm ? glare[0]! + (.35 * flash - glare[0]!) * Math.min(1, dt * 4) : flash;
+    const clampedG = g < .002 ? (glare[0] = 0) : g;
+    frame[19] = clampedG;
+    frame[75] = sf[St.Power]! < 1 ? 0 : 1;
+    const wind = sf[St.Wind]!, bearing = sf[St.Bearing]!, gust = shared.uGust.value;
     gust.x = right.x * wind;
     gust.y = right.z * wind;
     gust.z += gust.x * dt;
     gust.w += gust.y * dt;
-    if (glare[0]) shared.uCell.value.copy(fwd).addScaledVector(right, bearing).setY(.18).normalize();
+    if (clampedG) shared.uCell.value.copy(fwd).addScaledVector(right, bearing).setY(.18).normalize();
     const { photo } = rig;
-    shared.uRainTime.value = photo.active ? photo.rainTime : sim.time % 3600;
+    frame[23] = photo.active ? photo.rainTime : simTime % 3600;
     // A long lens looks along the wet road and sees little but its shine. Stop down for that.
-    this.pipeline.exposure.value = EXPOSURE * (photo.active ? 2 ** photo.ev : trackside ? .65 : 1)
-      * (1 + (rig.calm ? .1 : .4) * this.traps.pop(sim.time));
-    const storm = sim.storm.intensity;
+    this.pipeline.postData[5] = EXPOSURE * (photo.active ? 2 ** photo.ev : trackside ? .65 : 1)
+      * (1 + (rig.calm ? .1 : .4) * this.traps.pop(simTime));
+    const storm = sf[St.Intensity]!;
     this.rain.setDensity(this.level.rain * storm);
     this.rain.shelter(at, camera.position, upper);
     setAtmosphere(track, at, storm, upper);
-    shared.uTime.value = sim.time % 3600;
+    frame[3] = simTime % 3600;
     shared.uCam.value.copy(camera.position);
     const lift = this.up.copy(camera.position).sub(p).dot(hero.body.up);
     if (trackside) shared.uCamFoot.value.copy(rig.foot);
     else shared.uCamFoot.value.copy(camera.position).addScaledVector(hero.body.up, -lift);
     // Rain falls straight past a lens that is standing still.
-    shared.uVelocity.value.copy(fwd).multiplyScalar(trackside ? 0 : pose.v);
-    shared.uPixel.value = (2 * Math.tan((camera.fov * Math.PI) / 360)) / this.pipeline.height;
+    shared.uVelocity.value.copy(fwd).multiplyScalar(trackside ? 0 : poseV);
+    frame[7] = (2 * Math.tan((camera.fov * Math.PI) / 360)) / this.pipeline.height;
     if (rig.seated) this.dash.update(sim, this.style.car, ACCENTS[this.style.accent].css, this.metric);
   }
   private readonly up = new Vector3();
 
   render(): void {
-    const { rig, hero, shown: sim } = this;
+    const { rig, hero, shown: sim } = this, pf = sim.pose.f;
     this.renderer.info.reset();
     const { position, up, fwd } = hero.body;
     packFrame();
     hero.pack();
-    this.scenery.probe.capture(this.renderer, sim.pose.s, this.up.copy(position).addScaledVector(up, 1.15), fwd, sim.pose.v);
+    this.scenery.probe.capture(this.renderer, pf[Po.S]!, this.up.copy(position).addScaledVector(up, 1.15), fwd, pf[Po.V]!);
     const inside = rig.seated && !sim.wrecked;
     this.cabin.visible = inside;
-    for (const mesh of hero.exterior) mesh.visible = !inside;
+    const exterior = hero.exterior;
+    for (let i = 0; i < exterior.length; i++) exterior[i]!.visible = !inside;
     this.pipeline.render(this.world, this.camera, inside, hero, this.backdrop.unproject.value);
   }
 

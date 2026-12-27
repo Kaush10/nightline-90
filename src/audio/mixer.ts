@@ -89,16 +89,22 @@ export class Mixer {
   private dump!: AudioBuffer;
   private crackle!: AudioBuffer;
   private readonly far = new Map<'train' | 'jet', { gain: GainNode; pan: StereoPannerNode }>();
+  private loopEngineLow!: Loop;
+  private loopEngineMid!: Loop;
+  private loopEngineHigh!: Loop;
+  private loopRainOutside!: Loop;
+  private loopRainCabin!: Loop;
+  private loopTyreHiss!: Loop;
+  private loopScrape!: Loop;
+  private loopTrain!: Loop;
+  private trainPan!: StereoPannerNode;
   private volume = 0.8;
   private music = 0.6;
   private boosted = false;
   private underpass = false;
-  private jetWait = 0;
-  private lastMix = -1;
-  private load = 0;
-  private lifted = 0;
+  /** Unboxed per-frame scalars: 0=jetWait, 1=lastMix, 2=load, 3=lifted, 4=pass. */
+  private readonly f = new Float64Array([0, -1, 0, 0, 0]);
   private wiperPhase = 0;
-  private pass = 0;
   private links = 0;
   readonly radio: Radio;
 
@@ -224,39 +230,44 @@ export class Mixer {
       this.buffers.set(name, buffer);
     }));
     this.files.clear();
-    for (const name of ['engine_low', 'engine_mid', 'engine_high'] as const) this.startLoop(name, this.exhaust);
-    for (const name of ['tyre_hiss', 'rain_outside', 'scrape'] as const) this.startLoop(name, this.outside);
+    this.loopEngineLow = this.startLoop('engine_low', this.exhaust);
+    this.loopEngineMid = this.startLoop('engine_mid', this.exhaust);
+    this.loopEngineHigh = this.startLoop('engine_high', this.exhaust);
+    this.loopTyreHiss = this.startLoop('tyre_hiss', this.outside);
+    this.loopRainOutside = this.startLoop('rain_outside', this.outside);
+    this.loopScrape = this.startLoop('scrape', this.outside);
     // Split the sharp impacts off the exterior recording above the muffled roof bed.
     const taps = new BiquadFilterNode(context, { type: 'highpass', frequency: 2700 });
-    this.loops.get('rain_outside')!.source.connect(taps).connect(this.glassRain);
-    this.startLoop('rain_cabin', this.world);
-    const pan = new StereoPannerNode(context);
+    this.loopRainOutside.source.connect(taps).connect(this.glassRain);
+    this.loopRainCabin = this.startLoop('rain_cabin', this.world);
+    const pan = this.trainPan = new StereoPannerNode(context);
     pan.connect(this.outside);
-    this.far.set('train', { gain: this.startLoop('train', pan).gain, pan });
+    this.loopTrain = this.startLoop('train', pan);
+    this.far.set('train', { gain: this.loopTrain.gain, pan });
   }
 
   /** Follow the game. Called once per frame. */
   update(input: MixInput, train: { distance: number; pan: number }, jet: { distance: number; pan: number }, car: CarId, glass: Windshield, dt: number): void {
-    const { context } = this;
+    const { context, f } = this;
     if (!context || !this.loops.size) return;
     const now = context.currentTime, m = mixLevels(input, this.levels, car, glass.spray);
     // The shortest continuous glide takes 35 ms. Schedule targets on the audio
     // clock without queuing the same transition several times per physics tick.
-    if (now - this.lastMix >= 1 / 120) {
-      this.lastMix = now;
+    if (now - f[1]! >= 1 / 120) {
+      f[1] = now;
       const sky = (1 - input.tunnel) * (1 - .52 * input.cabin);
       if (this.storm.gain.value !== sky) this.storm.gain.value = sky;
       this.intake.frequency.setTargetAtTime(ENGINES[car].hz * (.53 + input.rpm), now, .048);
       this.intake.gain.setTargetAtTime(1 + 4 * input.throttle + 2 * input.tunnel, now, .06);
       this.glassRain.gain.setTargetAtTime(m.windshield * .48, now, .048);
-      this.loops.get('rain_cabin')!.source.playbackRate.setTargetAtTime(.86 + .19 * input.rain + .001 * input.speed, now, .2);
-      this.glide('engine_low', m.engine_low, now);
-      this.glide('engine_mid', m.engine_mid, now);
-      this.glide('engine_high', m.engine_high, now);
-      this.glide('rain_outside', m.rain_outside, now);
-      this.glide('rain_cabin', m.rain_cabin, now);
-      this.glide('tyre_hiss', m.tyre_hiss, now);
-      this.glide('scrape', m.scrape, now);
+      this.loopRainCabin.source.playbackRate.setTargetAtTime(.86 + .19 * input.rain + .001 * input.speed, now, .2);
+      this.loopEngineLow.gain.gain.setTargetAtTime(m.engine_low * TRIM.engine_low, now, FADE);
+      this.loopEngineMid.gain.gain.setTargetAtTime(m.engine_mid * TRIM.engine_mid, now, FADE);
+      this.loopEngineHigh.gain.gain.setTargetAtTime(m.engine_high * TRIM.engine_high, now, FADE);
+      this.loopRainOutside.gain.gain.setTargetAtTime(m.rain_outside * TRIM.rain_outside, now, FADE);
+      this.loopRainCabin.gain.gain.setTargetAtTime(m.rain_cabin * TRIM.rain_cabin, now, FADE);
+      this.loopTyreHiss.gain.gain.setTargetAtTime(m.tyre_hiss * TRIM.tyre_hiss, now, .045);
+      this.loopScrape.gain.gain.setTargetAtTime(m.scrape * TRIM.scrape, now, FADE);
       this.beat.gain.setTargetAtTime(m.lope, now, .05);
       this.cam.frequency.setTargetAtTime(m.lopeHz, now, .05);
       // Slow to spin up, like the blades.
@@ -264,31 +275,32 @@ export class Mixer {
       this.whine.source.playbackRate.setTargetAtTime(m.rateWhine, now, .18);
       this.motor.gain.gain.setTargetAtTime(m.motor * .23, now, .06);
       this.motor.source.playbackRate.setTargetAtTime(m.rateMotor, now, .05);
-      this.loops.get('engine_low')!.source.playbackRate.setTargetAtTime(m.rateLow, now, 0.04);
-      this.loops.get('engine_mid')!.source.playbackRate.setTargetAtTime(m.rateMid, now, 0.04);
-      this.loops.get('engine_high')!.source.playbackRate.setTargetAtTime(m.rateHigh, now, 0.04);
+      this.loopEngineLow.source.playbackRate.setTargetAtTime(m.rateLow, now, 0.04);
+      this.loopEngineMid.source.playbackRate.setTargetAtTime(m.rateMid, now, 0.04);
+      this.loopEngineHigh.source.playbackRate.setTargetAtTime(m.rateHigh, now, 0.04);
       this.outside.frequency.setTargetAtTime(m.outsideCutoff, now, 0.08);
       this.echo.gain.setTargetAtTime(m.echo, now, m.rush > 0 ? .035 : FADE);
-      this.glide('train', Math.min(1, 18 / Math.max(train.distance, 12)) * (train.distance < 260 ? 1 : 0), now);
-      this.far.get('train')!.pan.pan.setTargetAtTime(train.pan, now, 0.1);
+      const trainLevel = Math.min(1, 18 / Math.max(train.distance, 12)) * (train.distance < 260 ? 1 : 0);
+      this.loopTrain.gain.gain.setTargetAtTime(trainLevel * TRIM.train, now, FADE);
+      this.trainPan.pan.setTargetAtTime(train.pan, now, 0.1);
     }
     // Off the throttle at high revs, for a corner or for the next gear.
-    if (this.load > .6 && input.throttle < .2 && input.rpm > .5 && now - this.lifted > .5) {
-      this.lifted = now;
+    if (f[2]! > .6 && input.throttle < .2 && input.rpm > .5 && now - f[3]! > .5) {
+      f[3] = now;
       const engine = ENGINES[car];
       this.sound(this.crackle, .15 * engine.crackle * input.presence, 0, .82 + .3 * engine.pitch * input.rpm, this.exhaust);
       if (engine.whine === 'turbo') this.sound(this.dump, .20 * engine.shrill * input.presence, 0, .9 + .3 * input.rpm, this.outside);
     }
-    this.load = input.throttle;
+    f[2] = input.throttle;
     if (!this.underpass && m.rush > .18) {
       this.play('pass_car_a', .32 * input.speed / 95, 0, 1.45 + .005 * input.speed);
       this.underpass = true;
     }
     if (!m.rush) this.underpass = false;
 
-    this.jetWait -= dt;
-    if (jet.distance < 420 && this.jetWait <= 0) {
-      this.jetWait = 12;
+    const jetWait = f[0] = f[0]! - dt;
+    if (jet.distance < 420 && jetWait <= 0) {
+      f[0] = 12;
       this.play('jet', 0.9, jet.pan * 0.5, 1);
     }
     if (input.boosting && !this.boosted) this.play('surge', 0.8, 0, 1);
@@ -326,7 +338,8 @@ export class Mixer {
   event(e: SimEvent): void {
     switch (e.kind) {
       case 'pass': {
-        const sound = passSound(e.clearance, e.closing, e.side, e.heavy, (this.pass = (this.pass + 0.618) % 1));
+        const seed = this.f[4] = (this.f[4]! + 0.618) % 1;
+        const sound = passSound(e.clearance, e.closing, e.side, e.heavy, seed);
         if (sound && e.heavy) return this.truck(sound, Math.abs(e.closing));
         if (sound) this.play(sound.stem, sound.gain, sound.pan, sound.rate);
         return;
@@ -403,10 +416,6 @@ export class Mixer {
     }
     const _exhaustive: never = e;
     return _exhaustive;
-  }
-
-  private glide(name: StemName, level: number, now: number): void {
-    this.loops.get(name)!.gain.gain.setTargetAtTime(level * TRIM[name], now, name === 'tyre_hiss' ? .045 : FADE);
   }
 
   /** The chain broke, so the next near miss starts the scale again. */

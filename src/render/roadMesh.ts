@@ -35,7 +35,7 @@ class Sheet {
   private readonly side: Int16Array;
   private i = 0;
   /** What every vertex of the current row shares. */
-  private f = makeFrame();
+  private f: Frame = makeFrame();
   private along = 0;
   private slab = 0;
   private roof = 0;

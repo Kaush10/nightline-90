@@ -41,82 +41,83 @@ const GRADES: readonly { readonly grade: NearGrade; readonly under: number; read
   { grade: 'near', under: 1.72, points: 100 },
 ];
 
+export const enum Sc { Score, Distance, TopSpeed, ComboT, Drafted, Draft, RouteFactor, LastGap, SinceLast, DraftHeld, CalledT, Count }
+
 /** Score, combo and slipstream for one run. Fed by passes, drained through `events`. */
 export class Scoring {
-  score = 0;
-  distance = 0;
-  topSpeed = 0;
+  /** Unboxed per-step scalars: 0=score, 1=distance, 2=topSpeed, 3=comboT, 4=drafted, 5=draft, 6=routeFactor, 7=lastGap, 8=sinceLast, 9=draftHeld, 10=calledT. */
+  readonly f = new Float64Array([0, 0, 0, 0, 0, 0, 1, 0, 99, 0, 0]);
+  get score(): number { return this.f[0]!; } set score(v: number) { this.f[0] = v; }
+  get distance(): number { return this.f[1]!; } set distance(v: number) { this.f[1] = v; }
+  get topSpeed(): number { return this.f[2]!; } set topSpeed(v: number) { this.f[2] = v; }
   combo = 0;
   bestCombo = 0;
-  comboT = 0;
+  get comboT(): number { return this.f[3]!; } set comboT(v: number) { this.f[3] = v; }
   nearMisses = 0;
   needles = 0;
   /** Seconds spent in a slipstream. */
-  drafted = 0;
+  get drafted(): number { return this.f[4]!; } set drafted(v: number) { this.f[4] = v; }
   /** Knocks taken. */
   hits = 0;
   tier = 0;
   /** Fastest pass through each speed trap set off, MPH. */
   clocked: Partial<Record<DistrictId, number>> = {};
-  routeFactor = 1;
+  get routeFactor(): number { return this.f[6]!; } set routeFactor(v: number) { this.f[6] = v; }
   /** 0 to 1 while tucked in behind another vehicle. */
-  draft = 0;
+  get draft(): number { return this.f[5]!; } set draft(v: number) { this.f[5] = v; }
   readonly events: ScoreEvent[] = [];
   private lastSide: -1 | 0 | 1 = 0;
-  private lastGap = 0;
-  private sinceLast = 99;
-  private draftHeld = 0;
   private calledTier = 0;
-  private calledT = 0;
 
   reset(): void {
-    this.score = this.distance = this.topSpeed = this.combo = this.bestCombo = this.comboT = 0;
-    this.nearMisses = this.needles = this.drafted = this.hits = this.tier = this.draft = this.draftHeld = this.calledTier = this.calledT = 0;
+    this.f.fill(0);
+    this.f[6] = 1;
+    this.f[8] = 99;
+    this.combo = this.bestCombo = this.nearMisses = this.needles = this.hits = this.tier = this.calledTier = 0;
     this.clocked = {};
-    this.routeFactor = 1;
     this.lastSide = 0;
-    this.sinceLast = 99;
     this.events.length = 0;
   }
 
   /** 1, then one step up for every three links in the chain, up to 8. */
   get multiplier(): number {
-    return this.routeFactor * Math.min(8, 1 + Math.floor(this.combo / 3));
+    return this.f[6]! * Math.min(8, 1 + Math.floor(this.combo / 3));
   }
 
   step(dt: number, speed: number, tucked: boolean): void {
-    this.distance += speed * dt;
-    this.topSpeed = Math.max(this.topSpeed, speed);
-    this.sinceLast += dt;
-    this.score += speed * dt * 0.5 * TIERS[this.tier]!.factor * this.multiplier;
+    const f = this.f;
+    f[1] = f[1]! + speed * dt;
+    if (speed > f[2]!) f[2] = speed;
+    f[8] = f[8]! + dt;
+    f[0] = f[0]! + speed * dt * 0.5 * TIERS[this.tier]!.factor * this.multiplier;
 
     const mph = speed * MPH;
     let tier = this.tier;
     while (tier + 1 < TIERS.length && mph >= TIERS[tier + 1]!.mph) tier++;
     while (tier > 0 && mph < TIERS[tier]!.mph - 6) tier--;
-    this.calledT -= dt;
-    if (tier > this.tier && (tier > this.calledTier || this.calledT <= 0)) {
+    const calledT = f[10] = f[10]! - dt;
+    if (tier > this.tier && (tier > this.calledTier || calledT <= 0)) {
       this.calledTier = tier;
-      this.calledT = TIER_QUIET;
+      f[10] = TIER_QUIET;
       this.events.push({ kind: 'tier', tier });
     }
     this.tier = tier;
 
     if (this.combo > 0) {
-      this.comboT -= dt;
-      if (this.comboT <= 0) this.breakCombo();
+      const ct = f[3] = f[3]! - dt;
+      if (ct <= 0) this.breakCombo();
     }
 
-    this.draft += ((tucked ? 1 : 0) - this.draft) * Math.min(1, dt * (tucked ? 1.4 : 4));
+    f[5] = f[5]! + ((tucked ? 1 : 0) - f[5]!) * Math.min(1, dt * (tucked ? 1.4 : 4));
     if (tucked) {
-      this.draftHeld += dt;
-      this.drafted += dt;
+      f[9] = f[9]! + dt;
+      f[4] = f[4]! + dt;
     } else {
-      if (this.draftHeld > 1) {
-        const points = this.award(120 * Math.min(4, this.draftHeld));
+      if (f[9]! > 1) {
+        const points = this.award(120 * Math.min(4, f[9]!));
         this.events.push({ kind: 'slipstream', points });
       }
-      this.draftHeld = 0;
+      f[9] = 0;
     }
   }
 
@@ -134,15 +135,16 @@ export class Scoring {
       this.events.push({ kind: 'near-miss', grade: found.grade, side, points, combo: this.combo, room: clearance });
     }
     // Judge the whole opening. Moving off centre trades room on one side for room on the other.
-    if (this.lastSide === -side && this.sinceLast < NEEDLE_WINDOW && this.lastGap + clearance < NEEDLE_ROOM) {
+    const f = this.f;
+    if (this.lastSide === -side && f[8]! < NEEDLE_WINDOW && f[7]! + clearance < NEEDLE_ROOM) {
       this.needles++;
       this.events.push({ kind: 'needle', points: this.award(600) });
       this.lastSide = 0;
       return;
     }
     this.lastSide = side;
-    this.lastGap = clearance;
-    this.sinceLast = 0;
+    f[7] = clearance;
+    f[8] = 0;
   }
 
   /** The player came down off the flyover in one piece. */

@@ -22,24 +22,26 @@ interface Mover { readonly mesh: Mesh; readonly geometry: InstancedBufferGeometr
 
 /** The nearest of a kind this frame, for sound. */
 class Nearest {
-  distance = Infinity;
+  private readonly f = new Float64Array([Infinity]);
   private readonly offset = new Vector3();
+  get distance(): number { return this.f[0]!; }
 
   clear(): void {
-    this.distance = Infinity;
+    this.f[0] = Infinity;
   }
 
   offer(x: number, y: number, z: number, camera: Vector3): void {
     const dx = x - camera.x, dy = y - camera.y, dz = z - camera.z;
     const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
-    if (distance >= this.distance) return;
-    this.distance = distance;
+    if (distance >= this.f[0]!) return;
+    this.f[0] = distance;
     this.offset.set(dx, dy, dz);
   }
 
   /** -1 hard left to 1 hard right. */
   pan(right: Vector3): number {
-    return this.distance === Infinity ? 0 : this.offset.dot(right) / this.distance;
+    const d = this.f[0]!;
+    return d === Infinity ? 0 : this.offset.dot(right) / d;
   }
 }
 
@@ -54,15 +56,14 @@ export class Movers {
   private readonly jets: Mover;
   private readonly frame = makeFrame();
   private readonly ahead = makeFrame();
-  private readonly section = makeSection();
-  /** Progress past the threshold in metres, for the crossing jet and the one flying alongside. */
-  private crossing = 9e9;
-  private alongside = 9e9;
-  private time = 0;
-  private readonly near = RAIL_LINES.map(() => false);
-  private readonly departure = RAIL_LINES.map(() => 0);
+  private readonly crossingLanes: number;
+  /** Unboxed scalars: 0=crossing, 1=alongside, 2=time. */
+  private readonly f = new Float64Array([9e9, 9e9, 0]);
+  private readonly near = new Uint8Array(RAIL_LINES.length);
+  private readonly departure = new Float64Array(RAIL_LINES.length);
 
   constructor(private readonly track: Track, kit: Kit, material: RawShaderMaterial) {
+    this.crossingLanes = sectionAt(AIRFIELD.crossing, makeSection()).lanes;
     const make = (model: Model, capacity: number): Mover => {
       const { geometry, buffer } = instanced(model.lod0, capacity);
       const mesh = plainMesh(geometry, material, 8);
@@ -77,44 +78,45 @@ export class Movers {
   }
 
   update(playerS: number, playerV: number, camera: Vector3, dt: number, lights: Float32Array, slot: number, forward: boolean): number {
-    this.time += dt;
+    this.f[2] = this.f[2]! + dt;
     this.trains.count = this.farTrains.count = this.jets.count = 0;
     this.train.clear();
     this.jet.clear();
     slot = this.runTrains(playerS, playerV, camera, lights, slot, forward);
     slot = this.flyJets(playerS, playerV, camera, dt, lights, slot);
-    for (const { mesh, geometry, buffer, count } of this.movers) {
-      geometry.instanceCount = count;
-      mesh.visible = count > 0;
-      if (!count) continue;
-      buffer.upload(count);
+    for (let i = 0; i < this.movers.length; i++) {
+      const m = this.movers[i]!, count = m.count;
+      m.geometry.instanceCount = count;
+      m.mesh.visible = count > 0;
+      if (count) m.buffer.upload(count);
     }
     return slot;
   }
 
   /** Put the trains and the jets where they were, or will be, this many seconds from now. */
   shift(seconds: number): void {
-    this.time += seconds;
-    this.crossing += JET_SPEED * seconds;
-    this.alongside += JET_SPEED * seconds;
+    this.f[2] = this.f[2]! + seconds;
+    this.f[0] = this.f[0]! + JET_SPEED * seconds;
+    this.f[1] = this.f[1]! + JET_SPEED * seconds;
   }
 
   private runTrains(playerS: number, playerV: number, camera: Vector3, lights: Float32Array, slot: number, forward: boolean): number {
+    const time = this.f[2]!;
     for (let i = 0; i < RAIL_LINES.length; i++) {
       const line = RAIL_LINES[i]!;
       const near = playerS > line.from - 1300 && playerS < line.to + 200;
       if (near && !this.near[i]) {
         // Time the departures so a train is running beside the road as the player arrives.
         const wait = Math.max(line.from - playerS, 0) / Math.max(playerV, 42);
-        this.departure[i] = Math.max(playerS - line.from, 0) + LEAD - (this.time + wait) * RACING;
+        this.departure[i] = Math.max(playerS - line.from, 0) + LEAD - (time + wait) * RACING;
       }
-      this.near[i] = near;
+      this.near[i] = near ? 1 : 0;
       if (!near) continue;
       const length = line.to - line.from, n = Math.max(1, Math.floor(length / SPACING)), gap = length / n;
       for (let way = 1; way >= -1; way -= 2) {
         const speed = way > 0 ? RACING : AGAINST;
         for (let k = 0; k < n; k++) {
-          const nose = MathUtils.euclideanModulo(this.time * speed + this.departure[i]! + k * gap, length);
+          const nose = MathUtils.euclideanModulo(time * speed + this.departure[i]! + k * gap, length);
           const offset = (way > 0 ? line.from + nose : line.to - nose) - playerS;
           if (offset > 1250 + CAR * CARS || offset < -120 - CAR * CARS) continue;
           for (let c = 0; c < CARS; c++) {
@@ -180,26 +182,26 @@ export class Movers {
 
   private flyJets(playerS: number, playerV: number, camera: Vector3, dt: number, lights: Float32Array, slot: number): number {
     const before = this.track.delta(playerS, AIRFIELD.crossing);
-    this.crossing += JET_SPEED * dt;
-    this.alongside += JET_SPEED * dt;
-    if (before < 1500 && before > -300 && this.crossing > 900) {
+    let crossing = this.f[0]! + JET_SPEED * dt, alongside = this.f[1]! + JET_SPEED * dt;
+    if (before < 1500 && before > -300 && crossing > 900) {
       // Time the pass so the jet roars over just ahead of the windshield.
-      this.crossing = before > 260 ? Math.max(-1700, (-JET_SPEED * (before - 170)) / Math.max(playerV, 42)) : -1700;
+      crossing = before > 260 ? Math.max(-1700, (-JET_SPEED * (before - 170)) / Math.max(playerV, 42)) : -1700;
     }
     const beside = this.track.delta(playerS, AIRFIELD.alongside);
-    if (beside < 260 && beside > -900 && this.alongside > 1500) this.alongside = -620;
+    if (beside < 260 && beside > -900 && alongside > 1500) alongside = -620;
+    this.f[0] = crossing;
+    this.f[1] = alongside;
 
-    const c = sectionAt(AIRFIELD.crossing, this.section);
-    if (this.crossing < 900 && Math.abs(before) < 2600) {
+    if (crossing < 900 && Math.abs(before) < 2600) {
       const f = this.track.sample(AIRFIELD.crossing, this.frame), flat = Math.sqrt(f.fx * f.fx + f.fz * f.fz);
-      const rx = -f.fz / flat, rz = f.fx / flat, off = -this.crossing;
+      const rx = -f.fz / flat, rz = f.fx / flat, off = -crossing;
       const height = 34 + Math.max(0, off) * 0.055 + Math.max(0, -off) * -0.03;
-      const x = f.px + rx * (off + c.lanes * 2), z = f.pz + rz * (off + c.lanes * 2);
+      const x = f.px + rx * (off + this.crossingLanes * 2), z = f.pz + rz * (off + this.crossingLanes * 2);
       slot = this.drawJet(x, f.py + Math.max(height, 4), z, Math.atan2(-rx, rz), camera, lights, slot);
     }
-    if (this.alongside < 1500 && Math.abs(beside) < 2470) {
+    if (alongside < 1500 && Math.abs(beside) < 2470) {
       const g = this.track.sample(this.track.wrap(AIRFIELD.alongside + 500), this.ahead);
-      const flat = Math.sqrt(g.fx * g.fx + g.fz * g.fz), hx = g.fx / flat, hz = g.fz / flat, u = this.alongside - 500;
+      const flat = Math.sqrt(g.fx * g.fx + g.fz * g.fz), hx = g.fx / flat, hz = g.fz / flat, u = alongside - 500;
       // Straight final onto the runway beyond the left-hand verge.
       const x = g.px + hx * u + hz * 175, z = g.pz + hz * u - hx * 175;
       slot = this.drawJet(x, Math.max(g.py + 2, g.py + 62 - u * 0.055), z, Math.atan2(hx, -hz), camera, lights, slot);
@@ -208,7 +210,7 @@ export class Movers {
   }
 
   private drawJet(x: number, y: number, z: number, heading: number, camera: Vector3, lights: Float32Array, slot: number): number {
-    const sin = Math.sin(heading), cos = Math.cos(heading);
+    const sin = Math.sin(heading), cos = Math.cos(heading), time = this.f[2]!;
     const out = this.jets.buffer.array as Float32Array, o = this.jets.count++ * INSTANCE_STRIDE;
     out[o] = x; out[o + 1] = y; out[o + 2] = z; out[o + 3] = 1;
     out[o + 4] = x + sin; out[o + 5] = y + 0.045; out[o + 6] = z - cos; out[o + 7] = 0.05;
@@ -220,7 +222,7 @@ export class Movers {
       const e = emitters[i]!, look = LIGHT_LOOKS[e.kind];
       if (!look) continue;
       const beacon = e.kind === 'red' || e.kind === 'strobe';
-      if (beacon && (this.time * 1.05 + (e.kind === 'red' ? 0 : 0.5)) % 1 >= 0.14) continue;
+      if (beacon && (time * 1.05 + (e.kind === 'red' ? 0 : 0.5)) % 1 >= 0.14) continue;
       const landing = e.kind === 'white' || e.kind === 'head', gain = landing ? 2.6 : 1.4;
       const lx = x + cos * e.right + sin * e.fwd, lz = z + sin * e.right - cos * e.fwd;
       const j = slot++ * LIGHT_STRIDE;

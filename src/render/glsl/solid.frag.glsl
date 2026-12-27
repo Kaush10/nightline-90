@@ -26,16 +26,16 @@ uniform float uRed; // where the red begins, 0 to 1
 const float TUBES[4] = float[4](TUBE_LIST);
 #endif
 #if !defined(STATIC) && !defined(VEHICLE)
-uniform vec4 uLivery;
-uniform vec3 uTrim;
-uniform vec3 uStitch;
-uniform float uHeat;
+uniform vec4 uHero[7];
+#define uGlint uHero[1]
+#define uLivery uHero[4]
+#define uTrim uHero[5].xyz
+#define uShow uHero[5].w
+#define uStitch uHero[6].xyz
+#define uHeat uHero[6].w
 #endif
 #if !defined(STATIC) && !defined(VEHICLE) && !defined(CABIN)
 #define HERO
-uniform float uShow;
-uniform vec4 uHero[3];
-#define uGlint uHero[1]
 #endif
 
 in vec3 vWorld;

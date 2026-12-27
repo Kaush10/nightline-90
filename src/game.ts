@@ -9,8 +9,9 @@ import { Director } from './render/director';
 import { CLOSE } from './render/effects';
 import { LOOKS } from './render/garage';
 import type { Stage } from './render/stage';
-import { type Controls, makeControls, MPH } from './sim/player';
-import { autopilot, type Sim, type SimEvent, STEP } from './sim/sim';
+import { type Controls, makeControls, MPH, Pl } from './sim/player';
+import { autopilot, Po, type Sim, type SimEvent, STEP } from './sim/sim';
+import { St } from './sim/storm';
 import type { RivalId } from './sim/rivals';
 import { type DistrictId, DISTRICTS, districtAt, LANE } from './world/corridor';
 import { taskText } from './ui/careerScreen';
@@ -44,7 +45,8 @@ export class Game {
   phase: Phase = 'title';
   paused = false;
   /** JavaScript time of the last frame, ms. */
-  cpu = 0;
+  get cpu(): number { return this.f[0]!; }
+  set cpu(v: number) { this.f[0] = v; }
   /** Set by the verification harness to drive the car itself. */
   driver: ((controls: Controls) => void) | null = null;
   challenge: Challenge | null = null;
@@ -59,16 +61,13 @@ export class Game {
   private startS = 0;
   /** Where on the loop the run being scored began. */
   private runFrom = 0;
-  private handing = 0;
-  private overT = 0;
-  private judgeT = 0;
+  /** Unboxed per-frame scalars: 0=cpu, 1=handing, 2=overT, 3=judgeT, 4=last, 5=tempo. */
+  private readonly f = new Float64Array([0, 0, 0, 0, 0, 1]);
   private outcome: Outcome | null = null;
   /** What to do once the picture has dipped to black. */
   private pending: (() => void) | null = null;
   /** The replay is running, as far as the speakers know. */
   private rolling = false;
-  private last = 0;
-  private tempo = 1;
   private readonly manual = makeControls();
   private readonly auto = makeControls();
   private readonly mix: MixInput = { speed: 0, rpm: 0.2, throttle: 0, slide: 0, boosting: false, scraping: false, cabin: 0, open: 1, crossing: 0, rain: 1, draft: 0, tunnel: 0, presence: 0 };
@@ -110,7 +109,7 @@ export class Game {
   /** Hand the moving car over: same world, same moment, the camera sweeps round and the player has the wheel. */
   play(): void {
     if (this.phase !== 'title') return;
-    this.handing = 1;
+    this.f[1] = 1;
     this.sim.beginRun();
     this.sim.duel.invite('locals');
     this.stage.rig.go('drive', 2.1);
@@ -152,7 +151,7 @@ export class Game {
   private launch(): void {
     const { challenge, sim, stage: { rig, hero: { replay } } } = this;
     this.paused = false;
-    this.handing = 0;
+    this.f[1] = 0;
     if (replay) this.place(sim.track.wrap(replay.path[0]! / 100), replay.speed, replay.path[1]! / (100 * LANE) - .5);
     else if (challenge) this.place(sim.track.wrap(DISTRICTS.find((d) => d.id === challenge.district)!.start + challenge.offset), START_SPEED);
     else this.place(this.startS, START_SPEED);
@@ -167,7 +166,7 @@ export class Game {
   private begin(): void {
     this.phase = 'drive';
     this.runFrom = this.sim.pose.s;
-    this.judgeT = 0;
+    this.f[3] = 0;
     this.held = this.challenge ? this.saved.career.stars[this.challenge.id as ChallengeId] ?? 0 : 0;
     this.toBeat = this.challenge ? Infinity : this.saved.best?.score ?? Infinity;
     this.input.release();
@@ -316,7 +315,7 @@ export class Game {
       case 'confirm':
         if (this.paused) this.setPaused(false);
         else if (this.phase === 'title') this.menu.confirm();
-        else if (this.phase !== 'drive' && this.overT >= RESULTS_AFTER) this.menu.confirm();
+        else if (this.phase !== 'drive' && this.f[2]! >= RESULTS_AFTER) this.menu.confirm();
         else if (this.phase !== 'drive') this.dip(() => this.restart());
         return;
     }
@@ -326,16 +325,16 @@ export class Game {
 
   /** One display frame. `gap` is the time since the last one, seconds. */
   frame(gap: number): void {
-    const begun = performance.now(), { stage } = this, { shock, impact, rush, fade } = stage.pipeline;
-    this.input.poll();
+    const begun = performance.now(), { stage } = this, { postData, impact } = stage.pipeline;
+    this.input.poll(gap);
     if (this.pending) {
-      fade.value = Math.max(0, fade.value - gap * 7.5);
-      if (!fade.value) {
+      const f = postData[6] = Math.max(0, postData[6]! - gap * 7.5);
+      if (!f) {
         const change = this.pending;
         this.pending = null;
         change();
       }
-    } else fade.value = Math.min(1, fade.value + gap * 3.4);
+    } else postData[6] = Math.min(1, postData[6]! + gap * 3.4);
     if (this.paused) {
       const { photo } = stage.rig;
       if (photo.active) {
@@ -343,18 +342,20 @@ export class Game {
         stage.update(0);
       }
       stage.render();
-      this.cpu = performance.now() - begun;
+      this.f[0] = performance.now() - begun;
       return;
     }
     const { active } = this.replay, dt = active ? this.replay.advance(gap) : this.live(gap);
     // A replay runs on its own clock, and everything in the picture stops with it.
-    const clock = active ? dt : gap, { pose, player } = stage.shown;
-    shock.value *= Math.exp(-clock * 3.2);
+    const clock = active ? dt : gap, { player } = stage.shown, pf = stage.shown.pose.f, plf = player.f;
+    postData[4] = postData[4]! * Math.exp(-clock * 3.2);
     impact.value.z *= Math.exp(-clock * 5.5);
-    rush.value = stage.rig.trackside ? 0
-      : Math.pow(Math.min(1.1, pose.v / 92), 2.2) + .16 * player.draft + (player.boosting ? 0.45 : 0) + (stage.rig.calm ? 0 : .5 * stage.effects.thrill ** 2);
+    const v = pf[Po.V]!;
+    postData[3] = stage.rig.trackside ? 0
+      : Math.pow(Math.min(1.1, v / 92), 2.2) + .16 * plf[Pl.Draft]! + (player.boosting ? 0.45 : 0) + (stage.rig.calm ? 0 : .5 * stage.effects.thrill ** 2);
     const show = active ? 0 : this.phase === 'title' ? 1 : this.phase === 'finish' ? .7 : 0;
-    stage.hero.show.value += (show - stage.hero.show.value) * Math.min(1, gap * 2.4);
+    const hd = stage.hero.heroData;
+    hd[23] = hd[23]! + (show - hd[23]!) * Math.min(1, gap * 2.4);
     stage.update(dt, Math.min(clock, .1));
     stage.render();
     if (this.phase === 'drive') this.hud.update(this.sim, gap, stage.rig.seated, stage.hero.lead);
@@ -363,24 +364,24 @@ export class Game {
       if (this.rolling !== this.replay.playing) this.mixer.setScene((this.rolling = this.replay.playing) ? 'drive' : 'paused');
     }
     this.listen(gap);
-    this.cpu = performance.now() - begun;
+    this.f[0] = performance.now() - begun;
   }
 
   /** Move the live world on by one display frame. Returns how much time passed in it. */
   private live(gap: number): number {
-    const { sim } = this;
+    const { sim, f } = this;
     const over = this.phase === 'wrecked' || this.phase === 'finish';
     if (this.phase === 'wrecked') {
-      const { hit, hold, slow, back } = CRUNCH, since = this.overT;
-      this.tempo = since < hold ? hit : since < back ? slow : Math.min(1, slow + (since - back) * 1.6);
+      const { hit, hold, slow, back } = CRUNCH, since = f[2]!;
+      f[5] = since < hold ? hit : since < back ? slow : Math.min(1, slow + (since - back) * 1.6);
     }
-    const dt = Math.min(gap, 0.1) * this.tempo;
+    const dt = Math.min(gap, 0.1) * f[5]!;
     // The elapsed interval belongs to the previous frame. A collision
     // detected below starts its results delay at this frame's timestamp.
     if (over) {
-      const before = this.overT;
-      this.overT += gap;
-      if (before < RESULTS_AFTER && this.overT >= RESULTS_AFTER) {
+      const before = f[2]!;
+      const after = f[2] = before + gap;
+      if (before < RESULTS_AFTER && after >= RESULTS_AFTER) {
         this.menu.results(this.outcome!);
         // The radio comes back up from under the wreckage.
         this.mixer.setScene('menu');
@@ -395,10 +396,11 @@ export class Game {
     if (this.phase === 'drive' && this.challenge) {
       const { goal } = this.challenge;
       const finished = goal.measure === 'sprint' ? sim.scoring.distance >= goal.metres : sim.recording.ticks * STEP >= goal.seconds;
-      if (finished || (this.judgeT += gap) >= JUDGE_EVERY) {
-        this.judgeT = 0;
+      const jt = f[3]! + gap;
+      if (finished || jt >= JUDGE_EVERY) {
+        f[3] = 0;
         this.referee(this.challenge);
-      }
+      } else f[3] = jt;
     }
     // What put the score over the top is called out first.
     if (this.phase === 'drive' && sim.scoring.score > this.toBeat && !this.hud.shouting) {
@@ -418,27 +420,27 @@ export class Game {
     stage.hero.mend();
     stage.pipeline.fade.value = 0;
     stage.pipeline.shock.value = stage.pipeline.impact.value.z = 0;
-    this.tempo = 1;
-    this.overT = 0;
+    this.f[5] = 1;
+    this.f[2] = 0;
   }
 
   private controls(gap: number): Controls {
-    const { sim, auto, manual } = this;
+    const { sim, auto, manual, f } = this;
     if (this.driver) {
       this.driver(manual);
       return manual;
     }
     if (this.phase === 'title' || this.phase === 'finish') return autopilot(sim, CRUISE, auto);
     this.input.read(manual);
-    if (this.handing > 0) {
+    if (f[1]! > 0) {
       // Ease from autopilot to player over the sweep, or at once when they grab the wheel.
-      this.handing = Math.max(0, this.handing - gap / (this.input.active ? 0.35 : 2.6));
+      const handing = f[1] = Math.max(0, f[1]! - gap / (this.input.active ? 0.35 : 2.6));
       autopilot(sim, CRUISE + 6, auto);
-      manual.steer += (auto.steer - manual.steer) * this.handing;
+      manual.steer += (auto.steer - manual.steer) * handing;
       // A driver on either pedal takes both pedals immediately.
       if (!manual.throttle && !manual.brake) {
-        manual.throttle = auto.throttle * this.handing;
-        manual.brake = auto.brake * this.handing;
+        manual.throttle = auto.throttle * handing;
+        manual.brake = auto.brake * handing;
       }
     }
     return manual;
@@ -446,7 +448,8 @@ export class Game {
 
   private drainEvents(): void {
     const { sim, stage, hud, mixer } = this, { events } = sim;
-    for (const e of events) {
+    for (let i = 0; i < events.length; i++) {
+      const e = events[i]!;
       // Behind the menus the road goes on, but nobody is keeping score.
       if (this.phase !== 'drive' && e.kind !== 'pass' && e.kind !== 'thunder' && e.kind !== 'wave' && e.kind !== 'barrel' && e.kind !== 'crunch') continue;
       switch (e.kind) {
@@ -520,7 +523,7 @@ export class Game {
     this.sim.recording.wrap();
     this.outcome = this.bank(phase === 'wrecked', verdict);
     this.phase = phase;
-    this.overT = 0;
+    this.f[2] = 0;
     this.hud.show(false);
   }
 
@@ -546,19 +549,20 @@ export class Game {
 
   /** Point the microphones: where trains and jets are relative to the camera, and what is overhead. */
   private listen(gap: number): void {
-    const { stage, mix, mixer } = this, { shown: sim, rig, movers, hero } = stage, { player, pose } = sim;
-    mix.speed = pose.v;
-    mix.rpm = player.rpm;
-    mix.throttle = player.shifting ? .1 : player.throttle;
-    mix.slide = player.slide;
+    const { stage, mix, mixer } = this, { shown: sim, rig, movers, hero } = stage, { player } = sim, pf = sim.pose.f, plf = player.f;
+    const poseS = pf[Po.S]!, poseD = pf[Po.D]!, poseV = pf[Po.V]!;
+    mix.speed = poseV;
+    mix.rpm = plf[Pl.Rpm]!;
+    mix.throttle = plf[Pl.ShiftT]! > 0 ? .1 : plf[Pl.Throttle]!;
+    mix.slide = plf[Pl.Slide]!;
     mix.boosting = player.boosting;
-    mix.scraping = player.contact.side !== 0 && pose.v > 4;
+    mix.scraping = player.contact.side !== 0 && poseV > 4;
     mix.cabin = rig.cabin;
-    mix.open = upperDeck(pose.s, pose.d) ? 1 : stage.field.open(pose.s, pose.d);
-    mix.crossing = stage.field.crossing(pose.s);
-    mix.tunnel = tunnelAt(pose.s, pose.d);
-    mix.rain = sim.storm.intensity;
-    mix.draft = player.draft;
+    mix.open = upperDeck(poseS, poseD) ? 1 : stage.field.open(poseS, poseD);
+    mix.crossing = stage.field.crossing(poseS);
+    mix.tunnel = tunnelAt(poseS, poseD);
+    mix.rain = sim.storm.f[St.Intensity]!;
+    mix.draft = plf[Pl.Draft]!;
     mix.presence = this.phase === 'drive' || this.replay.active ? 1 : 0.35;
     this.train.distance = movers.train.distance;
     this.train.pan = movers.train.pan(hero.body.right);
@@ -569,8 +573,8 @@ export class Game {
 
   /** Clock for requestAnimationFrame. */
   tick(now: number): number {
-    const gap = this.last ? (now - this.last) / 1000 : 1 / 60;
-    this.last = now;
+    const last = this.f[4]!, gap = last ? (now - last) / 1000 : 1 / 60;
+    this.f[4] = now;
     return gap;
   }
 }

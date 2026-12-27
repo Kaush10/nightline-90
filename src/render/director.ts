@@ -13,7 +13,9 @@ export class Director {
   playing = false;
   slow = false;
   /** Seconds into the clip. */
-  at = 0;
+  private readonly clock = new Float64Array(1);
+  get at(): number { return this.clock[0]!; }
+  set at(v: number) { this.clock[0] = v; }
   private readonly tape: Recorder;
   private readonly copy: Sim;
   /** The next event the clip has not reached. */

@@ -55,7 +55,8 @@ function headwayRatio(v: number, headway: number, strong: number, gap: number, l
 const laneAtEdge = (lanes: number) => Math.floor(lanes + 0.03) - 1;
 
 const TOTAL_SHARE = FLEET.reduce((sum, f) => sum + f.share, 0);
-const isHeavy = (kind: number) => FLEET[kind]!.heavy;
+const FLEET_HVY = Uint8Array.from(FLEET, (f) => (f.heavy ? 1 : 0));
+const isHeavy = (kind: number) => FLEET_HVY[kind] === 1;
 
 export interface PlayerView { s: number; d: number; v: number; sprawl: number; tune: Pick<Tune, 'length'> }
 
@@ -101,8 +102,12 @@ export class Traffic {
   /** How much busier than usual the road is. */
   crowd = 1;
 
+  /** Unboxed per-think snapshot of player (s, d, v, sprawl, length) to avoid getter churn inside loops. */
+  private readonly p = new Float64Array(5);
+  private readonly f = new Float64Array([FIRST_ESCORT, 0, PACE]);
   /** Seconds until the next patrol escort is due. */
-  escortT = FIRST_ESCORT;
+  get escortT(): number { return this.f[0]!; }
+  set escortT(v: number) { this.f[0] = v; }
 
   /** Index in RIVALS of the one on the road, and whether its high beams are on. */
   rival = 0;
@@ -118,7 +123,6 @@ export class Traffic {
   private readonly bend = makeFrame();
   private readonly random: () => number;
   private tick = 0;
-  private spawnT = 0;
 
   constructor(
     private readonly track: Track,
@@ -132,8 +136,9 @@ export class Traffic {
   /** Clear the road and fill it around the player, leaving a calm pocket right ahead. */
   reset(player: PlayerView): void {
     this.count = this.beams = 0;
-    this.tick = this.spawnT = 0;
-    this.escortT = FIRST_ESCORT;
+    this.tick = 0;
+    this.f[1] = 0;
+    this.f[0] = FIRST_ESCORT;
     const goal = this.goal(player.s);
     for (let tries = 0; this.count < goal && tries < 4000; tries++) {
       const at = BEHIND + this.random() * (AHEAD - BEHIND);
@@ -197,12 +202,13 @@ export class Traffic {
       rock[i] = rock[i]! + rv * dt;
       dd[i] = nd + rv * dt * 0.05;
     }
-    this.spawnT -= dt;
-    if (this.spawnT <= 0) {
-      this.spawnT = RECYCLE;
+    const spawnT = this.f[1]! - dt;
+    if (spawnT <= 0) {
+      this.f[1] = RECYCLE;
       this.recycle(player);
-      if ((this.escortT -= RECYCLE) <= 0) this.escort(player);
-    }
+      const escortT = this.f[0] = this.f[0]! - RECYCLE;
+      if (escortT <= 0) this.escort(player);
+    } else this.f[1] = spawnT;
   }
 
   /** Someone flashed their high beams: the nearest car ahead in the same lane makes room. Returns it, or -1. */
@@ -236,7 +242,12 @@ export class Traffic {
   }
 
   private think(player: PlayerView): void {
-    const { order, rel, s: ss } = this, L = this.track.length, half = L * 0.5, ps = player.s;
+    const { order, rel, s: ss, p } = this, L = this.track.length, half = L * 0.5;
+    const ps = p[0] = player.s;
+    p[1] = player.d;
+    p[2] = player.v;
+    p[3] = player.sprawl;
+    p[4] = player.tune.length;
     for (let i = 0; i < this.count; i++) {
       let r = ss[i]! - ps;
       if (r > half) r -= L;
@@ -297,8 +308,9 @@ export class Traffic {
       worst = Math.max(worst, headwayRatio(v, headway, strong, gap, this.v[j]!));
       seen++;
     }
-    const toPlayer = -this.rel[i]! - (this.length[i]! + player.tune.length) / 2;
-    if (toPlayer > -2 && toPlayer < 120 && Math.abs(player.d - this.d[i]!) < 1.9 + player.sprawl) worst = Math.max(worst, headwayRatio(v, headway, strong, toPlayer, player.v));
+    const p = this.p;
+    const toPlayer = -this.rel[i]! - (this.length[i]! + p[4]!) / 2;
+    if (toPlayer > -2 && toPlayer < 120 && Math.abs(p[1]! - this.d[i]!) < 1.9 + p[3]!) worst = Math.max(worst, headwayRatio(v, headway, strong, toPlayer, p[2]!));
     const open = this.lanes.openAhead(lane, this.s[i]!);
     if (open < 170 && this.move[i] !== Move.Change) worst = Math.max(worst, headwayRatio(v, headway, strong, Math.max(1, open - 25), 0));
     const a = strong * (1 - (v / wish) ** 4 - worst * worst);
@@ -338,7 +350,7 @@ export class Traffic {
   }
 
   /** Room for vehicle i in `lane`, looking `scale` times the usual safety distance. */
-  private fits(i: number, lane: number, scale: number, player: PlayerView): boolean {
+  private fits(i: number, lane: number, scale: number, _player: PlayerView): boolean {
     const s = this.s[i]!, v = this.v[i]!, reaction = this.kind[i] === RIVAL ? this.crossing(i) * .8 / scale : 2.4;
     if (!(lanesInReach(s, this.d[i]!) & (1 << lane))) return false;
     // A lane that will close too is still the way out of one that ends first.
@@ -350,10 +362,11 @@ export class Traffic {
       const closing = gap > 0 ? v - this.v[j]! : this.v[j]! - v;
       if (Math.abs(gap) < bodies + scale * (7 + Math.max(0, closing) * reaction)) return false;
     }
-    const toPlayer = -this.rel[i]!;
-    const lateral = Math.abs(player.d - laneCentre(lane));
+    const p = this.p, toPlayer = -this.rel[i]!;
+    const lateral = Math.abs(p[1]! - laneCentre(lane));
     if (lateral < LANE * 0.95) {
-      const reach = toPlayer < 0 ? 14 + Math.max(0, player.v - v) * 3.2 : Math.min(16, 5 + player.v) + Math.max(0, v - player.v) * 2;
+      const pv = p[2]!;
+      const reach = toPlayer < 0 ? 14 + Math.max(0, pv - v) * 3.2 : Math.min(16, 5 + pv) + Math.max(0, v - pv) * 2;
       if (Math.abs(toPlayer) < reach + this.length[i]! / 2) return false;
     }
     return true;
@@ -438,17 +451,16 @@ export class Traffic {
   private readonly shift = new Float32Array(MAX_TRAFFIC);
   /** Open lanes per row before any vehicle is placed. */
   private readonly base = new Uint8Array(ROWS);
-  private pace = PACE;
 
   /** Seconds until the player draws level with vehicle i after it moves by `extra` metres. */
   private meets(i: number, extra: number): number {
-    return (this.rel[i]! + extra) / Math.max(3, this.pace - this.v[i]!);
+    return (this.rel[i]! + extra) / Math.max(3, this.f[2]! - this.v[i]!);
   }
 
   /** Sweep the road ahead, optionally with vehicle `moved` displaced or also filling `extraLane`. */
   private sweep(moved = -1, extra = 0, extraLane = -1): number {
     this.free.set(this.base);
-    const { count, length, v, rel, shift, lane, target, move, moveT, free } = this, pace = this.pace, maxT = ROWS * SLICE;
+    const { count, length, v, rel, shift, lane, target, move, moveT, free } = this, pace = this.f[2]!, maxT = ROWS * SLICE;
     for (let i = 0; i < count; i++) {
       const gapV = pace - v[i]!, closing = gapV > 3 ? gapV : 3;
       // Even a fast pass must occupy at least one row after rounding.
@@ -477,18 +489,18 @@ export class Traffic {
   }
 
   /** Update the lane masks before anyone tests a move, without last tick's tentative shifts. */
-  private prepareGaps(player: PlayerView): void {
-    this.pace = Math.max(PACE, player.v);
+  private prepareGaps(_player: PlayerView): void {
+    const p = this.p, ps = p[0]!, pd = p[1]!, pace = this.f[2] = Math.max(PACE, p[2]!);
     const wave = this.storm.waveActive;
     for (let row = 0; row < ROWS; row++) {
       let mask = 0;
-      const s = this.track.wrap(player.s + row * SLICE * this.pace);
+      const s = this.track.wrap(ps + row * SLICE * pace);
       for (let l = 0; l < MAX_LANES; l++) if (this.lanes.openAhead(l, s) > 0) mask |= 1 << l;
       // Nobody should have to drive under a wave. There is a line past it in the lanes it does not reach.
       if (wave && this.storm.washes(s, row * SLICE)) mask &= ~(1 << laneAtEdge(sectionAt(s, this.section).lanes));
       // Past the nose only the player's own road counts: a clear flyover is no help on the expressway.
       const split = splitAt(s);
-      this.base[row] = split ? mask & branchMask(split, player.d) : mask;
+      this.base[row] = split ? mask & branchMask(split, pd) : mask;
     }
     this.shift.fill(0);
   }
@@ -509,7 +521,8 @@ export class Traffic {
         // A quick car with open road ahead clears the way by itself. Holding it back would keep the wall standing,
         // so it is the first choice for a push.
         const leaving = this.cruise[i]! > this.v[i]! + 3 && this.roomFor(i, SHIFTS[0]) >= 0;
-        for (const move of SHIFTS) {
+        for (let m = 0; m < SHIFTS.length; m++) {
+          const move = SHIFTS[m]!;
           if (this.nudge[i]! * move < 0 || ((leaving || splitAt(this.s[i]!)) && move < 0) || this.roomFor(i, move) < 0) continue;
           const score = this.sweep(i, move) - (isHeavy(this.kind[i]!) ? 1 : 0) + (leaving ? 0.5 : 0);
           if (score > furthest) {
@@ -557,7 +570,8 @@ export class Traffic {
   private remove(i: number): void {
     const last = --this.count;
     if (i === last) return;
-    for (const a of this.columns) {
+    for (let c = 0; c < this.columns.length; c++) {
+      const a = this.columns[c]!;
       a[i] = a[last]!;
     }
   }

@@ -24,7 +24,7 @@ export class Input {
 
   constructor(private readonly onAction: (action: Action) => void, private readonly driving: () => boolean) {
     // A snapshot from getGamepads allocates an array. Only poll while a controller is present.
-    addEventListener('gamepadconnected', () => { this.pollPad = true; });
+    addEventListener('gamepadconnected', () => { this.pollPad = true; this.padT[0] = Infinity; });
     addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const held = HELD[e.code];
@@ -57,17 +57,37 @@ export class Input {
 
   private gamepad: Gamepad | undefined;
   private pollPad = true;
+  /** Seconds since the last gamepad snapshot. Unboxed so 800 Hz frames allocate nothing. */
+  private readonly padT = new Float64Array([Infinity]);
 
   /** Turn gamepad button presses into actions. Runs every frame, so menus answer the gamepad too. */
-  poll(): void {
+  poll(dt = 1 / 60): void {
     if (!this.pollPad) return;
-    const pad = this.gamepad = navigator.getGamepads?.().find(standardPad) ?? undefined;
+    const t = this.padT[0]! + dt;
+    if (t < 1 / 120) {
+      this.padT[0] = t;
+      return;
+    }
+    this.padT[0] = 0;
+    const list = navigator.getGamepads?.();
+    let pad: Gamepad | undefined;
+    if (list) {
+      for (let i = 0; i < list.length; i++) {
+        const p = list[i];
+        if (p && standardPad(p)) {
+          pad = p;
+          break;
+        }
+      }
+    }
+    this.gamepad = pad;
     if (!pad) {
       this.padDown.clear();
       this.pollPad = false;
       return;
     }
-    for (const [button, action] of PAD) {
+    for (let i = 0; i < PAD.length; i++) {
+      const entry = PAD[i]!, button = entry[0], action = entry[1];
       const on = (pad.buttons[button]?.value ?? 0) > 0.5;
       if (on && !this.padDown.has(button)) {
         this.padDown.add(button);

@@ -1,7 +1,8 @@
 precision highp float;
 uniform sampler2D uSource;
-uniform vec2 uTexel;
-uniform float uFirst;
+uniform vec4 uDown[1];
+#define uTexel uDown[0].xy
+#define uFirst uDown[0].z
 in vec2 vUv;
 layout(location = 0) out vec4 outColor;
 

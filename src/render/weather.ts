@@ -100,11 +100,16 @@ export class Spray {
 
   /** Reuse the unsprung wheel axes so body roll never lifts a wake. */
   player({ wheels, body, fittings: { hubs } }: Hero, speed: number, strength: number): void {
-    const m = wheels.elements, p = body.position;
+    if (strength === 0 || this.count >= SPRAY_SOURCES) return;
+    const m = wheels.elements, p = body.position, { data } = this.quads;
+    const fx = -m[8]!, fy = -m[9]!, fz = -m[10]!;
+    const power = strength * Math.min(1, (speed - 8) / 22) * .59;
     for (let i = 2; i < 4; i++) {
-      const x = hubs[i]![0]!, z = hubs[i]![2]!;
-      this.tyre(p.x + m[8] * z + m[0] * x, p.y + m[9] * z + m[1] * x, p.z + m[10] * z + m[2] * x,
-        -m[8], -m[9], -m[10], speed, strength, .59, .48);
+      if (this.count === SPRAY_SOURCES) return;
+      const x = hubs[i]![0]!, z = hubs[i]![2]!, o = this.count++ * 12;
+      data[o] = p.x + m[8]! * z + m[0]! * x; data[o + 1] = p.y + m[9]! * z + m[1]! * x; data[o + 2] = p.z + m[10]! * z + m[2]! * x; data[o + 3] = power;
+      data[o + 4] = fx; data[o + 5] = fy; data[o + 6] = fz; data[o + 7] = speed;
+      data[o + 8] = 0.314; data[o + 9] = 0.05; data[o + 10] = 0.05; data[o + 11] = .59;
     }
   }
 

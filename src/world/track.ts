@@ -22,45 +22,43 @@ export interface Frame {
   run: number;
 }
 
-const enum F { S, D, Px, Py, Pz, Fx, Fy, Fz, Rx, Ry, Rz, Ux, Uy, Uz, Kappa, Grade, Bank, Run, Count }
+export const enum Fr { S, D, Px, Py, Pz, Fx, Fy, Fz, Rx, Ry, Rz, Ux, Uy, Uz, Kappa, Grade, Bank, Run, Count }
 
-class FrameData implements Frame {
-  readonly f = new Float64Array(F.Count);
+export class FrameData implements Frame {
+  readonly f = new Float64Array(Fr.Count);
   constructor() {
-    this.f[F.Fz] = -1;
-    this.f[F.Rx] = 1;
-    this.f[F.Uy] = 1;
-    this.f[F.Run] = 1;
+    this.f[Fr.Fz] = -1;
+    this.f[Fr.Rx] = 1;
+    this.f[Fr.Uy] = 1;
+    this.f[Fr.Run] = 1;
   }
-  get s() { return this.f[F.S]!; } set s(v: number) { this.f[F.S] = v; }
-  get d() { return this.f[F.D]!; } set d(v: number) { this.f[F.D] = v; }
-  get px() { return this.f[F.Px]!; } set px(v: number) { this.f[F.Px] = v; }
-  get py() { return this.f[F.Py]!; } set py(v: number) { this.f[F.Py] = v; }
-  get pz() { return this.f[F.Pz]!; } set pz(v: number) { this.f[F.Pz] = v; }
-  get fx() { return this.f[F.Fx]!; } set fx(v: number) { this.f[F.Fx] = v; }
-  get fy() { return this.f[F.Fy]!; } set fy(v: number) { this.f[F.Fy] = v; }
-  get fz() { return this.f[F.Fz]!; } set fz(v: number) { this.f[F.Fz] = v; }
-  get rx() { return this.f[F.Rx]!; } set rx(v: number) { this.f[F.Rx] = v; }
-  get ry() { return this.f[F.Ry]!; } set ry(v: number) { this.f[F.Ry] = v; }
-  get rz() { return this.f[F.Rz]!; } set rz(v: number) { this.f[F.Rz] = v; }
-  get ux() { return this.f[F.Ux]!; } set ux(v: number) { this.f[F.Ux] = v; }
-  get uy() { return this.f[F.Uy]!; } set uy(v: number) { this.f[F.Uy] = v; }
-  get uz() { return this.f[F.Uz]!; } set uz(v: number) { this.f[F.Uz] = v; }
-  get kappa() { return this.f[F.Kappa]!; } set kappa(v: number) { this.f[F.Kappa] = v; }
-  get grade() { return this.f[F.Grade]!; } set grade(v: number) { this.f[F.Grade] = v; }
-  get bank() { return this.f[F.Bank]!; } set bank(v: number) { this.f[F.Bank] = v; }
-  get run() { return this.f[F.Run]!; } set run(v: number) { this.f[F.Run] = v; }
+  get s() { return this.f[Fr.S]!; } set s(v: number) { this.f[Fr.S] = v; }
+  get d() { return this.f[Fr.D]!; } set d(v: number) { this.f[Fr.D] = v; }
+  get px() { return this.f[Fr.Px]!; } set px(v: number) { this.f[Fr.Px] = v; }
+  get py() { return this.f[Fr.Py]!; } set py(v: number) { this.f[Fr.Py] = v; }
+  get pz() { return this.f[Fr.Pz]!; } set pz(v: number) { this.f[Fr.Pz] = v; }
+  get fx() { return this.f[Fr.Fx]!; } set fx(v: number) { this.f[Fr.Fx] = v; }
+  get fy() { return this.f[Fr.Fy]!; } set fy(v: number) { this.f[Fr.Fy] = v; }
+  get fz() { return this.f[Fr.Fz]!; } set fz(v: number) { this.f[Fr.Fz] = v; }
+  get rx() { return this.f[Fr.Rx]!; } set rx(v: number) { this.f[Fr.Rx] = v; }
+  get ry() { return this.f[Fr.Ry]!; } set ry(v: number) { this.f[Fr.Ry] = v; }
+  get rz() { return this.f[Fr.Rz]!; } set rz(v: number) { this.f[Fr.Rz] = v; }
+  get ux() { return this.f[Fr.Ux]!; } set ux(v: number) { this.f[Fr.Ux] = v; }
+  get uy() { return this.f[Fr.Uy]!; } set uy(v: number) { this.f[Fr.Uy] = v; }
+  get uz() { return this.f[Fr.Uz]!; } set uz(v: number) { this.f[Fr.Uz] = v; }
+  get kappa() { return this.f[Fr.Kappa]!; } set kappa(v: number) { this.f[Fr.Kappa] = v; }
+  get grade() { return this.f[Fr.Grade]!; } set grade(v: number) { this.f[Fr.Grade] = v; }
+  get bank() { return this.f[Fr.Bank]!; } set bank(v: number) { this.f[Fr.Bank] = v; }
+  get run() { return this.f[Fr.Run]!; } set run(v: number) { this.f[Fr.Run] = v; }
 }
 
-export const makeFrame = (): Frame => new FrameData();
+export const makeFrame = (): FrameData => new FrameData();
 
 const STRIDE = 15;
 const SPACING = 2;
 const CONTROL_SPACING = 120;
 const MAX_BANK = (7.5 * Math.PI) / 180;
 const G = 9.81;
-
-const smooth = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
 
 function elevationAt(s: number, length: number): number {
   const n = ELEVATION.length;
@@ -223,41 +221,42 @@ export class Track {
     return r;
   }
 
-  sample(s: number, out: Frame): Frame {
+  sample<T extends Frame>(s: number, out: T): T {
     return this.sampleAt(s, 0, out);
   }
 
   /** The frame under road coordinates (s, d), including either branch of a split. */
-  sampleAt(s: number, d: number, out: Frame): Frame {
-    out.s = this.wrap(s);
-    out.d = d;
+  sampleAt<T extends Frame>(s: number, d: number, out: T): T {
+    const f = (out as unknown as FrameData).f;
+    f[Fr.S] = this.wrap(s);
+    f[Fr.D] = d;
     return this.resolve(out);
   }
 
   /** Traffic already has wrapped coordinates. Keep them in the same record as the basis. */
-  resolve(out: Frame): Frame {
-    const f = (out as FrameData).f;
-    const s = f[F.S]!, d = f[F.D]!;
+  resolve<T extends Frame>(out: T): T {
+    const f = (out as unknown as FrameData).f;
+    const s = f[Fr.S]!, d = f[Fr.D]!;
     const u = s / this.spacing;
     const i = Math.floor(u), t = u - i;
     const a = (i % this.count) * STRIDE, b = ((i + 1) % this.count) * STRIDE;
     const D = this.data;
-    f[F.Px] = D[a]! + (D[b]! - D[a]!) * t;
-    f[F.Py] = D[a + 1]! + (D[b + 1]! - D[a + 1]!) * t;
-    f[F.Pz] = D[a + 2]! + (D[b + 2]! - D[a + 2]!) * t;
-    f[F.Fx] = D[a + 3]! + (D[b + 3]! - D[a + 3]!) * t;
-    f[F.Fy] = D[a + 4]! + (D[b + 4]! - D[a + 4]!) * t;
-    f[F.Fz] = D[a + 5]! + (D[b + 5]! - D[a + 5]!) * t;
-    f[F.Rx] = D[a + 6]! + (D[b + 6]! - D[a + 6]!) * t;
-    f[F.Ry] = D[a + 7]! + (D[b + 7]! - D[a + 7]!) * t;
-    f[F.Rz] = D[a + 8]! + (D[b + 8]! - D[a + 8]!) * t;
-    f[F.Ux] = D[a + 9]! + (D[b + 9]! - D[a + 9]!) * t;
-    f[F.Uy] = D[a + 10]! + (D[b + 10]! - D[a + 10]!) * t;
-    f[F.Uz] = D[a + 11]! + (D[b + 11]! - D[a + 11]!) * t;
-    f[F.Kappa] = D[a + 12]! + (D[b + 12]! - D[a + 12]!) * t;
-    f[F.Grade] = D[a + 13]! + (D[b + 13]! - D[a + 13]!) * t;
-    f[F.Bank] = D[a + 14]! + (D[b + 14]! - D[a + 14]!) * t;
-    f[F.Run] = 1;
+    f[Fr.Px] = D[a]! + (D[b]! - D[a]!) * t;
+    f[Fr.Py] = D[a + 1]! + (D[b + 1]! - D[a + 1]!) * t;
+    f[Fr.Pz] = D[a + 2]! + (D[b + 2]! - D[a + 2]!) * t;
+    f[Fr.Fx] = D[a + 3]! + (D[b + 3]! - D[a + 3]!) * t;
+    f[Fr.Fy] = D[a + 4]! + (D[b + 4]! - D[a + 4]!) * t;
+    f[Fr.Fz] = D[a + 5]! + (D[b + 5]! - D[a + 5]!) * t;
+    f[Fr.Rx] = D[a + 6]! + (D[b + 6]! - D[a + 6]!) * t;
+    f[Fr.Ry] = D[a + 7]! + (D[b + 7]! - D[a + 7]!) * t;
+    f[Fr.Rz] = D[a + 8]! + (D[b + 8]! - D[a + 8]!) * t;
+    f[Fr.Ux] = D[a + 9]! + (D[b + 9]! - D[a + 9]!) * t;
+    f[Fr.Uy] = D[a + 10]! + (D[b + 10]! - D[a + 10]!) * t;
+    f[Fr.Uz] = D[a + 11]! + (D[b + 11]! - D[a + 11]!) * t;
+    f[Fr.Kappa] = D[a + 12]! + (D[b + 12]! - D[a + 12]!) * t;
+    f[Fr.Grade] = D[a + 13]! + (D[b + 13]! - D[a + 13]!) * t;
+    f[Fr.Bank] = D[a + 14]! + (D[b + 14]! - D[a + 14]!) * t;
+    f[Fr.Run] = 1;
     if (onRamp(s, d)) peelOff(s, out);
     else if (upperDeck(s, d)) raiseDeck(s, out);
     return out;
@@ -276,9 +275,9 @@ function blur(signal: Float64Array, sigma: number): Float64Array {
   });
 }
 
-const enum Sec { Lanes, ShoulderL, ShoulderR, Median, Oncoming, Trench, Raised, Count }
+export const enum Sec { Lanes, ShoulderL, ShoulderR, Median, Oncoming, Trench, Raised, Count }
 
-class SectionData implements Section {
+export class SectionData implements Section {
   readonly f = new Float64Array(Sec.Count);
   get lanes() { return this.f[Sec.Lanes]!; } set lanes(v: number) { this.f[Sec.Lanes] = v; }
   get shoulderL() { return this.f[Sec.ShoulderL]!; } set shoulderL(v: number) { this.f[Sec.ShoulderL] = v; }
@@ -289,22 +288,45 @@ class SectionData implements Section {
   get raised() { return this.f[Sec.Raised]!; } set raised(v: number) { this.f[Sec.Raised] = v; }
 }
 
-export const makeSection = (): Section => new SectionData();
+export const makeSection = (): SectionData => new SectionData();
+
+const SECTION_STRIDE = 9;
+const SECTION_COUNT = SECTIONS.length;
+const SECTION_DATA = new Float64Array(SECTION_COUNT * SECTION_STRIDE);
+for (let i = 0; i < SECTION_COUNT; i++) {
+  const k = SECTIONS[i]!, o = i * SECTION_STRIDE;
+  SECTION_DATA[o] = k.at;
+  SECTION_DATA[o + 1] = k.over;
+  SECTION_DATA[o + 2] = k.lanes;
+  SECTION_DATA[o + 3] = k.shoulderL;
+  SECTION_DATA[o + 4] = k.shoulderR;
+  SECTION_DATA[o + 5] = k.median;
+  SECTION_DATA[o + 6] = k.oncoming;
+  SECTION_DATA[o + 7] = k.trench;
+  SECTION_DATA[o + 8] = k.raised;
+}
 
 /** Cross-section at s (already wrapped to the loop). */
-export function sectionAt(s: number, out: Section): Section {
-  let i = SECTIONS.length - 1;
-  while (i > 0 && SECTIONS[i]!.at > s) i--;
-  const key = SECTIONS[i]!, prev = SECTIONS[(i + SECTIONS.length - 1) % SECTIONS.length]!;
-  const t = s >= key.at + key.over ? 1 : smooth((s - key.at) / key.over);
-  const f = (out as SectionData).f;
-  f[Sec.Lanes] = prev.lanes + (key.lanes - prev.lanes) * t;
-  f[Sec.ShoulderL] = prev.shoulderL + (key.shoulderL - prev.shoulderL) * t;
-  f[Sec.ShoulderR] = prev.shoulderR + (key.shoulderR - prev.shoulderR) * t;
-  f[Sec.Median] = prev.median + (key.median - prev.median) * t;
-  f[Sec.Oncoming] = prev.oncoming + (key.oncoming - prev.oncoming) * t;
-  f[Sec.Trench] = prev.trench + (key.trench - prev.trench) * t;
-  f[Sec.Raised] = prev.raised + (key.raised - prev.raised) * t;
+export function sectionAt<T extends Section>(s: number, out: T): T {
+  let i = SECTION_COUNT - 1;
+  while (i > 0 && SECTION_DATA[i * SECTION_STRIDE]! > s) i--;
+  const ko = i * SECTION_STRIDE, po = (i ? i - 1 : SECTION_COUNT - 1) * SECTION_STRIDE;
+  const at = SECTION_DATA[ko]!, over = SECTION_DATA[ko + 1]!;
+  let t = 1;
+  if (s < at + over) {
+    const u = (s - at) / over;
+    t = u * u * u * (u * (u * 6 - 15) + 10);
+  }
+  const f = (out as unknown as SectionData).f;
+  const p2 = SECTION_DATA[po + 2]!, p3 = SECTION_DATA[po + 3]!, p4 = SECTION_DATA[po + 4]!;
+  const p5 = SECTION_DATA[po + 5]!, p6 = SECTION_DATA[po + 6]!, p7 = SECTION_DATA[po + 7]!, p8 = SECTION_DATA[po + 8]!;
+  f[Sec.Lanes] = p2 + (SECTION_DATA[ko + 2]! - p2) * t;
+  f[Sec.ShoulderL] = p3 + (SECTION_DATA[ko + 3]! - p3) * t;
+  f[Sec.ShoulderR] = p4 + (SECTION_DATA[ko + 4]! - p4) * t;
+  f[Sec.Median] = p5 + (SECTION_DATA[ko + 5]! - p5) * t;
+  f[Sec.Oncoming] = p6 + (SECTION_DATA[ko + 6]! - p6) * t;
+  f[Sec.Trench] = p7 + (SECTION_DATA[ko + 7]! - p7) * t;
+  f[Sec.Raised] = p8 + (SECTION_DATA[ko + 8]! - p8) * t;
   return out;
 }
 

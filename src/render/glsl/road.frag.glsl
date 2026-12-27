@@ -14,7 +14,6 @@ in vec4 vSide;
 
 uniform sampler2D uStreaks;
 uniform sampler2D uMirror;
-uniform float uHistory;
 layout(location = 0) out vec4 outColor;
 
 const float LANE = 3.7;

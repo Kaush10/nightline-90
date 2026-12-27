@@ -44,10 +44,10 @@ in vec3 iDimensions;
 #else
 /* Model to world, relative to the camera. */
 uniform mat4 modelMatrix;
-uniform vec4 uHero[3];
+uniform vec4 uHero[7];
 #define uState uHero[0]
 #define uCrush uHero[2]
-uniform vec4 uTint;
+#define uTint uHero[3]
 uniform vec4 uLamp[1];
 #ifndef CABIN
 uniform vec4 uHubs[5];

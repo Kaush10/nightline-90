@@ -4,14 +4,13 @@
 #endif
 uniform sampler2D uScene;
 uniform sampler2D uBloom;
-uniform float uBloomGain;
-uniform float uExposure;
-uniform float uRush;
-uniform float uShock;
-uniform vec4 uPost[1];
+uniform vec4 uPost[2];
 #define uImpact uPost[0].xyz
-uniform float uFadeOut;
-uniform float uAspect;
+#define uRush uPost[0].w
+#define uShock uPost[1].x
+#define uExposure uPost[1].y
+#define uFadeOut uPost[1].z
+#define uAspect uPost[1].w
 in vec2 vUv;
 layout(location = 0) out vec4 outColor;
 
@@ -83,7 +82,7 @@ void main() {
     vec2 fringe = vec2(texture(uScene, at + split).r, texture(uScene, at - split).b) - texture(uScene, at).rb;
     c.rb = max(c.rb + fringe, 0.);
   }
-  c += texture(uBloom, uv).rgb * uBloomGain;
+  c += texture(uBloom, uv).rgb * .126;
 #ifdef WINDSHIELD
   c = c * transmission + flare;
 #endif
