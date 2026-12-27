@@ -95,7 +95,7 @@ void main() {
   float crack = (1. - smoothstep(.009, .021, split)) * smoothstep(.62, .78, broad.b) * detail;
   float tar = max(crack, seal * detail);
   // Rain soaks everything. Under a roof only what the tyres carry in stays wet.
-  float damp = mix(.80 + .20 * uStorm, .72 + .28 * smoothstep(.36, .66, broad.g) + .16 * rut, roof);
+  float damp = mix(.70 + .30 * uStorm, .72 + .28 * smoothstep(.36, .66, broad.g) + .16 * rut, roof);
   float basin = .44 * broad.r + .39 * mid.b + .17 * fine.r + .11 * rut + .19 * gutter - .085 * patchy;
   basin -= vDrainage * (.062 + .035 * gutter) * (1. - roof);
   float water = smoothstep(.55, .66, basin + (damp - 1.) * .4);
@@ -171,10 +171,11 @@ void main() {
   /* Player headlights: two beams with a flat cut-off, laid over the road. */
   float reach = max(vBeam.z, 0.), across = vBeam.x;
   float head = headlights(vBeam.y, reach, across);
+  vec3 tint = beamTint();
   float beads = smoothstep(.65, .96, stone.a) * detail;
   vec3 light = vLight + (ambient(1.) + uFlash * vec3(1.2, 1.4, 1.8)) * (.16 + .84 * openSky);
   vec3 color = tone * light;
-  color += tone * head * vec3(.92, .97, 1.05) * .85;
+  color += tone * head * vec3(.92, .97, 1.05) * tint * .85;
   color = mix(color, paintColor * (light * .62 + head * vec3(1.0, 1.05, 1.1) * (.88 + .86 * beads)), clamp(paint, 0., 1.));
 
   // Prisms return the low beams toward the driver even at grazing incidence.
@@ -182,7 +183,7 @@ void main() {
 
   /* High beams reach much further, and light up the spray hanging over the road. */
   float high = max(uHeadPower - 1.25, 0.);
-  if (high > 0.) color += vec3(.92, .97, 1.05) * high * exp(-sq(across / (1.6 + reach * .085))) * smoothstep(1., 9., reach) * exp(-reach * .008) * (.05 + 1.1 * tone);
+  if (high > 0.) color += vec3(.92, .97, 1.05) * tint * high * exp(-sq(across / (1.6 + reach * .085))) * smoothstep(1., 9., reach) * exp(-reach * .008) * (.05 + 1.1 * tone);
 
   /* The film mirrors the scene, stronger towards grazing angles. Standing water is nearly a black mirror. */
   float facing = clamp(dot(N, V), .02, 1.);
@@ -208,7 +209,7 @@ void main() {
   seen *= 1. + 1.6 * smoothstep(.12, 1.4, max(seen.r, max(seen.g, seen.b))) * exp(-dist * .012);
   if (uFlash > 0.) {
     float wire = dot(R.xz, vec2(uCell.z, -uCell.x)) + .12 * ring + .035 * (fine.r - .5);
-    float strike = exp(-abs(wire) * 48.) * smoothstep(.82, .97, dot(R,uCell));
+    float strike = uBolt * exp(-abs(wire) * 48.) * smoothstep(.82, .97, dot(R,uCell));
     seen += uFlash * openSky * vec3(.68,.89,1.4) * (.35 + water) * (1. + strike * 12.);
   }
   color += seen * fresnel * mirror * 1.5;

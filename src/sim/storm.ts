@@ -1,21 +1,25 @@
 // Each 5 km of travel crosses another front moving against the driver.
 // A stopped car still sees the weather pass. The pulse and sound clocks
 // run in seconds so vehicle speed cannot stretch a lightning strike.
-const PERIOD = 64, STRIKE = 47;
+const PERIOD = 64;
+/** How hard it rains through a front, by phase: drizzle, a downpour, the squall, and back to drizzle. Level between equal keys, eased between the rest. */
+const FRONT: readonly (readonly [phase: number, rain: number])[] = [[0, .2], [11, .2], [25, .78], [37, .78], [43, 1], [53, 1], [PERIOD, .2]];
+/** Lightning in each front, by phase: the bolt overhead in the squall, and sheets that light the far cloud as it comes and goes. */
+const STRIKES = [{ at: 34, power: .42 }, { at: 47, power: 1 }, { at: 57, power: .34 }] as const;
 /** Rain hard enough to drive the lake over the wall of DuSable Lake Shore Drive, and the stretch of the loop beside it. */
-const SQUALL = .72, SHORE = { from: 23150, to: 30250 } as const;
+const SURGE = .72, SHORE = { from: 23150, to: 30250 } as const;
 /** Seconds a wave rears up behind the wall before it breaks, how long after that the car gets to it, and how long it takes to fall. */
 const REAR = 1.7, LEAD = .7, WASH = 1.7;
 /** Half the length of wall it comes over, metres. */
 export const CREST = 26;
 /** Numbers in the state of the weather. */
-export const SKY = 10;
+export const SKY = 11;
 export class Storm {
   /** Rain stuck at one strength, or null to let the fronts come and go. */
   held: number | null = null;
   private cell = 0;
-  /** Mutable scalars in unboxed storage: 0=intensity, 1=flash, 2=wind, 3=bearing, 4=phase, 5=age, 6=delay, 7=wave, 8=broke, 9=calm. */
-  readonly f = new Float64Array([1, 0, 0, 0, 36, 10, 0, 0, WASH, 3]);
+  /** Mutable scalars in unboxed storage: 0=intensity, 1=flash, 2=wind, 3=bearing, 4=phase, 5=age, 6=delay, 7=wave, 8=broke, 9=calm, 10=power. */
+  readonly f = new Float64Array([.78, 0, 0, 0, 36, 10, 0, 0, WASH, 3, 1]);
 
   get intensity(): number { return this.f[0]!; }
   set intensity(v: number) { this.f[0] = v; }
@@ -27,6 +31,8 @@ export class Storm {
   set bearing(v: number) { this.f[3] = v; }
   get phase(): number { return this.f[4]!; }
   set phase(v: number) { this.f[4] = v; }
+  /** Is the lightning a sheet behind far cloud, with no channel to see and its thunder a long way off? */
+  get far(): boolean { return this.f[10]! < 1; }
   /** Where on the loop the lake is coming over the wall. */
   get wave(): number { return this.f[7]!; }
   /** Seconds since it broke. Negative while it rears up. */
@@ -55,7 +61,7 @@ export class Storm {
    */
   lake(dt: number, s: number, v: number): boolean {
     const f = this.f, before = f[8]!, after = f[8] = Math.min(WASH, before + dt);
-    if (after === WASH && f[0]! > SQUALL && s > SHORE.from && v > 15) {
+    if (after === WASH && f[0]! > SURGE && s > SHORE.from && v > 15) {
       const calm = f[9] = f[9]! - dt, at = s + v * (REAR + LEAD);
       if (calm <= 0 && at < SHORE.to) {
         f[7] = at;
@@ -71,22 +77,33 @@ export class Storm {
     const f = this.f;
     const previous = f[4]!;
     const t = f[4] = (previous + dt + metres * PERIOD / 5000) % PERIOD;
-    const rain = Math.max(0, Math.min(1, (t - 7) / 28, (PERIOD - t) / 13));
-    f[0] = this.held ?? .2 + .8 * rain * rain * (3 - 2 * rain);
+    f[0] = this.held ?? front(t);
     const gust = Math.max(0, Math.min(1, (t - 32) / 10, (58 - t) / 7));
     f[2] = sky * gust * (7 * Math.sin(t * 1.37) + 4 * Math.sin(t * .63));
     let a = f[5]! + dt;
-    if (previous < STRIKE && t >= STRIKE) {
+    for (let i = 0; i < STRIKES.length; i++) {
+      const { at, power } = STRIKES[i]!;
+      if (previous >= at || t < at) continue;
       const bearing = f[3] = Math.sin(++this.cell * 2.4) * .57;
-      a = t - STRIKE;
-      f[6] = sky > 0 ? 1.65 + Math.abs(bearing) * 3 : 0;
+      a = t - at;
+      f[10] = power;
+      f[6] = sky > 0 ? (power < 1 ? 3.1 : 1.65) + Math.abs(bearing) * (power < 1 ? 1 : 3) : 0;
     }
     f[5] = a;
-    f[1] = sky * (a > 1 ? 0 : a < .18 ? .46 * Math.exp(-a * 15) : .66 * Math.exp(-8 * (a - .18)));
+    // The bolt is two hard pulses. A sheet swells and flickers as it runs through the cloud.
+    f[1] = sky * (this.far ? (a > 1.4 ? 0 : f[10]! * Math.sin(Math.PI * a / 1.4) * (.85 + .15 * Math.sin(a * 13)))
+      : a > 1 ? 0 : a < .18 ? .46 * Math.exp(-a * 15) : .66 * Math.exp(-8 * (a - .18)));
     if (!f[6]! || a < f[6]!) return false;
     f[6] = 0;
     return sky > 0;
   }
+}
+
+function front(t: number): number {
+  let k = 1;
+  while (t > FRONT[k]![0]) k++;
+  const [from, low] = FRONT[k - 1]!, [to, high] = FRONT[k]!, x = (t - from) / (to - from);
+  return low + (high - low) * x * x * (3 - 2 * x);
 }
 
 /** Each blade clears a fan. Store the film by angle so a stopped motor

@@ -30,6 +30,7 @@ uniform vec4 uFrame[19];
 #define uGauges uFrame[16]
 #define uWater uFrame[17]
 #define uForce uFrame[18].xyz
+#define uBolt uFrame[18].w
 uniform sampler2D uNoise;
 
 /* Light from the tunnel's tubes before and after they turn from sodium to emerald. */

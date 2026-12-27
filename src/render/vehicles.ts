@@ -179,12 +179,12 @@ export class Vehicles {
         d = prevD + delta * alpha;
         drift = delta * 120 / (v > 6 ? v : 6);
         brake = traffic.accel[car]! < -1.1 ? 1 : 0;
-        // Light the first blink immediately, including a quick answer to high beams.
-        if (traffic.move[car] !== Move.Cruise && (traffic.moveT[car]! * 1.55) % 1 < .5) {
+        yields = traffic.yielding[car]! > 0 ? 1 : 0;
+        // Light the first blink immediately, and quicken it in answer to high beams.
+        if (traffic.move[car] !== Move.Cruise && (traffic.moveT[car]! * (yields ? 2.3 : 1.55)) % 1 < .5) {
           turn = Math.sign(traffic.target[car]! - traffic.lane[car]!);
         }
         rock = traffic.rock[car]!;
-        yields = traffic.yielding[car]! > 0 ? 1 : 0;
         // A driver passed within a hair's breadth stabs at the brakes. One who has been hit puts the hazards on.
         startled = traffic.startled[car]!;
         if (startled || traffic.struck[car]) brake = 1;

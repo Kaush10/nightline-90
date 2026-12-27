@@ -40,6 +40,8 @@ export const shared = {
   uGauges: { value: new Vector4() },
   uWater: { value: new Vector4() },
   uForce: { value: new Vector3() },
+  /** 1 while the lightning has a channel to draw, 0 for a sheet behind the cloud. */
+  uBolt: { value: 1 },
   uPixel: { value: 0.001 },
 } satisfies Record<string, IUniform>;
 
@@ -73,6 +75,7 @@ export function packFrame(): void {
   shared.uGauges.value.toArray(v, 64);
   shared.uWater.value.toArray(v, 68);
   shared.uForce.value.toArray(v, 72);
+  v[75] = shared.uBolt.value;
 }
 
 /** Numbers from the route that shaders work light and paint out from. */

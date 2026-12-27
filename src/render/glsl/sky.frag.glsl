@@ -26,7 +26,9 @@ void main() {
     float bolt = 1. - smoothstep(.0,w,wire);
     bolt += .48 * (1. - smoothstep(.0,w,fork)) * smoothstep(.04,.16,y) * step(y,.22);
     float bank = smoothstep(.86,.94,dot(dir,uCell)) * smoothstep(.015,.085,y) * (1. - smoothstep(.24,.38,y));
-    c += vec3(.56,.75,1.) * uFlash * bank * (bolt * 12. + exp(-wire * 48.) * 1.6);
+    c += vec3(.56,.75,1.) * uFlash * uBolt * bank * (bolt * 12. + exp(-wire * 48.) * 1.6);
+    // A sheet has no channel. It lights the cloud it is behind from within.
+    c += vec3(.5,.66,1.) * uFlash * (1. - uBolt) * shape * smoothstep(.35,.95,dot(dir,uCell)) * (1. - smoothstep(.12,.5,dir.y));
   }
   outColor = vec4(c, 0.);
 }

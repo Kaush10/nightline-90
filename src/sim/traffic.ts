@@ -83,6 +83,8 @@ export class Traffic {
   readonly nudge = new Float32Array(MAX_TRAFFIC);
   /** Seconds a flashed driver keeps trying to clear the lane. */
   readonly yielding = new Float32Array(MAX_TRAFFIC);
+  /** One more than the lane this driver is leaving because the player flashed. 0 for everyone else. */
+  readonly opening = new Uint8Array(MAX_TRAFFIC);
   /** Closest approach while alongside. A negative gap disqualifies this vehicle after contact. */
   readonly clearance = new Float32Array(MAX_TRAFFIC);
   /** How far the body is leaning on its springs from passing air or a knock, positive to the right, and how fast. */
@@ -94,7 +96,7 @@ export class Traffic {
   readonly startled = new Float32Array(MAX_TRAFFIC);
   private readonly patience = new Float32Array(MAX_TRAFFIC);
   private readonly columns = [this.s, this.d, this.prevS, this.prevD, this.v, this.accel, this.cruise, this.lane, this.target,
-    this.move, this.moveT, this.kind, this.seed, this.length, this.width, this.ahead, this.nudge, this.yielding, this.clearance, this.rock, this.rockV, this.struck, this.startled, this.patience];
+    this.move, this.moveT, this.kind, this.seed, this.length, this.width, this.ahead, this.nudge, this.yielding, this.opening, this.clearance, this.rock, this.rockV, this.struck, this.startled, this.patience];
 
   /** How much busier than usual the road is. */
   crowd = 1;
@@ -643,7 +645,7 @@ export class Traffic {
     this.width[i] = width;
     this.ahead[i] = ahead ? 1 : 0;
     this.clearance[i] = NEEDLE_ROOM;
-    this.nudge[i] = this.yielding[i] = this.rock[i] = this.rockV[i] = this.struck[i] = this.startled[i] = 0;
+    this.nudge[i] = this.yielding[i] = this.opening[i] = this.rock[i] = this.rockV[i] = this.struck[i] = this.startled[i] = 0;
     this.patience[i] = patience;
   }
 

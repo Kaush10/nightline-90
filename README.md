@@ -16,6 +16,8 @@ Sign in to sync career progress across devices. Your settings and best-run ghost
 
 A patrol car with its lights going sees a driverless truck through town. Road crews close a lane behind flares, barrels and an arrow board. In a squall, waves come over the wall on Lake Shore Drive. Traffic is steered to leave you a way past all three.
 
+The rain comes in fronts: drizzle, a downpour, then a squall with lightning overhead. Flash your lights and a slower driver ahead moves over when there is room. Go through the lane they leave at speed for a **Clear lane**. Each district has one speed trap on a gantry. Beat its speed to set it off, and **Career** keeps your record.
+
 ## Midnight rivals
 
 Every district has a driver who thinks it is theirs. A mile or so into a quick run one pulls up beside you, or lets you catch them, and flashes their beams three times. Then it is a race: get 150 metres clear, or be the one in front after 2.8 kilometres. They weave through the same traffic, brake for the same trucks and never go faster than their own car can. Tuck in behind to use their slipstream.

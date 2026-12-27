@@ -8,6 +8,7 @@ import { signVariant, type SignId } from './signs';
 import { layShore } from './shore';
 import type { Post } from './skyways';
 import { makeSection, sectionAt, type Track } from './track';
+import { TRAPS } from './traps';
 
 /** Scenery models by kit file. Names match the asset table in assets/blender/README.md. */
 export const HIGHWAY_ASSETS = [
@@ -402,6 +403,13 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
   for (const s of [10160, 10820, 11280, 11760, 12640, 13020]) {
     building('slab_stone', s, 134, 1, -.24, .68 + random() * .45);
     building('campus_twin', s - 120, 155, -1, .16, 1.25);
+  }
+  // The speed traps stand on top of gantries that are already there. Only Wacker needs one of its own.
+  for (const { district, s } of TRAPS) {
+    const d = middle(at(s));
+    if (district === 'wacker') signals(s);
+    put('sign_large', s - 1.35, d, { h: 6.9, variant: signVariant('trap') });
+    lamp(s - 1.6, d, 6.9, .5, true);
   }
   return {
     placements,

@@ -202,6 +202,34 @@ describe('traffic', () => {
     expect(sim.wrecked).toBe(false);
   });
 
+  it('rewards going through the lane a flashed driver opened, at speed, and nothing else', () => {
+    const pass = (speed: number, flashed: boolean) => {
+      const sim = new Sim(track, 11), { traffic, player } = sim, kinds: string[] = [];
+      sim.reset(1000, 1, speed);
+      traffic.count = 1;
+      traffic.kind[0] = 0;
+      traffic.length[0] = 4.6;
+      traffic.width[0] = 1.86;
+      traffic.s[0] = 1070;
+      // Without the flash the car ahead is already out of the way.
+      traffic.lane[0] = traffic.target[0] = flashed ? 1 : 2;
+      traffic.d[0] = laneCentre(flashed ? 1 : 2);
+      traffic.v[0] = traffic.cruise[0] = 22;
+      traffic.move[0] = Move.Cruise;
+      if (flashed) sim.flash();
+      for (let i = 0; i < 120 * 12 && player.s < traffic.s[0]! + 20; i++) {
+        player.v = speed;
+        sim.advance(STEP, makeControls());
+        traffic.count = 1;
+      }
+      for (const e of sim.events) kinds.push(e.kind);
+      return kinds.filter((kind) => kind === 'clear-lane').length;
+    };
+    expect(pass(60, true)).toBe(1);
+    expect(pass(30, true)).toBe(0);
+    expect(pass(60, false)).toBe(0);
+  });
+
   it('answers a flash with its right signal at once, and moves over only when the lane beside it is clear', () => {
     const sim = new Sim(track, 7), { traffic, player } = sim;
     sim.reset(1000, 1, 30);

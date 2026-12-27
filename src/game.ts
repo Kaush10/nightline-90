@@ -400,7 +400,8 @@ export class Game {
         this.referee(this.challenge);
       }
     }
-    if (this.phase === 'drive' && sim.scoring.score > this.toBeat) {
+    // What put the score over the top is called out first.
+    if (this.phase === 'drive' && sim.scoring.score > this.toBeat && !this.hud.shouting) {
       this.toBeat = Infinity;
       this.hud.shout('New best', 0, 'needle');
       this.mixer.ui('star');
@@ -450,7 +451,7 @@ export class Game {
       if (this.phase !== 'drive' && e.kind !== 'pass' && e.kind !== 'thunder' && e.kind !== 'wave' && e.kind !== 'barrel' && e.kind !== 'crunch') continue;
       switch (e.kind) {
         case 'near-miss': case 'needle': case 'slipstream': case 'tier': case 'flyover': case 'route':
-        case 'overtake': case 'beaten': case 'challenge': case 'duel': case 'lost':
+        case 'overtake': case 'beaten': case 'challenge': case 'duel': case 'lost': case 'clear-lane': case 'trap':
           hud.event(e);
           break;
         case 'wreck':
@@ -494,6 +495,8 @@ export class Game {
         shock.value = 1;
         return;
       case 'crunch': return rig.shake(.2 + .5 * e.force);
+      case 'flash': return rig.kick(1.4);
+      case 'trap': return rig.kick(2.4);
       case 'duel': return rig.kick(3);
       case 'beaten':
         rig.kick(5);
@@ -536,7 +539,7 @@ export class Game {
     const best = saved.best, record = !challenge && run.score > (best?.score ?? 0);
     if (record) saved.best = { ...run, replay: this.sim.recording.save(this.stage.style.car) };
     const reading = this.reading(), attempt = challenge ? { challenge, verdict: verdict ?? judge(challenge, reading) } : undefined;
-    const settlement = settle(saved.career, reading, this.runFrom, attempt, this.sim.duel.beaten);
+    const settlement = settle(saved.career, reading, this.runFrom, attempt, this.sim.duel.beaten, scoring.clocked);
     store(saved);
     return { run, best, record, wrecked, looped: scoring.distance >= this.sim.track.length, settlement, attempt };
   }

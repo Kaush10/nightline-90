@@ -8,7 +8,7 @@ import type { District } from '../world/corridor';
 import { routeDistrict, ROUTES, type Split, splitAt } from '../world/fork';
 import { COUNTS, goalText } from './careerScreen';
 import { GLOWS } from '../career/shop';
-import { element, h, icon, starRow } from './dom';
+import { element, h, icon, speedText, starRow } from './dom';
 
 const CALLS = 3;
 /** The fork is announced this far ahead of its nose, metres. */
@@ -394,6 +394,8 @@ export class Hud {
     switch (e.kind) {
       case 'near-miss': return this.shout(GRADE[e.grade], e.points, `${e.grade} ${e.side < 0 ? 'left' : 'right'}`, this.metric ? centimetres[Math.ceil(e.room * 100)] : inches[Math.ceil(e.room * 39.37)]);
       case 'needle': return this.shout('Thread the needle!', e.points, 'needle');
+      case 'clear-lane': return this.shout('Clear lane', e.points, 'clear');
+      case 'trap': return this.shout('Speed trap', e.points, 'trap', speedText(e.mph, this.metric));
       case 'slipstream': return this.call('Slipstream', e.points, '');
       case 'flyover': return this.shout('Flyover clear', e.points, 'needle');
       case 'route': return this.call(ROUTES[e.branch].name, 0, 'tier');
@@ -409,6 +411,11 @@ export class Hud {
     }
     const _exhaustive: never = e;
     return _exhaustive;
+  }
+
+  /** Is something being called out in the middle of the road? */
+  get shouting(): boolean {
+    return this.shouts.some(({ node }) => node.className);
   }
 
   /** Big, brief and in the middle of the road, thrown in from the side it happened on. */
