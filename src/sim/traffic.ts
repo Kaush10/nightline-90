@@ -223,10 +223,6 @@ export class Traffic {
     if (this.move[i] === Move.Signal) this.move[i] = Move.Cruise;
   }
 
-  private changeTime(i: number): number {
-    return isHeavy(this.kind[i]!) ? 3.4 : this.yielding[i]! > 0 ? 1.42 : 2.3;
-  }
-
   private think(player: PlayerView): void {
     const { order, rel, s: ss } = this, L = this.track.length, half = L * 0.5, ps = player.s;
     for (let i = 0; i < this.count; i++) {
@@ -376,25 +372,27 @@ export class Traffic {
   /** Sweep the road ahead, optionally with vehicle `moved` displaced or also filling `extraLane`. */
   private sweep(moved = -1, extra = 0, extraLane = -1): number {
     this.free.set(this.base);
-    for (let i = 0; i < this.count; i++) {
+    const { count, length, v, rel, shift, lane, target, move, moveT, yielding, kind, free } = this, pace = this.pace, maxT = ROWS * SLICE;
+    for (let i = 0; i < count; i++) {
+      const gapV = pace - v[i]!, closing = gapV > 3 ? gapV : 3;
       // Even a fast pass must occupy at least one row after rounding.
-      const half = Math.max(SLICE / 2, (this.length[i]! + 6.5) / 2 / Math.max(3, this.pace - this.v[i]!));
-      const at = this.meets(i, this.shift[i]! + (i === moved ? extra : 0));
-      if (at + half < 0 || at - half > ROWS * SLICE) continue;
-      let mask = 1 << this.lane[i]!;
+      const rawHalf = (length[i]! + 6.5) / (2 * closing), half = rawHalf > SLICE / 2 ? rawHalf : SLICE / 2;
+      const at = (rel[i]! + shift[i]! + (i === moved ? extra : 0)) / closing;
+      if (at + half < 0 || at - half > maxT) continue;
+      let mask = 1 << lane[i]!;
       // A lane is blocked only while the car can reach it during the pass.
       // A signalled move can still be cancelled, so keep the original lane until it starts.
-      if (this.move[i] !== Move.Cruise) {
-        const changing = this.move[i] === Move.Change, duration = this.changeTime(i);
-        const start = (changing ? 0 : this.yielding[i]! ? YIELD_LEAD : SIGNAL_LEAD) - this.moveT[i]!;
+      if (move[i] !== Move.Cruise) {
+        const changing = move[i] === Move.Change, duration = FLEET[kind[i]!]!.heavy ? 3.4 : yielding[i]! > 0 ? 1.42 : 2.3;
+        const start = (changing ? 0 : yielding[i]! ? YIELD_LEAD : SIGNAL_LEAD) - moveT[i]!;
         if (changing && at - half > start + duration * .7) mask = 0;
-        if (at + half > start + duration * .3) mask |= 1 << this.target[i]!;
+        if (at + half > start + duration * .3) mask |= 1 << target[i]!;
       }
       if (i === moved && extraLane >= 0) mask |= 1 << extraLane;
       const from = Math.max(0, Math.round((at - half) / SLICE)), to = Math.min(ROWS, Math.round((at + half) / SLICE));
-      for (let row = from; row < to; row++) this.free[row]! &= ~mask;
+      for (let row = from; row < to; row++) free[row]! &= ~mask;
     }
-    return scanGaps(this.free, MAX_LANES);
+    return scanGaps(free, MAX_LANES);
   }
 
   private keepsLineOpen(i: number, lane: number): boolean {
@@ -405,12 +403,13 @@ export class Traffic {
   /** Update the lane masks before anyone tests a move, without last tick's tentative shifts. */
   private prepareGaps(player: PlayerView): void {
     this.pace = Math.max(PACE, player.v);
+    const wave = this.storm.waveActive;
     for (let row = 0; row < ROWS; row++) {
       let mask = 0;
       const s = this.track.wrap(player.s + row * SLICE * this.pace);
       for (let l = 0; l < MAX_LANES; l++) if (this.lanes.openAhead(l, s) > 0) mask |= 1 << l;
       // Nobody should have to drive under a wave. There is a line past it in the lanes it does not reach.
-      if (this.storm.washes(s, row * SLICE)) mask &= ~(1 << laneAtEdge(sectionAt(s, this.section).lanes));
+      if (wave && this.storm.washes(s, row * SLICE)) mask &= ~(1 << laneAtEdge(sectionAt(s, this.section).lanes));
       // Past the nose only the player's own road counts: a clear flyover is no help on the expressway.
       const split = splitAt(s);
       this.base[row] = split ? mask & branchMask(split, player.d) : mask;

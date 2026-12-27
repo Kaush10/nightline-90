@@ -85,16 +85,17 @@ export class Director {
     effects.clear();
     hero.mend();
     pipeline.shock.value = pipeline.impact.value.z = 0;
-    copy.recall(0);
+    copy.recall(0, end === 0);
     hero.place(copy, 0);
     for (this.next = tape.firstNote; this.next < tape.lastNote && tape.noteTime(this.next) < 0;) this.next++;
     for (this.at = 0; this.at < end;) {
       const dt = Math.min(FRAME, end - this.at);
       this.at += dt;
-      copy.recall(this.at);
+      const done = this.at >= end;
+      copy.recall(this.at, done);
       this.events(false);
       hero.place(copy, dt);
-      effects.update(copy, hero.body, dt, true);
+      effects.update(copy, hero.body, dt, done, done);
     }
     movers.shift(copy.time - from);
     rig.cut(copy);

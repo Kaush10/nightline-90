@@ -249,27 +249,50 @@ async function measureWebKit(url) {
   const raf = ms(1000 * cadence.length / cadence.reduce((a, b) => a + b, 0));
   console.log('WebKit animation callbacks per second', raf);
   const legs = [];
-  for (const [name, start, mode, lane = 2] of DISTRICTS) {
-    const { gaps, calls, drawn, error, metres, driving } = await page.evaluate(({ start, mode, lane }) => {
-      const { stage, sim, game } = qa, gl = stage.renderer.getContext(), pixel = new Uint8Array(4);
+  const drives = DISTRICTS.map(([name, start, mode, lane = 2]) => ({ name, start, mode, lane }));
+  const events = EVENTS.map(([name, start, metres]) => ({ name, start, mode: 'close', lane: 2, metres }));
+  const replays = REPLAYS.map((view) => ({ name: `replay, ${view}`, mode: view, view }));
+  for (const { name, start, mode, lane, metres, view } of [...drives, ...events, ...replays]) {
+    if (view) await page.evaluate((view) => {
+      const { game, sim } = qa, { replay } = game;
+      if (!replay.active) {
+        sim.player.damage = 1;
+        for (let i = 0; i < 60 && game.phase !== 'wrecked'; i++) game.frame(1 / 60);
+        game.watch();
+      }
+      replay.look(view);
+      replay.seek(0);
+      replay.play(true);
+    }, view);
+    else await page.evaluate(({ start, mode, lane }) => {
+      const { stage, sim, game } = qa;
+      if (game.replay.active) game.replay.close();
+      if (game.phase !== 'drive') game.restart();
+      sim.storm.held = null;
       stage.rig.mode = mode;
       sim.reset(start, lane, 62);
       stage.rig.cut(sim);
+    }, { start, mode, lane });
+    if (metres) await page.evaluate(MEET, { name, metres });
+    const { gaps, calls, drawn, error, metres: moved, driving } = await page.evaluate(() => {
+      const { stage, game } = qa, gl = stage.renderer.getContext(), pixel = new Uint8Array(4);
       const gaps = [];
-      let calls = 0;
+      let calls = 0, from = 0;
       for (let i = -60; i < 360; i++) {
+        if (i === 0) from = stage.shown.pose.s;
         const t = performance.now();
         game.frame(1 / 120);
         gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
         if (i >= 0) gaps.push(performance.now() - t);
         calls = Math.max(calls, stage.renderer.info.render.calls);
       }
+      const { shown: sim } = stage;
       return { gaps, calls, drawn: [gl.drawingBufferWidth, gl.drawingBufferHeight], error: gl.getError(),
-        metres: sim.track.delta(start, sim.pose.s), driving: game.phase === 'drive' && !game.paused && sim.traffic.count > 0 };
-    }, { start, mode, lane });
+        metres: sim.track.delta(from, sim.pose.s), driving: (game.replay.active ? game.replay.playing : game.phase === 'drive' && !game.paused) && sim.traffic.count > 0 };
+    });
     const fps = ms(1000 * gaps.length / gaps.reduce((a, b) => a + b, 0)), frame95 = quantile(gaps, .95);
-    legs.push({ name, mode, fps, frame95, calls, drawn, error, metres });
-    check(`WebKit 1080p ${name}: completed frames`, driving && metres > 0 && drawn.join('x') === '1920x1080' && !error &&
+    legs.push({ name, mode, fps, frame95, calls, drawn, error, metres: moved });
+    check(`WebKit 1080p ${name}: completed frames`, driving && moved > 0 && drawn.join('x') === '1920x1080' && !error &&
       fps >= BUDGET.fps && frame95 <= BUDGET.frameMs && calls > 0 && calls <= BUDGET.calls, `${fps}/s, p95 ${frame95} ms, ${calls} calls, GL ${error}`);
   }
   const { links, compiles } = await page.evaluate(() => ({ links: window.links, compiles: window.compiles }));

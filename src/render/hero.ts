@@ -6,7 +6,7 @@ import { makeFrame, type Track } from '../world/track';
 import type { CarData, Fittings } from './assets';
 import { LOOKS, WHEEL_RADIUS, WHEELS } from './garage';
 import type { LampField } from './lamps';
-import { LIGHT_LOOKS, LIGHT_STRIDE, type LightLook } from './lightRecord';
+import { LIGHT_LOOKS, LIGHT_STRIDE } from './lightRecord';
 import { materialDefines, materialUniforms, plainMesh, shader, shared } from './shaders';
 import { Slot } from './slot';
 
@@ -61,7 +61,10 @@ export class Hero {
   private readonly trim = { uTrim: { value: new Vector3() }, uStitch: { value: new Vector3() }, uDials: { value: new Vector3() } };
   /** How hot the brakes are, 0 to 1. */
   private readonly heat = { value: 0 };
-  flow = 0;
+  /** Unboxed scalar state: 0=spin, 1=flow, 2=flashT, 3=beams. */
+  private readonly f = new Float64Array([0, 0, Number.POSITIVE_INFINITY, 0]);
+  get flow(): number { return this.f[1]!; }
+  get beams(): number { return this.f[3]!; }
   /** Packed per-frame hero uniforms: [0..3] uState, [4..7] uGlint, [8..11] uCrush. */
   private readonly heroData = new Float32Array([0, 0, 0, 1, 9, 0, 9, 0, 0, 0, 0, 0]);
   private readonly lamp = new Float32Array(4);
@@ -73,10 +76,6 @@ export class Hero {
   /** Of the tyres on this car, metres. */
   private radius = WHEEL_RADIUS;
   private chased?: Replay;
-  private spin = 0;
-  private flashT = Number.POSITIVE_INFINITY;
-  /** 1 with the high beams on, dying away as they cool. */
-  private beams = 0;
   private readonly frame = makeFrame();
   private readonly chassis = new Matrix4();
   readonly wheels = new Matrix4();
@@ -231,7 +230,7 @@ export class Hero {
 
   /** Flash the high beams twice. */
   flash(): void {
-    this.flashT = 0;
+    this.f[2] = 0;
   }
 
   /** Place the car for this frame. Runs before the camera, which hangs off the result. */
@@ -253,14 +252,15 @@ export class Hero {
     up.set(ux * cr + right.x * sr, uy * cr + right.y * sr, uz * cr + right.z * sr);
     right.set(right.x * cr - ux * sr, right.y * cr - uy * sr, right.z * cr - uz * sr);
 
-    this.spin = (this.spin + (pose.v / this.radius) * dt) % (Math.PI * 2);
-    this.flow += pose.v * dt * .0024;
+    const s = this.f;
+    s[0] = (s[0]! + (pose.v / this.radius) * dt) % (Math.PI * 2);
+    s[1] = s[1]! + pose.v * dt * .0024;
     const hazards = sim.wrecked && (sim.time * 1.55) % 1 < .5 ? 1 : 0;
     const h = this.heroData;
     h[0] = player.braking > 0.05 || sim.wrecked ? 1 : 0; h[1] = hazards; h[2] = hazards; h[3] = 1;
-    this.flashT += dt;
-    const on = this.flashT < PULL || (this.flashT > PULL * 1.8 && this.flashT < PULL * 2.8);
-    this.beams = on ? 1 : this.beams * Math.exp(-dt * 22);
+    const flashT = s[2] = s[2]! + dt;
+    const on = flashT < PULL || (flashT > PULL * 1.8 && flashT < PULL * 2.8);
+    const beams = s[3] = on ? 1 : s[3]! * Math.exp(-dt * 22);
     if (h[10]!) {
       // It goes in within a tenth of a second.
       h[10] = Math.min(1, h[10]! + dt * 14);
@@ -268,7 +268,7 @@ export class Hero {
     }
     // The discs come up to a dull glow in a second or two of hard braking, and take several to fade.
     this.heat.value += (player.braking * Math.min(1, pose.v / 45) - this.heat.value) * (1 - Math.exp(-dt * (player.braking > .05 ? .9 : .28)));
-    shared.uHeadPower.value = sim.wrecked ? .8 * this.dying : 1.25 + FLASH * this.beams;
+    shared.uHeadPower.value = sim.wrecked ? .8 * this.dying : 1.25 + FLASH * beams;
     this.field.overhead(f, this.lamp);
     this.cabinLamp.set(this.lamp);
     this.cabinLamp[3]! *= 0.55;
@@ -289,7 +289,7 @@ export class Hero {
     we[12] = x; we[13] = y; we[14] = z;
     const wipe = sim.windshield.sweep;
     const frontSteer = !inside ? -pose.steer * 0.42 * Math.min(1, 26 / Math.max(pose.v, 1)) : 0;
-    if (!inside) this.roll.makeRotationX(-this.spin);
+    if (!inside) this.roll.makeRotationX(-this.f[0]!);
     for (let i = 0; i < this.parts.length; i++) {
       const part = this.parts[i]!;
       if (part.inside !== inside) continue;
@@ -312,25 +312,31 @@ export class Hero {
 
   /** The car's own lamps: tail lamps that streak on the wet road behind it, and the headlights. */
   writeLights(lights: Float32Array, slot: number, sim: Sim): number {
-    const { fwd } = this.body, { lamps } = this.fittings;
-    const heading = Math.atan2(fwd.x, -fwd.z);
+    const { position: p, right, up, fwd } = this.body, { lamps } = this.fittings;
+    const heading = Math.atan2(fwd.x, -fwd.z), brake = this.heroData[0]!, beams = this.f[3]!;
+    const tailLook = LIGHT_LOOKS.tail!, headLook = LIGHT_LOOKS.head!, haloGain = .97 + .46 * brake;
+    const px = p.x, py = p.y, pz = p.z, rx = right.x, ry = right.y, rz = right.z, ux = up.x, uy = up.y, uz = up.z, fx = fwd.x, fy = fwd.y, fz = fwd.z;
     for (let i = 0; i < lamps.length; i++) {
       const { kind, right: x, up: h, fwd: z } = lamps[i]!;
-      if (kind === 'tail') this.lampAt(lights, slot++, x, h, z, LIGHT_LOOKS.tail!, 1.6 + this.heroData[0]! * 2.6, .35, heading + Math.PI, .3);
-      if (kind !== 'head') continue;
-      // The lamp on the side that took the blow is gone.
-      const power = !sim.wrecked ? 1 + 3 * this.beams : Math.sign(x) === (this.heroData[8]! || 1) ? 0 : this.dying;
-      if (power) this.lampAt(lights, slot++, x, h, z, LIGHT_LOOKS.head!, power, .12 + .2 * this.beams, heading);
+      let look = tailLook, power = 0, width = 0, facing = heading, halo = 1;
+      if (kind === 'tail') {
+        power = 1.6 + brake * 2.6;
+        width = .35;
+        facing = heading + Math.PI;
+        halo = .3;
+      } else if (kind === 'head') {
+        // The lamp on the side that took the blow is gone.
+        power = !sim.wrecked ? 1 + 3 * beams : Math.sign(x) === (this.heroData[8]! || 1) ? 0 : this.dying;
+        if (!power) continue;
+        look = headLook;
+        width = .12 + .2 * beams;
+      } else continue;
+      const gx = px + rx * x + fx * z, gy = py + ry * x + fy * z, gz = pz + rz * x + fz * z, o = slot++ * LIGHT_STRIDE;
+      lights[o] = gx + ux * h; lights[o + 1] = gy + uy * h; lights[o + 2] = gz + uz * h; lights[o + 3] = width;
+      lights[o + 4] = look.color[0] * power; lights[o + 5] = look.color[1] * power; lights[o + 6] = look.color[2] * power;
+      lights[o + 7] = look.halo * halo * haloGain;
+      lights[o + 8] = gx; lights[o + 9] = gy; lights[o + 10] = gz; lights[o + 11] = facing;
     }
     return slot;
-  }
-
-  private lampAt(out: Float32Array, slot: number, x: number, h: number, z: number, look: LightLook, power: number, width: number, facing: number, halo = 1): void {
-    const { position: p, right, up, fwd } = this.body, o = slot * LIGHT_STRIDE;
-    const gx = p.x + right.x * x + fwd.x * z, gy = p.y + right.y * x + fwd.y * z, gz = p.z + right.z * x + fwd.z * z;
-    out[o] = gx + up.x * h; out[o + 1] = gy + up.y * h; out[o + 2] = gz + up.z * h; out[o + 3] = width;
-    out[o + 4] = look.color[0] * power; out[o + 5] = look.color[1] * power; out[o + 6] = look.color[2] * power;
-    out[o + 7] = look.halo * halo * (.97 + .46 * this.heroData[0]!);
-    out[o + 8] = gx; out[o + 9] = gy; out[o + 10] = gz; out[o + 11] = facing;
   }
 }

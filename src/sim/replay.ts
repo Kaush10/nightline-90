@@ -150,7 +150,7 @@ export class Recorder {
   }
 
   /** Make `sim` the scene `seconds` into the tape, between the two frames either side of it. */
-  read(seconds: number, sim: Sim): void {
+  read(seconds: number, sim: Sim, full = true): void {
     const u = Math.max(0, Math.min(this.held - 1, seconds / FRAME)), k = Math.max(0, Math.min(this.held - 2, Math.floor(u))), t = u - k;
     const a = (this.frames - this.held + k) % FRAMES, b = (a + 1) % FRAMES, { marks, body, sky, cars, oncoming } = this;
     const { player, storm, traffic, track } = sim, m = a * M.Count, n = b * M.Count;
@@ -167,6 +167,7 @@ export class Recorder {
     // The first number in the state is the way along the loop, which starts again at its end.
     const from = body[a * STATE]!, moved = track.delta(from, body[b * STATE]!);
     player.s = track.wrap(from + moved * t);
+    if (!full) return;
 
     const count = traffic.count = marks[m + M.Traffic]!, after = marks[n + M.Traffic]!;
     for (let i = 0, p = a * MAX_TRAFFIC * C.Count, q = b * MAX_TRAFFIC * C.Count; i < count; i++, p += C.Count, q += C.Count) {

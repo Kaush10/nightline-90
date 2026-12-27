@@ -532,6 +532,7 @@ async function fingers(page, engine) {
 /** Both thumbs at work: what each pedal does, what the browser is not allowed to do, and how it all lets go. */
 async function checkThumbs(url, engine) {
   const { browser, page, problems } = await openGame(url, { engine, width: 390, height: 844, touch: true, scale: 2, prepare: (page) => page.addInitScript(seed) });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.waitForSelector('#hub.on');
   await page.evaluate(() => qa.hold(true));
   const glass = await fingers(page, engine);
@@ -672,6 +673,8 @@ async function checkThumbs(url, engine) {
         await glass.slide(1, to(t));
         await page.waitForTimeout(16);
       }
+      // Pause briefly before lifting so Blink does not start a fling that swallows the next tap.
+      await page.waitForTimeout(50);
       await glass.lift(1);
       assert.ok(await list.evaluate((node, along) => node[along === 'y' ? 'scrollTop' : 'scrollLeft'], along) > 40, `${selector} scrolls under a finger`);
     } else {
@@ -685,18 +688,21 @@ async function checkThumbs(url, engine) {
   };
   // An iPhone SE with Safari's bars showing.
   await page.setViewportSize({ width: 375, height: 553 });
-  await page.tap('[data-go=career]');
+  await page.tap('#hub [data-go=career]');
   await scrolls('#line', 'x');
   await scrolls('#cards');
   await page.tap('#career .back');
-  await page.tap('[data-go=garage]');
+  await page.waitForSelector('#hub.on');
+  await page.tap('#hub [data-go=garage]');
+  await page.waitForSelector('#garage.on');
   await scrolls('#shelf', 'x');
   await page.tap('[data-tab=parts]');
   await scrolls('#shelf');
   await page.tap('[data-tab=paint]');
   await scrolls('#shelf');
   await page.tap('#garage .back');
-  await page.tap('[data-go=radio]');
+  await page.waitForSelector('#hub.on');
+  await page.tap('#hub [data-go=radio]');
   await scrolls('#tracks');
   await page.tap('#radio .back');
   await page.setViewportSize({ width: 320, height: 460 });

@@ -19,6 +19,7 @@ export class DistrictProbe {
   private face = 0;
   private lastS: number | undefined;
   private travel = 0;
+  private readonly lastOrigin = new Vector3();
 
   private readonly geometry = new BufferGeometry();
   private readonly starts: Uint32Array;
@@ -51,8 +52,8 @@ export class DistrictProbe {
   /** A cut needs all directions immediately. On the road, integrate one face
    * per frame from one fixed origin, swapping only when all mips are ready. */
   capture(renderer: WebGLRenderer, s: number, origin: Vector3, forward: Vector3, speed: number): void {
-    const gap = shared.uProbe.value.distanceToSquared(origin);
-    const cut = this.lastS === undefined || gap > 24 ** 2;
+    const cut = this.lastS === undefined || this.lastOrigin.distanceToSquared(origin) > 24 ** 2;
+    this.lastOrigin.copy(origin);
     // Include the far bank in the initial shader warm-up.
     this.shore.visible = this.lastS === undefined || (s > 22200 && s < 31500);
     // Five more frames to complete this cube, then another 2.5 to its
@@ -60,8 +61,8 @@ export class DistrictProbe {
     this.travel = cut ? speed / 120 : .8 * this.travel + .2 * this.track.delta(this.lastS!, s);
     this.lastS = s;
     if (cut || this.face === 0) {
-      if (!cut && gap < .25) return;
-      const lead = cut ? 0 : Math.min(16, this.travel * 7.5);
+      if (!cut && shared.uProbe.value.distanceToSquared(origin) < .25) return;
+      const lead = cut ? 0 : Math.min(24, this.travel * 7.5);
       const start = Math.floor(this.track.wrap(s + lead - RADIUS)), first = this.starts[start]!;
       this.geometry.setDrawRange(first, this.starts[start + 2 * RADIUS]! - first);
       this.camera.position.copy(origin);
