@@ -1,7 +1,7 @@
-/** Run with node tests/ui.mjs after building. Exercise the shipped controls in both engines. */
+/** Run with node tests/ui.mjs after building. Exercise the shipped controls in both engines. UI_SHOTS names a folder for pictures of the replay. */
 import assert from 'node:assert/strict';
 import { preview } from 'vite';
-import { closeGames, openGame } from '../scripts/browser.mjs';
+import { closeGames, ENGINES, openGame } from '../scripts/browser.mjs';
 import { account, store } from '../scripts/cloud.mjs';
 import { withSlot } from '../scripts/gate.mjs';
 
@@ -331,6 +331,46 @@ async function checkUI(url, engine) {
       return sheet.scrollWidth <= sheet.clientWidth;
     }), `The longest challenge name leaves room for every button at ${width}×${height}`);
   }
+  // The end of the run again, by thumb, on every screen. A photograph of it comes back to the same instant.
+  const reel = () => page.evaluate(() => { const { at, playing, slow, view, active } = qa.game.replay; return { at, playing, slow, view, active, phase: qa.game.phase }; });
+  for (const [width, height] of [[390, 844], [844, 390], [390, 664], [844, 340], [375, 667], [667, 375], [320, 568], [820, 1180], [1280, 720]]) {
+    await page.setViewportSize({ width, height });
+    await fits('#results button');
+    await apart('#results button');
+    assert.ok(await page.locator('#results .row .card').evaluateAll((nodes) => nodes.every((node) => node.scrollWidth <= node.clientWidth + 1)), `Each button holds its words at ${width}×${height}`);
+    await tap('#result-replay');
+    await dip();
+    await shown('#replay');
+    await fits('#replay button, #replay-bar, #replay-views label');
+    await apart('#replay button, #replay-bar, #replay-views label, #replay-head');
+    const small = await page.locator('#replay button, #replay-views label').evaluateAll((nodes) => nodes.filter((node) => node.getBoundingClientRect().height < 40 || (!node.matches('.slab') && node.scrollWidth > node.clientWidth + 1)).map((node) => node.textContent));
+    if (width < 1000) assert.deepEqual(small, [], `Too small for a thumb at ${width}×${height}`);
+    for (const view of ['gantry', 'hood', 'bumper', 'close']) {
+      await tap(`#replay-views label:has([value=${view}])`);
+      assert.equal((await reel()).view, view);
+    }
+    await tap('#replay-slow');
+    await tap('#replay-play');
+    await page.locator('#replay-bar').fill('1');
+    const { at, playing, slow, phase } = await reel();
+    assert.deepEqual([at, playing, slow, phase], [1, false, true, 'finish']);
+    await tap('#replay-photo');
+    await page.evaluate(() => qa.step(.2));
+    await fits('#photo input, #photo button');
+    await tap('#photo-exit');
+    assert.equal((await reel()).at, 1);
+    await tap('#replay-restart');
+    assert.deepEqual(await reel().then(({ at, playing }) => [at, playing]), [0, true]);
+    if (process.env.UI_SHOTS && engine === 'chromium') {
+      await page.evaluate(() => qa.step(.6));
+      await page.screenshot({ path: `${process.env.UI_SHOTS}/replay-${width}x${height}.png` });
+    }
+    await tap('#replay-back');
+    await dip();
+    await shown('#results');
+    if (process.env.UI_SHOTS && engine === 'chromium') await page.screenshot({ path: `${process.env.UI_SHOTS}/results-${width}x${height}.png` });
+  }
+  await page.setViewportSize(held);
   await tap('#result-next');
   await dip();
   assert.equal(await text('#goal-task'), 'In a slipstream');
@@ -618,9 +658,9 @@ async function checkThumbs(url, engine) {
   assert.deepEqual(await page.evaluate(() => {
     const refused = (type, selector) => !document.querySelector(selector).dispatchEvent(
       new (type === 'touchend' ? TouchEvent : Event)(type, { bubbles: true, cancelable: true }));
-    return ['#hub', '#hub h1', '#cards', '#settings', '#play', '#play span', '#settings label'].map((selector) => [selector, refused('touchend', selector), refused('gesturestart', selector)]);
+    return ['#hub', '#hub h1', '#cards', '#settings', '#play', '#play span', '#settings label', '#replay', '#replay-bar'].map((selector) => [selector, refused('touchend', selector), refused('gesturestart', selector)]);
   }), [['#hub', true, true], ['#hub h1', true, true], ['#cards', true, true], ['#settings', true, true],
-    ['#play', false, true], ['#play span', false, true], ['#settings label', false, true]]);
+    ['#play', false, true], ['#play span', false, true], ['#settings label', false, true], ['#replay', true, true], ['#replay-bar', false, true]]);
   const scrolls = async (selector, along = 'y') => {
     const list = page.locator(selector), box = await list.boundingBox();
     const from = { x: box.x + box.width * .6, y: box.y + box.height * .7 }, to = (t) => ({ ...from, [along]: from[along] - 90 * t });
@@ -1012,7 +1052,7 @@ async function checkCloud(url, engine) {
 const server = await preview({ logLevel: 'warn' });
 try {
   // Name one to run it alone: node tests/ui.mjs checkCloud
-  const checks = [checkUI, checkThumbs, checkWords, checkViews, checkFleet, checkCloud].filter(({ name }) => !process.argv[2] || name === process.argv[2]).flatMap((check) => ['chromium', 'webkit'].map((engine) => () => check(server.resolvedUrls.local[0], engine)));
+  const checks = [checkUI, checkThumbs, checkWords, checkViews, checkFleet, checkCloud].filter(({ name }) => !process.argv[2] || name === process.argv[2]).flatMap((check) => ENGINES.map((engine) => () => check(server.resolvedUrls.local[0], engine)));
   await Promise.all(checks.map((check) => withSlot(check)));
 } finally {
   await closeGames();

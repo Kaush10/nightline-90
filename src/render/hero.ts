@@ -188,7 +188,7 @@ export class Hero {
     const { replay, ghostPose: pose, track } = this;
     if (!replay && !this.ghost[0]!.visible) return;
     this.lead = null;
-    const visible = replay && !sim.wrecked && replayAt(track, replay.path, Math.max(0, sim.recording.ticks - 1 + sim.alpha), pose);
+    const visible = replay && !sim.wrecked && replayAt(track, replay.path, sim.raced, pose);
     const gap = track.delta(sim.pose.s, pose.s);
     if (visible) this.lead = -gap;
     const dd = pose.d - sim.pose.d, separation = Math.sqrt(gap * gap + dd * dd);
@@ -207,7 +207,7 @@ export class Hero {
     }
   }
 
-  /** Fold the bodywork in where it was hit, or knock it all straight again. */
+  /** Fold the bodywork in where it was hit, or knock it all straight again and let the brakes cool. */
   crumple(side: number, along: number): void {
     const h = this.heroData;
     h[8] = side; h[9] = along; h[10] = 1e-3; h[11] = 0;
@@ -215,7 +215,7 @@ export class Hero {
 
   mend(): void {
     const h = this.heroData;
-    h[8] = h[9] = h[10] = h[11] = 0;
+    h[8] = h[9] = h[10] = h[11] = this.heat.value = 0;
   }
 
   /** Copy glint values updated by Effects into the packed hero buffer before rendering. */

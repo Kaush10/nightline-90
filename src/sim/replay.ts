@@ -1,9 +1,27 @@
 import type { Track } from '../world/track';
 import type { CarId } from './cars';
-import type { Player } from './player';
+import { FLEET } from './fleet';
+import { type Player, STATE } from './player';
+import type { Sim, SimEvent } from './sim';
+import { SKY } from './storm';
+import { MAX_ONCOMING, MAX_TRAFFIC } from './traffic';
 
+/** Steps per second. */
+const RATE = 120;
 const EVERY = 12; // Ten samples per second at 120 Hz.
 export const CAPACITY = 36000 * 3;
+
+/** The tape films every second step and holds the last fifteen seconds. */
+const FILM_EVERY = 2, FRAMES = 900;
+/** Seconds between two frames of it. */
+export const FRAME = FILM_EVERY / RATE;
+/** Seconds filmed after a run ends, while the pieces come to rest. */
+const AFTERMATH = 4;
+/** Events the tape can hold. A busy fifteen seconds has about a hundred. */
+const NOTES = 512;
+const enum M { Time, Ticks, Traffic, Boosting, Wrecked, Side, Count }
+const enum C { Rel, D, V, Accel, Rock, Startled, MoveT, Seed, Bits, Count }
+
 export interface Replay {
   readonly car: CarId;
   readonly speed: number;
@@ -15,11 +33,26 @@ export class Recorder {
   private readonly data = new Int32Array(CAPACITY);
   private speed = 0;
   ticks = 0;
+  /** The tape: the whole scene, in rings that run over their own beginning. */
+  private readonly marks = new Float64Array(FRAMES * M.Count);
+  private readonly body = new Float64Array(FRAMES * STATE);
+  private readonly sky = new Float64Array(FRAMES * SKY);
+  private readonly cars = new Float32Array(FRAMES * MAX_TRAFFIC * C.Count);
+  private readonly oncoming = new Float32Array(FRAMES * MAX_ONCOMING);
+  private readonly notes = new Array<SimEvent>(NOTES);
+  private readonly noteSteps = new Int32Array(NOTES);
+  /** Steps lived through since the tape was started, frames and events put on it, and the step it stops at. */
+  private steps = 0;
+  private frames = 0;
+  private noted = 0;
+  private last = Infinity;
 
   start(player: Player): void {
     this.speed = player.v;
     this.ticks = 0;
     this.write(player, 0);
+    this.steps = this.frames = this.noted = 0;
+    this.last = Infinity;
   }
 
   step(player: Player): void {
@@ -36,6 +69,134 @@ export class Recorder {
   save(car: CarId): Replay | undefined {
     if (this.ticks < EVERY) return;
     return { car, speed: this.speed, path: Array.from(this.data.subarray(0, (1 + Math.floor(this.ticks / EVERY)) * 3)) };
+  }
+
+  /** The run is over. Film a little more, then keep what is on the tape. */
+  wrap(): void {
+    this.last = this.steps + AFTERMATH * RATE;
+  }
+
+  /** True once the tape has everything it is going to have. */
+  get wrapped(): boolean {
+    return this.steps >= this.last;
+  }
+
+  /** Something happened during the step about to be filmed. */
+  note(e: SimEvent): void {
+    if (this.wrapped) return;
+    const i = this.noted++ % NOTES;
+    this.notes[i] = e;
+    this.noteSteps[i] = this.steps + 1;
+  }
+
+  /** Film the step the simulation has just taken. */
+  film({ time, wrecked, player, storm, traffic, oncoming, track }: Sim): void {
+    if (this.wrapped || ++this.steps % FILM_EVERY) return;
+    const frame = this.frames++ % FRAMES, { marks, cars } = this, m = frame * M.Count;
+    marks[m + M.Time] = time;
+    marks[m + M.Ticks] = this.ticks;
+    marks[m + M.Traffic] = traffic.count;
+    marks[m + M.Boosting] = player.boosting ? 1 : 0;
+    marks[m + M.Wrecked] = wrecked ? 1 : 0;
+    marks[m + M.Side] = player.contact.side;
+    this.body.set(player.f, frame * STATE);
+    this.sky.set(storm.f, frame * SKY);
+    // Positions fit single precision once they are measured from the car.
+    const { s, d, v, accel, rock, startled, moveT, seed, kind, move, lane, target, yielding, struck } = traffic;
+    const L = track.length, half = L / 2, from = player.s;
+    for (let i = 0, o = frame * MAX_TRAFFIC * C.Count; i < traffic.count; i++, o += C.Count) {
+      const rel = s[i]! - from;
+      cars[o + C.Rel] = rel > half ? rel - L : rel < -half ? rel + L : rel;
+      cars[o + C.D] = d[i]!;
+      cars[o + C.V] = v[i]!;
+      cars[o + C.Accel] = accel[i]!;
+      cars[o + C.Rock] = rock[i]!;
+      cars[o + C.Startled] = startled[i]!;
+      cars[o + C.MoveT] = moveT[i]!;
+      cars[o + C.Seed] = seed[i]!;
+      cars[o + C.Bits] = kind[i]! | move[i]! << 4 | lane[i]! << 6 | target[i]! << 9 | (yielding[i]! > 0 ? 1 : 0) << 12 | struck[i]! << 13;
+    }
+    for (let i = 0, o = frame * MAX_ONCOMING; i < MAX_ONCOMING; i++) {
+      const rel = oncoming.s[i]! - from;
+      this.oncoming[o + i] = rel > half ? rel - L : rel < -half ? rel + L : rel;
+    }
+  }
+
+  private get held(): number {
+    return Math.min(this.frames, FRAMES);
+  }
+
+  /** Seconds from the first frame on the tape to the last. */
+  get length(): number {
+    return Math.max(0, this.held - 1) * FRAME;
+  }
+
+  /** Events on the tape run from `firstNote` up to `lastNote`, oldest first. */
+  get firstNote(): number {
+    return Math.max(0, this.noted - NOTES);
+  }
+
+  get lastNote(): number {
+    return this.noted;
+  }
+
+  noteAt(n: number): SimEvent {
+    return this.notes[n % NOTES]!;
+  }
+
+  /** Seconds into the tape event `n` happened. Negative for one the tape has already run over. */
+  noteTime(n: number): number {
+    return (this.noteSteps[n % NOTES]! - (this.frames - this.held + 1) * FILM_EVERY) / RATE;
+  }
+
+  /** Make `sim` the scene `seconds` into the tape, between the two frames either side of it. */
+  read(seconds: number, sim: Sim): void {
+    const u = Math.max(0, Math.min(this.held - 1, seconds / FRAME)), k = Math.max(0, Math.min(this.held - 2, Math.floor(u))), t = u - k;
+    const a = (this.frames - this.held + k) % FRAMES, b = (a + 1) % FRAMES, { marks, body, sky, cars, oncoming } = this;
+    const { player, storm, traffic, track } = sim, m = a * M.Count, n = b * M.Count;
+    sim.time = marks[m + M.Time]! + (marks[n + M.Time]! - marks[m + M.Time]!) * t;
+    sim.raced = marks[m + M.Ticks]! + (marks[n + M.Ticks]! - marks[m + M.Ticks]!) * t;
+    sim.wrecked = marks[m + M.Wrecked]! > 0;
+    player.boosting = marks[m + M.Boosting]! > 0;
+    player.contact.side = marks[m + M.Side]! as -1 | 0 | 1;
+    for (let i = 0, p = a * STATE, q = b * STATE; i < STATE; i++) player.f[i] = body[p + i]! + (body[q + i]! - body[p + i]!) * t;
+    for (let i = 0, p = a * SKY, q = b * SKY; i < SKY; i++) storm.f[i] = sky[p + i]! + (sky[q + i]! - sky[p + i]!) * t;
+    // The next wave rears up somewhere else altogether. There is nothing to see half way to it.
+    if (sky[b * SKY + 8]! < sky[a * SKY + 8]!) for (let i = 7; i < 9; i++) storm.f[i] = sky[a * SKY + i]!;
+    sim.scoring.draft = player.draft;
+    // The first number in the state is the way along the loop, which starts again at its end.
+    const from = body[a * STATE]!, moved = track.delta(from, body[b * STATE]!);
+    player.s = track.wrap(from + moved * t);
+
+    const count = traffic.count = marks[m + M.Traffic]!, after = marks[n + M.Traffic]!;
+    for (let i = 0, p = a * MAX_TRAFFIC * C.Count, q = b * MAX_TRAFFIC * C.Count; i < count; i++, p += C.Count, q += C.Count) {
+      const bits = cars[p + C.Bits]!, v = cars[p + C.V]!, kind = bits & 15;
+      // When a vehicle leaves, another takes its place in the list. Let this one roll on for the rest of the frame.
+      const same = i < after && cars[q + C.Seed] === cars[p + C.Seed];
+      const along = same ? moved + cars[q + C.Rel]! - cars[p + C.Rel]! : v * FRAME, aside = same ? cars[q + C.D]! - cars[p + C.D]! : 0;
+      traffic.s[i] = traffic.prevS[i] = track.wrap(from + cars[p + C.Rel]! + along * t);
+      traffic.d[i] = cars[p + C.D]! + aside * t;
+      // One step's worth, which is what turns the nose into a lane change.
+      traffic.prevD[i] = traffic.d[i]! - aside / FILM_EVERY;
+      traffic.v[i] = v;
+      traffic.accel[i] = cars[p + C.Accel]!;
+      traffic.rock[i] = cars[p + C.Rock]! + (same ? cars[q + C.Rock]! - cars[p + C.Rock]! : 0) * t;
+      traffic.startled[i] = cars[p + C.Startled]!;
+      traffic.moveT[i] = cars[p + C.MoveT]!;
+      traffic.seed[i] = cars[p + C.Seed]!;
+      traffic.kind[i] = kind;
+      traffic.length[i] = FLEET[kind]!.length;
+      traffic.move[i] = bits >> 4 & 3;
+      traffic.lane[i] = bits >> 6 & 7;
+      traffic.target[i] = bits >> 9 & 7;
+      traffic.yielding[i] = bits >> 12 & 1;
+      traffic.struck[i] = bits >> 13 & 1;
+    }
+    for (let i = 0, p = a * MAX_ONCOMING, q = b * MAX_ONCOMING; i < MAX_ONCOMING; i++) {
+      const rel = oncoming[p + i]!, step = moved + oncoming[q + i]! - rel;
+      // One that has gone by comes round again far up the road.
+      sim.oncoming.put(i, track.wrap(from + rel + (Math.abs(step) < 10 ? step : 0) * t));
+    }
   }
 }
 

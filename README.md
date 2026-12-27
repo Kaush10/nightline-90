@@ -12,6 +12,14 @@ Sign in to sync career progress across devices. Your settings and best-run ghost
 
 ![Nightline 90 chase camera following the car under the lit Lower Wacker tunnel.](https://raw.githubusercontent.com/Kaush10/kaush10.github.io/08e192278a3284b0932971fbfeda0d18bb0bfbf8/src/content/projects/nightline-90/wacker.webp)
 
+## What you meet on the way
+
+A patrol car with its lights going sees a car hauler through town. Road crews close a lane behind flares, barrels and an arrow board. In a squall, waves come over the wall on Lake Shore Drive. Traffic is steered to leave you a way past all three.
+
+## Watch it again
+
+When a run is over, **Watch replay** plays back the last 15 seconds. Pick the chase, trackside, hood or bumper camera, drop to half speed, or drag the bar to one frame and open it in Photo Mode. On a keyboard, `C` changes camera, `H` halves the speed, `R` starts the clip over and `P` takes the photo.
+
 ## Drive
 
 | Action | Keyboard | Gamepad | Touch |
@@ -37,4 +45,4 @@ npm run build
 npm run verify
 ```
 
-`npm run verify` requires `npx playwright install chromium webkit` once.
+`npm run verify` requires `npx playwright install chromium webkit` once. Set `VERIFY_ENGINES=chromium` to leave WebKit out.

@@ -4,12 +4,13 @@ import type { MixInput } from './audio/levels';
 import { settle, stagesOf } from './career/career';
 import { type Challenge, type ChallengeId, judge, type Reading, type Verdict } from './career/challenges';
 import type { Style } from './career/shop';
-import { CAMERA_MODES, type CameraMode } from './render/cameraRig';
+import { CAMERA_MODES, type CameraMode, REPLAY_VIEWS } from './render/cameraRig';
+import { Director } from './render/director';
 import { CLOSE } from './render/effects';
 import { LOOKS } from './render/garage';
 import type { Stage } from './render/stage';
 import { type Controls, makeControls, MPH } from './sim/player';
-import { autopilot, type Sim, STEP } from './sim/sim';
+import { autopilot, type Sim, type SimEvent, STEP } from './sim/sim';
 import { DISTRICTS, districtAt, LANE } from './world/corridor';
 import { taskText } from './ui/careerScreen';
 import { distanceText, figures, speedText } from './ui/dom';
@@ -17,6 +18,7 @@ import { dial, type Hud } from './ui/hud';
 import type { Action, Input } from './ui/input';
 import { bindPhoto, savePhoto } from './ui/photo';
 import type { Menu, Screen } from './ui/menu';
+import { ReplayDeck } from './ui/replayDeck';
 import type { Outcome } from './ui/results';
 import { type BestRun, keep, type Saved, store } from './ui/settings';
 
@@ -45,6 +47,9 @@ export class Game {
   /** Set by the verification harness to drive the car itself. */
   driver: ((controls: Controls) => void) | null = null;
   challenge: Challenge | null = null;
+  /** The end of the last run, played back over its results. */
+  readonly replay: Director;
+  private readonly deck: ReplayDeck;
   /** Stars already won at this challenge, and the score a quick run has to pass to be the best yet. */
   private held = 0;
   private toBeat = Infinity;
@@ -57,6 +62,8 @@ export class Game {
   private outcome: Outcome | null = null;
   /** What to do once the picture has dipped to black. */
   private pending: (() => void) | null = null;
+  /** The replay is running, as far as the speakers know. */
+  private rolling = false;
   private last = 0;
   private tempo = 1;
   private readonly manual = makeControls();
@@ -70,6 +77,8 @@ export class Game {
   ) {
     stage.rig.mode = saved.camera;
     bindPhoto(stage, () => this.act('photo'), () => this.act('confirm'));
+    this.replay = new Director(stage, (e) => this.feel(e));
+    this.deck = new ReplayDeck(this.replay, (action) => this.act(action));
     this.title(0);
   }
 
@@ -179,6 +188,8 @@ export class Game {
     }
     this.paused = paused;
     this.input.release();
+    // Out of a photograph of the replay, the clip waits on the same frame.
+    if (this.replay.active) return this.menu.show('replay');
     if (paused) {
       const { challenge, saved: { metric }, sim: { pose, scoring } } = this;
       this.menu.pause(challenge ? `${challenge.name}. ${taskText(challenge, metric)}.` : routeDistrict(pose.s, pose.d).name,
@@ -196,6 +207,64 @@ export class Game {
     keep(this.saved);
   }
 
+  /** Watch the end of the run again. */
+  watch(): void {
+    if (this.phase !== 'wrecked' && this.phase !== 'finish') return;
+    const { sim, stage, replay } = this;
+    // The wreck may still be sliding. Let it come to rest behind the curtain, so there is an ending to show.
+    while (!sim.recording.wrapped) sim.advance(STEP * 2, autopilot(sim, CRUISE, this.auto));
+    sim.events.length = 0;
+    stage.hero.show.value = 0;
+    replay.open('close');
+    this.deck.open();
+    this.menu.show('replay');
+    this.mixer.unlink();
+    this.rolling = false;
+  }
+
+  /** Back from the replay to the results it was opened from. */
+  private unwatch(): void {
+    this.replay.close();
+    this.stage.rig.cut(this.sim, this.phase === 'wrecked' ? 'wreck' : 'results');
+    this.menu.show('results');
+    this.mixer.setScene('menu');
+  }
+
+  /** The keys and buttons of the replay, which reuse the ones on the road that mean much the same. */
+  private direct(action: Action): void {
+    const { replay } = this;
+    switch (action) {
+      case 'pause': return this.dip(() => this.unwatch());
+      case 'confirm': return replay.play(!replay.playing);
+      case 'restart':
+        replay.seek(0);
+        return replay.play(true);
+      case 'flash':
+        replay.slow = !replay.slow;
+        return;
+      case 'camera': return replay.look(REPLAY_VIEWS[(REPLAY_VIEWS.indexOf(replay.view!) + 1) % REPLAY_VIEWS.length]!);
+      case 'photo':
+        replay.play(false);
+        this.menu.show(null);
+        return this.photograph();
+      case 'track': return;
+    }
+    const _exhaustive: never = action;
+    return _exhaustive;
+  }
+
+  /** Stop the world where it is and walk round it with a camera. */
+  private photograph(): void {
+    const { rig, pipeline, shown } = this.stage;
+    this.paused = true;
+    this.input.release();
+    this.mixer.setScene('paused');
+    rig.photo.active = true;
+    rig.photo.rainTime = shown.time % 3600;
+    pipeline.rush.value = 0;
+    document.body.classList.add('photograph');
+  }
+
   act(action: Action): void {
     if (this.stage.rig.photo.active) {
       if (action === 'photo' || action === 'pause') this.setPaused(false);
@@ -208,16 +277,10 @@ export class Game {
     }
     if (action === 'track') return void this.mixer.radio.step(1);
     if (this.menu.inSettings && action !== 'pause') return;
+    if (this.replay.active) return this.direct(action);
     switch (action) {
       case 'photo':
-        if (this.phase !== 'drive' || this.paused) return;
-        this.paused = true;
-        this.input.release();
-        this.mixer.setScene('paused');
-        this.stage.rig.photo.active = true;
-        this.stage.rig.photo.rainTime = this.sim.time % 3600;
-        this.stage.pipeline.rush.value = 0;
-        document.body.classList.add('photograph');
+        if (this.phase === 'drive' && !this.paused) this.photograph();
         return;
       case 'camera': {
         if (this.phase !== 'drive' || this.paused) return;
@@ -245,7 +308,7 @@ export class Game {
 
   /** One display frame. `gap` is the time since the last one, seconds. */
   frame(gap: number): void {
-    const begun = performance.now(), { sim, stage } = this, { shock, impact, rush, fade } = stage.pipeline;
+    const begun = performance.now(), { stage } = this, { shock, impact, rush, fade } = stage.pipeline;
     this.input.poll();
     if (this.pending) {
       fade.value = Math.max(0, fade.value - gap * 7.5);
@@ -265,6 +328,29 @@ export class Game {
       this.cpu = performance.now() - begun;
       return;
     }
+    const { active } = this.replay, dt = active ? this.replay.advance(gap) : this.live(gap);
+    // A replay runs on its own clock, and everything in the picture stops with it.
+    const clock = active ? dt : gap, { pose, player } = stage.shown;
+    shock.value *= Math.exp(-clock * 3.2);
+    impact.value.z *= Math.exp(-clock * 5.5);
+    rush.value = stage.rig.trackside ? 0
+      : Math.pow(Math.min(1.1, pose.v / 92), 2.2) + .16 * player.draft + (player.boosting ? 0.45 : 0) + (stage.rig.calm ? 0 : .5 * stage.effects.thrill ** 2);
+    const show = active ? 0 : this.phase === 'title' ? 1 : this.phase === 'finish' ? .7 : 0;
+    stage.hero.show.value += (show - stage.hero.show.value) * Math.min(1, gap * 2.4);
+    stage.update(dt, Math.min(clock, .1));
+    stage.render();
+    if (this.phase === 'drive') this.hud.update(this.sim, gap, stage.rig.seated, stage.hero.lead);
+    if (active) {
+      this.deck.update();
+      if (this.rolling !== this.replay.playing) this.mixer.setScene((this.rolling = this.replay.playing) ? 'drive' : 'paused');
+    }
+    this.listen(gap);
+    this.cpu = performance.now() - begun;
+  }
+
+  /** Move the live world on by one display frame. Returns how much time passed in it. */
+  private live(gap: number): number {
+    const { sim } = this;
     const over = this.phase === 'wrecked' || this.phase === 'finish';
     if (this.phase === 'wrecked') {
       const { hit, hold, slow, back } = CRUNCH, since = this.overT;
@@ -301,16 +387,7 @@ export class Game {
       this.hud.shout('New best', 0, 'needle');
       this.mixer.ui('star');
     }
-    shock.value *= Math.exp(-gap * 3.2);
-    impact.value.z *= Math.exp(-gap * 5.5);
-    rush.value = Math.pow(Math.min(1.1, sim.pose.v / 92), 2.2) + .16 * sim.player.draft + (sim.player.boosting ? 0.45 : 0) + (stage.rig.calm ? 0 : .5 * stage.effects.thrill ** 2);
-    const show = this.phase === 'title' ? 1 : this.phase === 'finish' ? .7 : 0;
-    stage.hero.show.value += (show - stage.hero.show.value) * Math.min(1, gap * 2.4);
-    stage.update(dt, Math.min(gap, .1));
-    stage.render();
-    if (this.phase === 'drive') this.hud.update(sim, gap, stage.rig.seated, stage.hero.lead);
-    this.listen(gap);
-    this.cpu = performance.now() - begun;
+    return dt;
   }
 
   private place(s: number, v: number, lane = districtAt(s).id === 'wacker' ? 1 : START_LANE): void {
@@ -349,71 +426,56 @@ export class Game {
   }
 
   private drainEvents(): void {
-    const { sim, stage, hud, mixer } = this, { rig, effects, pipeline, hero } = stage, { events } = sim;
+    const { sim, stage, hud, mixer } = this, { events } = sim;
     for (const e of events) {
       // Behind the menus the road goes on, but nobody is keeping score.
-      if (this.phase !== 'drive' && e.kind !== 'pass' && e.kind !== 'thunder' && e.kind !== 'barrel' && e.kind !== 'crunch') continue;
-      mixer.event(e);
+      if (this.phase !== 'drive' && e.kind !== 'pass' && e.kind !== 'thunder' && e.kind !== 'wave' && e.kind !== 'barrel' && e.kind !== 'crunch') continue;
       switch (e.kind) {
-        case 'near-miss':
-          rig.shake(.05 + .15 * CLOSE[e.grade]);
-          rig.kick(KICK[e.grade]);
-          // The air packed between the two cars shoulders this one over.
-          rig.knock(-e.side, .045 * CLOSE[e.grade] ** 2);
-          effects.gust(sim, hero.body, e.side, CLOSE[e.grade]);
+        case 'near-miss': case 'needle': case 'slipstream': case 'tier': case 'flyover': case 'route':
           hud.event(e);
-          break;
-        case 'needle':
-          rig.shake(.21);
-          rig.kick(5);
-          effects.gust(sim, hero.body, -1, 1);
-          effects.gust(sim, hero.body, 1, 1);
-          if (!rig.calm) pipeline.shock.value = Math.max(pipeline.shock.value, .45);
-          hud.event(e);
-          break;
-        case 'slipstream': case 'tier': case 'flyover': case 'route':
-          hud.event(e);
-          break;
-        case 'bump':
-          rig.shake(0.22 + e.force * 0.4);
-          rig.knock(-e.side, .05 + .12 * e.force);
-          if (!rig.calm) pipeline.impact.value.set(-e.side, e.side ? 0 : -1, .35 + .65 * e.force);
-          effects.impact(sim, hero.body, e.side, e.along, e.force);
-          break;
-        case 'barrel':
-          stage.knock(e.index);
-          rig.shake(0.35);
-          effects.impact(sim, hero.body, 0, 2.2, .1);
           break;
         case 'wreck':
           this.over('wrecked', null);
-          rig.go('wreck', 1.6);
-          rig.shake(1);
-          rig.kick(-4);
-          if (!rig.calm) pipeline.impact.value.set(-e.side, e.side ? 0 : -1, 1);
-          pipeline.shock.value = 1;
-          effects.shatter(sim, hero.body, e.side, e.along);
-          hero.crumple(e.side, e.along);
+          stage.rig.go('wreck', 1.6);
           mixer.setScene('wreck');
-          break;
-        case 'crunch':
-          rig.shake(.2 + .5 * e.force);
-          effects.impact(sim, hero.body, e.side, e.along, e.force);
-          effects.break(sim, hero.body, e.side, e.along, Math.round(18 * e.force), e.force);
-          break;
-        case 'flash':
-          hero.flash();
-          break;
-        case 'thunder': case 'pass':
-          break;
-        default: {
-          const _exhaustive: never = e;
-          return _exhaustive;
-        }
       }
+      stage.picture(e);
+      this.feel(e);
     }
     events.length = 0;
     if (!sim.scoring.combo) mixer.unlink();
+  }
+
+  /** What an event does to the ear, and to a lens that is carried by the car. */
+  private feel(e: SimEvent): void {
+    const { rig, pipeline: { impact, shock } } = this.stage;
+    this.mixer.event(e);
+    if (rig.trackside) return;
+    switch (e.kind) {
+      case 'near-miss':
+        rig.shake(.05 + .15 * CLOSE[e.grade]);
+        rig.kick(KICK[e.grade]);
+        // The air packed between the two cars shoulders this one over.
+        return rig.knock(-e.side, .045 * CLOSE[e.grade] ** 2);
+      case 'needle':
+        rig.shake(.21);
+        rig.kick(5);
+        if (!rig.calm) shock.value = Math.max(shock.value, .45);
+        return;
+      case 'bump':
+        rig.shake(0.22 + e.force * 0.4);
+        rig.knock(-e.side, .05 + .12 * e.force);
+        if (!rig.calm) impact.value.set(-e.side, e.side ? 0 : -1, .35 + .65 * e.force);
+        return;
+      case 'barrel': return rig.shake(0.35);
+      case 'wreck':
+        rig.shake(1);
+        rig.kick(-4);
+        if (!rig.calm) impact.value.set(-e.side, e.side ? 0 : -1, 1);
+        shock.value = 1;
+        return;
+      case 'crunch': return rig.shake(.2 + .5 * e.force);
+    }
   }
 
   /** See how the challenge stands, and end it when there is nothing left to win or no time to win it in. */
@@ -429,6 +491,7 @@ export class Game {
   }
 
   private over(phase: 'wrecked' | 'finish', verdict: Verdict | null): void {
+    this.sim.recording.wrap();
     this.outcome = this.bank(phase === 'wrecked', verdict);
     this.phase = phase;
     this.overT = 0;
@@ -457,7 +520,7 @@ export class Game {
 
   /** Point the microphones: where trains and jets are relative to the camera, and what is overhead. */
   private listen(gap: number): void {
-    const { sim, stage, mix, mixer } = this, { player, pose } = sim, { rig, movers, hero } = stage;
+    const { stage, mix, mixer } = this, { shown: sim, rig, movers, hero } = stage, { player, pose } = sim;
     mix.speed = pose.v;
     mix.rpm = player.rpm;
     mix.throttle = player.shifting ? .1 : player.throttle;
@@ -470,7 +533,7 @@ export class Game {
     mix.tunnel = tunnelAt(pose.s, pose.d);
     mix.rain = sim.storm.intensity;
     mix.draft = player.draft;
-    mix.presence = this.phase === 'drive' ? 1 : 0.35;
+    mix.presence = this.phase === 'drive' || this.replay.active ? 1 : 0.35;
     this.train.distance = movers.train.distance;
     this.train.pan = movers.train.pan(hero.body.right);
     this.jet.distance = movers.jet.distance;

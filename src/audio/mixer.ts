@@ -361,6 +361,10 @@ export class Mixer {
         return this.sound(this.chime, close ? .075 : .055, e.side * .3, step, this.world);
       }
       case 'thunder': return this.play('thunder', .6, 0, .95, this.thunder);
+      case 'wave':
+        // A thump against the wall, then the whole weight of it coming down.
+        this.sound(this.whip, .4, .6, .5, this.outside);
+        return this.play('pass_semi', .55, .55, .62);
       case 'needle':
         // Both doors at once, a hair apart.
         this.sound(this.slice, .5, -.9, .92, this.outside);

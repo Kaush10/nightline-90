@@ -1,5 +1,5 @@
 import {
-  BufferAttribute, BufferGeometry, InstancedBufferAttribute, InstancedBufferGeometry, InterleavedBufferAttribute, type Mesh, Vector3,
+  BufferAttribute, BufferGeometry, InstancedBufferAttribute, InstancedBufferGeometry, InterleavedBufferAttribute, type Mesh, Vector2, Vector3,
 } from 'three';
 import type { Tune } from '../sim/cars';
 import { FLEET } from '../sim/fleet';
@@ -179,7 +179,7 @@ export class Decals {
 export const SURF = { start: 23000, end: 30400, step: 1 } as const;
 
 /** Spray breaks over the seawall. The lower edge follows the bank and the upper edge blows inland. */
-export function breakers(track: Track): Mesh {
+export function breakers(track: Track, surge: Vector2): Mesh {
   const f = makeFrame(), section = makeSection(), geometry = new BufferGeometry();
   const rows = (SURF.end - SURF.start) / SURF.step + 1;
   const points = new Float32Array(rows * 6), normals = new Float32Array(rows * 6), uv = new Float32Array(rows * 4), indices = new Uint16Array((rows - 1) * 6);
@@ -202,7 +202,7 @@ export function breakers(track: Track): Mesh {
   geometry.setAttribute('normal', new BufferAttribute(normals, 3));
   geometry.setAttribute('uv', new BufferAttribute(uv, 2));
   geometry.setIndex(new BufferAttribute(indices, 1));
-  return plainMesh(geometry, shader({ vert: 'breakers', blend: 'over', doubleSided: true }), 65);
+  return plainMesh(geometry, shader({ vert: 'breakers', blend: 'over', doubleSided: true, uniforms: { uSurge: { value: surge } } }), 65);
 }
 
 /** Metre grid near the eye. The outer rings are level all the way to the horizon. */

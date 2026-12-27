@@ -1,0 +1,69 @@
+import { HAZARDS } from '../world/hazards';
+import { makeFrame, type Track } from '../world/track';
+import { LIGHT_LOOKS, LIGHT_STRIDE, OMNI } from './lightRecord';
+
+/** Lamps are written this far behind and ahead, metres. Up the road that is as far as a glow carries. */
+const PAST = 60, AHEAD = 1600;
+/** Times a second the taper's lamps run up it, and the arrow board draws itself. The board's shader keeps the same time. */
+const WAVE = 1.15, BOARD = .8;
+/** Part of a beat each lamp in the taper is lit for. */
+const BLINK = .34;
+/** The board on the truck: its height, and how far back from the middle of the truck it faces the traffic. */
+const BOARD_UP = 3.3, BOARD_BACK = 1.4;
+const enum W { S, X, Y, Z, FootX, FootY, FootZ, Heading, Lamp, Hazard, Stride }
+/** Lamps that are not part of a taper, where one would say which of its beats it is lit on. */
+const FLARE = -1, ARROW = -2;
+
+/** The lights of the road works: flares along the shoulder, lamps running up the taper into the open lane, and the arrow board. */
+export class Works {
+  private readonly lamps: Float64Array;
+  /** Barrels that have been knocked away, and their lamps with them. */
+  private readonly down = new Uint8Array(HAZARDS.length);
+
+  constructor(private readonly track: Track) {
+    const f = makeFrame();
+    this.lamps = new Float64Array(HAZARDS.flatMap(({ kind, s, d, lamp }, i) => {
+      const truck = kind === 'truck';
+      if (lamp === undefined && !truck) return [];
+      track.sample(s - (truck ? BOARD_BACK : 0), f);
+      const x = f.px + f.rx * d, y = f.py + f.ry * d, z = f.pz + f.rz * d, up = truck ? BOARD_UP : lamp === 'flare' ? .2 : 1.08;
+      return [s, x, y + up, z, x, y - .02, z, truck ? Math.atan2(f.fx, -f.fz) + Math.PI : OMNI, truck ? ARROW : lamp === 'flare' ? FLARE : lamp!, i];
+    }));
+  }
+
+  knock(hazard: number | null): void {
+    if (hazard === null) this.down.fill(0);
+    else this.down[hazard] = 1;
+  }
+
+  /** Write the lamps in view from `at` on the loop, looking `facing` along it. Returns the next free light slot. */
+  write(at: number, facing: 1 | -1, time: number, out: Float32Array, slot: number): number {
+    const { lamps, down, track } = this, amber = LIGHT_LOOKS.turn_l!.color, flare = LIGHT_LOOKS.fusee!;
+    for (let k = 0; k < lamps.length; k += W.Stride) {
+      const rel = track.delta(at, lamps[k + W.S]!) * facing;
+      if (rel < -PAST || rel > AHEAD || down[lamps[k + W.Hazard]!]) continue;
+      const lamp = lamps[k + W.Lamp]!, o = slot++ * LIGHT_STRIDE;
+      let color = amber, power = 0, halo = 0, width = 0;
+      if (lamp === FLARE) {
+        color = flare.color;
+        power = .8 + .2 * Math.sin(time * 23 + k) * Math.sin(time * 37 + k * 2);
+        halo = flare.halo * power;
+        width = flare.width;
+      } else if (lamp === ARROW) {
+        const drawn = Math.floor((time * BOARD % 1) * 5) / 4;
+        power = .8 + 4.4 * drawn;
+        halo = 5 + 8 * drawn;
+        width = 1;
+      } else {
+        const beat = (time * WAVE + 1 - lamp) % 1, lit = beat < BLINK ? (1 - beat / BLINK) ** 1.5 : 0;
+        power = .3 + 6 * lit;
+        halo = .9 + 5 * lit;
+        width = .26;
+      }
+      out[o] = lamps[k + W.X]!; out[o + 1] = lamps[k + W.Y]!; out[o + 2] = lamps[k + W.Z]!; out[o + 3] = width;
+      out[o + 4] = color[0] * power; out[o + 5] = color[1] * power; out[o + 6] = color[2] * power; out[o + 7] = halo;
+      out[o + 8] = lamps[k + W.FootX]!; out[o + 9] = lamps[k + W.FootY]!; out[o + 10] = lamps[k + W.FootZ]!; out[o + 11] = lamps[k + W.Heading]!;
+    }
+    return slot;
+  }
+}

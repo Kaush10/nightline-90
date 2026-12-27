@@ -23,6 +23,7 @@ const menu = new Menu(saved, {
   raceBest: () => game?.dip(() => game?.raceBest()),
   resume: () => game?.setPaused(false),
   restart: () => game?.dip(() => game?.restart()),
+  replay: () => game?.dip(() => game?.watch()),
   title: (s, screen) => game?.dip(() => game?.title(s, screen)),
   settings: () => applySettings(),
   dress: (style) => {

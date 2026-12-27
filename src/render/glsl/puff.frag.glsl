@@ -12,6 +12,7 @@ void main() {
     return;
   }
   float curl = texture(uNoise, vUv * .16 + vSeed).g;
-  float a = vColor.a * smoothstep(1., .1, r + (curl - .5) * 2.) * smoothstep(0., .55, vHigh);
+  // Gone before the rim, or a big one close to the lens shows it is a disc.
+  float a = vColor.a * smoothstep(1., .1, r + (curl - .5) * 2.) * smoothstep(1., .7, r) * smoothstep(0., .55, vHigh);
   outColor = vec4(vColor.rgb * a, a);
 }

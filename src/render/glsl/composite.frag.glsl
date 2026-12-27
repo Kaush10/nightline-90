@@ -39,15 +39,18 @@ vec3 resolve(vec2 uv, vec2 pixel) {
     float dx = dot(abs(r - l), weights), dy = dot(abs(t - b), weights);
     vec3 low = .5 * mix(l + r, t + b, (dx + .01) / (dx + dy + .02));
     vec3 limit = c * .18 + .001;
-    return c + clamp(.46 * (c - low), -limit, limit);
+    c += clamp(.46 * (c - low), -limit, limit);
+  } else {
+    float luma = dot(c, vec3(.25, .65, .10));
+    vec2 gradient = vec2(dFdx(luma), dFdy(luma));
+    float strength = dot(gradient, gradient);
+    if (strength >= .045 * (luma + .035) * (luma + .035)) {
+      vec2 tangent = vec2(-gradient.y, gradient.x) * inversesqrt(strength) * pixel;
+      vec3 pair = texture(uScene, uv + tangent * .67).rgb + texture(uScene, uv - tangent * .67).rgb;
+      c = mix(c, pair * .5, .56);
+    }
   }
-  float luma = dot(c, vec3(.25, .65, .10));
-  vec2 gradient = vec2(dFdx(luma), dFdy(luma));
-  float strength = dot(gradient, gradient);
-  if (strength < .045 * (luma + .035) * (luma + .035)) return c;
-  vec2 tangent = vec2(-gradient.y, gradient.x) * inversesqrt(strength) * pixel;
-  vec3 pair = texture(uScene, uv + tangent * .67).rgb + texture(uScene, uv - tangent * .67).rgb;
-  return mix(c, pair * .5, .56);
+  return c;
 }
 
 void main() {

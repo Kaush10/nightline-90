@@ -1,7 +1,7 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { makeControls } from '../src/sim/player';
-import { replayAt } from '../src/sim/replay';
-import { Sim } from '../src/sim/sim';
+import { FRAME, replayAt } from '../src/sim/replay';
+import { autopilot, Sim } from '../src/sim/sim';
 import { Track } from '../src/world/track';
 
 it('replays a fixed-step drive across the lap seam regardless of display rate', () => {
@@ -19,4 +19,113 @@ it('replays a fixed-step drive across the lap seam regardless of display rate', 
   expect(ghost.s).toBeCloseTo(.2, 1);
   expect(ghost.d).toBeCloseTo(9.25);
   expect(replayAt(track, replay.path, 120, ghost)).toBe(false);
+});
+
+/** Everything the renderer reads from a moving scene, vehicles by the number they were born with. */
+function scene(sim: Sim) {
+  const { track, traffic, oncoming, storm, player: pose } = sim;
+  const cars = Array.from({ length: traffic.count }, (_, i) => [traffic.seed[i]!, {
+    ahead: track.delta(pose.s, traffic.s[i]!), d: traffic.d[i]!, v: traffic.v[i]!, drift: traffic.d[i]! - traffic.prevD[i]!, kind: traffic.kind[i]!, move: traffic.move[i]!, struck: traffic.struck[i]!,
+  }] as const);
+  return { pose: { s: pose.s, d: pose.d, psi: pose.psi, v: pose.v, steer: pose.steer, pitch: pose.pitch, roll: pose.roll }, time: sim.time, wrecked: sim.wrecked, rain: storm.intensity, braking: pose.braking,
+    cars: new Map(cars), oncoming: Array.from(oncoming.s, (s) => track.delta(pose.s, s)) };
+}
+
+/** Drive for `seconds`, keeping the true scene at every step. */
+function film(track: Track, hz: number, seconds: number, start = track.length - 900, wreckAt = Infinity) {
+  const sim = new Sim(track), controls = makeControls(), seen: ReturnType<typeof scene>[] = [];
+  sim.reset(start, 2, 62);
+  for (let frame = 0; frame < seconds * hz; frame++) {
+    // The driver thinks sixty times a second whatever the display does.
+    if (frame % (hz / 60) === 0) autopilot(sim, 66, controls);
+    if (frame / hz >= wreckAt && !sim.wrecked) {
+      sim.player.damage = 1;
+      sim.advance(1 / hz, controls);
+      sim.recording.wrap();
+    } else sim.advance(1 / hz, controls);
+    if (hz === 120) seen.push(scene(sim));
+  }
+  const still = new Sim(track, 90, sim.recording);
+  return { sim, still, seen, at: (seconds: number) => { still.recall(seconds); return scene(still); } };
+}
+
+describe('the tape of a run', () => {
+  const track = new Track();
+
+  it('shows every frame as it was lived, across the lap seam and through vehicles coming and going', () => {
+    const { sim, seen, at } = film(track, 120, 21);
+    expect(sim.recording.length).toBeCloseTo(899 / 60);
+    let changed = 0;
+    for (let k = 0; k < 900; k += 7) {
+      const live = seen[seen.length - 1 - (899 - k) * 2]!, shown = at(k * FRAME);
+      expect(Math.abs(track.delta(shown.pose.s, live.pose.s))).toBeLessThan(1e-6);
+      expect(shown.time).toBeCloseTo(live.time, 6);
+      for (const key of ['d', 'psi', 'v', 'steer', 'pitch', 'roll'] as const) expect(shown.pose[key]).toBeCloseTo(live.pose[key], 9);
+      expect(shown.braking).toBeCloseTo(live.braking, 9);
+      expect([...shown.cars.keys()]).toEqual([...live.cars.keys()]);
+      for (const [seed, car] of live.cars) {
+        const copy = shown.cars.get(seed)!;
+        expect(copy.ahead).toBeCloseTo(car.ahead, 2);
+        expect(copy.d).toBeCloseTo(car.d, 4);
+        expect([copy.kind, copy.move]).toEqual([car.kind, car.move]);
+      }
+      shown.oncoming.forEach((rel, i) => expect(rel).toBeCloseTo(live.oncoming[i]!, 2));
+      changed += Number(k > 0 && ![...at((k - 7) * FRAME).cars.keys()].every((seed) => live.cars.has(seed)));
+    }
+    expect(changed, 'Some vehicle left the road during the clip').toBeGreaterThan(0);
+  });
+
+  it('moves smoothly between frames, so half speed has no steps in it', () => {
+    const { at } = film(track, 120, 18), still = 1 / 480;
+    for (let t = 0; t < 14; t += .37) {
+      const a = at(t), b = at(t + still);
+      expect(track.delta(a.pose.s, b.pose.s)).toBeCloseTo(a.pose.v * still, 1);
+      for (const [seed, car] of a.cars) {
+        const next = b.cars.get(seed);
+        if (next) expect(Math.abs(next.ahead - car.ahead - (car.v - a.pose.v) * still)).toBeLessThan(.02);
+      }
+    }
+  });
+
+  it('never shows a wave half way between where one broke and where the next one will', () => {
+    const sim = new Sim(track), still = new Sim(track, 90, sim.recording), controls = makeControls();
+    sim.storm.held = 1;
+    sim.reset(25000, 2, 62);
+    for (let i = 0; i < 15 * 60; i++) sim.advance(1 / 60, autopilot(sim, 66, controls));
+    let height = 0, tallest = 0;
+    for (let t = 0; t < sim.recording.length; t += 1 / 240) {
+      still.recall(t);
+      const { crest } = still.storm;
+      if (t) expect(Math.abs(crest - height), `at ${t}`).toBeLessThan(.02);
+      tallest = Math.max(tallest, height = crest);
+    }
+    expect(tallest).toBeGreaterThan(.95);
+  });
+
+  it('records the same run at any display rate, and plays any moment back the same whichever way it is reached', () => {
+    const [a, b] = [film(track, 60, 19), film(track, 240, 19)];
+    for (const t of [0, 3.21, 9.5, 14.98]) expect(b.at(t)).toEqual(a.at(t));
+    const once = a.at(7.7);
+    a.at(14);
+    a.at(1);
+    expect(a.at(7.7)).toEqual(once);
+  });
+
+  it('keeps the wreck and four seconds of what follows, then stops', () => {
+    const { sim, at } = film(track, 120, 30, 3000, 17), { recording } = sim;
+    expect(recording.wrapped).toBe(true);
+    const notes = Array.from({ length: recording.lastNote - recording.firstNote }, (_, i) => recording.firstNote + i);
+    const wreck = notes.find((n) => recording.noteAt(n).kind === 'wreck')!, when = recording.noteTime(wreck);
+    expect(when).toBeCloseTo(recording.length - 4, 1);
+    expect(at(when - .05).wrecked).toBe(false);
+    expect(at(when + .05).wrecked).toBe(true);
+    expect(at(when - .05).pose.v).toBeGreaterThan(15);
+    expect(at(recording.length).pose.v, 'The wreck has slid to a stop').toBeLessThan(1);
+    expect(notes.every((n, i) => i === 0 || recording.noteTime(n) >= recording.noteTime(n - 1))).toBe(true);
+    const end = at(recording.length);
+    sim.advance(.1, makeControls());
+    expect(at(recording.length)).toEqual(end);
+    sim.reset(3000, 2, 50);
+    expect([recording.wrapped, recording.length, recording.lastNote]).toEqual([false, 0, 0]);
+  });
 });

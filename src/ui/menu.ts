@@ -13,7 +13,7 @@ import { RadioScreen } from './radioScreen';
 import { type Outcome, showResults } from './results';
 import { keep, type Saved, store } from './settings';
 
-const SCREENS = ['loading', 'hub', 'career', 'garage', 'radio', 'pause', 'results', 'settings', 'controls', 'failure'] as const;
+const SCREENS = ['loading', 'hub', 'career', 'garage', 'radio', 'pause', 'results', 'replay', 'settings', 'controls', 'failure'] as const;
 export type Screen = (typeof SCREENS)[number];
 /** Where the camera goes for each screen. The rest leave it alone. */
 const FRAMES: Partial<Record<Screen, Shot>> = { hub: 'hub', career: 'career', garage: 'garage', radio: 'radio' };
@@ -24,6 +24,8 @@ export interface MenuActions {
   raceBest(): void;
   resume(): void;
   restart(): void;
+  /** Watch the end of the run again. */
+  replay(): void;
   /** Off the road and onto a screen, cruising through a district. */
   title(startS: number, screen: Screen): void;
   /** Something in the settings changed. */
@@ -71,6 +73,7 @@ export class Menu {
     on('#resume', () => actions.resume());
     on('[data-restart]', () => actions.restart());
     on('#result-next', () => actions.challenge(this.next!));
+    on('#result-replay', () => actions.replay());
     on('[data-title]', () => actions.title(this.start, this.current === 'results' && this.raced ? 'career' : 'hub'));
     on('[data-hub]', () => this.back());
     on('[data-back]', () => this.back());

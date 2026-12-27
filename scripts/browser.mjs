@@ -2,6 +2,8 @@
 import { chromium, webkit } from 'playwright';
 import { connect } from './cloud.mjs';
 
+/** VERIFY_ENGINES=chromium leaves out WebKit, on a machine whose copy of it cannot play sound. */
+export const ENGINES = (process.env.VERIFY_ENGINES ?? 'chromium,webkit').split(',');
 const browsers = new Set();
 
 export async function closeGames() {

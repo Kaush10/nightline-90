@@ -4,7 +4,7 @@ import { Track } from '../world/track';
 import { need, type KitData, type MeshData } from './assets';
 import { scenery } from './bake';
 import { cityKit } from './cityKit';
-import { fleetKit, trailerTrim } from './fleetKit';
+import { barrelLamp, fleetKit, lightBar, trailerTrim } from './fleetKit';
 import { garage } from './garage';
 import { loadKit } from './glb';
 import { horizon } from './horizon';
@@ -24,8 +24,14 @@ async function prepare(base: string): Promise<KitData> {
     loadKit(base + 'player.glb'), loadKit(base + 'traffic.glb'), loadKit(base + 'architecture.glb'), loadKit(base + 'highway.glb'),
   ]);
   const all = new Map([...cityKit(), ...shoreKit(), ...fleetKit(), ...traffic, ...architecture, ...highway]);
-  const semi = need(all, 'semi');
+  const semi = need(all, 'semi'), barrel = need(all, 'barrel'), suv = need(all, 'suv'), bar = lightBar();
   all.set('semi', { ...semi, lod0: mergeGeometries([semi.lod0, trailerTrim().lod0]) });
+  all.set('barrel', { ...barrel, lod0: mergeGeometries([barrel.lod0, barrelLamp().lod0]) });
+  // Its red and blue lamps are wired to the signals, so the amber ones stay out of it.
+  all.set('patrol', {
+    ...suv, name: 'patrol', lod0: mergeGeometries([suv.lod0, bar.lod0]), lod1: suv.lod1 && mergeGeometries([suv.lod1, bar.lod0]),
+    emitters: [...suv.emitters.filter(({ kind }) => !kind.startsWith('turn')), ...bar.emitters],
+  });
   const track = new Track();
   const { scene, field } = scenery(track, all);
   const road = new RoadMesh(track, field);

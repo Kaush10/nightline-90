@@ -2,7 +2,9 @@ import { BufferAttribute, BufferGeometry, InstancedBufferAttribute, InstancedBuf
 import { FLEET } from '../sim/fleet';
 import { rng } from '../sim/rng';
 import type { Sim } from '../sim/sim';
-import { makeFrame, type Track } from '../world/track';
+import { CREST } from '../sim/storm';
+import { LANE } from '../world/corridor';
+import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
 import type { CarBody, Hero } from './hero';
 import { plainMesh, shader, shared } from './shaders';
 import { InstanceStream } from './stream';
@@ -91,6 +93,7 @@ export class Effects {
   private readonly glow = new Float32Array(4);
   private readonly airData = new Float32Array(20);
   private readonly frame = makeFrame();
+  private readonly section = makeSection();
   private readonly seed = new Uint32Array([5]);
   private dirty = false;
   private scraped = 0;
@@ -147,6 +150,8 @@ export class Effects {
     this.smoke.clear();
     this.shards.clear();
     this.gusts.set(9, 0, 9, 0);
+    // The same crash throws the same pieces every time it is watched.
+    this.seed[0] = 5;
     this.thrill = this.scraped = this.burnt = this.embers = this.rubber = this.fumes = 0;
   }
 
@@ -170,6 +175,30 @@ export class Effects {
       data[o + 8] = floor; data[o + 9] = hot ? .22 + .3 * r[7]! : .2 + .25 * r[7]!; data[o + 10] = hot ? 0 : 1; data[o + 11] = 0;
     }
     this.sparks.keep(now);
+    this.dirty = true;
+  }
+
+  /** The lake comes over the wall: water flung up and in across the lane beside it, and a curtain of mist that hangs there. */
+  wave({ time, storm }: Sim): void {
+    const now = time % 3600, r = this.rnd, at = storm.wave, { lanes, shoulderR } = sectionAt(at, this.section), wall = lanes * LANE + shoulderR + .4;
+    for (let k = 0; k < 220; k++) {
+      this.draw(8);
+      // Thickest in the middle.
+      const along = (r[0]! + r[1]! - 1) * CREST * .9, f = this.track.sampleAt(this.track.wrap(at + along), wall, this.frame), mist = k < 46;
+      const x = f.px + f.rx * wall, y = f.py + f.ry * wall, z = f.pz + f.rz * wall, pool = mist ? this.smoke : this.sparks, { data } = pool, o = pool.slot();
+      const up = mist ? 1 + 15 * r[2]! * r[2]! : 3 + 7.5 * r[2]!, over = mist ? 7 + 27 * r[3]! : 1 + 10 * r[3]!, on = (r[4]! - .5) * 5;
+      data[o] = x; data[o + 1] = y + .9 + 1.4 * r[5]!; data[o + 2] = z; data[o + 3] = now + .12 * r[6]!;
+      data[o + 4] = f.fx * on - f.rx * over; data[o + 5] = up; data[o + 6] = f.fz * on - f.rz * over;
+      if (mist) {
+        data[o + 7] = .45 + .6 * r[7]!;
+        data[o + 8] = .30; data[o + 9] = .36; data[o + 10] = .43; data[o + 11] = 1.1 + 1.5 * r[6]!;
+      } else {
+        data[o + 7] = .012 + .036 * r[7]! * r[7]!;
+        data[o + 8] = f.py + .02; data[o + 9] = .9 + .5 * r[6]!; data[o + 10] = 1; data[o + 11] = 0;
+      }
+    }
+    this.sparks.keep(now);
+    this.smoke.keep(now);
     this.dirty = true;
   }
 
@@ -311,7 +340,7 @@ export class Effects {
     if (showAir) {
       const a = this.airData;
       const { position: p, fwd, right } = body;
-      a[0] = p.x; a[1] = p.y; a[2] = p.z;
+      a[0] = p.x; a[1] = p.y; a[2] = p.z; a[3] = pose.v;
       a[4] = fwd.x; a[5] = fwd.y; a[6] = fwd.z;
       a[8] = right.x; a[9] = right.y; a[10] = right.z;
       a[12] = gusts.x; a[13] = gusts.y; a[14] = gusts.z; a[15] = gusts.w;

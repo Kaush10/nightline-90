@@ -8,19 +8,31 @@ export interface Hazard {
   readonly d: number;
   readonly halfLength: number;
   readonly halfWidth: number;
+  /** A flare burning beside it, or a lamp on top that flashes this far through the wave running up the taper, 0 to 1. */
+  readonly lamp?: number | 'flare';
 }
 
-const barrel = (s: number, d: number): Hazard => ({ kind: 'barrel', s, d, halfLength: 0.32, halfWidth: 0.32 });
+const barrel = (s: number, d: number, lamp?: Hazard['lamp']): Hazard => ({ kind: 'barrel', s, d, halfLength: 0.32, halfWidth: 0.32, lamp });
 
-/** Each closure gets a barrel taper, an arrow-board truck and a barrel line along its open edge. */
+/** Barrels and flares on the shoulder ahead of a closure: how many, how far apart and how far off the edge line, metres. */
+const LEAD = { count: 9, step: 28, off: 1.15 } as const;
+/** Barrels that walk the traffic out of the lane, and the metres between them. */
+const TAPER = { count: 12, step: 9 } as const;
+const SHUT = TAPER.count * TAPER.step;
+
+/**
+ * Each closure takes the shoulder first, a quarter of a kilometre early. Then a long taper walks out across the lane to an
+ * arrow-board truck, and a line of barrels runs on along the open edge.
+ */
 const WORKS = CLOSURES.flatMap(({ lane, from, to }) => {
   const leftSide = lane === 0;
   const near = (leftSide ? lane : lane + 1) * LANE, far = (leftSide ? lane + 1 : lane) * LANE;
-  const taper = Array.from({ length: 7 }, (_, i) => barrel(from + i * 7, near + (far - near) * ((i + 0.5) / 7)));
+  const lead = Array.from({ length: LEAD.count }, (_, i) => barrel(from - (i + 1) * LEAD.step, near + (leftSide ? -LEAD.off : LEAD.off), 'flare'));
+  const taper = Array.from({ length: TAPER.count }, (_, i) => barrel(from + i * TAPER.step, near + (far - near) * ((i + 0.5) / TAPER.count), i / TAPER.count));
   const inset = leftSide ? -0.45 : 0.45;
-  const line = Array.from({ length: Math.floor((to - from - 60) / 18) }, (_, i) => barrel(from + 60 + i * 18, far + inset));
-  const truck: Hazard = { kind: 'truck', s: from + 75, d: (lane + 0.5) * LANE, halfLength: 4.5, halfWidth: 1.25 };
-  return [...taper, truck, ...line];
+  const line = Array.from({ length: Math.floor((to - from - SHUT) / 18) }, (_, i) => barrel(from + SHUT + i * 18, far + inset));
+  const truck: Hazard = { kind: 'truck', s: from + SHUT + 14, d: (lane + 0.5) * LANE, halfLength: 4.5, halfWidth: 1.25 };
+  return [...lead, ...taper, truck, ...line];
 });
 
 /** A line of barrels down the gore, then the cushion on the nose of the divider. */

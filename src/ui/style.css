@@ -399,7 +399,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 #result-rep.up span { color: var(--accent); font-weight: 800; }
 #result-news { width: 33rem; max-width: 100%; margin-top: .6rem; padding-block: .7rem; line-height: 1.1; text-align: left; white-space: normal; text-wrap: pretty; }
 #result-news svg { color: var(--accent); width: 1.6rem; height: 1.6rem; }
-/* Room for four buttons in a row, with the shade no wider than on the pause sheet. */
+/* Room for the buttons in a row, with the shade no wider than on the pause sheet. */
 #results { width: min(64rem, 100%); padding-right: 1rem; background: linear-gradient(90deg, #04060af0, #04060ad1 41%, transparent 74%); }
 #results .row { flex-wrap: wrap; margin-top: 1.6rem; align-items: center; }
 #results .row .card { min-height: 3.5rem; padding-inline: 1.4rem; }
@@ -408,6 +408,22 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 #result-score b { margin-right: .7em; font-weight: 650; color: var(--ink); }
 #result-score .beaten { color: var(--amber); font-weight: 750; }
 #failure p { margin-top: 1rem; max-width: 30em; font-size: 1.15rem; }
+
+/* The replay keeps to the foot of the picture. The bar has a mark for everything on it worth finding. */
+#replay { inset: auto 0 0; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem 1.6rem; padding: 5rem var(--right) var(--bottom) var(--left); background: linear-gradient(transparent, #04060ab8 46%, #04060af0); }
+#replay-head { position: fixed; top: var(--top); left: var(--left); font-size: 2.7rem; text-shadow: 0 0 10px #000, 0 1px 3px #000; }
+.scrub { position: relative; flex: 1 0 100%; }
+.scrub input { display: block; }
+#replay-marks { position: absolute; inset: 0 6px; pointer-events: none; }
+#replay-marks i { position: absolute; top: 2px; width: 3px; height: 13px; border-radius: 1px; background: #ffffff94; transform: translateX(-50%) skewX(var(--lean)); }
+#replay-marks .needle { background: var(--accent); }
+#replay-marks .hit { background: var(--amber); }
+#replay-marks .wreck { top: 0; width: 5px; height: 15px; background: var(--ruby); }
+#replay .row { align-items: center; }
+#replay .card { min-height: 3.5rem; padding-inline: 1.2rem; }
+#replay-play { min-width: 10.4rem; margin: 0 .8rem 0 .4rem; }
+#replay-play.rolling svg:first-child, #replay-play:not(.rolling) svg:nth-child(2) { display: none; }
+#replay-views label { padding-inline: 1.1rem; }
 
 /* Lane dashes going under the car while the road loads. */
 #loading { inset: 0; flex-direction: column; align-items: center; justify-content: center; background: radial-gradient(60% 50% at 50% 46%, #121926, var(--night)); }
@@ -726,6 +742,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   article li b { font-size: 1.85rem; }
   .photograph:not(.clean) #photo { flex-wrap: wrap; justify-content: center; gap: .6rem; }
   #photo p { display: none; }
+  #replay { justify-content: center; }
   .lens-controls { width: 100%; justify-content: center; }
 }
 @media (max-aspect-ratio: 1) {
@@ -938,6 +955,14 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #photo .row { width: 100%; gap: 6px; }
   #photo .row button { flex: 1 0 auto; }
   #photo-save { flex: 1 0 calc(100% - 16px); margin: 6px 8px 0; }
+  #replay { gap: 9px; }
+  #replay-head { font-size: 32px; }
+  #replay .row, #replay-views { width: 100%; }
+  #replay .row { flex-wrap: wrap; gap: 8px; }
+  #replay .row button { flex: 1 0 auto; }
+  #replay .card { padding-inline: 8px; font-size: 19px; }
+  #replay-views label { padding-inline: 4px; font-size: min(5.2vw, 20px); }
+  #replay-play { min-height: 52px; min-width: 0; margin: 0 4px; padding-inline: 10px; font-size: 20px; }
   .photograph:not(.clean) #photo::before { height: 52vh; }
   .seated .tells { right: auto; justify-items: center; width: 100%; }
 }
@@ -1175,13 +1200,23 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #result-score { grid-row: 3; }
   .ledger { grid-row: 4; }
   #result-news { grid-area: 1 / 2 / -1; align-self: start; width: 100%; min-height: 44px; margin: 0; padding: 6px 14px; }
-  #results .row { grid-area: 1 / 2 / -1; flex-flow: column; align-items: stretch; align-self: end; gap: 7px; margin: 0; }
-  #results .row .card { min-height: 44px; }
+  #results .row { grid-area: 1 / 2 / -1; display: grid; grid-template-columns: 1fr 1fr; align-self: end; gap: 7px; margin: 0; }
+  #results .row :is(.slab, #result-next, #result-next:not(.slab) ~ #result-replay) { grid-column: 1 / -1; }
+  #results .row .card { min-height: 44px; padding-inline: 6px; }
   #results .row .slab { min-height: 54px; margin: 0 6px 4px; padding-inline: 14px; font-size: 26px; white-space: normal; text-wrap: balance; }
   #results .row #result-next.slab { font-size: 20px; }
   #callouts { inset: 27vh 0 auto; }
   .photograph:not(.clean) #photo { gap: 8px 16px; padding-top: 3rem; }
   .photograph:not(.clean) #photo::before { height: 44vh; }
+  /* The way out goes up beside the title, so that the rest fits on one line below the car. */
+  #replay { justify-content: space-between; gap: 6px 12px; padding-top: 2.4rem; }
+  #replay-head { font-size: 26px; }
+  #replay .row { gap: 6px; }
+  #replay .row:last-child { position: fixed; top: var(--top); right: var(--right); }
+  #replay .card, #replay-play { min-height: 44px; }
+  #replay .card { padding-inline: 11px; font-size: 19px; }
+  #replay-play { min-width: 104px; margin: 0 6px 0 4px; padding-inline: 10px; font-size: 21px; }
+  #replay-views label { padding-inline: 6px; font-size: 18px; }
 }
 @media (max-height: 560px) and (orientation: landscape) and (pointer: coarse) {
   :root { --gas: 104px; --brake: 80px; --tall: 112px; --rail: 236px; }
