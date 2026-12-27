@@ -152,8 +152,10 @@ export class Recorder {
 
   /** Make `sim` the scene `seconds` into the tape, between the two frames either side of it. */
   read(seconds: number, sim: Sim, full = true): void {
-    const u = Math.max(0, Math.min(this.held - 1, seconds / FRAME)), k = Math.max(0, Math.min(this.held - 2, Math.floor(u))), t = u - k;
-    const a = (this.frames - this.held + k) % FRAMES, b = (a + 1) % FRAMES, { marks, body, sky, cars, oncoming } = this;
+    // Discrete state belongs to the frame reached, including the very last one.
+    const last = this.held - 1, u = Math.max(0, Math.min(last, seconds / FRAME));
+    const k = Math.floor(u + 1e-10), t = Math.max(0, u - k);
+    const a = (this.frames - this.held + k) % FRAMES, b = k === last ? a : (a + 1) % FRAMES, { marks, body, sky, cars, oncoming } = this;
     const { player, storm, traffic, track } = sim, m = a * M.Count, n = b * M.Count;
     sim.time = marks[m + M.Time]! + (marks[n + M.Time]! - marks[m + M.Time]!) * t;
     sim.raced = marks[m + M.Ticks]! + (marks[n + M.Ticks]! - marks[m + M.Ticks]!) * t;

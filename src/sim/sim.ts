@@ -113,12 +113,11 @@ export class Sim {
     this.oncoming = new Oncoming(track, seed + 1);
   }
 
-  reset(s: number, lane: number, v: number): void {
+  reset(s: number, lane: number, v: number, rain: number | null = null): void {
     this.player.reset(s, laneCentre(lane), v);
+    this.storm.held = rain;
     this.windshield.reset(this.storm.intensity * (1 - tunnelAt(s, this.player.d)));
-    this.scoring.reset();
-    this.duel.reset();
-    this.recording.start(this.player);
+    this.beginRun();
     this.events.length = 0;
     this.hitBarrels.clear();
     this.wrecked = false;
@@ -136,6 +135,7 @@ export class Sim {
     this.scoring.reset();
     this.duel.reset();
     this.recording.start(this.player);
+    this.raced = 0;
     this.player.damage = this.player.grace = 0;
     this.player.boost = 1;
   }

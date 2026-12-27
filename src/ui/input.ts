@@ -25,6 +25,12 @@ export class Input {
   constructor(private readonly onAction: (action: Action) => void, private readonly driving: () => boolean) {
     // A snapshot from getGamepads allocates an array. Only poll while a controller is present.
     addEventListener('gamepadconnected', () => { this.pollPad = true; this.padT[0] = Infinity; });
+    addEventListener('gamepaddisconnected', ({ gamepad }) => {
+      if (gamepad.index !== this.gamepad?.index) return;
+      this.gamepad = undefined;
+      this.padDown.clear();
+      this.padT[0] = Infinity;
+    });
     addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const held = HELD[e.code];
@@ -80,9 +86,9 @@ export class Input {
         }
       }
     }
+    if (!pad || pad.index !== this.gamepad?.index) this.padDown.clear();
     this.gamepad = pad;
     if (!pad) {
-      this.padDown.clear();
       this.pollPad = false;
       return;
     }

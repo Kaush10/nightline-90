@@ -48,8 +48,11 @@ const MEET = ({ name, metres }) => {
   const controls = { steer: 0, throttle: 0, brake: 0, boost: false, stabilise: false };
   if (name === 'lake wave') Object.assign(storm, { held: 1 }).f[9] = 0;
   if (name === 'patrol escort') traffic.escortT = 0;
-  // The quickest of them, on the road that asks the most of the renderer.
-  if (name === 'rival duel') sim.duel.invite('lastexit');
+  // Give Last Exit the same traffic to catch us through, independent of earlier scenes.
+  if (name === 'rival duel') {
+    traffic.reset(player, 4);
+    sim.duel.invite('lastexit');
+  }
   const places = {
     'patrol escort': () => traffic.s[traffic.kind.subarray(0, traffic.count).indexOf(qa.patrol)],
     'lane closure': () => qa.closures.find(({ from }) => from > player.s - 100).from,
@@ -161,7 +164,6 @@ async function measure(url, sizes) {
         const { sim, stage, game } = qa;
         if (game.replay.active) game.replay.close();
         if (game.phase !== 'drive') game.restart();
-        sim.storm.held = null;
         stage.rig.mode = mode;
         sim.reset(s, lane, 62);
         stage.rig.cut(sim);
@@ -271,7 +273,6 @@ async function measureWebKit(url) {
       const { stage, sim, game } = qa;
       if (game.replay.active) game.replay.close();
       if (game.phase !== 'drive') game.restart();
-      sim.storm.held = null;
       stage.rig.mode = mode;
       sim.reset(start, lane, 62);
       stage.rig.cut(sim);
@@ -703,7 +704,7 @@ async function play(url, engine) {
   await shot('6-wreck');
   check('a dead-centre slam ends the run', slam.wrecked);
 
-  // What happens on the road, each met at speed. The storm is put back for whatever comes after.
+  // Each scene resets the weather override before meeting the next event.
   for (const [name, s, far] of EVENTS) {
     const file = `14-${name.replaceAll(' ', '-')}`;
     await scene(s, 2, 140, 'close', 0);
@@ -724,7 +725,6 @@ async function play(url, engine) {
     await shot(`${file}-beside`);
     check(`${name}: seen from afar and driven past`, met <= far && beside.near && !beside.wrecked && beside.peak <= BUDGET.calls, `${Math.round(met)} m off at first, peak ${beside.peak} calls`);
   }
-  await page.evaluate(() => { qa.sim.storm.held = null; });
 
   // A challenge, from its card to the road.
   await page.evaluate(() => (qa.hold(false), qa.game.title(0, 'career')));

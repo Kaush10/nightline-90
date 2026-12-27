@@ -4,6 +4,14 @@
 const PERIOD = 64;
 /** How hard it rains through a front, as pairs of phase and rain: drizzle, a downpour, the squall, and back to drizzle. Eased from each to the next. */
 const FRONT = new Float64Array([0, .2, 11, .2, 25, .78, 37, .78, 43, 1, 53, 1, PERIOD, .2]);
+
+function rainAt(t: number): number {
+  let k = 0;
+  while (t > FRONT[k + 2]!) k += 2;
+  const from = FRONT[k]!, low = FRONT[k + 1]!, x = (t - from) / (FRONT[k + 2]! - from);
+  return low + (FRONT[k + 3]! - low) * x * x * (3 - 2 * x);
+}
+
 /** Lightning in each front, by phase: the bolt overhead in the squall, and sheets that light the far cloud as it comes and goes. */
 const STRIKES = [{ at: 34, power: .42 }, { at: 47, power: 1 }, { at: 57, power: .34 }] as const;
 /** Rain hard enough to drive the lake over the wall of DuSable Lake Shore Drive, and the stretch of the loop beside it. */
@@ -17,7 +25,12 @@ export const SKY = 11;
 export const enum St { Intensity, Flash, Wind, Bearing, Phase, Age, Delay, Wave, Broke, Calm, Power, Count }
 export class Storm {
   /** Rain stuck at one strength, or null to let the fronts come and go. */
-  held: number | null = null;
+  private hold: number | null = null;
+  get held(): number | null { return this.hold; }
+  set held(rain: number | null) {
+    this.hold = rain;
+    this.intensity = rain ?? rainAt(this.phase);
+  }
   private cell = 0;
   /** Mutable scalars in unboxed storage: 0=intensity, 1=flash, 2=wind, 3=bearing, 4=phase, 5=age, 6=delay, 7=wave, 8=broke, 9=calm, 10=power. */
   readonly f = new Float64Array([.78, 0, 0, 0, 36, 10, 0, 0, WASH, 3, 1]);
@@ -78,12 +91,7 @@ export class Storm {
     const f = this.f;
     const previous = f[4]!;
     const t = f[4] = (previous + dt + metres * PERIOD / 5000) % PERIOD;
-    if (this.held === null) {
-      let k = 0;
-      while (t > FRONT[k + 2]!) k += 2;
-      const from = FRONT[k]!, low = FRONT[k + 1]!, x = (t - from) / (FRONT[k + 2]! - from);
-      f[0] = low + (FRONT[k + 3]! - low) * x * x * (3 - 2 * x);
-    } else f[0] = this.held;
+    f[St.Intensity] = this.hold ?? rainAt(t);
     const gust = Math.max(0, Math.min(1, (t - 32) / 10, (58 - t) / 7));
     f[2] = sky * gust * (7 * Math.sin(t * 1.37) + 4 * Math.sin(t * .63));
     let a = f[5]! + dt;

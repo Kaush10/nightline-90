@@ -15,6 +15,19 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+it('drops a disconnected stick and accepts a fresh button press between polls', () => {
+  const action = vi.fn(), pad = { index: 0, connected: true, mapping: 'standard', axes: [1], buttons: [{ value: 1 }] };
+  vi.stubGlobal('navigator', { getGamepads: () => [pad] });
+  input = new Input(action, () => true);
+  input.poll();
+  expect(input.read(makeControls()).steer).toBe(1);
+  window.dispatchEvent(Object.assign(new Event('gamepaddisconnected'), { gamepad: pad }));
+  expect(input.read(makeControls()).steer).toBe(0);
+  window.dispatchEvent(new Event('gamepadconnected'));
+  input.poll(.001);
+  expect(action.mock.calls).toEqual([['confirm'], ['confirm']]);
+});
+
 const key = (type: string, code: string) => window.dispatchEvent(Object.assign(new Event(type), { code }));
 /** Speed after three seconds on the controls as they are, from a steady 30 m/s. */
 const drive = () => {
