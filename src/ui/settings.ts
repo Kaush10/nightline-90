@@ -5,6 +5,7 @@ import { CAMERA_MODES, type CameraMode } from '../render/cameraRig';
 import { CARS, PARTS, STAGES, STOCK, type Stages } from '../sim/cars';
 import { CAPACITY, type Replay } from '../sim/replay';
 import { RIVALS } from '../sim/rivals';
+import { DISTRICTS } from '../world/corridor';
 
 export const KEY = 'nightline90';
 /** Before version 2 a touch screen held the gas by itself unless told otherwise, so `autoGas` in those saves was never a choice. */
@@ -91,6 +92,10 @@ function parseCareer(x: unknown): Career {
   if (Array.isArray(x.rivals)) {
     const beaten = x.rivals as unknown[], rivals = RIVALS.map(({ id }) => id).filter((id) => beaten.includes(id));
     if (rivals.length) career.rivals = rivals;
+  }
+  if (isRecord(x.traps)) for (const { id } of DISTRICTS) {
+    const mph = x.traps[id];
+    if (typeof mph === 'number' && mph > 0) (career.traps ??= {})[id] = mph;
   }
   return career;
 }

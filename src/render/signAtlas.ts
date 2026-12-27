@@ -8,7 +8,7 @@ const GREEN = '#00573a';
 interface Cell { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
 
 const SIZES: Record<SignArt['kind'], readonly [number, number]> = {
-  guide: [2, 1], warning: [2, 1], board: [2, 2 / 2.8], plate: [1.6, 0.8], diamond: [0.8, 0.8], square: [0.8, 0.8], blade: [0.3, 1.5],
+  guide: [2, 1], warning: [2, 1], board: [2, 2 / 2.8], plate: [1.6, 0.8], diamond: [0.8, 0.8], square: [0.8, 0.8], trap: [0.8, 0.8], blade: [0.3, 1.5],
 };
 
 function arrange(): { cells: readonly Cell[]; width: number; height: number } {
@@ -280,6 +280,30 @@ function square(c: CanvasRenderingContext2D, art: Extract<SignArt, { kind: 'squa
   });
 }
 
+/** The face of a speed trap: the tollway's blue, a camera, and what it is there for. */
+function trap(c: CanvasRenderingContext2D, w: number): void {
+  const h = w / 2;
+  c.scale(1, 2);
+  c.fillStyle = '#0e3f8a';
+  c.fillRect(0, 0, w, h);
+  c.strokeStyle = c.fillStyle = '#f2f7ff';
+  c.lineWidth = h * .025;
+  round(c, h * .04, h * .04, w - h * .08, h * .92, h * .08);
+  c.stroke();
+  round(c, w * .075, h * .33, w * .2, h * .38, h * .05);
+  c.fill();
+  c.fillRect(w * .125, h * .25, w * .1, h * .1);
+  c.fillStyle = '#0e3f8a';
+  c.beginPath();
+  c.arc(w * .175, h * .52, h * .13, 0, Math.PI * 2);
+  c.fill();
+  c.fillStyle = '#f2f7ff';
+  text(c, 'ILLINOIS TOLLWAY', w * .625, h * .24, h * .13, w * .6);
+  c.fillStyle = '#ffd24a';
+  text(c, 'SPEED', w * .625, h * .47, h * .28, w * .6, 800);
+  text(c, 'TRAP', w * .625, h * .75, h * .28, w * .6, 800);
+}
+
 /** Paint every sign once at boot into a single texture. Waits for the fonts so nothing drawn on a canvas falls back. */
 export async function signAtlas(unit: number, anisotropy: number): Promise<{ texture: CanvasTexture; rects: Float32Array }> {
   await document.fonts.load('700 40px Overpass');
@@ -301,6 +325,7 @@ export async function signAtlas(unit: number, anisotropy: number): Promise<{ tex
     else if (art.kind === 'blade') blade(c, art, w, h);
     else if (art.kind === 'plate') plate(c, art, w, h);
     else if (art.kind === 'diamond') diamond(c, art, w);
+    else if (art.kind === 'trap') trap(c, w);
     else square(c, art, w);
     c.restore();
   });

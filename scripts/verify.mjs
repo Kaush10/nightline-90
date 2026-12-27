@@ -638,6 +638,9 @@ async function play(url, engine) {
   await shot('6-high-beams');
   const passed = await page.evaluate(() => {
     qa.step(3.1, 1 / 30);
+    window.called = [];
+    const { hud } = qa.game, shout = hud.shout.bind(hud);
+    hud.shout = (label, ...rest) => (window.called.push(label), shout(label, ...rest));
     return qa.sim.traffic.lane[0] === 2 && !qa.sim.wrecked;
   });
   await shot('6-yield');
@@ -646,6 +649,23 @@ async function play(url, engine) {
     return qa.sim.track.delta(qa.sim.traffic.s[0], qa.sim.player.s) > 0 && !qa.sim.wrecked;
   });
   check('the flashed driver signals, clears one lane and lets the player pass', yielding && passed && ahead, [yielding, passed, ahead].join(', '));
+  check('going through the lane it opened is called out once', await page.evaluate(() => window.called.filter((label) => label === 'Clear lane').length) === 1);
+
+  // Through the first speed trap, over its target and with the road to itself.
+  await scene(1100, 1, 160, 'close', 0);
+  const trap = await page.evaluate(() => {
+    const { game, sim, stage } = qa, { exposure } = stage.pipeline, before = exposure.value;
+    window.called = [];
+    for (let t = 0; t < 4 && sim.pose.s < 1243; t += 1 / 60) {
+      sim.traffic.count = 0;
+      game.frame(1 / 60);
+    }
+    const pop = exposure.value / before, called = document.querySelector('#callouts .trap')?.textContent;
+    game.keep();
+    return { pop, called, record: JSON.parse(localStorage.nightline90).career.traps?.addams, times: window.called.filter((label) => label === 'Speed trap').length };
+  });
+  await shot('6-speed-trap');
+  check('a speed trap flashes, calls the speed and keeps the record', trap.pop > 1.05 && trap.times === 1 && /mph/.test(trap.called) && Math.abs(trap.record - 160) < 6, `exposure ×${trap.pop.toFixed(2)}, "${trap.called}", ${trap.record} mph kept`);
 
   // Chain four passes and pull up beside a truck. Traffic is random, so start further on until one has room beside it.
   let chain, scored, truck = false;

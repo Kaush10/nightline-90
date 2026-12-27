@@ -14,5 +14,5 @@ void main() {
     sum += exp(-dot(q, q)) * (1. - k) * k;
   }
   float drops = texture(uNoise, vec2(vAt.x + vAt.z, vAt.y * 2.6 + uTime * 5.) * .19).a;
-  outColor = vec4(vec3(.74, .87, 1.1) * sum * (.6 + .8 * drops) * (uHeadPower - 1.25) * .024, 0.);
+  outColor = vec4(vec3(1.08, .94, .72) * sum * (.6 + .8 * drops) * (uHeadPower - 1.25) * .024, 0.);
 }

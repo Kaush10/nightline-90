@@ -5,8 +5,9 @@ import { Sim, STEP } from '../src/sim/sim';
 import { Track } from '../src/world/track';
 import { SECTORS, Storm, Windshield } from '../src/sim/storm';
 
-it('builds from mist to downpour and sounds thunder once per double flash under open sky', () => {
+it('builds from mist to downpour and sounds thunder after every strike under open sky', () => {
   const storm = new Storm();
+  storm.phase = 0;
   for (const sky of [1, 0, 1]) {
     let light = false, pulses = 0, thunder = 0, low = 1, high = 0;
     for (let i = 0; i < 64 * 60; i++) {
@@ -19,9 +20,33 @@ it('builds from mist to downpour and sounds thunder once per double flash under 
     }
     expect(low).toBeCloseTo(.2);
     expect(high).toBeCloseTo(1);
-    expect(pulses).toBe(sky * 2);
-    expect(thunder).toBe(sky);
+    // Two pulses to the bolt, one to each sheet.
+    expect(pulses).toBe(sky * 4);
+    expect(thunder).toBe(sky * 3);
   }
+});
+
+it('runs each front from drizzle through a downpour to the squall without a jump, and only the squall throws a bolt', () => {
+  const storm = new Storm(), dt = 1 / 120, rain = new Map<number, number>();
+  storm.phase = 0;
+  storm.step(0, 1);
+  let last = storm.intensity, jump = 0, struck = false;
+  const strikes: { phase: number; far: boolean; wait: number }[] = [];
+  for (let i = 1; i < 63.9 / dt; i++) {
+    const thunder = storm.step(dt, 1), t = i * dt;
+    if (storm.flash && !struck) strikes.push({ phase: Math.round(t), far: storm.far, wait: t });
+    struck = storm.flash > 0;
+    if (thunder) strikes.at(-1)!.wait = t - strikes.at(-1)!.wait;
+    jump = Math.max(jump, Math.abs(storm.intensity - last));
+    last = storm.intensity;
+    if (i % 120 === 0) rain.set(i / 120, storm.intensity);
+  }
+  expect([5, 30, 36, 48].map((t) => rain.get(t))).toEqual([.2, .78, .78, 1]);
+  expect(rain.get(18)).toBeGreaterThan(.3);
+  expect(rain.get(18)).toBeLessThan(.7);
+  expect(jump).toBeLessThan(.002);
+  expect(strikes.map(({ phase, far }) => [phase, far])).toEqual([[34, true], [47, false], [57, true]]);
+  expect(strikes[0]!.wait).toBeGreaterThan(3);
 });
 
 it('clears only the blade path, completes the return under cover and starts again on exit', () => {

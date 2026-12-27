@@ -360,7 +360,7 @@ export class Mixer {
         if (close) this.sound(this.slice, .24, pan, 1.3, this.outside);
         return this.sound(this.chime, close ? .075 : .055, e.side * .3, step, this.world);
       }
-      case 'thunder': return this.play('thunder', .6, 0, .95, this.thunder);
+      case 'thunder': return e.far ? this.play('thunder', .32, 0, .66, this.thunder) : this.play('thunder', .6, 0, .95, this.thunder);
       case 'wave':
         // A thump against the wall, then the whole weight of it coming down.
         this.sound(this.whip, .4, .6, .5, this.outside);
@@ -388,7 +388,18 @@ export class Mixer {
         this.dip(.5);
         return this.peal([0, 4, 7, 12, 16], .14);
       case 'lost': return this.peal([7, 3, 0], .08);
-      case 'flash': return this.sound(this.click, 0.5, 0, 1, this.world);
+      case 'flash':
+        // The stalk pulled, and pulled again.
+        this.sound(this.click, .5, 0, 1, this.world);
+        return this.sound(this.click, .42, 0, .8, this.world, .23);
+      case 'clear-lane': return this.peal([4, 11], .1);
+      case 'trap':
+        // The shutter, the flash going off, and two bells.
+        this.sound(this.click, .6, 0, 1.9, this.world);
+        this.sound(this.click, .5, 0, 1.4, this.world, .07);
+        this.sound(this.whip, .34, 0, 1.7, this.outside);
+        this.dip(.62);
+        return this.peal([7, 12], .12);
     }
     const _exhaustive: never = e;
     return _exhaustive;
@@ -470,10 +481,10 @@ export class Mixer {
     if (buffer) this.sound(buffer, level * TRIM[name], pan, rate, to);
   }
 
-  private sound(buffer: AudioBuffer, gain: number, pan: number, rate: number, to: AudioNode): void {
+  private sound(buffer: AudioBuffer, gain: number, pan: number, rate: number, to: AudioNode, delay = 0): void {
     if (!this.context) return;
     const source = new AudioBufferSourceNode(this.context, { buffer, playbackRate: rate });
     source.connect(new GainNode(this.context, { gain })).connect(new StereoPannerNode(this.context, { pan })).connect(to);
-    source.start();
+    source.start(this.context.currentTime + delay);
   }
 }

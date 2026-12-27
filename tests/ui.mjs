@@ -1196,6 +1196,15 @@ async function checkRivals(url, engine) {
   await page.tap('#garage .back');
   await page.tap('[data-go=career]');
   assert.match(await text('.rival'), /Exact Change.*Beaten/);
+  // Every district says what its speed trap asks, or how fast the driver has been through it.
+  await page.evaluate(() => (qa.game.saved.career.traps = { loop: 151.3 }));
+  const badges = [];
+  for (let stop = 0; stop < 8; stop++) {
+    await page.evaluate((stop) => document.querySelectorAll('#line button')[stop].click(), stop);
+    assert.ok(await page.isVisible('.radar'));
+    badges.push((await text('.radar b')).trim());
+  }
+  assert.deepEqual(badges, ['Beat 130 mph', 'Beat 135 mph', 'Beat 140 mph', 'Beat 130 mph', '151 mph', 'Beat 140 mph', 'Beat 145 mph', 'Beat 160 mph']);
   assert.deepEqual(problems, []);
   await browser.close();
   console.log(engine, 'passed a duel, its display, its prize and its replay');

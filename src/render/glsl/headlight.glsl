@@ -14,3 +14,6 @@ float headlights(float height, float reach, float across) {
   if (uHeadPower > 1.25) high = (uHeadPower - 1.25) * exp(-sq(across / (.82 + reach * .10)) - sq(height / (.6 + reach * .065)));
   return (low + high) * smoothstep(.18, 3.5, reach) * exp(-reach * .018) * 11. / (7. + reach * .75);
 }
+
+/* The main beams burn hotter and yellower than the dipped ones. */
+vec3 beamTint() { return mix(vec3(1.), vec3(1.28, 1.04, .72), clamp((uHeadPower - 1.25) / 9., 0., 1.)); }

@@ -260,8 +260,8 @@ export class Hero {
     const h = this.heroData;
     h[0] = player.braking > 0.05 || sim.wrecked ? 1 : 0; h[1] = hazards; h[2] = hazards; h[3] = 1;
     const flashT = s[2] = s[2]! + dt;
-    const on = flashT < PULL || (flashT > PULL * 1.8 && flashT < PULL * 2.8);
-    const beams = s[3] = on ? 1 : s[3]! * Math.exp(-dt * 22);
+    const on = flashT < PULL || (flashT > PULL * 1.8 && flashT < PULL * 4);
+    const beams = s[3] = on ? 1 : s[3]! * Math.exp(-dt * 12);
     if (h[10]!) {
       // It goes in within a tenth of a second.
       h[10] = Math.min(1, h[10]! + dt * 14);
@@ -319,7 +319,7 @@ export class Hero {
     const px = p.x, py = p.y, pz = p.z, rx = right.x, ry = right.y, rz = right.z, ux = up.x, uy = up.y, uz = up.z, fx = fwd.x, fy = fwd.y, fz = fwd.z;
     for (let i = 0; i < lamps.length; i++) {
       const { kind, right: x, up: h, fwd: z } = lamps[i]!;
-      let look = tailLook, power = 0, width = 0, facing = heading, halo = 1;
+      let look = tailLook, warm = 0, power = 0, width = 0, facing = heading, halo = 1;
       if (kind === 'tail') {
         power = 1.6 + brake * 2.6;
         width = .35;
@@ -330,11 +330,12 @@ export class Hero {
         power = !sim.wrecked ? 1 + 3 * beams : Math.sign(x) === (this.heroData[8]! || 1) ? 0 : this.dying;
         if (!power) continue;
         look = headLook;
+        warm = beams;
         width = .12 + .2 * beams;
       } else continue;
       const gx = px + rx * x + fx * z, gy = py + ry * x + fy * z, gz = pz + rz * x + fz * z, o = slot++ * LIGHT_STRIDE;
       lights[o] = gx + ux * h; lights[o + 1] = gy + uy * h; lights[o + 2] = gz + uz * h; lights[o + 3] = width;
-      lights[o + 4] = look.color[0] * power; lights[o + 5] = look.color[1] * power; lights[o + 6] = look.color[2] * power;
+      lights[o + 4] = look.color[0] * power * (1 + .3 * warm); lights[o + 5] = look.color[1] * power; lights[o + 6] = look.color[2] * power * (1 - .35 * warm);
       lights[o + 7] = look.halo * halo * haloGain;
       lights[o + 8] = gx; lights[o + 9] = gy; lights[o + 10] = gz; lights[o + 11] = facing;
     }

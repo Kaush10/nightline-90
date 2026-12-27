@@ -116,6 +116,17 @@ describe('saved settings', () => {
     expect(progressOf(saved)).not.toHaveProperty('career.rivals');
   });
 
+  it('leaves a save from before there were speed traps exactly as it was, and keeps the records of one that has them', () => {
+    const before = { credits: 5120, rep: 9000, owned: ['paint:ember'], stages: {}, stars: { 'first-shift': 2 }, marks: { 'first-shift': 12 }, rivals: ['redeye'] };
+    stored(JSON.stringify({ version: 2, career: before }));
+    expect(JSON.stringify(loadSaved(5).career)).toBe(JSON.stringify(before));
+
+    stored(JSON.stringify({ version: 2, career: { ...before, traps: { skyway: 171.4, addams: 142, nowhere: 200, loop: 'fast', lake: -3 } } }));
+    const saved = loadSaved(5);
+    expect(JSON.stringify(saved.career.traps)).toBe('{"addams":142,"skyway":171.4}');
+    expect(progressOf(saved)!.career.traps).toEqual({ addams: 142, skyway: 171.4 });
+  });
+
   it('keeps the rivals beaten and what was won off them, and only the ones there are', () => {
     stored(JSON.stringify({ version: 2, paint: 'whitecap', glow: 'lastexit', career: { credits: 0, rep: 0, owned: [], stages: {}, stars: {}, rivals: ['whitecap', 'nobody', 'redeye', 'whitecap', 7] } }));
     const saved = loadSaved(5);

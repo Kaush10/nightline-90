@@ -23,6 +23,7 @@ import { materialUniforms, packFrame, plainMesh, routeDefines, shader, shared } 
 import { signAtlas } from './signAtlas';
 import { View } from './stream';
 import { SkywayTraffic } from './skywayTraffic';
+import { TrapLights } from './traps';
 import { Vehicles } from './vehicles';
 import { Works } from './works';
 import { breakers, Decals, lake, Rain, Spray, SURF } from './weather';
@@ -62,6 +63,9 @@ export class Stage {
   private readonly spray = new Spray();
   private readonly decals = new Decals();
   private readonly works: Works;
+  private readonly traps: TrapLights;
+  /** Lightning as it is drawn. */
+  private readonly glare = new Float64Array(1);
   /** The wave standing over the lake wall: where along it, and how high. */
   private readonly surge = new Vector2();
   private readonly dash: Dash;
@@ -114,6 +118,7 @@ export class Stage {
     this.rain = new Rain(track);
     this.surf = breakers(track, this.surge);
     this.works = new Works(track);
+    this.traps = new TrapLights(track);
     this.skyways = new SkywayTraffic(track);
     this.effects = new Effects(track, this.hero, this.vehicles.rival);
     this.pipeline.reflections.add(this.lights.pillars);
@@ -217,7 +222,9 @@ export class Stage {
         return hero.flash();
       case 'wave':
         return effects.wave(sim);
-      case 'thunder': case 'pass': case 'slipstream': case 'tier': case 'flyover': case 'route': case 'overtake': case 'beaten': case 'challenge': case 'duel': case 'lost':
+      case 'trap':
+        return this.traps.trip(e.district, sim.time);
+      case 'thunder': case 'pass': case 'slipstream': case 'tier': case 'flyover': case 'route': case 'overtake': case 'beaten': case 'challenge': case 'duel': case 'lost': case 'clear-lane':
         return;
     }
     const _exhaustive: never = e;
@@ -269,6 +276,7 @@ export class Stage {
     slot = this.movers.update(pose.s, pose.v, camera.position, dt, data, slot, forward && !trackside);
     slot = this.skyways.write(pose.s, sim.time, camera.position, data, slot);
     slot = this.works.write(at, facing, sim.time, data, slot);
+    slot = this.traps.write(at, sim.time, data, slot);
     if (!rig.rigid) slot = hero.writeLights(data, slot, sim);
     const { position: p, fwd, right } = hero.body;
     if (pose.v > 14 && !rig.rigid) this.spray.player(hero, pose.v, .59 * (1 - .93 * tunnelAt(pose.s, pose.d)));
@@ -279,17 +287,23 @@ export class Stage {
     shared.uStrip.value.fromArray(ACCENTS[this.style.accent].glow).multiplyScalar(1 + 1.5 * this.effects.thrill);
 
     this.surge.set(sim.storm.wave - SURF.start, sim.storm.crest);
-    shared.uFlash.value = sim.storm.flash;
+    // In calm motion a strike is one low swell of light, with no flicker in it.
+    const { flash } = sim.storm, { glare } = this;
+    glare[0] = rig.calm ? glare[0]! + (.35 * flash - glare[0]!) * Math.min(1, dt * 4) : flash;
+    if (glare[0]! < .002) glare[0] = 0;
+    shared.uFlash.value = glare[0]!;
+    shared.uBolt.value = sim.storm.far ? 0 : 1;
     const { wind, bearing } = sim.storm, gust = shared.uGust.value;
     gust.x = right.x * wind;
     gust.y = right.z * wind;
     gust.z += gust.x * dt;
     gust.w += gust.y * dt;
-    if (sim.storm.flash) shared.uCell.value.copy(fwd).addScaledVector(right, bearing).setY(.18).normalize();
+    if (glare[0]) shared.uCell.value.copy(fwd).addScaledVector(right, bearing).setY(.18).normalize();
     const { photo } = rig;
     shared.uRainTime.value = photo.active ? photo.rainTime : sim.time % 3600;
     // A long lens looks along the wet road and sees little but its shine. Stop down for that.
-    this.pipeline.exposure.value = EXPOSURE * (photo.active ? 2 ** photo.ev : trackside ? .65 : 1);
+    this.pipeline.exposure.value = EXPOSURE * (photo.active ? 2 ** photo.ev : trackside ? .65 : 1)
+      * (1 + (rig.calm ? .1 : .4) * this.traps.pop(sim.time));
     const storm = sim.storm.intensity;
     this.rain.setDensity(this.level.rain * storm);
     this.rain.shelter(at, camera.position, upper);

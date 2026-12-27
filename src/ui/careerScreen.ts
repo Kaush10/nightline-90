@@ -4,6 +4,7 @@ import { coatOf } from '../career/shop';
 import { carOf } from '../sim/cars';
 import { rivalOf } from '../sim/rivals';
 import { type District, DISTRICTS } from '../world/corridor';
+import { TRAPS } from '../world/traps';
 import { distanceText, element, h, icon, price, speedText, starRow } from './dom';
 import type { Saved } from './settings';
 
@@ -81,7 +82,14 @@ export class CareerScreen {
     const stop = this.line.children[i] as HTMLElement;
     this.line.scrollTo({ left: stop.offsetLeft - (this.line.clientWidth - stop.offsetWidth) / 2, behavior: 'smooth' });
     const { id, name, detail } = DISTRICTS[i]!;
-    this.cards.replaceChildren(h('div', { class: 'sign', data: { district: id } }, h('b', { text: name }), h('span', { text: detail })), this.rival(id, total >= gateOf(id)), ...pair(id).map((c) => this.card(c, total)));
+    this.cards.replaceChildren(h('div', { class: 'sign', data: { district: id } }, h('b', { text: name }), h('span', { text: detail })), this.trap(id), this.rival(id, total >= gateOf(id)), ...pair(id).map((c) => this.card(c, total)));
+  }
+
+  /** The district's speed trap: the driver's record there, or the speed it takes to set it off. */
+  private trap(district: District['id']): HTMLElement {
+    const { career, metric } = this.saved, record = career.traps?.[district];
+    return h('p', { class: `radar ${record ? 'done' : ''}` }, icon('camera'), h('span', { text: 'Speed trap' }),
+      h('b', { text: record ? speedText(record, metric) : `Beat ${speedText(TRAPS.find((t) => t.district === district)!.mph, metric)}` }));
   }
 
   /** Whoever owns this stretch, and what there is to win off them. */

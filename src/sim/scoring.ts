@@ -1,3 +1,4 @@
+import type { DistrictId } from '../world/corridor';
 import { MPH } from './player';
 
 /** Speed tiers multiply everything that scores. */
@@ -19,6 +20,10 @@ export type ScoreEvent =
   | { readonly kind: 'overtake'; readonly points: number }
   /** Beat a rival. `clear` when it was left standing, and not settled at the end of the sector. */
   | { readonly kind: 'beaten'; readonly points: number; readonly clear: boolean }
+  /** Went through the lane a flashed driver has just opened. */
+  | { readonly kind: 'clear-lane'; readonly points: number }
+  /** Set off a district's speed trap. */
+  | { readonly kind: 'trap'; readonly district: DistrictId; readonly mph: number; readonly points: number }
   | { readonly kind: 'tier'; readonly tier: number };
 
 /** Seconds a chain lasts without another link. */
@@ -51,6 +56,8 @@ export class Scoring {
   /** Knocks taken. */
   hits = 0;
   tier = 0;
+  /** Fastest pass through each speed trap set off, MPH. */
+  clocked: Partial<Record<DistrictId, number>> = {};
   routeFactor = 1;
   /** 0 to 1 while tucked in behind another vehicle. */
   draft = 0;
@@ -65,6 +72,7 @@ export class Scoring {
   reset(): void {
     this.score = this.distance = this.topSpeed = this.combo = this.bestCombo = this.comboT = 0;
     this.nearMisses = this.needles = this.drafted = this.hits = this.tier = this.draft = this.draftHeld = this.calledTier = this.calledT = 0;
+    this.clocked = {};
     this.routeFactor = 1;
     this.lastSide = 0;
     this.sinceLast = 99;
@@ -140,6 +148,15 @@ export class Scoring {
   /** The player came down off the flyover in one piece. */
   flyover(): void {
     this.events.push({ kind: 'flyover', points: this.award(1000) });
+  }
+
+  clearLane(): void {
+    this.events.push({ kind: 'clear-lane', points: this.award(150) });
+  }
+
+  trap(district: DistrictId, mph: number): void {
+    this.clocked[district] = Math.max(mph, this.clocked[district] ?? 0);
+    this.events.push({ kind: 'trap', district, mph, points: this.award(500) });
   }
 
   overtake(): void {

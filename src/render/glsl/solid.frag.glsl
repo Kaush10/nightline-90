@@ -757,7 +757,7 @@ void main() {
   if (uHeadPower > 0. && reach > .5 && reach < 260.) {
     float head = headlights(dot(beam, cross(uHeadRight, uHeadDir)), reach, dot(beam, uHeadRight));
     vec3 toLamp = -beam / max(length(beam), .01);
-    color += diffuse * head * max(dot(N, toLamp), 0.) * 1.5 + base * retro * head * 1.1;
+    color += (diffuse * max(dot(N, toLamp), 0.) * 1.5 + base * retro * 1.1) * head * beamTint();
   }
 #endif
   /* Everything is soaked, so even matte surfaces carry a thin reflective film on top. */
@@ -822,7 +822,7 @@ void main() {
 #endif
     if (uFlash > 0.) {
       float wire = abs(dot(R.xz, vec2(uCell.z, -uCell.x)));
-      seen += uFlash * vec3(.7,.88,1.3) * (1. + 9. * exp(-wire * 31.)) * smoothstep(.48,.93,dot(R,uCell));
+      seen += uFlash * vec3(.7,.88,1.3) * (1. + 9. * uBolt * exp(-wire * 31.)) * smoothstep(.48,.93,dot(R,uCell));
     }
 #ifdef HERO
     int finish = int(vTint.w);

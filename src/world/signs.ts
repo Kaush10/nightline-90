@@ -16,6 +16,8 @@ export type SignArt =
   | { readonly kind: 'blade'; readonly id: string; readonly word: string; readonly palette: 'magenta' | 'cyan' | 'warm' }
   | { readonly kind: 'board'; readonly id: string; readonly lines: readonly string[]; readonly palette: 'magenta' | 'cyan' | 'warm' }
   | { readonly kind: 'diamond'; readonly id: string; readonly symbol: 'merge' | 'curve' | 'wet' }
+  /** Twice as wide on the gantry as it is in the atlas, so it fills the gap at the end of the row of squares. */
+  | { readonly kind: 'trap'; readonly id: string }
   | { readonly kind: 'plate'; readonly id: string; readonly text: string }
   | { readonly kind: 'square'; readonly id: string; readonly lines: readonly string[]; readonly tone: 'white' | 'blue' | 'green' };
 
@@ -68,6 +70,7 @@ export const SIGN_ART = [
   { kind: 'square', id: 'tollway', lines: ['ILLINOIS', '90', 'TOLLWAY'], tone: 'blue' },
   { kind: 'square', id: 'mile', lines: ['EAST', '90', 'MILE 66'], tone: 'green' },
   { kind: 'square', id: 'cars-only', lines: ['CARS', 'ONLY'], tone: 'white' },
+  { kind: 'trap', id: 'trap' },
   { kind: 'blade', id: 'jazz', word: 'JAZZ', palette: 'cyan' },
   { kind: 'blade', id: 'hotel', word: 'HOTEL', palette: 'magenta' },
   { kind: 'blade', id: 'meridian', word: 'THEATRE', palette: 'warm' },

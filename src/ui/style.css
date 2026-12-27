@@ -209,7 +209,12 @@ nav .eq { font-size: 1.9rem; }
 #line [aria-selected=true] > i { transform: scale(1.22); box-shadow: 0 0 0 .2rem #fff, 0 0 0 .5rem var(--accent); }
 #line [aria-selected=true] > b { color: #fff; font-weight: 900; }
 #cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.1rem 1.4rem; margin-top: auto; }
-#cards > .sign { grid-column: 1 / -1; justify-self: start; column-gap: 1em; font-size: 1.15rem; }
+#cards > .sign { justify-self: start; column-gap: 1em; font-size: 1.15rem; }
+.radar { justify-self: end; align-self: center; display: flex; align-items: center; gap: .55em; padding: .5em .95em; font: 600 1.15rem/1.2 Overpass, sans-serif; letter-spacing: 0; text-transform: none; white-space: nowrap;
+  color: #dbe7fb; background: #0e3f8a; border-radius: .5em; box-shadow: inset 0 0 0 .1em #0e3f8a, inset 0 0 0 .2em #dbe7fbb0; }
+.radar svg { width: 1.35em; height: 1.35em; }
+.radar b { font-weight: 800; font-variant-numeric: tabular-nums; }
+.radar.done b { color: var(--amber); }
 /* The rival of the stretch: a plate in their colours rather than a third card. */
 .rival { grid-column: 1 / -1; display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: .1rem 1.4rem; padding: .9rem 1.4rem .9rem 1.6rem; }
 .rival .swatch { grid-row: span 2; }
@@ -525,11 +530,16 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 #callouts span:has(+ :empty) { grid-column: 1 / -1; justify-self: center; }
 #callouts i:empty { display: none; }
 #callouts .near b { font-size: 3.1rem; }
-#callouts :is(.close, .razor, .needle) b { padding: .08em .38em; border-radius: 3px; background: var(--plate); text-shadow: none; box-shadow: inset 0 .05em #ffffff8c, 0 .2em 1.1em -.1em #000b; }
+#callouts :is(.close, .razor, .needle, .clear, .trap) b { padding: .08em .38em; border-radius: 3px; background: var(--plate); text-shadow: none; box-shadow: inset 0 .05em #ffffff8c, 0 .2em 1.1em -.1em #000b; }
 #callouts .close { --plate: var(--amber); }
 #callouts .close b { font-size: 3.6rem; color: #1c1002; }
 #callouts .razor { --plate: #e8202f; }
 #callouts .needle { --plate: var(--accent); }
+/* An open lane is a green light. A trap is the tollway's own blue. */
+#callouts .clear { --plate: #17c277; }
+#callouts .clear b { font-size: 3.3rem; color: #02180d; }
+#callouts .trap { --plate: #1656b8; }
+#callouts .trap b { font-size: 3.6rem; color: #fff; }
 #callouts .needle b { font-size: 4.4rem; color: var(--lit); }
 /* Dead straight streaks, off the plate and out to the side the car went by. */
 #callouts :is(.razor, .needle) b::before, #callouts .needle b::after {
@@ -853,6 +863,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #callouts .near b { font-size: 30px; }
   #callouts .close b { font-size: 36px; }
   #callouts .razor b { font-size: 42px; }
+  #callouts :is(.clear, .trap) b { font-size: 36px; }
   #callouts .needle b { font-size: min(46px, 10.4vw); }
   #callouts span { font-size: 28px; }
   #callouts i { font-size: 20px; }
@@ -924,6 +935,9 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #cards { grid-template-columns: minmax(0, 1fr); align-content: start; margin: 0; overflow: auto; scrollbar-width: none; overscroll-behavior: contain; gap: 12px; min-height: 0; padding-bottom: 24px; mask: linear-gradient(#000 calc(100% - 24px), transparent); }
   /* The stop is named on the line above, so the sign makes way for the rival. */
   #cards > .sign, .rival p { display: none; }
+  /* A tab on top of the card below, which leaves both challenges on the screen. */
+  .radar { justify-self: stretch; margin-bottom: -12px; padding: 2px 14px; font-size: 13.5px; border-radius: 6px 6px 0 0; box-shadow: none; }
+  .radar b { margin-left: auto; }
   .rival { grid-template-columns: auto 1fr auto; gap: 2px 12px; padding: 7px 14px; }
   .rival h3 { font-size: 24px; }
   .rival > :is(.price, .tag) { grid-area: 2 / 2; justify-self: start; font-size: 17px; }
@@ -1076,6 +1090,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   /* Both of a district's challenges on the one screen. */
   #career { gap: 4px; }
   #line { margin-top: 0; }
+  .radar { margin-bottom: -9px; }
   #cards { gap: 9px; padding-bottom: 14px; mask-image: linear-gradient(#000 calc(100% - 14px), transparent); }
   .rival { padding-block: 4px; }
   .rival h3 { font-size: 22px; }
@@ -1162,6 +1177,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #line button > span { font-size: 12.5px; }
   #cards { min-height: 0; overflow: auto; overscroll-behavior: contain; gap: 10px; }
   #cards > .sign { display: none; }
+  .radar { grid-column: 1 / -1; justify-self: start; margin-bottom: -10px; padding: 1px 12px; font-size: 13px; border-radius: 6px 6px 0 0; box-shadow: none; }
   /* Up beside the title, where nothing else is, so the challenges keep their height. */
   .rival { position: fixed; top: var(--top); left: 50%; translate: -50%; gap: 0 12px; padding: 0 0 0 14px; white-space: nowrap; }
   .rival p { display: none; }
