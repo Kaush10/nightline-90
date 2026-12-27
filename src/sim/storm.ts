@@ -2,12 +2,20 @@
 // A stopped car still sees the weather pass. The pulse and sound clocks
 // run in seconds so vehicle speed cannot stretch a lightning strike.
 const PERIOD = 64, STRIKE = 47;
+/** Rain hard enough to drive the lake over the wall of DuSable Lake Shore Drive, and the stretch of the loop beside it. */
+const SQUALL = .72, SHORE = { from: 23150, to: 30250 } as const;
+/** Seconds a wave rears up behind the wall before it breaks, how long after that the car gets to it, and how long it takes to fall. */
+const REAR = 1.7, LEAD = .7, WASH = 1.7;
+/** Half the length of wall it comes over, metres. */
+export const CREST = 26;
+/** Numbers in the state of the weather. */
+export const SKY = 10;
 export class Storm {
   /** Rain stuck at one strength, or null to let the fronts come and go. */
   held: number | null = null;
   private cell = 0;
-  /** Mutable scalars in unboxed storage: 0=intensity, 1=flash, 2=wind, 3=bearing, 4=phase, 5=age, 6=delay. */
-  private readonly f = new Float64Array([1, 0, 0, 0, 36, 10, 0]);
+  /** Mutable scalars in unboxed storage: 0=intensity, 1=flash, 2=wind, 3=bearing, 4=phase, 5=age, 6=delay, 7=wave, 8=broke, 9=calm. */
+  readonly f = new Float64Array([1, 0, 0, 0, 36, 10, 0, 0, WASH, 3]);
 
   get intensity(): number { return this.f[0]!; }
   set intensity(v: number) { this.f[0] = v; }
@@ -19,6 +27,40 @@ export class Storm {
   set bearing(v: number) { this.f[3] = v; }
   get phase(): number { return this.f[4]!; }
   set phase(v: number) { this.f[4] = v; }
+  /** Where on the loop the lake is coming over the wall. */
+  get wave(): number { return this.f[7]!; }
+  /** Seconds since it broke. Negative while it rears up. */
+  get broke(): number { return this.f[8]!; }
+
+  /** How high the wave stands, 0 to 1. */
+  get crest(): number {
+    const t = this.broke, up = Math.max(0, Math.min(1, 1 + t / REAR));
+    return t < 0 ? up * up * (3 - 2 * up) : Math.max(0, 1 - t / WASH) ** 1.6;
+  }
+
+  /** Will the wave be coming down on the road at `s` in `ahead` seconds? */
+  washes(s: number, ahead = 0): boolean {
+    const t = this.broke + ahead;
+    return t > -.2 && t < WASH && Math.abs(s - this.wave) < CREST;
+  }
+
+  /**
+   * In a squall the lake comes over the wall every so often, up the road from a car at `s` doing `v`, in time to be seen and
+   * steered round. Returns true as it breaks.
+   */
+  lake(dt: number, s: number, v: number): boolean {
+    const f = this.f, before = f[8]!, after = f[8] = Math.min(WASH, before + dt);
+    if (after === WASH && f[0]! > SQUALL && s > SHORE.from && v > 15) {
+      const calm = f[9] = f[9]! - dt, at = s + v * (REAR + LEAD);
+      if (calm <= 0 && at < SHORE.to) {
+        f[7] = at;
+        f[8] = -REAR;
+        // Where it broke is as good as a roll of the dice for when the next one will.
+        f[9] = 8 + 5 * Math.sin(at);
+      }
+    }
+    return before < 0 && after >= 0;
+  }
 
   step(dt: number, sky: number, metres = 0): boolean {
     const f = this.f;

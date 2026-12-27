@@ -21,4 +21,7 @@ export const FLEET = [
   { id: 'coach', length: 12.6, width: 2.55, height: 3.3, share: 4, heavy: true },
   { id: 'box', length: 8.2, width: 2.4, height: 3.5, share: 6, heavy: true },
   { id: 'hauler', length: 17.4, width: 2.6, height: 3.9, share: 5, heavy: true },
+  // Never met by chance. It only comes along with an escort.
+  { id: 'patrol', length: 4.8, width: 1.95, height: 1.94, share: 0, heavy: false },
 ] as const satisfies readonly Archetype[];
+export const HAULER = FLEET.findIndex(({ id }) => id === 'hauler'), PATROL = FLEET.findIndex(({ id }) => id === 'patrol');

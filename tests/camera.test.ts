@@ -4,8 +4,10 @@ import { CAMERA_MODES, type CameraMode, CameraRig } from '../src/render/cameraRi
 import type { Hero } from '../src/render/hero';
 import { makeControls } from '../src/sim/player';
 import { autopilot, Sim } from '../src/sim/sim';
-import { DISTRICTS } from '../src/world/corridor';
+import { DISTRICTS, TUNNEL_SHAPE } from '../src/world/corridor';
 import { pavement } from '../src/world/fork';
+import { HAZARDS } from '../src/world/hazards';
+import { laneCentre } from '../src/world/lanes';
 import { makeFrame, makeSection, sectionAt, Track } from '../src/world/track';
 
 const track = new Track(), FRAME = 1 / 120;
@@ -106,5 +108,41 @@ describe('the view of a wreck', () => {
       }
       expect(id).toBeTruthy();
     }
+  });
+});
+
+describe('the roadside cameras of a replay', () => {
+  it('stand over the car\'s own road, clear of barrels and the tunnel roof, all the way round the loop', () => {
+    const { sim, camera, rig, body, step } = road('close', 1000, 1, 60), f = makeFrame(), section = makeSection(), edges = { left: 0, right: 0 };
+    const roof = TUNNEL_SHAPE.ceiling - TUNNEL_SHAPE.beam, away = new Vector3();
+    rig.replay = 'gantry';
+    sim.traffic.crowd = 0;
+    let low = 0, high = 0;
+    for (let s = 60; s < track.length - 60; s += 31) {
+      const lane = s % 2 ? 0 : Math.floor(sectionAt(s, section).lanes + .03) - 1;
+      sim.reset(s, lane, 60);
+      // A clip can end anywhere, on either side of the road.
+      rig.finish = track.wrap(s + s % 700);
+      rig.finishD = laneCentre(lane);
+      step(false);
+      const { post } = rig, { d } = sim.pose, { left, right } = pavement(post, d, sectionAt(post, section), edges);
+      track.sampleAt(post, d, f);
+      away.copy(camera.position).sub(new Vector3(f.px, f.py, f.pz));
+      const across = away.x * f.rx + away.y * f.ry + away.z * f.rz, above = away.x * f.ux + away.y * f.uy + away.z * f.uz;
+      expect(across, `at ${s}`).toBeGreaterThan(left);
+      expect(across, `at ${s}`).toBeLessThan(right);
+      expect(above, `at ${s}`).toBeGreaterThan(.4);
+      expect(above, `at ${s}`).toBeLessThan(roof);
+      expect(body.position.clone().project(camera).length(), `at ${s}`).toBeLessThan(1.3);
+      if (above > 2) {
+        high++;
+        continue;
+      }
+      low++;
+      for (const { s: at, d, halfLength, halfWidth, kind } of HAZARDS) {
+        if (Math.abs(track.delta(at, post)) < halfLength + .4) expect(Math.abs(across - d), `${kind} at ${at}`).toBeGreaterThan(halfWidth + .2);
+      }
+    }
+    expect(Math.min(low, high)).toBeGreaterThan(200);
   });
 });

@@ -167,7 +167,7 @@
       <p>Restart <kbd>R</kbd></p><p>Pause <kbd>Esc</kbd></p>
       <p>Next track <kbd>N</kbd></p>
     </div>
-    <p class="hint keyboard">You can also drive with the arrow keys.</p>
+    <p class="hint keyboard">You can also drive with the arrow keys. In a replay C changes camera, H halves the speed, R starts over and P takes a photo.</p>
     <div class="bindings card gamepad">
       <p>Steer <kbd>Left stick</kbd></p><p>Accelerate <kbd>RT</kbd></p>
       <p>Brake <kbd>LT</kbd></p><p>Steady <kbd>B</kbd></p>
@@ -182,6 +182,7 @@
       <p><b>Boost</b>Slide up from Gas, or tap it. The gas stays on. Passing close fills the tank.</p>
       <p><b>Lights and view</b>Lights ask the driver ahead to move over. View goes round the four cameras.</p>
       <p><b>Photo mode</b>Tap the camera at the top and drag to orbit. Tap the road to restore hidden controls.</p>
+      <p><b>Replay</b>When a run is over, tap Watch replay. Drag the bar to any moment and open it in photo mode.</p>
     </div>
   </section>
 
@@ -211,8 +212,27 @@
     <div class="row">
       <button id="result-again" class="slab small" data-restart><span>Drive again</span></button>
       <button id="result-next" class="card small"><span></span></button>
+      <button class="card" id="result-replay">Watch replay</button>
       <button class="card" data-go="garage">Garage</button>
       <button class="card" id="result-back" data-title>Hub</button>
+    </div>
+  </section>
+
+  <section id="replay" class="screen" aria-labelledby="replay-head">
+    <h2 id="replay-head">Replay</h2>
+    <div class="scrub">
+      <div id="replay-marks" aria-hidden="true"></div>
+      <input id="replay-bar" type="range" min="0" step="any" value="0" aria-label="Moment in the replay, seconds">
+    </div>
+    <div class="row">
+      <button id="replay-play" class="slab small"><svg><use href="#play-icon"/></svg><svg><use href="#stop-icon"/></svg><span>Pause</span></button>
+      <button id="replay-restart" class="card">Restart <kbd>R</kbd></button>
+      <button id="replay-slow" class="card" aria-pressed="false">0.5× slow-mo <kbd>H</kbd></button>
+    </div>
+    <div id="replay-views" class="segments" role="radiogroup" aria-label="Camera"></div>
+    <div class="row">
+      <button id="replay-photo" class="card">Photo mode <kbd>P</kbd></button>
+      <button id="replay-back" class="card">Results <kbd>Esc</kbd></button>
     </div>
   </section>
 

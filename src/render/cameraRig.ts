@@ -7,6 +7,10 @@ import type { Hero } from './hero';
 export const CAMERA_MODES = ['close', 'far', 'cockpit', 'hood'] as const;
 export type CameraMode = (typeof CAMERA_MODES)[number];
 export const CAMERA_NAMES: Record<CameraMode, string> = { close: 'Chase', far: 'Far', cockpit: 'Cockpit', hood: 'Hood' };
+/** The cameras of a replay. Two of them the driver knows, one stands beside the road and one hangs under the front bumper. */
+export const REPLAY_VIEWS = ['close', 'gantry', 'hood', 'bumper'] as const;
+export type ReplayView = (typeof REPLAY_VIEWS)[number];
+export const REPLAY_NAMES: Record<ReplayView, string> = { close: 'Chase', gantry: 'Trackside', hood: 'Hood', bumper: 'Bumper' };
 
 /**
  * A camera on a boom around the car, in road space so it follows bends and never leaves the pavement.
@@ -47,6 +51,11 @@ const SHOTS = {
 } satisfies Record<string, Boom>;
 /** `drive` is the player's own view of the road. */
 export type Shot = keyof typeof SHOTS | 'drive';
+/**
+ * Two roadside cameras take turns, a beat of road each: one low on the verge that the car tears past, one hung over the lanes
+ * that it comes in to meet. They stand this far into their beats, and a clip ends this far into a low one, just short of the lens.
+ */
+const BEAT = 210, VERGE = 100, OVER = 222, FINISH = 84;
 /** Every shot is framed for a car this long, metres. */
 const LENGTH = 4.8;
 /** Seconds the lens takes between the boom and its mount in the car. */
@@ -84,6 +93,16 @@ const damp = (x: number, goal: number, rate: number, dt: number) => goal + (x - 
 /** Every view in the game: the screens' framing of the car, both chase cameras, cockpit, hood and the wreck drift. */
 export class CameraRig {
   mode: CameraMode = 'close';
+  /** The camera of the replay that is running, which stands in for the driver's own view. */
+  replay: ReplayView | null = null;
+  /** Where on the loop the replay ends. The roadside cameras are set out back from there. */
+  finish = 0;
+  /** Which side of the road it ends on. */
+  finishD = 0;
+  /** The roadside camera in use: its place on the loop, the road under it, and 1 looking on up the road or -1 back down it. */
+  post = 0;
+  readonly foot = new Vector3();
+  facing: 1 | -1 = -1;
   /** Less shaking, for people who have asked their system for less motion. */
   calm = false;
   readonly photo = { active: false, orbit: .55, radius: 7, height: 1.8, ev: 0, mm: 26, freeze: true, rainTime: 0 };
@@ -117,6 +136,7 @@ export class CameraRig {
   private readonly lean = new Vector3();
   private readonly up = new Vector3(0, 1, 0);
   private readonly left = new Vector3();
+  private readonly bumper = new Vector3();
   private readonly frame = makeFrame();
   private readonly section = makeSection();
   private readonly edges = { left: 0, right: 0 };
@@ -132,6 +152,11 @@ export class CameraRig {
   /** On the car, or more than half way there. */
   get rigid(): boolean {
     return !this.photo.active && this.bolt > .5;
+  }
+
+  /** Beside the road, watching the car go by. */
+  get trackside(): boolean {
+    return !this.photo.active && this.replay === 'gantry' && this.driving;
   }
 
   /** Following the player, not showing the car off. */
@@ -154,8 +179,13 @@ export class CameraRig {
     return this.photo.active ? 0 : this.bolt * (1 - this.hood);
   }
 
+  private get lens(): CameraMode | ReplayView {
+    return this.replay ?? this.mode;
+  }
+
   private get mounted(): boolean {
-    return this.shot === 'cabin' || (this.shot === 'drive' && (this.mode === 'cockpit' || this.mode === 'hood'));
+    const { lens } = this;
+    return this.shot === 'cabin' || (this.shot === 'drive' && (lens === 'cockpit' || lens === 'hood' || lens === 'bumper'));
   }
 
   /** Swing to another shot from wherever the camera is now, even half way through the last one. */
@@ -244,7 +274,8 @@ export class CameraRig {
       this.up.copy(body.up);
       // Full-frame equivalent focal length, using the 16:9 sensor crop.
       fov = this.aspectFov(360 / Math.PI * Math.atan(10.125 / this.photo.mm));
-    } else {
+    } else if (this.trackside) fov = this.watch(sim, hero);
+    else {
       const { bolt } = this;
       if (bolt < 1) fov = this.follow(sim, dt);
       else {
@@ -261,9 +292,11 @@ export class CameraRig {
       this.up.addScaledVector(hero.body.right, push * .5);
     }
 
-    const buzz = this.photo.active ? 0 : 0.0028 * Math.max(0, pace - 0.45) + this.trauma * this.trauma * 0.045 + (player.contact.side ? 0.006 : 0);
+    // Nothing the car goes through shakes a lens it is not carrying. Its operator's hands do, a little.
+    const buzz = this.photo.active ? 0 : this.trackside ? .0009 : 0.0028 * Math.max(0, pace - 0.45) + this.trauma * this.trauma * 0.045 + (player.contact.side ? 0.006 : 0);
     const t = this.clock;
-    const jx = buzz * (Math.sin(t * 71.3) + Math.sin(t * 43.7 + 1.3)) * 0.5, jy = buzz * (Math.sin(t * 83.1 + 0.7) + Math.sin(t * 37.9)) * 0.5;
+    const quick = this.trackside ? .045 : 1;
+    const jx = buzz * (Math.sin(t * 71.3 * quick) + Math.sin(t * 43.7 * quick + 1.3)) * 0.5, jy = buzz * (Math.sin(t * 83.1 * quick + 0.7) + Math.sin(t * 37.9 * quick)) * 0.5;
     const reach = this.position.distanceTo(this.target);
     this.target.x += jx * reach;
     this.target.y += jy * reach;
@@ -281,7 +314,7 @@ export class CameraRig {
   /** Move between the boom and the car's own mounts. Going in the boom leads, and coming out the mount lets go first. */
   private climb(): void {
     const { held, swingTime, mounted } = this, span = Math.min(CLIMB, swingTime * .8);
-    const hood = this.shot === 'drive' && mounted ? Number(this.mode === 'hood') : this.shot === 'cabin' ? 0 : this.hoodFrom;
+    const hood = this.shot === 'drive' && mounted ? Number(this.lens !== 'cockpit') : this.shot === 'cabin' ? 0 : this.hoodFrom;
     if (this.swing === 1) {
       this.bolt = Number(mounted);
       this.hood = hood;
@@ -293,7 +326,8 @@ export class CameraRig {
 
   /** On the car: from the driver's head to the base of the windshield. Joins the boom's view by how far the lens is bolted on. */
   private ride(sim: Sim, hero: Hero, dt: number): number {
-    const { right, up, fwd, position } = hero.body, { pose } = sim, { bolt, hood, seat, gaze, lean } = this, { eye, bonnet } = hero;
+    const { right, up, fwd, position } = hero.body, { pose } = sim, { bolt, hood, seat, gaze, lean } = this, { eye } = hero;
+    const low = this.lens === 'bumper', bonnet = low ? this.bumper.set(0, .4, -sim.player.tune.length / 2 - .06) : hero.bonnet;
     this.study = damp(this.study, Number(this.shot === 'cabin'), 9, dt);
     seat.copy(position).addScaledVector(right, mix(eye.x - this.sway * .0032, bonnet.x, hood))
       // Over the roof rather than through it on the way to the hood.
@@ -303,7 +337,7 @@ export class CameraRig {
     const f = this.track.sampleAt(pose.s, pose.d, this.frame), road = 1 - this.study;
     const glance = Math.max(-0.12, Math.min(0.12, f.kappa * 26 + pose.steer * 0.022)) * road;
     gaze.copy(seat).addScaledVector(fwd, 10).addScaledVector(right, glance * 10)
-      .addScaledVector(up, mix(mix(-.94, -.55, hood), this.camera.aspect < 1 ? -10 : -4.4, this.study));
+      .addScaledVector(up, mix(mix(-.94, low ? .1 : -.55, hood), this.camera.aspect < 1 ? -10 : -4.4, this.study));
     lean.copy(up).addScaledVector(right, this.sway * 0.0018);
     if (bolt === 1) {
       this.position.copy(seat);
@@ -317,9 +351,34 @@ export class CameraRig {
     return this.aspectFov(mix(62 - 3 * this.study, 66, hood)) + this.rush * mix(9, 15, hood) * road;
   }
 
+  /** From the roadside, on a long lens that opens up as the car comes in, so it fills about as much of the picture all the way. */
+  private watch(sim: Sim, hero: Hero): number {
+    const { pose } = sim, { track, target } = this, { body } = hero;
+    const beat = Math.floor((track.delta(this.finish, pose.s) + FINISH) / BEAT), verge = beat % 2 === 0;
+    const s = this.post = track.wrap(this.finish - FINISH + beat * BEAT + (verge ? VERGE : OVER));
+    const f = track.sampleAt(s, pose.d, this.frame), section = sectionAt(s, this.section), { left, right } = pavement(s, pose.d, section, this.edges);
+    let d = (left + right) / 2, h = tunnelAt(s, pose.d) ? 4.1 : 4.8;
+    if (verge) {
+      // On the outside of a bend, where it can see further, and never behind the barrels of a closed lane.
+      // The last lens stands on the side the car ends up, with no traffic in between.
+      const before = track.wrap(s - 110), last = Math.floor(section.lanes + .03) - 1;
+      let outside = beat ? f.kappa > 4e-4 || (f.kappa > -4e-4 && beat % 4 === 0) : this.finishD < d;
+      if (sim.lanes.openAhead(outside ? 0 : last, before) < 230 && sim.lanes.openAhead(outside ? last : 0, before) >= 230) outside = !outside;
+      d = outside ? left + .6 : right - .6;
+      h = .62;
+    }
+    this.foot.set(f.px + f.rx * d, f.py + f.ry * d, f.pz + f.rz * d);
+    this.up.set(f.ux, f.uy, f.uz);
+    this.position.copy(this.foot).addScaledVector(this.up, h);
+    target.copy(body.position).addScaledVector(body.up, .62);
+    this.facing = (target.x - this.position.x) * f.fx + (target.z - this.position.z) * f.fz > 0 ? 1 : -1;
+    const half = Math.atan((verge ? 2.9 : 3.6) / this.position.distanceTo(target)) * 180 / Math.PI;
+    return this.aspectFov(2 * Math.max(verge ? 3.2 : 2.6, Math.min(31, half)));
+  }
+
   /** Where the boom belongs in the current shot. */
   private get goal(): Boom {
-    return this.shot !== 'drive' ? SHOTS[this.shot] : this.mounted ? ROAD.hatch : this.mode === 'far' ? ROAD.far : ROAD.close;
+    return this.shot !== 'drive' ? SHOTS[this.shot] : this.mounted ? ROAD.hatch : this.lens === 'far' ? ROAD.far : ROAD.close;
   }
 
   private follow(sim: Sim, dt: number): number {

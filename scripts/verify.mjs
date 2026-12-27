@@ -7,7 +7,7 @@ import { readFileSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'n
 import os from 'node:os';
 import { join } from 'node:path';
 import { build, preview } from 'vite';
-import { closeGames, openGame, watchShaders } from './browser.mjs';
+import { closeGames, ENGINES, openGame, watchShaders } from './browser.mjs';
 import { withSlot } from './gate.mjs';
 
 const BUDGET = { frameMs: 8.33, fps: 120, cpuMs: 3.5, calls: 90, distMb: 80 };
@@ -17,6 +17,9 @@ const DISTRICTS = [
   ['Jane Byrne', 14700, 'hood'], ['The Loop', 17300, 'cockpit'], ['Lower Wacker', 20400, 'close', 1],
   ['Lake Shore Drive', 24600, 'far'], ['Calumet Skyway', 32700, 'close'],
 ];
+/** What happens on the road, where it is met, and how far off it is when the clock starts, metres. */
+const EVENTS = [['patrol escort', 6400, 190], ['lane closure', 8000, 190], ['lake wave', 26200, 190]];
+const REPLAYS = ['close', 'gantry', 'hood', 'bumper'];
 const MODES = ['close', 'cockpit', 'far', 'hood'];
 const LOOPS = 8;
 
@@ -29,7 +32,7 @@ const FIREWORKS = () => {
   const { stage: { effects, hero, rig }, sim } = qa;
   let side = 1;
   setInterval(() => {
-    if (qa.game.paused) return;
+    if (qa.game.paused || qa.game.replay.active) return;
     side = -side;
     effects.gust(sim, hero.body, side, 1);
     effects.impact(sim, hero.body, side, 1, 1);
@@ -37,6 +40,27 @@ const FIREWORKS = () => {
     rig.kick(2);
     hero.flash();
   }, 220);
+};
+
+/** Runs in the page: drive on, unseen, until an event is `metres` up the road. Returns how far off it is. */
+const MEET = ({ name, metres }) => {
+  const { sim, stage, autopilot } = qa, { traffic, storm, player, track } = sim;
+  const controls = { steer: 0, throttle: 0, brake: 0, boost: false, stabilise: false };
+  if (name === 'lake wave') Object.assign(storm, { held: 1 }).f[9] = 0;
+  if (name === 'patrol escort') traffic.escortT = 0;
+  const places = {
+    'patrol escort': () => traffic.s[traffic.kind.subarray(0, traffic.count).indexOf(qa.patrol)],
+    'lane closure': () => qa.closures.find(({ from }) => from > player.s - 100).from,
+    'lake wave': () => storm.broke < 0 ? storm.wave : undefined,
+  };
+  let away = Infinity;
+  for (let t = 0; t < 120 && away > metres; t += 1 / 60) {
+    sim.advance(1 / 60, autopilot(sim, 72, controls));
+    away = track.delta(player.s, places[name]() ?? player.s + 1e3);
+  }
+  sim.events.length = 0;
+  stage.rig.cut(sim);
+  return away;
 };
 
 const out = process.argv[2] ?? '.audit/qa';
@@ -115,28 +139,46 @@ async function measure(url, sizes) {
     await page.waitForTimeout(140);
     await page.setViewportSize({ width, height });
     await page.evaluate(() => qa.hold(false));
-    for (const [name, s, mode, lane = 2] of DISTRICTS) {
-      await page.evaluate(({ s, mode, lane }) => {
-        const { sim, stage } = qa;
+    const drives = DISTRICTS.map(([name, s, mode, lane = 2]) => ({ name, s, mode, lane }));
+    const events = EVENTS.map(([name, s, metres]) => ({ name, s, mode: 'close', lane: 2, metres }));
+    const replays = REPLAYS.map((view) => ({ name: `replay, ${view}`, mode: view, view }));
+    for (const { name, s, mode, lane, metres, view } of [...drives, ...events, ...replays]) {
+      if (view) await page.evaluate(async (view) => {
+        const { game, sim } = qa, { replay } = game;
+        if (!replay.active) {
+          sim.player.damage = 1;
+          while (game.phase !== 'wrecked') await new Promise(requestAnimationFrame);
+          game.watch();
+        }
+        replay.look(view);
+        replay.seek(0);
+        replay.play(true);
+      }, view);
+      else await page.evaluate(({ s, mode, lane }) => {
+        const { sim, stage, game } = qa;
+        if (game.replay.active) game.replay.close();
+        if (game.phase !== 'drive') game.restart();
+        sim.storm.held = null;
         stage.rig.mode = mode;
         sim.reset(s, lane, 62);
         stage.rig.cut(sim);
       }, { s, mode, lane });
+      if (metres) await page.evaluate(MEET, { name, metres });
       await page.waitForTimeout(500);
       const from = await page.evaluate((mark) => {
         qa.clear();
         window.gpu.length = 0;
         performance.mark(mark);
-        return qa.sim.pose.s;
+        return qa.stage.shown.pose.s;
       }, `from-${legs.length}`);
       const load = cpuLoad();
       await page.waitForTimeout(3000);
       const got = await page.evaluate(({ from, mark }) => {
         performance.mark(mark);
-        const { stage, sim, game } = qa, gl = stage.renderer.getContext();
+        const { stage, game } = qa, { shown: sim } = stage, gl = stage.renderer.getContext();
         return {
           ...qa.samples(), gpu: window.gpu, traffic: sim.traffic.count, drawn: `${gl.drawingBufferWidth}x${gl.drawingBufferHeight}`,
-          metres: sim.track.delta(from, sim.pose.s), driving: game.phase === 'drive' && !game.paused, error: gl.getError(),
+          metres: sim.track.delta(from, sim.pose.s), driving: game.replay.active ? game.replay.playing : game.phase === 'drive' && !game.paused, error: gl.getError(),
         };
       }, { from, mark: `to-${legs.length}` });
       check(`${label} ${name}: driving and rendering at target size`,
@@ -615,6 +657,29 @@ async function play(url, engine) {
   await shot('6-wreck');
   check('a dead-centre slam ends the run', slam.wrecked);
 
+  // What happens on the road, each met at speed. The storm is put back for whatever comes after.
+  for (const [name, s, far] of EVENTS) {
+    const file = `14-${name.replaceAll(' ', '-')}`;
+    await scene(s, 2, 140, 'close', 0);
+    const met = await page.evaluate(MEET, { name, metres: far });
+    await page.evaluate(() => qa.step(.6));
+    await shot(`${file}-ahead`);
+    const beside = await page.evaluate(({ name }) => {
+      const { stage, sim } = qa, { traffic: { kind, s, count }, track, player, storm } = sim, { calls } = stage.renderer.info.render;
+      const patrol = kind.subarray(0, count).indexOf(qa.patrol);
+      const near = { 'patrol escort': () => track.delta(player.s, s[patrol]) < 26, 'lane closure': () => qa.closures.some(({ from }) => Math.abs(track.delta(player.s, from + 60)) < 6), 'lake wave': () => storm.broke > .25 }[name];
+      let peak = calls;
+      for (let t = 0; t < 12 && !near(); t += 1 / 60) {
+        qa.step(1 / 60);
+        peak = Math.max(peak, stage.renderer.info.render.calls);
+      }
+      return { near: near(), wrecked: sim.wrecked, peak };
+    }, { name });
+    await shot(`${file}-beside`);
+    check(`${name}: seen from afar and driven past`, met <= far && beside.near && !beside.wrecked && beside.peak <= BUDGET.calls, `${Math.round(met)} m off at first, peak ${beside.peak} calls`);
+  }
+  await page.evaluate(() => { qa.sim.storm.held = null; });
+
   // A challenge, from its card to the road.
   await page.evaluate(() => (qa.hold(false), qa.game.title(0, 'career')));
   await page.click('#cards .slab');
@@ -651,6 +716,74 @@ async function play(url, engine) {
     ['#result-score output', '#result-lines li', '#result-pay output', '#result-rep span'].every(id => document.querySelector(id).textContent.length)));
   await page.waitForTimeout(1500);
   await shot('8-results');
+
+  // The replay of that crash: every camera, half speed, any moment of it, and a photograph of one.
+  const reel = () => page.evaluate(() => {
+    const { game: { replay, phase }, stage } = qa, { shown, rig, camera, renderer } = stage;
+    return { on: replay.active, at: replay.at, length: replay.length, playing: replay.playing, slow: replay.slow, view: replay.view, phase, v: shown.pose.v, s: shown.pose.s, wrecked: shown.wrecked, eye: camera.position.toArray(), photo: rig.photo.active, calls: renderer.info.render.calls };
+  });
+  const about = (a, b, within = .02) => Math.abs(a - b) < within;
+  await page.click('#result-replay');
+  await page.waitForFunction(() => qa.game.replay.active && qa.stage.pipeline.fade.value === 1);
+  const rolling = await reel();
+  check('Watch replay rolls the end of the run', rolling.playing && rolling.length > 6 && rolling.length <= 15 && !rolling.wrecked && rolling.v > 15 && await page.locator('#replay.on').isVisible(), `${rolling.length.toFixed(1)} s`);
+  await page.evaluate(() => qa.hold(true));
+  const lenses = [];
+  for (const view of REPLAYS) {
+    await page.click(`#replay-views label:has([value=${view}])`);
+    await page.evaluate(() => {
+      const { replay } = qa.game;
+      replay.seek(replay.length - 5.2);
+      replay.play(true);
+      qa.step(.5);
+    });
+    lenses.push(await reel());
+    await shot(`15-replay-${view}`);
+  }
+  check('replay: four cameras look at the same instant', lenses.every((l, i) => l.view === REPLAYS[i] && about(l.at, lenses[0].at) && about(l.s, lenses[0].s) && l.calls <= BUDGET.calls && lenses.every((m, j) => i === j || Math.hypot(...m.eye.map((x, k) => x - l.eye[k])) > .5)),
+    `${lenses.map((l) => l.view).join(', ')}, peak ${Math.max(...lenses.map((l) => l.calls))} calls`);
+  const second = async () => {
+    const from = await reel();
+    await page.evaluate(() => qa.step(1));
+    return (await reel()).at - from.at;
+  };
+  await page.keyboard.press('KeyR');
+  const full = await second(), top = await reel();
+  await page.click('#replay-slow');
+  const half = await second();
+  await page.keyboard.press('KeyH');
+  check('replay: half speed is half speed, and Restart goes back to the top', about(full, 1, .04) && about(half, .5, .04) && about(top.at, 1, .04) && !(await reel()).slow, `${full.toFixed(2)} s, then ${half.toFixed(2)} s, in a second`);
+  await page.locator('#replay-bar').fill('5');
+  await page.evaluate(() => { qa.game.replay.play(false); qa.step(.1); });
+  const there = await reel();
+  await page.locator('#replay-bar').fill('2');
+  await page.keyboard.press('Enter');
+  await page.evaluate(() => qa.step(.5));
+  await page.locator('#replay-bar').fill('5');
+  await page.evaluate(() => { qa.game.replay.play(false); qa.step(.1); });
+  const again = await reel();
+  check('replay: the bar goes to a moment, and it is the same one each time', about(again.at, 5) && there.at === again.at && there.s === again.s, `${there.at.toFixed(2)} s, then ${again.at.toFixed(2)} s`);
+  await page.click('#replay-photo');
+  await page.evaluate(() => qa.step(.5));
+  const posed = await reel();
+  await page.mouse.move(980, 600);
+  await page.mouse.down();
+  await page.mouse.move(700, 640, { steps: 5 });
+  await page.mouse.up();
+  await page.locator('#photo-mm').fill('50');
+  await page.locator('#photo-ev').fill('0.5');
+  await page.evaluate(() => qa.step(.5));
+  await shot('15-replay-photo');
+  const framed = await reel();
+  await page.click('#photo-exit');
+  await page.evaluate(() => qa.step(.1));
+  const back = await reel();
+  check('replay: photo mode opens on the very same instant, and closes on it', posed.photo && posed.at === again.at && framed.s === again.s && Math.hypot(...framed.eye.map((x, k) => x - posed.eye[k])) > 1 && !back.photo && back.on && back.at === again.at && await page.locator('#replay.on').isVisible(), `${again.at.toFixed(2)} s`);
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => qa.step(.4));
+  const left = await reel();
+  check('replay: Escape goes back to the results', !left.on && left.phase === 'wrecked' && await page.locator('#results.on').isVisible());
+  await page.evaluate(() => qa.hold(false));
   const restarted = await page.evaluate(() => {
     qa.game.driver = null;
     qa.hold(true);
@@ -836,9 +969,9 @@ try {
   const sizes = [['1080p', 1920, 1080]];
   if (!process.env.VERIFY_1080_ONLY) sizes.push(['4K', 3840, 2160]);
   await withSlot(() => measure(url, sizes));
-  await withSlot(() => measureWebKit(url));
+  if (ENGINES.includes('webkit')) await withSlot(() => measureWebKit(url));
   // Nothing past here is timed, so the rest share the machine.
-  await Promise.all([...['chromium', 'webkit'].map((engine) => withSlot(() => play(url, engine))), withSlot(() => phone(url))]);
+  await Promise.all([...ENGINES.map((engine) => withSlot(() => play(url, engine))), withSlot(() => phone(url))]);
 } catch (error) {
   check('the run completed', false, error.message);
 } finally {

@@ -3,16 +3,19 @@ import { branchMask, laneRank, lanesInReach, nearFork, splitAt } from '../world/
 import { laneCentre, MAX_LANES, type LaneSchedule } from '../world/lanes';
 import { makeSection, sectionAt, type Track } from '../world/track';
 import type { Tune } from './cars';
-import { FLEET } from './fleet';
+import { FLEET, HAULER, PATROL } from './fleet';
 import { CHANGE_ROWS, ROWS, scanGaps, SLICE } from './gaps';
 import { rng } from './rng';
 import { NEEDLE_ROOM } from './scoring';
+import type { Storm } from './storm';
 
 export const MAX_TRAFFIC = 96;
 /** Vehicles per kilometre of open lane. */
 const DENSITY = 8;
 const BEHIND = -190;
 const AHEAD = 1500;
+/** A lane that shuts sooner than this takes no more traffic, so it has emptied before a fast car gets there and nobody has to merge in front of it. */
+const CLOSING = 1500;
 /** Decisions run at 30 Hz, motion at the full step rate. */
 const THINK_EVERY = 4;
 /** Seconds of turn signal before a driver moves over, and before one answering high beams does. */
@@ -28,6 +31,13 @@ const PLAN_REACH = 12;
 /** Share of drivers headed for the flyover's lanes who actually take them. */
 const QUIET = 0.2;
 
+/** Seconds between looks at who has left the road and who should join it. */
+const RECYCLE = 0.12;
+/** Seconds from the start to the first patrol escort, and between one and the next. */
+const FIRST_ESCORT = 24, NEXT_ESCORT = 85;
+/** How far up the road an escort joins, the clear lane it needs there, and how far the patrol car starts behind its charge, metres. */
+const ESCORT = { ahead: 1380, room: 75, gap: 34, pace: 29 } as const;
+
 /** What a driver is doing about lanes. */
 export const enum Move { Cruise, Signal, Change }
 
@@ -35,6 +45,9 @@ function headwayRatio(v: number, headway: number, strong: number, gap: number, l
   const want = 4 + v * headway + (v * (v - leadV)) / (2 * Math.sqrt(strong * 3.2));
   return Math.max(0, want) / Math.max(0.6, gap);
 }
+
+/** The rightmost of `lanes` that is wide enough to drive in. */
+const laneAtEdge = (lanes: number) => Math.floor(lanes + 0.03) - 1;
 
 const TOTAL_SHARE = FLEET.reduce((sum, f) => sum + f.share, 0);
 const isHeavy = (kind: number) => FLEET[kind]!.heavy;
@@ -81,6 +94,9 @@ export class Traffic {
   /** How much busier than usual the road is. */
   crowd = 1;
 
+  /** Seconds until the next patrol escort is due. */
+  escortT = FIRST_ESCORT;
+
   /** Rows of clear line ahead of the player at the latest think, before the solver acts. */
   clearRows = ROWS;
 
@@ -95,6 +111,7 @@ export class Traffic {
   constructor(
     private readonly track: Track,
     private readonly lanes: LaneSchedule,
+    private readonly storm: Storm,
     seed: number,
   ) {
     this.random = rng(seed);
@@ -104,6 +121,7 @@ export class Traffic {
   reset(player: PlayerView): void {
     this.count = 0;
     this.tick = this.spawnT = 0;
+    this.escortT = FIRST_ESCORT;
     const goal = this.goal(player.s);
     for (let tries = 0; this.count < goal && tries < 4000; tries++) {
       const at = BEHIND + this.random() * (AHEAD - BEHIND);
@@ -169,8 +187,9 @@ export class Traffic {
     }
     this.spawnT -= dt;
     if (this.spawnT <= 0) {
-      this.spawnT = 0.12;
+      this.spawnT = RECYCLE;
       this.recycle(player);
+      if ((this.escortT -= RECYCLE) <= 0) this.escort(player);
     }
   }
 
@@ -247,7 +266,8 @@ export class Traffic {
     // A sustained brake request must not keep ratcheting the target speed down.
     const wish = this.cruise[i]! * (nudge > 0 ? 1.42 : nudge < 0 ? .84 : 1);
     const strong = nudge > 0 ? 5.5 : heavy ? 1.1 : 2.2;
-    const headway = nudge > 0 ? 0.6 : 1.5;
+    // A patrol car keeps close to what it is escorting.
+    const headway = nudge > 0 || this.kind[i] === PATROL ? 0.6 : 1.5;
     let worst = 0;
     let seen = 0;
     for (let k = rank + 1; k < this.count && seen < 2; k++) {
@@ -324,7 +344,7 @@ export class Traffic {
       if ((lanesInReach(s, this.d[i]!) & (1 << next)) && this.lanes.openAhead(next, s) > 720) this.begin(i, next);
       return;
     }
-    if (this.patience[i]! > 0) return;
+    if (this.patience[i]! > 0 || this.kind[i] === PATROL) return;
     this.patience[i] = 0.6 + this.random() * 1.2;
     const slowed = this.cruise[i]! - this.v[i]! > 2;
     if (isHeavy(this.kind[i]!)) {
@@ -389,6 +409,8 @@ export class Traffic {
       let mask = 0;
       const s = this.track.wrap(player.s + row * SLICE * this.pace);
       for (let l = 0; l < MAX_LANES; l++) if (this.lanes.openAhead(l, s) > 0) mask |= 1 << l;
+      // Nobody should have to drive under a wave. There is a line past it in the lanes it does not reach.
+      if (this.storm.washes(s, row * SLICE)) mask &= ~(1 << laneAtEdge(sectionAt(s, this.section).lanes));
       // Past the nose only the player's own road counts: a clear flyover is no help on the expressway.
       const split = splitAt(s);
       this.base[row] = split ? mask & branchMask(split, player.d) : mask;
@@ -470,6 +492,7 @@ export class Traffic {
     const own = this.seed[i]! - 0.5;
     // Similar speeds preserve the stagger on the two-lane flyover.
     if (nearFork(this.s[i]!) && lane > FORK.gore) return 36 + own * 2;
+    if (this.kind[i] === PATROL) return ESCORT.pace;
     if (isHeavy(this.kind[i]!)) return 27 + own * 3;
     return 28.5 + (1 - laneRank(this.s[i]!, lane, sectionAt(this.s[i]!, this.section).lanes)) * 13 + own * 4;
   }
@@ -480,7 +503,7 @@ export class Traffic {
     const samples = 12;
     for (let k = 0; k < samples; k++) {
       const at = s + BEHIND + ((AHEAD - BEHIND) * k) / samples;
-      for (let l = 0; l < MAX_LANES; l++) if (this.lanes.openAhead(l, at) > 0) open++;
+      for (let l = 0; l < MAX_LANES; l++) if (this.lanes.openAhead(l, at) > CLOSING) open++;
     }
     return Math.min(MAX_TRAFFIC, Math.round(((open / samples) * DENSITY * this.crowd * (AHEAD - BEHIND)) / 1000));
   }
@@ -494,14 +517,14 @@ export class Traffic {
 
   private trySpawn(player: PlayerView, at: number): void {
     const s = this.track.wrap(player.s + at);
-    const laneCount = Math.floor(sectionAt(s, this.section).lanes + 0.03);
+    const laneCount = laneAtEdge(sectionAt(s, this.section).lanes) + 1;
     const kind = this.pickKind();
     const heavy = isHeavy(kind);
     // Trucks keep out of the flyover, which is signed for cars only and stays quiet: the fast way round, for fewer passes.
     const fork = nearFork(s), roll = this.random();
     const lane = !heavy ? Math.floor(roll * laneCount) : fork ? Math.min(FORK.gore, laneCount) - 1 : laneCount - 1 - Math.floor(roll * 2);
-    if (this.lanes.openAhead(lane, s) < 500 || (fork && lane > FORK.gore && this.random() > QUIET)) return;
-    const { length, width } = FLEET[kind]!;
+    if (this.lanes.openAhead(lane, s) < CLOSING || (fork && lane > FORK.gore && this.random() > QUIET)) return;
+    const { length } = FLEET[kind]!;
     const branch = lanesInReach(s, laneCentre(lane));
     // On a two-lane branch, stagger adjacent lanes by a full weave at 50 m/s closing speed.
     const narrow = branch === 0b11 || (fork && lane > FORK.gore);
@@ -514,17 +537,28 @@ export class Traffic {
       if (adjacent && gap < player.tune.length + CHANGE_ROWS * SLICE * 50) return;
       if (same && gap < (20 + this.random() * 24) * spread) return;
     }
-    const i = this.count;
-    this.kind[i] = kind;
-    this.seed[i] = this.random();
-    this.s[i] = s;
-    const speed = this.settle(i, lane);
+    const i = this.draft(kind, s, this.random()), speed = this.settle(i, lane);
     if (at < 0 && speed < player.v + 1) return;
     // Leave room to match the next car's pace on a rolling start in rain.
     if (at > 0 && Math.abs(laneCentre(lane) - player.d) < LANE / 2 &&
         at < 15 + Math.max(0, player.v - speed) ** 2 / (2 * 9)) return;
+    this.join(i, lane, speed, at > 0, this.random() * 6);
+  }
+
+  /** Write down a vehicle that may yet join the road at `s`. Returns the place it would take. */
+  private draft(kind: number, s: number, seed: number): number {
+    const i = this.count;
+    this.kind[i] = kind;
+    this.seed[i] = seed;
+    this.s[i] = s;
+    return i;
+  }
+
+  /** Put the drafted vehicle i on the road. */
+  private join(i: number, lane: number, speed: number, ahead: boolean, patience: number): void {
+    const { length, width } = FLEET[this.kind[i]!]!;
     this.count++;
-    this.prevS[i] = s;
+    this.prevS[i] = this.s[i]!;
     this.d[i] = this.prevD[i] = laneCentre(lane);
     this.v[i] = this.cruise[i] = speed;
     this.accel[i] = 0;
@@ -533,10 +567,26 @@ export class Traffic {
     this.moveT[i] = 0;
     this.length[i] = length;
     this.width[i] = width;
-    this.ahead[i] = at > 0 ? 1 : 0;
+    this.ahead[i] = ahead ? 1 : 0;
     this.clearance[i] = NEEDLE_ROOM;
     this.nudge[i] = this.yielding[i] = this.rock[i] = this.rockV[i] = this.struck[i] = this.startled[i] = 0;
-    this.patience[i] = this.random() * 6;
+    this.patience[i] = patience;
+  }
+
+  /**
+   * A patrol car with its roof lights going sees a driverless hauler through town. Both are traffic like any other, so the
+   * solver keeps a line open past them. They wait for a clear stretch of the lane trucks keep to, far enough off to be seen coming.
+   */
+  private escort(player: PlayerView): void {
+    for (let i = 0; i < this.count; i++) if (this.kind[i] === PATROL) return;
+    const s = this.track.wrap(player.s + ESCORT.ahead), behind = this.track.wrap(s - ESCORT.gap);
+    const lane = laneAtEdge(sectionAt(s, this.section).lanes) - 1;
+    if (this.count + 2 > MAX_TRAFFIC || nearFork(s) || this.lanes.openAhead(lane, behind) < 900) return;
+    for (let j = 0; j < this.count; j++) if (this.occupies(j, lane) && Math.abs(this.track.delta(s, this.s[j]!)) < ESCORT.room) return;
+    this.escortT = NEXT_ESCORT;
+    // The seeds only choose the paint: a white trailer and a white car.
+    this.join(this.draft(HAULER, s, .1), lane, ESCORT.pace - 2, true, 0);
+    this.join(this.draft(PATROL, behind, .37), lane, ESCORT.pace, true, 0);
   }
 }
 
@@ -566,6 +616,12 @@ export class Oncoming {
     for (let i = 0; i < MAX_ONCOMING; i++) {
       this.s[i] = this.prevS[i] = this.track.wrap(playerS - 150 + ((i + this.seed[i]! * 0.7) / MAX_ONCOMING) * 1650);
     }
+  }
+
+  /** Stand car i at `s`, for a replay. */
+  put(i: number, s: number): void {
+    this.s[i] = this.prevS[i] = s;
+    this.d[i] = 2 * this.track.medianAt(s) - (this.lane[i]! + .5) * LANE;
   }
 
   step(dt: number, playerS: number): void {

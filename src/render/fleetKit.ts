@@ -133,8 +133,23 @@ export const fleetKit = (): ReadonlyMap<string, Model> => new Map([coach(), box(
 export const CONTACTS = {
   sedan: [1.50, 1.35, .79], ev: [1.46, 1.44, .81], coupe: [1.30, 1.32, .80],
   suv: [1.42, 1.42, .84], pickup: [1.95, 1.72, .87], van: [2.72, 1.75, 1.03],
-  semi: [9.62, 8.80, 1.115], coach: [3.75, 4.40, 1.085], box: [2.95, 2.35, .95], hauler: [6.6, 6.4, 1.09],
+  semi: [9.62, 8.80, 1.115], coach: [3.75, 4.40, 1.085], box: [2.95, 2.35, .95], hauler: [6.6, 6.4, 1.09], patrol: [1.42, 1.42, .84],
 } as const;
+
+/** What turns the SUV into a patrol car: a bar of red and blue across the roof, and two more lamps in the back window. */
+export function lightBar(): Model {
+  const f = new Forge();
+  f.use('trim').box(-.6, 1.68, .12, .6, 1.75, .42).box(-.03, 1.75, .14, .03, 1.87, .4, 'b');
+  for (const k of [-1, 1]) {
+    f.use(k < 0 ? 'beacon_red' : 'beacon_blue');
+    for (const x of [.05, .34]) f.box(Math.min(k * x, k * (x + .27)), 1.75, .14, Math.max(k * x, k * (x + .27)), 1.87, .4, 'b').lamp(k < 0 ? 'red' : 'blue', k * (x + .13), 1.82, -.27);
+    f.box(k * .42 - .13, 1.5, 2.02, k * .42 + .13, 1.56, 2.06);
+  }
+  return f.model('light bar');
+}
+
+/** The lamp on top of a barrel. */
+export const barrelLamp = (): Model => new Forge().use('trim').box(-.06, .98, -.03, .06, 1.03, .03).use('lamp_marker').box(-.09, 1.03, -.035, .09, 1.17, .035, 'b').model('barrel lamp');
 
 /** Close-range fittings sit in the same batch as the sleeper and trailer. */
 export function trailerTrim(): Model {

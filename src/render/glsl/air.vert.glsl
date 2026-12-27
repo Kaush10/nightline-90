@@ -3,6 +3,7 @@
 in vec4 iSeed;
 uniform vec4 uAir[5];
 #define uCar uAir[0].xyz
+#define uPace uAir[0].w
 #define uCarFwd uAir[1].xyz
 #define uCarRight uAir[2].xyz
 #define uGusts uAir[3]
@@ -32,7 +33,7 @@ void main() {
     bool left = iSeed.w < .5;
     float side = left ? -1. : 1., age = left ? uGusts.x : uGusts.z, close = left ? uGusts.y : uGusts.w;
     // Each line stands still on the road while the car goes by, so it leaves at the speed the car is doing.
-    float order = fract(iSeed.z * 7.13), late = age - order * mix(.07, .13, close), pace = 16. + .92 * length(uVelocity);
+    float order = fract(iSeed.z * 7.13), late = age - order * mix(.07, .13, close), pace = 16. + .92 * uPace;
     float z = 9. + 5. * iSeed.z - late * pace, reach = mix(2.2, 5.6, close) * (.55 + .9 * iSeed.y);
     // A wide pass draws a few. A hair's breadth fills the slot with them.
     gain = step(order, .20 + .80 * close * close) * step(0., late) * smoothstep(-15., -7., z);

@@ -117,10 +117,13 @@ export class Scenery {
     this.meshes.push(this.smoke);
   }
 
-  /** Refill every layer for a window starting at s. */
   private readonly view = new View();
+  /** 1 with the detail and the distance ahead of the window's middle, -1 with both behind it. */
+  private way: 1 | -1 = 1;
 
-  setWindow(s: number, view: View): void {
+  /** Refill every layer for a window around s, looking `way` along the road. */
+  setWindow(s: number, view: View, way: 1 | -1): void {
+    this.way = way;
     this.view.eye.copy(view.eye);
     this.view.right.copy(view.right);
     this.view.forward.copy(view.forward);
@@ -141,7 +144,7 @@ export class Scenery {
   }
 
   private fill({ ribbon, buffer, mesh, geometry, from, to, radius }: Layer, s: number): void {
-    const data = buffer.array as Float32Array, total = ribbon.copy(s + from, s + to, data);
+    const data = buffer.array as Float32Array, total = this.way > 0 ? ribbon.copy(s + from, s + to, data) : ribbon.copy(s - to, s - from, data);
     const { eye, forward: f, right: r } = this.view;
     const ex = eye.x, ey = eye.y, ez = eye.z, fx = f.x, fy = f.y, fz = f.z, rx = r.x, ry = r.y, rz = r.z;
     const base = radius + 10;

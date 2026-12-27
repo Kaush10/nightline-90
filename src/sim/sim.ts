@@ -1,3 +1,4 @@
+import { LANE } from '../world/corridor';
 import { type Branch, branchAt, lanesInReach, pavement, ROUTES, splitAt, tunnelAt } from '../world/fork';
 import { type Hazard, HAZARDS } from '../world/hazards';
 import { LaneSchedule, laneCentre, laneAt, MAX_LANES } from '../world/lanes';
@@ -22,12 +23,16 @@ const SCRUB = 12.5;
 const BOUNCE = 0.24, HEAVY_GIVES = 0.1, CAR_GIVES = 0.9;
 /** Closing speed that is worth hearing once the car is already a wreck, m/s, and the seconds between two of them. */
 const CRUNCH = 2.4, CRUNCH_EVERY = 0.16;
+/** How hard a wave coming over the wall leans on the car, as a wind off the lake. */
+const SHOVE = 26;
 /** Most two bodies part in one step, metres. Over a few frames it reads as a shove. */
 const PART = 0.14;
 
 export type SimEvent =
   | ScoreEvent
   | { readonly kind: 'thunder' }
+  /** The lake has come over the wall. The storm knows where. */
+  | { readonly kind: 'wave' }
   | { readonly kind: 'pass'; readonly side: -1 | 1; readonly clearance: number; readonly closing: number; readonly heavy: boolean }
   /** A knock that cost something. `side` and `along` place the contact on the car: 0 ahead or behind, metres forward of its middle. */
   | { readonly kind: 'bump'; readonly against: 'car' | 'wall' | 'solid'; readonly force: number; readonly side: -1 | 0 | 1; readonly along: number }
@@ -71,7 +76,6 @@ export class Sim {
   readonly player: Player;
   readonly traffic: Traffic;
   readonly oncoming: Oncoming;
-  readonly recording = new Recorder();
   readonly storm = new Storm();
   readonly windshield = new Windshield();
   readonly scoring = new Scoring();
@@ -79,6 +83,8 @@ export class Sim {
   readonly pose: Pose = new PoseData();
   /** Fraction of a step between the last two states, for drawing. */
   alpha = 0;
+  /** Steps into the run, to the same fraction. */
+  raced = 0;
   time = 0;
   wrecked = false;
   /** Yaw rate after a wreck, and seconds since the wreck last hit something. */
@@ -90,10 +96,10 @@ export class Sim {
   private readonly section = makeSection();
   private readonly edges = { left: 0, right: 0 };
 
-  constructor(readonly track: Track, seed = 90) {
+  constructor(readonly track: Track, seed = 90, readonly recording = new Recorder()) {
     this.lanes = new LaneSchedule(track);
     this.player = new Player(track);
-    this.traffic = new Traffic(track, this.lanes, seed);
+    this.traffic = new Traffic(track, this.lanes, this.storm, seed);
     this.oncoming = new Oncoming(track, seed + 1);
   }
 
@@ -130,13 +136,27 @@ export class Sim {
     for (let i = 0; i < steps; i++) {
       this.remember();
       this.step(controls);
+      this.recording.film(this);
       if (finishMetres !== undefined && this.scoring.distance >= finishMetres) break;
     }
     this.blend();
+    this.raced = Math.max(0, this.recording.ticks - 1 + this.alpha);
+  }
+
+  /** Be the world as it was `seconds` into the recording. For a copy that is only ever looked at. */
+  recall(seconds: number): void {
+    this.recording.read(seconds, this);
+    this.remember();
+    this.blend();
+  }
+
+  private emit(e: SimEvent): void {
+    this.events.push(e);
+    this.recording.note(e);
   }
 
   flash(): void {
-    this.events.push({ kind: 'flash', answered: this.traffic.flash(this.player) >= 0 });
+    this.emit({ kind: 'flash', answered: this.traffic.flash(this.player) >= 0 });
   }
 
   private remember(): void {
@@ -167,17 +187,20 @@ export class Sim {
     const { player, traffic, scoring } = this;
     this.time += STEP;
     const open = 1 - tunnelAt(player.s, player.d);
-    if (this.storm.step(STEP, open, player.v * STEP)) this.events.push({ kind: 'thunder' });
+    if (this.storm.step(STEP, open, player.v * STEP)) this.emit({ kind: 'thunder' });
+    if (this.storm.lake(STEP, player.s, player.v)) this.emit({ kind: 'wave' });
+    // It lands on the lane beside the wall. In the next one over there is only the edge of it.
+    const drench = this.storm.washes(player.s) ? this.storm.crest * Math.max(0, Math.min(1, player.d / LANE - sectionAt(player.s, this.section).lanes + 2)) : 0;
     if (this.wrecked) this.tumble();
     else {
       player.draft = scoring.draft;
       const previous = splitAt(player.s);
-      player.step(STEP, controls, this.storm.intensity * open, this.storm.wind);
+      player.step(STEP, controls, this.storm.intensity * open, this.storm.wind - SHOVE * drench);
       const split = splitAt(player.s);
       const branch = split && branchAt(split, player.d);
       scoring.routeFactor = branch ? ROUTES[branch].factor : 1;
       if (previous !== split) {
-        if (branch) this.events.push({ kind: 'route', branch });
+        if (branch) this.emit({ kind: 'route', branch });
         else if (previous && branchAt(previous, player.d) === 'flyover') scoring.flyover();
       }
       const { hit, side } = player.contact;
@@ -185,7 +208,7 @@ export class Sim {
     }
     traffic.step(STEP, player);
     this.oncoming.step(STEP, player.s);
-    this.wake = 0;
+    this.wake = drench;
     const tucked = !this.wrecked && this.meetTraffic();
     this.windshield.step(STEP, this.storm.intensity * open, player.v, this.wake);
     if (this.wrecked) return;
@@ -200,7 +223,7 @@ export class Sim {
       const { charge, repair } = REWARD[e.kind];
       player.boost = Math.min(1, player.boost + charge * chain);
       player.mend(repair * chain);
-      this.events.push(e);
+      this.emit(e);
     }
     scoring.events.length = 0;
   }
@@ -224,7 +247,7 @@ export class Sim {
   private bump(against: 'car' | 'wall' | 'solid', force: number, side: -1 | 0 | 1, along: number): void {
     this.scoring.graze();
     if (this.player.damage >= 1) return this.wreck(side, along);
-    this.events.push({ kind: 'bump', against, force, side, along });
+    this.emit({ kind: 'bump', against, force, side, along });
   }
 
   /** End the run. `turn` is the way the blow swings the car, when it is not plain from where it landed. */
@@ -236,7 +259,7 @@ export class Sim {
     this.sinceCrunch = 0;
     p.spill();
     p.jar(1, side);
-    this.events.push({ kind: 'wreck', side, along });
+    this.emit({ kind: 'wreck', side, along });
   }
 
   /** The wreck is a loose body on a wet road. Its tyres scrub off speed and spin together, and whatever it meets knocks it on. */
@@ -305,7 +328,7 @@ export class Sim {
     if (h.kind === 'barrel') {
       this.hitBarrels.add(index);
       p.v *= 1 - 0.06 / this.heft;
-      this.events.push({ kind: 'barrel', index });
+      this.emit({ kind: 'barrel', index });
       return;
     }
     p.s = this.track.wrap(p.s - s * depth);
@@ -368,7 +391,7 @@ export class Sim {
       this.sinceCrunch = 0;
       const cos = Math.cos(p.psi), sin = Math.sin(p.psi), right = d * cos - s * sin, force = Math.min(1, into / 15), side = Math.abs(right) < 0.5 ? 0 : right < 0 ? -1 : 1;
       p.jar(force, side);
-      this.events.push({ kind: 'crunch', force, side, along: s * cos + d * sin });
+      this.emit({ kind: 'crunch', force, side, along: s * cos + d * sin });
     }
     return blow;
   }
@@ -395,7 +418,7 @@ export class Sim {
       const clearance = Math.abs(across) - bodiesD;
       const closing = player.v - traffic.v[i]!;
       const heavy = FLEET[traffic.kind[i]!]!.heavy;
-      if (crossed && clearance < 5) this.events.push({ kind: 'pass', side, clearance, closing, heavy });
+      if (crossed && clearance < 5) this.emit({ kind: 'pass', side, clearance, closing, heavy });
       // Sound the pass at the cab, but only pay it once the rear quarter is clear.
       const closest = traffic.clearance[i]!;
       const alongside = Math.abs(rel) < bodiesS;
@@ -495,7 +518,7 @@ export class Sim {
           player.damage += 0.04;
           this.scoring.graze();
         }
-        this.events.push({ kind: 'barrel', index });
+        this.emit({ kind: 'barrel', index });
         continue;
       }
       const side = across < 0 ? -1 : 1;

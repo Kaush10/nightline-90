@@ -92,6 +92,13 @@ export class Movers {
     return slot;
   }
 
+  /** Put the trains and the jets where they were, or will be, this many seconds from now. */
+  shift(seconds: number): void {
+    this.time += seconds;
+    this.crossing += JET_SPEED * seconds;
+    this.alongside += JET_SPEED * seconds;
+  }
+
   private runTrains(playerS: number, playerV: number, camera: Vector3, lights: Float32Array, slot: number, forward: boolean): number {
     for (let i = 0; i < RAIL_LINES.length; i++) {
       const line = RAIL_LINES[i]!;

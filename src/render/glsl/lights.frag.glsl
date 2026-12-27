@@ -9,6 +9,7 @@ in vec3 vWorld;
 #else
 flat in vec4 vGeom;
 flat in float vCone;
+in float vAbove;
 #endif
 
 layout(location = 0) out vec4 outColor;
@@ -46,7 +47,7 @@ void main() {
   /* Light scattered by the mist falls off with the square of the distance from the lamp. */
   float glow = .00068 / (r * r + .006) + .013 * exp(-r * 4.2);
   /* Up close the lamp model itself glows and there is little mist in between. Far off, this is all there is. */
-  glow *= vGeom.y;
+  glow *= vGeom.y * smoothstep(0., 1., vAbove);
   float hot = (1. - smoothstep(core * .2, core * .9 + .010, r)) * vGeom.w;
   /* Rain below a lamp catches the light as a soft falling cone. */
   float edge = 1. - smoothstep(.5, 1., r);

@@ -43,11 +43,13 @@ const enum P {
   S, D, Psi, V, Standing, Slip, YawRate, Steer, Pitch, Roll, Heave, Rpm, Boost, Throttle, Braking,
   Slide, Ay, Ax, Damage, Grace, Draft, Sprawl, PitchV, RollV, HeaveV, ShiftT, Count,
 }
+/** Numbers in the car's state. The first is its way along the loop. */
+export const STATE: number = P.Count;
 
 /** The hero car in road coordinates: a slip-angle bicycle model with body springs. */
 export class Player {
   /** Unboxed scalar state backing the hot 120 Hz physics loop. */
-  private readonly f = new Float64Array(P.Count);
+  readonly f = new Float64Array(P.Count);
   gear = 1;
   boosting = false;
   tune: Tune = CARS[0].tune;

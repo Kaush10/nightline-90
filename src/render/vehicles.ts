@@ -2,7 +2,7 @@ import {
   type BufferGeometry, DynamicDrawUsage, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute,
   type IUniform, type Mesh, type RawShaderMaterial, type Vector3,
 } from 'three';
-import { FLEET } from '../sim/fleet';
+import { FLEET, PATROL } from '../sim/fleet';
 import { type Sim } from '../sim/sim';
 import { Move, MAX_ONCOMING, MAX_TRAFFIC } from '../sim/traffic';
 import { tunnelAt } from '../world/fork';
@@ -21,6 +21,7 @@ const LOD_FAR = 52, SILHOUETTE = 225;
 /** Both signals at once, in a slot that otherwise holds -1 for left and 1 for right. */
 const HAZARDS = 2;
 const MAX_VISIBLE = MAX_TRAFFIC + MAX_ONCOMING;
+const TURN = Math.PI * 2;
 
 /** Muted real-world car colours, weighted by repetition. */
 const PAINTS: readonly (readonly [number, number, number])[] = [
@@ -34,7 +35,9 @@ interface Batch { readonly mesh: Mesh; readonly geometry: InstancedBufferGeometr
 /** Emitters flattened per archetype, so the light loop touches no objects. */
 interface Lamps { readonly data: Float32Array; readonly n: number }
 const enum L { Right, Up, Fwd, Kind, Width, Stride }
-const LAMP_KINDS = ['head', 'tail', 'turn_l', 'turn_r', 'marker'] as const;
+const LAMP_KINDS = ['head', 'tail', 'turn_l', 'turn_r', 'marker', 'red', 'blue'] as const;
+/** Times a second the red and blue on a patrol car's roof each come round. Slow enough to be safe to look at. */
+const BEACON = 1.4;
 
 function batch(base: BufferGeometry, material: RawShaderMaterial, scaled = false): Batch {
   const geometry = new InstancedBufferGeometry();
@@ -96,15 +99,15 @@ export class Vehicles {
   }
 
   /**
-   * Write every visible vehicle for this frame. Returns the next free light slot.
+   * Write every visible vehicle for this frame, around `from` on the loop and looking `facing` along it. Returns the next free light slot.
    * Vehicles standing between `eye` and `subject` are left out, so nothing ever swallows the camera.
    */
-  update(sim: Sim, lights: Float32Array, slot: number, decals: Decals, spray: Spray, reach: number, view: View, subject: Vector3, forward: boolean): number {
+  update(sim: Sim, lights: Float32Array, slot: number, decals: Decals, spray: Spray, reach: number, view: View, subject: Vector3, forward: boolean, from: number, facing: 1 | -1): number {
     this.view = view;
     this.subject = subject;
     for (let i = 0; i < this.batches.length; i++) this.batches[i]!.count = 0;
-    slot = this.write(sim, lights, slot, decals, spray, reach, forward ? -18 : -110, 1);
-    slot = this.write(sim, lights, slot, decals, spray, reach, forward ? -18 : -60, -1);
+    slot = this.write(sim, lights, slot, decals, spray, reach, forward ? -18 : -110, 1, from, facing);
+    slot = this.write(sim, lights, slot, decals, spray, reach, forward ? -18 : -60, -1, from, facing);
     for (let i = 0; i < this.batches.length; i++) {
       const b = this.batches[i]!;
       b.geometry.instanceCount = b.count;
@@ -135,10 +138,10 @@ export class Vehicles {
   }
 
   /** Interpolate directly into each carriageway's batches, without passing a pose per vehicle. */
-  private write(sim: Sim, lights: Float32Array, slot: number, decals: Decals, spray: Spray, reach: number, behind: number, way: 1 | -1): number {
-    const { traffic, oncoming, alpha, pose, track } = sim;
+  private write(sim: Sim, lights: Float32Array, slot: number, decals: Decals, spray: Spray, reach: number, behind: number, way: 1 | -1, from: number, facing: 1 | -1): number {
+    const { traffic, oncoming, alpha, track } = sim;
     const cars = way > 0 ? traffic : oncoming, countCars = way > 0 ? traffic.count : MAX_ONCOMING;
-    const trackLen = track.length, half = trackLen * 0.5, poseS = pose.s;
+    const trackLen = track.length, half = trackLen * 0.5;
     const { eye, forward: vf, right: vr } = this.view;
     const ex = eye.x, ey = eye.y, ez = eye.z, vfx = vf.x, vfy = vf.y, vfz = vf.z, vrx = vr.x, vry = vr.y, vrz = vr.z;
     const f = this.frame;
@@ -150,9 +153,10 @@ export class Vehicles {
       let s = prev + ds * alpha;
       if (s < 0) s += trackLen;
       else if (s >= trackLen) s -= trackLen;
-      let rel = s - poseS;
+      let rel = s - from;
       if (rel > half) rel -= trackLen;
       else if (rel < -half) rel += trackLen;
+      rel *= facing;
       if (rel > reach || rel < behind) continue;
       const kind = cars.kind[car]!, seed = cars.seed[car]!, v = cars.v[car]!;
       let d = cars.d[car]!, brake = 0, turn = 0, drift = 0, rock = 0, yields = 0, startled = 0;
@@ -170,6 +174,7 @@ export class Vehicles {
         // A driver passed within a hair's breadth stabs at the brakes. One who has been hit puts the hazards on.
         startled = traffic.startled[car]!;
         if (startled || traffic.struck[car]) brake = 1;
+        if (kind === PATROL && traffic.move[car] === Move.Cruise) turn = (sim.time * BEACON) % 1 < .5 ? -1 : 1;
         if (traffic.struck[car]) turn = (sim.time * 1.55) % 1 < .5 ? HAZARDS : 0;
       }
       f.s = s;
@@ -221,23 +226,26 @@ export class Vehicles {
       const spill = .44 + .42 * Math.min(1, Math.abs(rel) / 85);
       for (let i = 0; i < count; i++) {
         const k = i * L.Stride, lampKind = data[k + L.Kind]!;
-        if (lampKind === 0 ? rearVisible : !rearVisible && lampKind !== 4) continue;
+        if (lampKind === 0 ? rearVisible : !rearVisible && lampKind < 4) continue;
         if (lampKind === 2 && turn !== -1 && turn !== HAZARDS) continue;
         if (lampKind === 3 && turn <= 0) continue;
         if (lampKind === 4 && Math.abs(rel) > 420) continue;
         const right = data[k]!, up = data[k + L.Up]!, fwd = data[k + L.Fwd]!;
         const lx = x + rx * right + fx * fwd, ly = y + ry * right + fy * fwd, lz = z + rz * right + fz * fwd;
-        const look = lampKind === 0 ? LIGHT_LOOKS.head! : lampKind === 1 ? LIGHT_LOOKS.tail! : lampKind === 4 ? LIGHT_LOOKS.marker! : LIGHT_LOOKS.turn_l!;
+        const look = lampKind === 0 ? LIGHT_LOOKS.head! : lampKind === 1 ? LIGHT_LOOKS.tail! : lampKind === 4 ? LIGHT_LOOKS.marker!
+          : lampKind === 5 ? LIGHT_LOOKS.red! : lampKind === 6 ? LIGHT_LOOKS.blue! : LIGHT_LOOKS.turn_l!;
         // A car that has been flashed answers with a signal nobody could miss.
         const answer = lampKind === 2 || lampKind === 3 ? yields : 0;
-        const power = spill * (lampKind === 1 ? .88 + brake * 1.45 + startled * 5 : 1 + 1.6 * answer), size = 1 + .5 * (data[k + L.Width]! - 1);
+        // Red and blue take turns, each sweeping out across the bar.
+        const swing = lampKind > 4 ? Math.max(0, Math.sin(sim.time * BEACON * TURN - Math.abs(right) * 1.6 + (lampKind === 5 ? 0 : TURN / 2))) : 0;
+        const power = lampKind > 4 ? .1 + 8 * swing : spill * (lampKind === 1 ? .88 + brake * 1.45 + startled * 5 : 1 + 1.6 * answer), size = lampKind > 4 ? 2.2 : 1 + .5 * (data[k + L.Width]! - 1);
         const j = slot++ * LIGHT_STRIDE;
         lights[j] = lx + f.ux * up; lights[j + 1] = ly + f.uy * up; lights[j + 2] = lz + f.uz * up;
         lights[j + 3] = look.width * size;
         lights[j + 4] = look.color[0] * power; lights[j + 5] = look.color[1] * power; lights[j + 6] = look.color[2] * power;
-        lights[j + 7] = look.halo * spill * (1 + brake * .45 + answer * .9);
+        lights[j + 7] = lampKind > 4 ? look.halo * (.6 + 2.2 * swing) : look.halo * spill * (1 + brake * .45 + answer * .9);
         lights[j + 8] = lx; lights[j + 9] = ly; lights[j + 10] = lz;
-        lights[j + 11] = lampKind === 4 ? OMNI : heading;
+        lights[j + 11] = lampKind >= 4 ? OMNI : heading;
       }
     }
     return slot;

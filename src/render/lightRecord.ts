@@ -8,6 +8,8 @@ export type Rgb = readonly [number, number, number];
 export interface LightLook { readonly color: Rgb; readonly halo: number; readonly cone?: boolean; readonly width: number }
 export const LIGHT_LOOKS: Readonly<Record<string, LightLook>> = {
   flare: { color: [26, 4.8, .55], halo: 23, width: 0 },
+  /** One laid on the road by a work crew. */
+  fusee: { color: [24, 3.2, .8], halo: 5.2, width: .3 },
   /** The red beacon on a chimney that steams. */
   steam: { color: [5.2, .28, .16], halo: 2.6, width: 0 },
   sodium: { color: [13, 6.2, 1.55], halo: 6.4, cone: true, width: 0.75 },
