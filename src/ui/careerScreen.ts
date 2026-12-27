@@ -82,7 +82,7 @@ export class CareerScreen {
     const stop = this.line.children[i] as HTMLElement;
     this.line.scrollTo({ left: stop.offsetLeft - (this.line.clientWidth - stop.offsetWidth) / 2, behavior: 'smooth' });
     const { id, name, detail } = DISTRICTS[i]!;
-    this.cards.replaceChildren(h('div', { class: 'sign', data: { district: id } }, h('b', { text: name }), h('span', { text: detail })), this.trap(id), this.rival(id, total >= gateOf(id)), ...pair(id).map((c) => this.card(c, total)));
+    this.cards.replaceChildren(h('div', { class: 'sign', data: { district: id } }, h('b', { text: name }), h('span', { text: detail })), this.trap(id), this.rival(id, total >= gateOf(id)), ...pair(id).map((c) => this.card(c, total)), this.records());
   }
 
   /** The district's speed trap: the driver's record there, or the speed it takes to set it off. */
@@ -90,6 +90,21 @@ export class CareerScreen {
     const { career, metric } = this.saved, record = career.traps?.[district];
     return h('p', { class: `radar ${record ? 'done' : ''}` }, icon('camera'), h('span', { text: 'Speed trap' }),
       h('b', { text: record ? speedText(record, metric) : `Beat ${speedText(TRAPS.find((t) => t.district === district)!.mph, metric)}` }));
+  }
+
+  /** Every trap's record, and how far the driver has got through the storm against its three distances. */
+  private records(): HTMLElement {
+    const { career: { traps = {}, marks, stars }, metric } = this.saved, storm = CHALLENGES.find((c) => c.id === 'storm-survival')!, mark = marks[storm.id], won = stars[storm.id] ?? 0;
+    const list = (name: string, note: string, items: readonly { readonly done: boolean; readonly name: Node | string; readonly figure: string }[]) =>
+      h('div', {}, h('h3', { text: name }), h('span', { text: note }),
+        h('ol', {}, ...items.map(({ done, name, figure }) => h('li', { class: done ? 'done' : '' }, h('span', {}, name), h('b', { text: figure })))));
+    return h('section', { class: 'card records', label: 'Records' },
+      list('Speed traps', `${Object.keys(traps).length} of ${DISTRICTS.length}`, DISTRICTS.map(({ id, short }) => {
+        const mph = traps[id];
+        return { done: mph !== undefined, name: short, figure: mph === undefined ? '–' : speedText(mph, metric) };
+      })),
+      list('Storm survival', mark === undefined ? 'Not run yet' : `Best ${distanceText(mark, metric)}`, storm.stars.map((target, k) =>
+        ({ done: k < won, name: h('i', { class: 'stars', label: `${k + 1} ${k ? 'stars' : 'star'}` }, ...Array.from({ length: k + 1 }, () => icon('star'))), figure: distanceText(target, metric) }))));
   }
 
   /** Whoever owns this stretch, and what there is to win off them. */

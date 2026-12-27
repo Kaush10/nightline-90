@@ -2,6 +2,7 @@ import type { Track } from '../world/track';
 import type { CarId } from './cars';
 import { FLEET, RIVAL } from './fleet';
 import { type Player, STATE } from './player';
+import { COMBO_TIME } from './scoring';
 import type { Sim, SimEvent } from './sim';
 import { SKY } from './storm';
 import { MAX_ONCOMING, MAX_TRAFFIC } from './traffic';
@@ -206,6 +207,31 @@ export class Recorder {
       sim.oncoming.put(i, track.wrap(from + rel + (Math.abs(step) < 10 ? step : 0) * t));
     }
   }
+}
+
+/** A part of a clip worth going straight to, and the second it starts. */
+export type Moment = { readonly at: number } & (
+  | { readonly kind: 'trap'; readonly mph: number }
+  | { readonly kind: 'razor'; readonly passes: number }
+  | { readonly kind: 'wreck' });
+
+/** The fastest speed trap, the longest run of razor-close passes and the wreck, in the order they happen. */
+export function moments(notes: readonly (readonly [e: SimEvent, seconds: number])[]): Moment[] {
+  let trap: Moment & { kind: 'trap' } | undefined, razor: Moment & { kind: 'razor' } | undefined, wreck: Moment | undefined;
+  let from = 0, passes = 0, last = -Infinity;
+  for (const [e, at] of notes) {
+    if (e.kind === 'wreck') wreck = { kind: 'wreck', at };
+    if (e.kind === 'trap' && e.mph > (trap?.mph ?? 0)) trap = { kind: 'trap', at, mph: e.mph };
+    if (e.kind !== 'near-miss' || e.grade !== 'razor') continue;
+    // A run lasts as long as the chain it feeds would.
+    if (at - last > COMBO_TIME) {
+      from = at;
+      passes = 0;
+    }
+    last = at;
+    if (++passes > (razor?.passes ?? 0)) razor = { kind: 'razor', at: from, passes };
+  }
+  return [trap, razor, wreck].filter((moment) => moment !== undefined).sort((a, b) => a.at - b.at);
 }
 
 export interface GhostPose { s: number; d: number; psi: number }

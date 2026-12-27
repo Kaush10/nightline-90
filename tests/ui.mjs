@@ -341,16 +341,16 @@ async function checkUI(url, engine) {
     await tap('#result-replay');
     await dip();
     await shown('#replay');
-    await fits('#replay button, #replay-bar, #replay-views label');
-    await apart('#replay button, #replay-bar, #replay-views label, #replay-head');
-    const small = await page.locator('#replay button, #replay-views label').evaluateAll((nodes) => nodes.filter((node) => node.getBoundingClientRect().height < 40 || (!node.matches('.slab') && node.scrollWidth > node.clientWidth + 1)).map((node) => node.textContent));
+    await fits('#replay button, #replay-bar, #replay .segments label');
+    await apart('#replay button, #replay-bar, #replay .segments label, #replay-head');
+    const small = await page.locator('#replay button, #replay .segments label').evaluateAll((nodes) => nodes.filter((node) => node.getBoundingClientRect().height < 40 || (!node.matches('.slab') && node.scrollWidth > node.clientWidth + 1)).map((node) => node.textContent));
     if (width < 1000) assert.deepEqual(small, [], `Too small for a thumb at ${width}×${height}`);
-    else assert.equal(await page.locator('#replay > .row, #replay-views').evaluateAll((nodes) => new Set(nodes.map((node) => { const { top, bottom } = node.getBoundingClientRect(); return Math.round(top + bottom); })).size), 1, `One row of buttons at ${width}×${height}`);
+    else assert.equal(await page.locator('#replay > .row, #replay > .segments').evaluateAll((nodes) => new Set(nodes.map((node) => { const { top, bottom } = node.getBoundingClientRect(); return Math.round(top + bottom); })).size), 1, `One row of buttons at ${width}×${height}`);
     for (const view of ['gantry', 'hood', 'bumper', 'close']) {
       await tap(`#replay-views label:has([value=${view}])`);
       assert.equal((await reel()).view, view);
     }
-    await tap('#replay-slow');
+    await tap('#replay-speed label:has([value=half])');
     await tap('#replay-play');
     await page.locator('#replay-bar').fill('1');
     const { at, playing, slow, phase } = await reel();
@@ -358,6 +358,7 @@ async function checkUI(url, engine) {
     await tap('#replay-photo');
     await page.evaluate(() => qa.step(.2));
     await fits('#photo input, #photo button');
+    await apart('#photo input, #photo button');
     await tap('#photo-exit');
     assert.equal((await reel()).at, 1);
     await tap('#replay-restart');
@@ -691,7 +692,7 @@ async function checkThumbs(url, engine) {
         await page.waitForTimeout(16);
       }
       // Pause briefly before lifting so Blink does not start a fling that swallows the next tap.
-      await page.waitForTimeout(50);
+      await page.waitForTimeout(150);
       await glass.lift(1);
       assert.ok(await list.evaluate((node, along) => node[along === 'y' ? 'scrollTop' : 'scrollLeft'], along) > 40, `${selector} scrolls under a finger`);
     } else {
@@ -1231,6 +1232,31 @@ async function checkRivals(url, engine) {
     badges.push((await text('.radar b')).trim());
   }
   assert.deepEqual(badges, ['Beat 130 mph', 'Beat 135 mph', 'Beat 140 mph', 'Beat 130 mph', '151 mph', 'Beat 140 mph', 'Beat 145 mph', 'Beat 160 mph']);
+  // The records of every district and the storm run, on every shape of screen.
+  await page.evaluate(() => {
+    const { career } = qa.game.saved;
+    career.traps = { addams: 143, ohare: 188, kennedy: 188, loop: 151.3, skyway: 208 };
+    career.marks['storm-survival'] = 5480;
+    career.stars['storm-survival'] = 2;
+    document.querySelector('#line button').click();
+  });
+  assert.deepEqual(await page.locator('.records .done b').allTextContents(), ['143 mph', '188 mph', '188 mph', '151 mph', '208 mph', '2.6 mi', '3.2 mi']);
+  assert.match(await text('.records'), /5 of 8.*Best 3\.4 mi/);
+  for (const [width, height] of [[320, 568], [390, 844], [844, 390], [820, 1180], [1280, 720], [1440, 900]]) {
+    await page.setViewportSize({ width, height });
+    assert.deepEqual(await page.locator('.records li').evaluateAll((items) => items.filter((item) => [...item.children].some((part) => {
+      const range = document.createRange();
+      range.selectNodeContents(part);
+      return range.getBoundingClientRect().right > item.getBoundingClientRect().right + 1;
+    })).map((item) => item.textContent)), [], `Every record fits its column at ${width}×${height}`);
+    const inside = (selector) => page.locator(selector).evaluateAll((nodes) => nodes.every((node) => node.getBoundingClientRect().bottom <= innerHeight));
+    if (width > 1050) assert.ok(await inside('article .slab'), `Start is in sight at ${width}×${height}`);
+    await page.locator('.records').scrollIntoViewIfNeeded();
+    assert.ok(await inside('.records li'), `The records can be reached at ${width}×${height}`);
+    if (process.env.UI_SHOTS && engine === 'chromium') {
+      await page.screenshot({ path: `${process.env.UI_SHOTS}/records-${width}x${height}.png` });
+    }
+  }
   assert.deepEqual(problems, []);
   await browser.close();
   console.log(engine, 'passed a duel, its display, its prize and its replay');

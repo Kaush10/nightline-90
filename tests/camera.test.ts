@@ -5,7 +5,7 @@ import type { Hero } from '../src/render/hero';
 import { makeControls } from '../src/sim/player';
 import { autopilot, Sim } from '../src/sim/sim';
 import { DISTRICTS, TUNNEL_SHAPE } from '../src/world/corridor';
-import { pavement } from '../src/world/fork';
+import { pavement, tunnelAt } from '../src/world/fork';
 import { HAZARDS } from '../src/world/hazards';
 import { laneCentre } from '../src/world/lanes';
 import { makeFrame, makeSection, sectionAt, Track } from '../src/world/track';
@@ -14,7 +14,7 @@ const track = new Track(), FRAME = 1 / 120;
 
 /** The simulation and its camera, with the car placed as the game places it. */
 function road(mode: CameraMode, s: number, lane: number, speed: number) {
-  const sim = new Sim(track), camera = new PerspectiveCamera(60, 16 / 9), rig = new CameraRig(track, camera), f = makeFrame();
+  const sim = new Sim(track), camera = new PerspectiveCamera(60, 16 / 9), rig = new CameraRig(track, camera, () => false), f = makeFrame();
   const body = { position: new Vector3(), right: new Vector3(), up: new Vector3(), fwd: new Vector3() };
   const hero = { eye: new Vector3(-.37, 1.12, -.1), bonnet: new Vector3(0, 1.05, -1.02), body } as unknown as Hero;
   const place = () => {
@@ -144,5 +144,38 @@ describe('the roadside cameras of a replay', () => {
       }
     }
     expect(Math.min(low, high)).toBeGreaterThan(200);
+  });
+});
+
+describe('photo mode', () => {
+  it('keeps the lens over the road, under the roof and out of the car, however it is dragged, all the way round the loop', () => {
+    const { sim, camera, rig: { photo }, body, step } = road('close', 1000, 1, 60), f = makeFrame(), section = makeSection(), edges = { left: 0, right: 0 };
+    const roof = TUNNEL_SHAPE.ceiling - TUNNEL_SHAPE.beam, away = new Vector3();
+    sim.traffic.crowd = 0;
+    photo.active = true;
+    for (let s = 60; s < track.length - 60; s += 97) {
+      const lane = s % 2 ? 0 : Math.floor(sectionAt(s, section).lanes + .03) - 1;
+      sim.reset(s, lane, 60);
+      for (const [orbit, lift, nearer] of [[0, -99, .01], [Math.PI / 2, 99, .01], [Math.PI, -99, 99], [-Math.PI / 2, -99, 99]] as const) {
+        photo.reset();
+        photo.turn(orbit - photo.goal.orbit, lift);
+        photo.dolly(nearer);
+        photo.glide(FRAME, true);
+        step(false);
+        const { pose } = sim, radius = Math.max(photo.goal.radius, sim.player.tune.length / 2 + 1.7), at = track.wrap(pose.s - Math.cos(orbit) * radius);
+        const { left, right } = pavement(at, pose.d, sectionAt(at, section), edges), where = `at ${s}, from ${orbit.toFixed(1)}`;
+        track.sampleAt(at, pose.d, f);
+        away.copy(camera.position).sub(new Vector3(f.px, f.py, f.pz));
+        const across = away.x * f.rx + away.y * f.ry + away.z * f.rz, above = away.x * f.ux + away.y * f.uy + away.z * f.uz;
+        expect(across, where).toBeGreaterThan(left);
+        expect(across, where).toBeLessThan(right);
+        expect(above, where).toBeGreaterThan(.3);
+        if (tunnelAt(at, across)) expect(above, where).toBeLessThan(roof);
+        expect(camera.position.distanceTo(body.position), where).toBeGreaterThan(sim.player.tune.length / 2);
+        for (const h of HAZARDS) {
+          if (Math.abs(track.delta(h.s, at)) < h.halfLength && Math.abs(h.d - across) < h.halfWidth) expect(above, `${h.kind} ${where}`).toBeGreaterThan(1.4);
+        }
+      }
+    }
   });
 });

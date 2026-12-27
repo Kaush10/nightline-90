@@ -54,9 +54,10 @@ it('sets targets the first car in the garage can reach from a standing start of 
 it('pays for each trap a run sets off and more for a record, and never lowers one', () => {
   const career = newCareer(), run = { seconds: 0, metres: 0, mph: 0, score: 0, misses: 0, needles: 0, chain: 0, drafted: 0, hits: 0 };
   const line = (clocked: Parameters<typeof settle>[5]) => settle(career, run, 60, undefined, [], clocked).lines.find(({ label }) => label === 'Speed traps');
-  expect(line({ loop: 151.26, addams: 140 })).toEqual({ label: 'Speed traps', count: 2, pay: 800 });
+  expect(line({ loop: 151.26, addams: 140 })).toEqual({ label: 'Speed traps', count: 2, pay: 800, passes: [
+    { district: 'addams', mph: 140, record: true, best: 140 }, { district: 'loop', mph: 151.3, record: true, best: 151.3 }] });
   expect(career.traps).toEqual({ loop: 151.3, addams: 140 });
-  expect(line({ loop: 144 })).toEqual({ label: 'Speed traps', count: 1, pay: 150 });
+  expect(line({ loop: 144 })).toEqual({ label: 'Speed traps', count: 1, pay: 150, passes: [{ district: 'loop', mph: 144, record: false, best: 151.3 }] });
   expect(career.traps).toEqual({ loop: 151.3, addams: 140 });
   expect(career.credits).toBe(950);
   expect(line({})).toBeUndefined();

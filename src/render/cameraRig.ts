@@ -4,6 +4,7 @@ import { Po, type Sim } from '../sim/sim';
 import { pavement, tunnelAt } from '../world/fork';
 import { Fr, makeFrame, makeSection, sectionAt, type Track } from '../world/track';
 import type { Hero } from './hero';
+import { PhotoRig } from './photoRig';
 
 export const CAMERA_MODES = ['close', 'far', 'cockpit', 'hood'] as const;
 export type CameraMode = (typeof CAMERA_MODES)[number];
@@ -109,7 +110,7 @@ export class CameraRig {
   facing: 1 | -1 = -1;
   /** Less shaking, for people who have asked their system for less motion. */
   calm = false;
-  readonly photo = { active: false, orbit: .55, radius: 7, height: 1.8, ev: 0, mm: 26, freeze: true, rainTime: 0 };
+  readonly photo: PhotoRig;
   readonly position = new Vector3();
   panel = 0;
   private shot: Shot = 'hub';
@@ -133,7 +134,9 @@ export class CameraRig {
   private readonly section = makeSection();
   private readonly edges = { left: 0, right: 0 };
 
-  constructor(private readonly track: Track, private readonly camera: PerspectiveCamera) {}
+  constructor(private readonly track: Track, private readonly camera: PerspectiveCamera, covered: (s: number, d: number) => boolean) {
+    this.photo = new PhotoRig(track, covered);
+  }
 
   /** On the car, or more than half way there. */
   get rigid(): boolean {
@@ -248,21 +251,8 @@ export class CameraRig {
     const trauma = f[15] = Math.max(0, f[15]! - dt * 1.5);
 
     let fov: number;
-    if (this.photo.active) {
-      const { orbit, height } = this.photo, body = hero.body;
-      const radius = this.photo.radius * Math.max(1, .61 / camera.aspect);
-      const { left, right } = pavement(poseS, poseD, sectionAt(poseS, this.section), this.edges);
-      const lift = Math.min(height, tunnelAt(poseS, poseD) ? 4.6 : 12);
-      const across = Math.sin(orbit) * radius;
-      const lateral = Math.max(left + .4 - poseD, Math.min(right - .4 - poseD, across));
-      // On the shoulder, lift the lens above the barrier instead of pushing it into the car.
-      this.position.copy(body.position).addScaledVector(body.fwd, -Math.cos(orbit) * radius)
-        .addScaledVector(body.right, lateral).addScaledVector(body.up, Math.max(lift, Math.min(4, Math.abs(across - lateral))));
-      this.target.copy(body.position).addScaledVector(body.up, .8);
-      this.up.copy(body.up);
-      // Full-frame equivalent focal length, using the 16:9 sensor crop.
-      fov = this.aspectFov(360 / Math.PI * Math.atan(10.125 / this.photo.mm));
-    } else if (this.trackside) fov = this.watch(sim, hero);
+    if (this.photo.active) fov = this.aspectFov(this.photo.aim(sim, camera.aspect, this.position, this.target, this.up));
+    else if (this.trackside) fov = this.watch(sim, hero);
     else {
       const bolt = f[2]!;
       if (bolt < 1) fov = this.follow(sim, dt);

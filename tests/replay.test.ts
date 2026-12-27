@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { makeControls } from '../src/sim/player';
-import { FRAME, replayAt } from '../src/sim/replay';
-import { autopilot, Sim } from '../src/sim/sim';
+import { FRAME, moments, replayAt } from '../src/sim/replay';
+import { autopilot, Sim, type SimEvent } from '../src/sim/sim';
 import { Track } from '../src/world/track';
 
 it('replays a fixed-step drive across the lap seam regardless of display rate', () => {
@@ -19,6 +19,13 @@ it('replays a fixed-step drive across the lap seam regardless of display rate', 
   expect(ghost.s).toBeCloseTo(.2, 1);
   expect(ghost.d).toBeCloseTo(9.25);
   expect(replayAt(track, replay.path, 120, ghost)).toBe(false);
+});
+
+it('finds the fastest trap, the longest run of razor-close passes and the wreck', () => {
+  const razor: SimEvent = { kind: 'near-miss', grade: 'razor', side: 1, points: 0, combo: 1, room: .3 }, trap = (mph: number): SimEvent => ({ kind: 'trap', district: 'loop', mph, points: 0 });
+  expect(moments([[razor, 1], [trap(150), 2], [razor, 8], [trap(171), 9], [razor, 10], [trap(160), 11], [{ kind: 'wreck', side: 1, along: 0 }, 13]])).toEqual([
+    { kind: 'razor', at: 8, passes: 2 }, { kind: 'trap', at: 9, mph: 171 }, { kind: 'wreck', at: 13 }]);
+  expect(moments([])).toEqual([]);
 });
 
 /** Everything the renderer reads from a moving scene, vehicles by the number they were born with. */

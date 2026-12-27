@@ -66,6 +66,8 @@ export class Game {
   private outcome: Outcome | null = null;
   /** What to do once the picture has dipped to black. */
   private pending: (() => void) | null = null;
+  /** The pause sheet was open when photo mode started, so photo mode goes back to it. */
+  private sheet = false;
   /** The replay is running, as far as the speakers know. */
   private rolling = false;
   private readonly manual = makeControls();
@@ -201,6 +203,7 @@ export class Game {
       if (paused) return;
       this.stage.rig.photo.active = false;
       document.body.classList.remove('photograph', 'clean');
+      paused = this.sheet;
     }
     this.paused = paused;
     this.input.release();
@@ -232,7 +235,7 @@ export class Game {
     sim.events.length = 0;
     stage.hero.show.value = 0;
     replay.open('close');
-    this.deck.open();
+    this.deck.open(this.saved.metric);
     this.menu.show('replay');
     this.mixer.unlink();
     this.rolling = false;
@@ -241,6 +244,7 @@ export class Game {
   /** Back from the replay to the results it was opened from. */
   private unwatch(): void {
     this.replay.close();
+    document.body.classList.remove('clean');
     this.stage.rig.cut(this.sim, this.phase === 'wrecked' ? 'wreck' : 'results');
     this.menu.show('results');
     this.mixer.setScene('menu');
@@ -250,7 +254,9 @@ export class Game {
   private direct(action: Action): void {
     const { replay } = this;
     switch (action) {
-      case 'pause': return this.dip(() => this.unwatch());
+      case 'pause':
+        if (document.body.classList.contains('clean')) return document.body.classList.remove('clean');
+        return this.dip(() => this.unwatch());
       case 'confirm': return replay.play(!replay.playing);
       case 'restart':
         replay.seek(0);
@@ -261,7 +267,6 @@ export class Game {
       case 'camera': return replay.look(REPLAY_VIEWS[(REPLAY_VIEWS.indexOf(replay.view!) + 1) % REPLAY_VIEWS.length]!);
       case 'photo':
         replay.play(false);
-        this.menu.show(null);
         return this.photograph();
       case 'track': return;
     }
@@ -272,22 +277,22 @@ export class Game {
   /** Stop the world where it is and walk round it with a camera. */
   private photograph(): void {
     const { rig, pipeline, shown } = this.stage;
+    this.sheet = this.paused;
     this.paused = true;
     this.input.release();
+    this.menu.show(null);
     this.mixer.setScene('paused');
     rig.photo.active = true;
     rig.photo.rainTime = shown.time % 3600;
     pipeline.rush.value = 0;
+    document.body.classList.remove('clean');
     document.body.classList.add('photograph');
   }
 
   act(action: Action): void {
     if (this.stage.rig.photo.active) {
       if (action === 'photo' || action === 'pause') this.setPaused(false);
-      if (action === 'confirm') {
-        savePhoto(this.stage);
-        this.menu.toast('Saved 3840 × 2160 PNG');
-      }
+      if (action === 'confirm') savePhoto(this.stage, (message) => this.menu.toast(message));
       if (action === 'flash') document.body.classList.toggle('clean');
       return;
     }
@@ -296,7 +301,7 @@ export class Game {
     if (this.replay.active) return this.direct(action);
     switch (action) {
       case 'photo':
-        if (this.phase === 'drive' && !this.paused) this.photograph();
+        if (this.phase === 'drive') this.photograph();
         return;
       case 'camera': {
         if (this.phase !== 'drive' || this.paused) return;
@@ -338,6 +343,7 @@ export class Game {
       const { photo } = stage.rig;
       if (photo.active) {
         if (!photo.freeze) photo.rainTime += gap;
+        photo.glide(gap, stage.rig.calm);
         stage.update(0);
       }
       stage.render();

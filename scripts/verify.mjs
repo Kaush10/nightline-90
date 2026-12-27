@@ -592,6 +592,9 @@ async function play(url, engine) {
 
   await scene(32800, 2, 110, 'cockpit', 1);
   const time = await page.evaluate(() => qa.sim.time);
+  /** What a photograph must leave as it was. */
+  const world = () => page.evaluate(() => { const { sim, stage: { rig } } = qa; return JSON.stringify([sim.time, sim.pose, [...sim.storm.f], rig.mode, sim.recording.length]); });
+  const untouched = await world();
   await page.keyboard.press('KeyP');
   await page.evaluate(() => qa.step(.1));
   const eye = await page.evaluate(() => qa.stage.camera.position.toArray());
@@ -611,7 +614,15 @@ async function play(url, engine) {
   await (await download).saveAs(file);
   const png = readFileSync(file);
   check('clean 4K PNG export', png.toString('ascii', 1, 4) === 'PNG' && png.readUInt32BE(16) === 3840 && png.readUInt32BE(20) === 2160 && png.length > 100000, png.length);
+  // Out to the pause sheet's own photo mode and back, before the road starts again.
   await page.keyboard.press('KeyP');
+  await page.keyboard.press('Escape');
+  await page.click('#pause-photo');
+  await page.evaluate(() => qa.step(.5));
+  const inside = await page.evaluate(() => qa.stage.rig.photo.active);
+  await page.keyboard.press('KeyP');
+  check('photo mode leaves the road, storm, camera and tape as they were, and goes back to the pause sheet', inside && await page.isVisible('#pause.on') && await world() === untouched);
+  await page.keyboard.press('Escape');
   check('photo mode restores the cockpit', await page.evaluate(() => (qa.step(.1), !qa.game.paused && qa.stage.rig.seated && qa.sim.time)) > time);
 
   await scene(1000, 1, 88, 'close', 0);
@@ -795,7 +806,7 @@ async function play(url, engine) {
   };
   await page.keyboard.press('KeyR');
   const full = await second(), top = await reel();
-  await page.click('#replay-slow');
+  await page.click('#replay-speed label:has([value=half])');
   const half = await second();
   await page.keyboard.press('KeyH');
   check('replay: half speed is half speed, and Restart goes back to the top', about(full, 1, .04) && about(half, .5, .04) && about(top.at, 1, .04) && !(await reel()).slow, `${full.toFixed(2)} s, then ${half.toFixed(2)} s, in a second`);
@@ -825,6 +836,14 @@ async function play(url, engine) {
   await page.evaluate(() => qa.step(.1));
   const back = await reel();
   check('replay: photo mode opens on the very same instant, and closes on it', posed.photo && posed.at === again.at && framed.s === again.s && Math.hypot(...framed.eye.map((x, k) => x - posed.eye[k])) > 1 && !back.photo && back.on && back.at === again.at && await page.locator('#replay.on').isVisible(), `${again.at.toFixed(2)} s`);
+  await page.click('#replay-moments .wreck');
+  const jumped = await reel(), crash = await page.evaluate(() => qa.game.replay.notes().find(([e]) => e.kind === 'wreck')[1]);
+  await page.click('#replay-hide');
+  await page.waitForTimeout(250);
+  const hidden = !await page.locator('#replay-bar').isVisible();
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(250);
+  check('replay: Wreck goes to just before the wreck, and Hide clears the picture until Escape', jumped.playing && about(crash - jumped.at, 1.2, .1) && hidden && await page.locator('#replay-bar').isVisible(), `${jumped.at.toFixed(2)} s of ${crash.toFixed(2)} s`);
   await page.keyboard.press('Escape');
   await page.evaluate(() => qa.step(.4));
   const left = await reel();
