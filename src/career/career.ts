@@ -76,7 +76,16 @@ export function upgrade(career: Career, car: CarId, part: PartId): boolean {
   return true;
 }
 
-export interface TallyLine { readonly label: string; readonly count: number; readonly unit?: 'metres' | 'mph' | 'rival'; readonly pay: number }
+/** A pass through a speed trap, whether it set the record there, and the record as it now stands. */
+export interface TrapPass { readonly district: DistrictId; readonly mph: number; readonly record: boolean; readonly best: number }
+export interface TallyLine {
+  readonly label: string;
+  readonly count: number;
+  readonly unit?: 'metres' | 'mph' | 'rival';
+  readonly pay: number;
+  /** Speed traps only: the fastest pass through each one. */
+  readonly passes?: readonly TrapPass[];
+}
 
 /** Districts entered on a run of `metres` from `start`. */
 export function crossings(start: number, metres: number): number {
@@ -149,17 +158,14 @@ export function settle(career: Career, run: Reading, start: number, attempt?: At
     prize += pay;
   }
   if (newRivals.length) career.rivals = RIVALS.map(({ id }) => id).filter((id) => hasBeaten(career, id) || newRivals.includes(id));
-  const caught = DISTRICTS.filter(({ id }) => clocked[id]);
-  if (caught.length) {
-    let pay = 0;
-    const traps = { ...career.traps };
-    for (const { id } of caught) {
-      const mph = Math.round(clocked[id]! * 10) / 10, record = mph > (traps[id] ?? 0);
-      if (record) traps[id] = mph;
-      pay += TRAP_PAY + (record ? TRAP_RECORD : 0);
-    }
-    career.traps = traps;
-    lines.push({ label: 'Speed traps', count: caught.length, pay });
+  const passes = DISTRICTS.filter(({ id }) => clocked[id]).map(({ id }): TrapPass => {
+    const mph = Math.round(clocked[id]! * 10) / 10, before = career.traps?.[id] ?? 0;
+    return { district: id, mph, record: mph > before, best: Math.max(mph, before) };
+  });
+  if (passes.length) {
+    const records = passes.filter(({ record }) => record), pay = passes.length * TRAP_PAY + records.length * TRAP_RECORD;
+    career.traps = { ...career.traps, ...Object.fromEntries(records.map(({ district, mph }) => [district, mph])) };
+    lines.push({ label: 'Speed traps', count: passes.length, pay, passes });
     prize += pay;
   }
   const rep = earned + newStars * STAR_REP + newRivals.length * RIVAL_REP;
