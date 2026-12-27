@@ -223,12 +223,13 @@ export function moments(notes: readonly (readonly [e: SimEvent, seconds: number]
     if (e.kind === 'wreck') wreck = { kind: 'wreck', at };
     if (e.kind === 'trap' && e.mph > (trap?.mph ?? 0)) trap = { kind: 'trap', at, mph: e.mph };
     if (e.kind !== 'near-miss' || e.grade !== 'razor') continue;
-    // A run lasts as long as the chain it feeds would.
-    if (at - last > COMBO_TIME) {
+    // Compare tape ticks so a pass exactly at expiry starts a new chain.
+    const tick = Math.round(at * RATE);
+    if (tick - last >= COMBO_TIME * RATE) {
       from = at;
       passes = 0;
     }
-    last = at;
+    last = tick;
     if (++passes > (razor?.passes ?? 0)) razor = { kind: 'razor', at: from, passes };
   }
   return [trap, razor, wreck].filter((moment) => moment !== undefined).sort((a, b) => a.at - b.at);

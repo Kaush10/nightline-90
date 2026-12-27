@@ -12,7 +12,7 @@ const DIALS: readonly { readonly id: string; readonly text: (value: number) => s
 const TAP = 6;
 
 /** The DOM stays separate from the drawing buffer, including the photo controls. */
-export function bindPhoto(stage: Stage, toggle: () => void, capture: () => void): void {
+export function bindPhoto(stage: Stage, toggle: () => void, capture: () => void): () => void {
   const canvas = stage.renderer.domElement, { photo } = stage.rig, { classList } = document.body;
   const dials = DIALS.map(({ id, text, set }) => {
     const input = document.querySelector<HTMLInputElement>(`#${id}`)!, output = document.querySelector<HTMLOutputElement>(`[for=${id}]`)!;
@@ -50,17 +50,19 @@ export function bindPhoto(stage: Stage, toggle: () => void, capture: () => void)
   /** Where each finger on the picture is. One turns the camera, and two aim it and pinch it nearer. */
   const fingers = new Map<number, { x: number; y: number }>();
   let travel = 0;
-  canvas.addEventListener('pointerdown', ({ pointerId, clientX: x, clientY: y }) => {
-    if (!fingers.size) travel = 0;
-    fingers.set(pointerId, { x, y });
+  canvas.addEventListener('pointerdown', ({ pointerId, clientX: x, clientY: y, button }) => {
+    if (!photo.active && !classList.contains('clean')) return;
     canvas.setPointerCapture(pointerId);
+    travel = fingers.size || button !== 0 ? TAP : 0;
+    fingers.set(pointerId, { x, y });
   });
   canvas.addEventListener('pointermove', ({ pointerId, clientX: x, clientY: y, buttons, shiftKey }) => {
     const finger = fingers.get(pointerId);
     if (!finger) return;
-    const dx = x - finger.x, dy = y - finger.y, other = [...fingers.values()].find((f) => f !== finger);
+    const dx = x - finger.x, dy = y - finger.y;
     travel += Math.hypot(dx, dy);
     if (photo.active) {
+      const other = fingers.size > 1 && [...fingers.values()].find((f) => f !== finger);
       if (other) {
         photo.dolly(Math.hypot(finger.x - other.x, finger.y - other.y) / Math.max(1, Math.hypot(x - other.x, y - other.y)));
         photo.pan(dx / 2 / innerHeight, dy / 2 / innerHeight);
@@ -76,9 +78,17 @@ export function bindPhoto(stage: Stage, toggle: () => void, capture: () => void)
     if (lift(event) && travel < TAP) classList.remove('clean');
   });
   canvas.addEventListener('pointercancel', lift);
+  canvas.addEventListener('lostpointercapture', lift);
   canvas.addEventListener('wheel', ({ deltaY }) => {
     if (photo.active) photo.dolly(Math.exp(deltaY * .0015));
   }, { passive: true });
+
+  // A key can change modes while a drag is still held.
+  return () => {
+    for (const id of fingers.keys()) if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+    fingers.clear();
+    classList.remove('clean');
+  };
 }
 
 export function savePhoto(stage: Stage, done: (message: string) => void): void {

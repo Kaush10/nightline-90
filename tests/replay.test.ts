@@ -25,6 +25,9 @@ it('finds the fastest trap, the longest run of razor-close passes and the wreck'
   const razor: SimEvent = { kind: 'near-miss', grade: 'razor', side: 1, points: 0, combo: 1, room: .3 }, trap = (mph: number): SimEvent => ({ kind: 'trap', district: 'loop', mph, points: 0 });
   expect(moments([[razor, 1], [trap(150), 2], [razor, 8], [trap(171), 9], [razor, 10], [trap(160), 11], [{ kind: 'wreck', side: 1, along: 0 }, 13]])).toEqual([
     { kind: 'razor', at: 8, passes: 2 }, { kind: 'trap', at: 9, mph: 171 }, { kind: 'wreck', at: 13 }]);
+  // At expiry the two runs tie. Both highlights keep their first occurrence.
+  expect(moments([[trap(150), .1], [razor, 1], [razor, 2], [razor, 8], [razor, 9], [trap(150), 10]])).toEqual([
+    { kind: 'trap', at: .1, mph: 150 }, { kind: 'razor', at: 1, passes: 2 }]);
   expect(moments([])).toEqual([]);
 });
 

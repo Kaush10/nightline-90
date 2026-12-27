@@ -160,6 +160,11 @@ export class Stage {
   resize(cssWidth: number, cssHeight: number, density: number, exporting = false): void {
     const wanted = cssWidth * cssHeight * density * density, k = Math.min(1, Math.sqrt((this.level.pixels * 1e6) / wanted)) * density;
     const width = Math.max(2, Math.round(cssWidth * k)), height = Math.max(2, Math.round(cssHeight * k));
+    if (!exporting) this.rig.panel = cssHeight <= 560 ? Math.min(350 / cssWidth, .45) : 0;
+    this.setBuffer(width, height, exporting);
+  }
+
+  private setBuffer(width: number, height: number, exporting: boolean): void {
     const scale = !exporting && !this.native4K && largeOutput(width, height) ? 2 : 1;
     // Four samples per pixel for a 1080p scene and two for 1440p. Finer pixels can do without.
     const area = width * height / (scale * scale), most = area < 2.2e6 ? 4 : area < 3.8e6 ? 2 : 0;
@@ -171,19 +176,18 @@ export class Stage {
     this.width = width;
     this.height = height;
     this.renderer.setSize(width, height, false);
-    this.rig.panel = cssHeight <= 560 ? Math.min(350 / cssWidth, .45) : 0;
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
   }
 
   /** Snapshot the drawing buffer before restoring the viewport and scaler. The picture has the shape of the screen it was framed on. */
   capture(receive: (blob: Blob | null, width: number, height: number) => void): void {
-    const { width, height, manual, rig } = this, { panel } = rig, k = 3840 / Math.max(width, height);
+    const { width, height, manual } = this;
     try {
       this.manual = 0;
+      this.resize(width, height, 3840 / Math.max(width, height), true);
       // The first pass at this shape fills the road's mirror. The second is the photograph.
       for (let pass = 0; pass < 2; pass++) {
-        this.resize(width * k, height * k, 1, true);
         this.update(0);
         this.render();
       }
@@ -191,8 +195,8 @@ export class Stage {
       this.renderer.domElement.toBlob((blob) => receive(blob, wide, high), 'image/png');
     } finally {
       this.manual = manual;
-      this.resize(width, height, 1);
-      rig.panel = panel;
+      // These dimensions already include the pixel budget and rounding.
+      this.setBuffer(width, height, false);
       this.update(0);
       this.render();
     }
