@@ -1,12 +1,13 @@
+import type { Preset } from '../render/photoRig';
 import type { Controls } from '../sim/player';
 
-export type Action = 'camera' | 'flash' | 'restart' | 'pause' | 'confirm' | 'photo' | 'track';
+export type Action = 'camera' | 'flash' | 'restart' | 'pause' | 'confirm' | 'photo' | 'track' | Preset;
 
 const HELD: Readonly<Record<string, 'left' | 'right' | 'gas' | 'brake' | 'boost' | 'stabilise'>> = {
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'gas', KeyW: 'gas', ArrowDown: 'brake', KeyS: 'brake',
   ShiftLeft: 'boost', ShiftRight: 'boost', Space: 'stabilise',
 };
-const PRESSED: Readonly<Record<string, Action>> = { KeyC: 'camera', KeyH: 'flash', KeyR: 'restart', Escape: 'pause', KeyP: 'photo', KeyN: 'track', Enter: 'confirm' };
+const PRESSED: Readonly<Record<string, Action>> = { KeyC: 'camera', KeyH: 'flash', KeyR: 'restart', Escape: 'pause', KeyP: 'photo', KeyN: 'track', Enter: 'confirm', Digit1: 'hero', Digit2: 'low', Digit3: 'side', Digit4: 'chase' };
 /** Standard-mapping gamepad buttons. */
 const PAD: readonly (readonly [number, Action])[] = [[2, 'flash'], [3, 'camera'], [5, 'track'], [8, 'restart'], [9, 'pause'], [0, 'confirm']];
 const DEAD_ZONE = 0.12;

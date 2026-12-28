@@ -17,8 +17,16 @@ export interface Framing {
   /** Full-frame equivalent focal length. */
   mm: number;
 }
-const OPENING: Readonly<Framing> = { orbit: .55, radius: 7, height: 1.8, across: 0, above: 0, roll: 0, mm: 26 };
-const KEYS = Object.keys(OPENING) as (keyof Framing)[];
+/** The framings one tap away, in the order of their keys. Photo mode opens on Hero. */
+export const PRESETS = {
+  hero: { orbit: .55, radius: 7, height: 1.8, across: 0, above: 0, roll: 0, mm: 26 },
+  low: { orbit: 2.5, radius: 5.4, height: .45, across: .5, above: .1, roll: 5, mm: 22 },
+  side: { orbit: Math.PI / 2, radius: 6, height: .9, across: 0, above: -.1, roll: 0, mm: 20 },
+  chase: { orbit: .4, radius: 9, height: 3.4, across: 0, above: -.4, roll: 0, mm: 32 },
+} as const satisfies Record<string, Framing>;
+export type Preset = keyof typeof PRESETS;
+export const isPreset = (action: string): action is Preset => action in PRESETS;
+const KEYS = Object.keys(PRESETS.hero) as (keyof Framing)[], ROUND = 2 * Math.PI;
 /** Lowest and highest lens over open road, metres. The upper limit under a tunnel roof, a bridge or a gantry's signs is LOW_ROOF. */
 const FLOOR = .35, SKY = 12, LOW_ROOF = 4.6;
 /** Metres kept between the lens and a barrier, and between it and the bumper of the car. */
@@ -37,8 +45,8 @@ export class PhotoRig {
   freeze = true;
   rainTime = 0;
   /** What the controls ask for, and how far the camera has got towards it. */
-  readonly goal: Framing = { ...OPENING };
-  private readonly at: Framing = { ...OPENING };
+  readonly goal: Framing = { ...PRESETS.hero };
+  private readonly at: Framing = { ...PRESETS.hero };
   private readonly frame = makeFrame();
   private readonly section = makeSection();
   private readonly edges = { left: 0, right: 0 };
@@ -81,8 +89,21 @@ export class PhotoRig {
   }
 
   reset(): void {
-    Object.assign(this.goal, OPENING);
-    Object.assign(this.at, OPENING);
+    Object.assign(this.goal, PRESETS.hero);
+    Object.assign(this.at, PRESETS.hero);
+  }
+
+  /** Ask for a preset. All but Hero are taken from `side`, the one with more road beside the car: 1 right, -1 left. */
+  take(preset: Preset, side: 1 | -1): void {
+    const { at, goal } = this;
+    Object.assign(goal, PRESETS[preset]);
+    if (preset !== 'hero') {
+      goal.orbit *= side;
+      goal.across *= side;
+      goal.roll *= side;
+    }
+    // The short way there, however often the car has been circled.
+    at.orbit += Math.round((goal.orbit - at.orbit) / ROUND) * ROUND;
   }
 
   /** Ease towards the controls, or go straight there for people who have asked for less motion. */

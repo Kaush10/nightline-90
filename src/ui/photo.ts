@@ -1,11 +1,14 @@
-import type { PhotoRig } from '../render/photoRig';
+import type { PhotoRig, Preset } from '../render/photoRig';
 import type { Stage } from '../render/stage';
+import type { CarId } from '../sim/cars';
+import type { Pose } from '../sim/sim';
+import { routeDistrict } from '../world/fork';
 import { bindDrag } from './drag';
 
-/** The sliders: what each one says, and what it moves. */
-const DIALS: readonly { readonly id: string; readonly text: (value: number) => string; readonly set: (photo: PhotoRig, value: number) => void }[] = [
-  { id: 'photo-mm', text: (v) => `${v} mm`, set: ({ goal }, v) => { goal.mm = v; } },
-  { id: 'photo-roll', text: (v) => `${v}°`, set: ({ goal }, v) => { goal.roll = v; } },
+/** The sliders: what each one says, what it moves, and which part of a preset's framing it holds. */
+const DIALS: readonly { readonly id: string; readonly text: (value: number) => string; readonly set: (photo: PhotoRig, value: number) => void; readonly holds?: 'mm' | 'roll' }[] = [
+  { id: 'photo-mm', text: (v) => `${v} mm`, set: ({ goal }, v) => { goal.mm = v; }, holds: 'mm' },
+  { id: 'photo-roll', text: (v) => `${v}°`, set: ({ goal }, v) => { goal.roll = v; }, holds: 'roll' },
   { id: 'photo-ev', text: (v) => `${v > 0 ? '+' : ''}${v.toFixed(1)} EV`, set: (photo, v) => { photo.ev = v; } },
   { id: 'photo-rain', text: (v) => `${v}%`, set: (photo, v) => { photo.rain = v / 100; } },
 ];
@@ -13,7 +16,10 @@ const DIALS: readonly { readonly id: string; readonly text: (value: number) => s
 /** The DOM stays separate from the drawing buffer, including the photo controls. */
 export function bindPhoto(stage: Stage, toggle: () => void, capture: () => void): () => void {
   const canvas = stage.renderer.domElement, { photo } = stage.rig, { signal } = stage, { classList } = document.body;
-  const dials = DIALS.map(({ id, text, set }) => {
+  const presets = document.querySelectorAll<HTMLInputElement>('[name=photo-preset]');
+  /** Moved by hand, the framing is no preset's any more. */
+  const loosen = () => { for (const preset of presets) preset.checked = false; };
+  const dials = DIALS.map(({ id, text, set, holds }) => {
     const input = document.querySelector<HTMLInputElement>(`#${id}`)!, output = document.querySelector<HTMLOutputElement>(`[for=${id}]`)!;
     const turn = () => {
       const min = Number(input.min), value = input.valueAsNumber;
@@ -21,10 +27,21 @@ export function bindPhoto(stage: Stage, toggle: () => void, capture: () => void)
       input.setAttribute('aria-valuetext', output.value = text(value));
       set(photo, value);
     };
-    input.addEventListener('input', turn, { signal });
+    input.addEventListener('input', () => {
+      turn();
+      if (holds) loosen();
+    }, { signal });
     turn();
-    return { input, turn };
+    return { input, turn, holds };
   });
+  // Not on change: the one already picked can be taken again, for the road as it is now.
+  for (const preset of presets) preset.addEventListener('click', () => {
+    photo.take(preset.value as Preset, stage.rig.open);
+    for (const { input, turn, holds } of dials) if (holds) {
+      input.valueAsNumber = photo.goal[holds];
+      turn();
+    }
+  }, { signal });
   const press = (selector: string, act: (button: HTMLButtonElement) => void) => {
     const button = document.querySelector<HTMLButtonElement>(selector)!;
     button.addEventListener('click', (event) => {
@@ -37,6 +54,7 @@ export function bindPhoto(stage: Stage, toggle: () => void, capture: () => void)
   press('#photo-grid', (button) => { button.ariaPressed = String(button.ariaPressed !== 'true'); });
   press('#photo-reset', () => {
     photo.reset();
+    for (const preset of presets) preset.checked = preset.defaultChecked;
     for (const { input, turn } of dials) {
       input.value = input.defaultValue;
       turn();
@@ -50,11 +68,13 @@ export function bindPhoto(stage: Stage, toggle: () => void, capture: () => void)
     grab: () => photo.active || classList.contains('clean'),
     drag(right, down, { shiftKey, buttons }) {
       if (!photo.active) return;
+      loosen();
       if (shiftKey || buttons & 2) photo.pan(right / innerHeight, down / innerHeight);
       else photo.turn(right * -.009, down * .018);
     },
     pinch(scale, right, down) {
       if (!photo.active) return;
+      loosen();
       photo.dolly(scale);
       photo.pan(right / innerHeight, down / innerHeight);
     },
@@ -69,11 +89,16 @@ export function bindPhoto(stage: Stage, toggle: () => void, capture: () => void)
   };
 }
 
+/** After the car and the district, both by the short names the game knows them by. */
+export const photoName = (car: CarId, { s, d }: Pick<Pose, 's' | 'd'>): string => `nightline-90-${car}-${routeDistrict(s, d).id}.png`;
+
 export function savePhoto(stage: Stage, done: (message: string) => void): void {
+  // Encoding takes a while, and the car may be driving again by the end of it.
+  const name = photoName(stage.style.car, stage.shown.pose);
   stage.capture((blob, width, height) => {
     if (!blob) return done('The photo could not be saved');
     const a = document.createElement('a');
-    a.download = 'nightline-90.png';
+    a.download = name;
     a.href = URL.createObjectURL(blob);
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);

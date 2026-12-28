@@ -2300,6 +2300,156 @@ async function checkTraps(url, engine) {
   console.log(engine, 'passed the sign for the next speed trap, on every shape of screen');
 }
 
+/** The four framings of photo mode, by tap and by key, from the pause sheet and from a replay, and what the picture is called. */
+async function checkPhoto(url, engine) {
+  const { browser, page, problems } = await openGame(url, { engine, width: 1440, height: 900, held: true });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const step = (seconds) => page.evaluate((seconds) => qa.step(seconds), seconds), key = (name) => page.keyboard.press(name);
+  /** The preset lit, what the lens and tilt sliders say, and the framing asked for. */
+  const photo = () => page.evaluate(() => {
+    const dial = (id) => [document.querySelector(`#${id}`).valueAsNumber, document.querySelector(`[for=${id}]`).value], { goal } = qa.stage.rig.photo;
+    return { lit: document.querySelector('[name=photo-preset]:checked')?.value ?? null, mm: dial('photo-mm'), roll: dial('photo-roll'), goal: { ...goal } };
+  });
+  const lit = async () => (await photo()).lit;
+  /** How far the lens is from where the last look left it, metres. */
+  const moved = () => page.evaluate(() => {
+    const { camera } = qa.stage, far = window.eye ? camera.position.distanceTo(window.eye) : 0;
+    window.eye = camera.position.clone();
+    return far;
+  });
+  const tap = (value) => page.click(`#photo-presets label:has([value=${value}])`);
+
+  await step(.5);
+  await page.click('#play');
+  await page.evaluate(() => { qa.step(3, 1 / 30); qa.sim.reset(17800, 1, 50); qa.stage.rig.cut(qa.sim); qa.step(.5); });
+  const opening = await photo();
+  await key('2');
+  assert.deepEqual(await photo(), opening, 'On the road the number keys do nothing');
+  await key('Escape');
+  await page.click('#pause-photo');
+  assert.deepEqual([opening.lit, opening.mm, opening.roll], ['hero', [26, '26 mm'], [0, '0°']]);
+
+  const framings = [];
+  for (const [name, value] of [['4', 'chase'], ['3', 'side'], ['2', 'low'], ['1', 'hero']]) {
+    await step(1);
+    await moved();
+    await key(name);
+    const { goal, ...shown } = await photo();
+    assert.deepEqual(shown, { lit: value, mm: [goal.mm, `${goal.mm} mm`], roll: [goal.roll, `${goal.roll}°`] }, 'The sliders follow the preset');
+    await step(1 / 60);
+    const first = await moved();
+    await step(1);
+    assert.ok(first > .1 && await moved() > .1, `The lens eases over to ${value}`);
+    await tap('chase');
+    await tap(value);
+    assert.deepEqual(await photo(), { goal, ...shown }, `A tap is the same as the ${name} key`);
+    framings.push(goal);
+  }
+  assert.deepEqual(framings.at(-1), opening.goal, 'Hero is how photo mode opens');
+  assert.equal(new Set(framings.map((goal) => JSON.stringify(goal))).size, 4);
+
+  // The keys keep the game's own manners.
+  await key('Control+2');
+  await page.evaluate(() => dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit2', repeat: true })));
+  assert.equal(await lit(), 'hero');
+  await page.focus('#photo-ev');
+  await key('2');
+  assert.equal(await lit(), 'low', 'A slider in focus leaves the number keys alone');
+
+  // Moved by hand, the framing is no preset's any more. The light is not part of one.
+  await page.locator('#photo-ev').fill('1');
+  await page.locator('#photo-rain').fill('50');
+  assert.equal(await lit(), 'low');
+  const loosened = async (why, act) => {
+    await key('2');
+    await act();
+    assert.equal(await lit(), null, why);
+  };
+  await loosened('lens', () => page.locator('#photo-mm').fill('60'));
+  await loosened('tilt', () => page.locator('#photo-roll').fill('-3'));
+  await loosened('zoom', async () => {
+    await page.mouse.move(700, 300);
+    await page.mouse.wheel(0, 200);
+    await page.waitForFunction(() => !document.querySelector('[name=photo-preset]:checked'));
+  });
+  for (const button of ['left', 'right']) await loosened(`${button} drag`, async () => {
+    await page.mouse.down({ button });
+    await page.mouse.move(760, 330);
+    await page.mouse.up({ button });
+    await page.mouse.move(700, 300);
+  });
+  await page.click('#photo-reset');
+  assert.deepEqual(await photo(), opening);
+  assert.deepEqual(await page.evaluate(() => [qa.stage.rig.photo.ev, qa.stage.rig.photo.rain]), [0, 1]);
+
+  // With the controls hidden the keys still frame the picture, and the controls stay hidden.
+  await key('h');
+  await key('3');
+  assert.deepEqual([await lit(), await page.isVisible('#photo')], ['side', false]);
+  await key('h');
+  assert.equal(await page.isVisible('#photo'), true);
+
+  // Asked for less motion, the lens goes straight there.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.waitForFunction(() => qa.stage.rig.calm);
+  await key('4');
+  await step(1 / 60);
+  await moved();
+  await step(1);
+  assert.ok(await moved() < .001);
+
+  const saved = async () => {
+    const download = page.waitForEvent('download');
+    await page.click('#photo-save');
+    return (await download).suggestedFilename();
+  };
+  assert.equal(await saved(), 'nightline-90-gt90-loop.png');
+  const box = (nodes) => nodes.map((node) => node.getBoundingClientRect().toJSON());
+  for (const [width, height] of [[1920, 1080], [1280, 720], [1051, 700], [1050, 700], [820, 1180], [568, 320], [320, 568]]) {
+    await page.setViewportSize({ width, height });
+    const boxes = await page.locator('#photo .segments, #photo [type=range], #photo button').evaluateAll(box);
+    for (const [i, a] of boxes.entries()) {
+      assert.ok(a.left >= 0 && a.top >= 0 && a.right <= width && a.bottom <= height, `Photo controls outside ${width}×${height}: ${JSON.stringify(a)}`);
+      for (const b of boxes.slice(i + 1)) assert.ok(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top, `Photo controls overlap at ${width}×${height}: ${JSON.stringify([a, b])}`);
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.click('#photo-exit');
+  assert.equal(await page.isVisible('#pause.on'), true);
+
+  // The same again over a replay, in the car and the district of the clip.
+  await page.click('#resume');
+  await page.evaluate(() => {
+    qa.sim.reset(21000, 1, 40);
+    qa.step(3, 1 / 30);
+    qa.sim.emit({ kind: 'wreck', side: 0 });
+    qa.step(1.5);
+  });
+  await page.click('#result-replay');
+  await step(.5);
+  const clip = () => page.evaluate(() => [qa.game.replay.view, qa.game.replay.slow, qa.game.replay.playing, qa.stage.rig.photo.goal]), playing = await clip();
+  await key('1');
+  assert.deepEqual(await clip(), playing, 'In the replay itself the number keys do nothing');
+  await page.click('#replay-photo');
+  for (const [name, value] of [['1', 'hero'], ['2', 'low'], ['3', 'side'], ['4', 'chase']]) {
+    await key(name);
+    await step(1 / 60);
+    const { height, d, left } = await page.evaluate(() => {
+      const { stage: { camera, hero: { body }, shown: { pose } } } = qa, away = camera.position.clone().sub(body.position);
+      return { height: away.dot(body.up), d: pose.d + away.dot(body.right), left: pose.d };
+    });
+    assert.equal(await lit(), value);
+    // Two lanes under a roof 4.9 m up, with a wall on either side.
+    assert.ok(left < 7.4 && d > -2 && d < 7 && height > .3 && height < 4.7, `${value} stays in the tunnel: ${JSON.stringify({ height, d, left })}`);
+  }
+  assert.equal(await saved(), 'nightline-90-gt90-wacker.png');
+  await page.click('#photo-exit');
+  assert.equal(await page.isVisible('#replay'), true);
+  assert.deepEqual(problems, []);
+  await browser.close();
+  console.log(engine, 'passed photo presets by tap and key, calm motion, hidden controls and photo names');
+}
+
 /** What the next stage of a part would do, read off the garage before it is paid for. */
 async function checkWorkshop(url, engine) {
   for (const [width, height, touch] of [[1440, 900, false], [390, 844, true]]) {
@@ -2551,7 +2701,7 @@ async function checkLifecycle(url, engine) {
 const server = await preview({ logLevel: 'warn' });
 try {
   // Name one to run it alone: node tests/ui.mjs checkCloud
-  const checks = [checkUI, checkThumbs, checkWords, checkViews, checkShowroom, checkStarts, checkWeather, checkTraffic, checkShowCar, checkFleet, checkRivals, checkTraps, checkWorkshop, checkCloud, checkStartup, checkLifecycle].filter(({ name }) => !process.argv[2] || name === process.argv[2]).flatMap((check) => ENGINES.map((engine) => () => check(server.resolvedUrls.local[0], engine)));
+  const checks = [checkUI, checkThumbs, checkWords, checkViews, checkShowroom, checkStarts, checkWeather, checkTraffic, checkShowCar, checkFleet, checkRivals, checkTraps, checkPhoto, checkWorkshop, checkCloud, checkStartup, checkLifecycle].filter(({ name }) => !process.argv[2] || name === process.argv[2]).flatMap((check) => ENGINES.map((engine) => () => check(server.resolvedUrls.local[0], engine)));
   await Promise.all(checks.map((check) => withSlot(check)));
 } finally {
   await closeGames();
