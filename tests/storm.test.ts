@@ -3,7 +3,7 @@ import { FLEET } from '../src/sim/fleet';
 import { makeControls } from '../src/sim/player';
 import { Sim, STEP } from '../src/sim/sim';
 import { Track } from '../src/world/track';
-import { SECTORS, Storm, Windshield } from '../src/sim/storm';
+import { SECTORS, Storm, WEATHERS, Windshield } from '../src/sim/storm';
 
 it('leaves the lake wave behind when restarting in another district', () => {
   const sim = new Sim(new Track());
@@ -35,6 +35,52 @@ it('builds from mist to downpour and sounds thunder after every strike under ope
     expect(pulses).toBe(sky * 4);
     expect(thunder).toBe(sky * 3);
   }
+});
+
+it('blows one weather in over another without a jump, and is there within two seconds', () => {
+  const dt = 1 / 120;
+  for (const from of WEATHERS) for (const to of WEATHERS) {
+    const storm = new Storm();
+    storm.phase = 5;
+    storm.reset(from.rain);
+    let last = storm.intensity;
+    storm.turn(to.rain);
+    expect(storm.intensity, `${from.name} to ${to.name}`).toBe(last);
+    for (let i = 0; i < 240; i++) {
+      storm.step(dt, 1);
+      expect(Math.abs(storm.intensity - last), `${from.name} to ${to.name}`).toBeLessThan(.005);
+      last = storm.intensity;
+    }
+    const there = new Storm();
+    there.phase = storm.phase;
+    there.reset(to.rain);
+    expect(storm.intensity).toBe(there.intensity);
+  }
+  // A change of mind half way carries on from the rain there is.
+  const storm = new Storm();
+  storm.reset(.2);
+  storm.turn(1);
+  for (let i = 0; i < 60; i++) storm.step(dt, 1);
+  const half = storm.intensity;
+  storm.turn(.2);
+  expect(half).toBeCloseTo(.45);
+  expect(storm.intensity).toBe(half);
+  // A run that starts now does not inherit what was left of it.
+  storm.reset(1);
+  storm.step(dt, 1);
+  expect(storm.intensity).toBe(1);
+});
+
+it('throws the lightning its rain calls for: none in drizzle, far sheets in a downpour, and the bolt in a squall', () => {
+  const strikes = WEATHERS.map(({ rain }) => {
+    const storm = new Storm(), seen: string[] = [];
+    storm.phase = 0;
+    storm.reset(rain);
+    for (let i = 0; i < 64 * 60; i++) if (storm.step(1 / 60, 1)) seen.push(storm.far ? 'sheet' : 'bolt');
+    return seen;
+  });
+  const all = ['sheet', 'bolt', 'sheet'];
+  expect(strikes).toEqual([all, [], ['sheet', 'sheet'], all]);
 });
 
 it('runs each front from drizzle through a downpour to the squall without a jump, and only the squall throws a bolt', () => {

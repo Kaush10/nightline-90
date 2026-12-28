@@ -426,9 +426,10 @@ export class Game {
   }
 
   private place(s: number, v: number, lane = districtAt(s).id === 'wacker' ? 1 : START_LANE): void {
-    const { sim, stage } = this;
+    const { sim, stage, challenge } = this;
     this.dress(this.saved);
-    sim.reset(s, lane, v, this.challenge?.storm);
+    // The weather picked on the hub is for quick runs. A challenge brings its own, and a rival or a ghost is raced through the fronts.
+    sim.reset(s, lane, v, challenge ? challenge.storm : this.guest || stage.hero.replay ? null : this.saved.rain);
     stage.knock(null);
     stage.effects.clear();
     stage.hero.mend();

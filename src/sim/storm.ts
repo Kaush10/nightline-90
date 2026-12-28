@@ -12,8 +12,14 @@ function rainAt(t: number): number {
   return low + (FRONT[k + 3]! - low) * x * x * (3 - 2 * x);
 }
 
-/** Lightning in each front, by phase: the bolt overhead in the squall, and sheets that light the far cloud as it comes and goes. */
-const STRIKES = [{ at: 34, power: .42 }, { at: 47, power: 1 }, { at: 57, power: .34 }] as const;
+/** What a quick run can be given: the fronts as they come, or one stage of them that stays. */
+export const WEATHERS: readonly { readonly name: string; readonly rain: number | null }[] =
+  [{ name: 'Fronts', rain: null }, { name: 'Drizzle', rain: .2 }, { name: 'Downpour', rain: .78 }, { name: 'Squall', rain: 1 }];
+/** How fast one weather turns into another, in rain a second. */
+const TURN = .5;
+
+/** Lightning in each front, by phase: the bolt overhead in the squall, and sheets that light the far cloud as it comes and goes. Each needs that much rain, so held drizzle has none and a held downpour only the sheets. */
+const STRIKES = [{ at: 34, power: .42, rain: .5 }, { at: 47, power: 1, rain: .9 }, { at: 57, power: .34, rain: .5 }] as const;
 /** Rain hard enough to drive the lake over the wall of DuSable Lake Shore Drive, and the stretch of the loop beside it. */
 const SURGE = .72, SHORE = { from: 23150, to: 30250 } as const;
 /** Seconds a wave rears up behind the wall before it breaks, how long after that the car gets to it, and how long it takes to fall. */
@@ -29,8 +35,11 @@ export class Storm {
   get held(): number | null { return this.hold; }
   set held(rain: number | null) {
     this.hold = rain;
+    this.lag[0] = 0;
     this.intensity = rain ?? rainAt(this.phase);
   }
+  /** Rain left over from the weather before, which dies away. */
+  private readonly lag = new Float64Array(1);
   private cell = 0;
   /** Mutable scalars in unboxed storage: 0=intensity, 1=flash, 2=wind, 3=bearing, 4=phase, 5=age, 6=delay, 7=wave, 8=broke, 9=calm, 10=power. */
   readonly f = new Float64Array([.78, 0, 0, 0, 36, 10, 0, 0, WASH, 3, 1]);
@@ -38,6 +47,14 @@ export class Storm {
   reset(rain: number | null): void {
     this.held = rain;
     this.f[St.Broke] = WASH;
+  }
+
+  /** Hold the rain, or let it go, and get there gradually. */
+  turn(rain: number | null): void {
+    const { intensity } = this;
+    this.held = rain;
+    this.lag[0] = intensity - this.intensity;
+    this.intensity = intensity;
   }
 
   get intensity(): number { return this.f[0]!; }
@@ -96,13 +113,14 @@ export class Storm {
     const f = this.f;
     const previous = f[4]!;
     const t = f[4] = (previous + dt + metres * PERIOD / 5000) % PERIOD;
-    f[St.Intensity] = this.hold ?? rainAt(t);
+    const lag = this.lag[0]!, left = this.lag[0] = Math.sign(lag) * Math.max(0, Math.abs(lag) - TURN * dt);
+    const rain = f[St.Intensity] = (this.hold ?? rainAt(t)) + left;
     const gust = Math.max(0, Math.min(1, (t - 32) / 10, (58 - t) / 7));
     f[2] = sky * gust * (7 * Math.sin(t * 1.37) + 4 * Math.sin(t * .63));
     let a = f[5]! + dt;
     for (let i = 0; i < STRIKES.length; i++) {
-      const { at, power } = STRIKES[i]!;
-      if (previous >= at || t < at) continue;
+      const { at, power, rain: needs } = STRIKES[i]!;
+      if (previous >= at || t < at || rain < needs) continue;
       const bearing = f[3] = Math.sin(++this.cell * 2.4) * .57;
       a = t - at;
       f[10] = power;

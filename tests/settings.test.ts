@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buy, starsOf, upgrade } from '../src/career/career';
+import { WEATHERS } from '../src/sim/storm';
 import { keep, loadSaved, onStore, progressOf, store, takeProgress } from '../src/ui/settings';
 
 const stored = (text: string | null) => vi.stubGlobal('localStorage', { getItem: () => text });
@@ -9,9 +10,24 @@ describe('saved settings', () => {
   it('keeps the good fields of a damaged save and drops the rest', () => {
     stored(JSON.stringify({ quality: 9, camera: 'cockpit', car: 'kspec', accent: 'plaid', volume: 4, music: 0.2, metric: true, autoGas: 'no', track: 7, best: { score: 'lots' }, career: { owned: ['car:kspec'] } }));
     expect(loadSaved(5)).toEqual({
-      version: 2, quality: null, native4K: false, camera: 'cockpit', car: 'kspec', accent: 'magenta', paint: 'factory', wheels: 'factory', glow: 'none', volume: 0.8, music: 0.2, metric: true, autoGas: false, track: null, best: null,
+      version: 2, quality: null, native4K: false, camera: 'cockpit', car: 'kspec', accent: 'magenta', paint: 'factory', wheels: 'factory', glow: 'none', volume: 0.8, music: 0.2, metric: true, autoGas: false, rain: null, track: null, best: null,
       career: { credits: 0, rep: 0, owned: ['car:kspec'], stages: {}, stars: {}, marks: {} },
     });
+  });
+
+  it('remembers the weather of a quick run, and lets the fronts through when the save holds any other rain', () => {
+    let disk: string | null = null;
+    vi.stubGlobal('localStorage', { getItem: () => disk, setItem: (_: string, text: string) => { disk = text; } });
+    for (const { rain } of WEATHERS) {
+      keep(Object.assign(loadSaved(5), { rain }));
+      expect(loadSaved(5).rain).toBe(rain);
+    }
+    for (const rain of ['1', .5, -1, 7, true, [], {}, 'Squall', undefined]) {
+      disk = JSON.stringify({ rain, metric: true });
+      expect(loadSaved(5)).toMatchObject({ rain: null, metric: true });
+    }
+    disk = '{"rain":1e400}';
+    expect(loadSaved(5).rain).toBeNull();
   });
 
   it('retains the best score when its ghost recording is truncated', () => {
@@ -77,7 +93,7 @@ describe('saved settings', () => {
       let disk = JSON.stringify(before);
       vi.stubGlobal('localStorage', { getItem: () => disk, setItem: (_: string, text: string) => { disk = text; } });
       const saved = loadSaved(5);
-      expect(saved).toEqual({ ...before, version: 2, autoGas: false, career: { ...before.career, marks: held } });
+      expect(saved).toEqual({ ...before, version: 2, autoGas: false, rain: null, career: { ...before.career, marks: held } });
       // The new cars are for sale beside the old ones, and buying one takes nothing else away.
       expect(buy(saved.career, 'car', 'cybertruck')).toBe(true);
       store(saved);
@@ -100,11 +116,11 @@ describe('saved settings', () => {
       let disk = JSON.stringify({ ...garage, autoGas });
       vi.stubGlobal('localStorage', { getItem: () => disk, setItem: (_: string, text: string) => { disk = text; } });
       const saved = loadSaved(5);
-      expect(saved).toEqual({ ...garage, version: 2, autoGas: false });
+      expect(saved).toEqual({ ...garage, version: 2, autoGas: false, rain: null });
       // Asked for since, it stays on.
       saved.autoGas = true;
       store(saved);
-      expect(loadSaved(5)).toEqual({ ...garage, version: 2, autoGas: true });
+      expect(loadSaved(5)).toEqual({ ...garage, version: 2, autoGas: true, rain: null });
     }
   });
 
@@ -188,11 +204,11 @@ describe('saved settings', () => {
     it('takes the progress and leaves the settings and the ghost', () => {
       disks();
       const phone = loadSaved(5), desk = loadSaved(5);
-      Object.assign(phone, { quality: 3, volume: .2, best: { ...best, replay }, paint: 'ember' });
+      Object.assign(phone, { quality: 3, volume: .2, rain: 1, best: { ...best, replay }, paint: 'ember' });
       Object.assign(phone.career, { credits: 640, rep: 900, owned: ['paint:ember'] });
-      Object.assign(desk, { quality: 0, native4K: true });
+      Object.assign(desk, { quality: 0, native4K: true, rain: .2 });
       takeProgress(desk, JSON.parse(JSON.stringify(progressOf(phone))));
-      expect(desk).toEqual({ ...phone, quality: 0, native4K: true, volume: .8, best });
+      expect(desk).toEqual({ ...phone, quality: 0, native4K: true, volume: .8, rain: .2, best });
       expect(loadSaved(5)).toEqual(desk);
     });
 
@@ -228,7 +244,7 @@ describe('saved settings', () => {
       disks();
       const saved = loadSaved(5), sent = vi.fn();
       onStore(sent);
-      keep(Object.assign(saved, { volume: .3, accent: 'magenta' }));
+      keep(Object.assign(saved, { volume: .3, rain: 1, accent: 'magenta' }));
       expect([progressOf(saved), sent.mock.calls.length]).toEqual([null, 0]);
       saved.career.credits = 10;
       store(saved);

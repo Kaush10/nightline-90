@@ -6,6 +6,7 @@ import { CAMERA_MODES, CAMERA_NAMES, type Shot } from '../render/cameraRig';
 import { LEVELS } from '../render/quality';
 import { carOf, CARS } from '../sim/cars';
 import { RIVALS } from '../sim/rivals';
+import { WEATHERS } from '../sim/storm';
 import { DISTRICTS } from '../world/corridor';
 import { routeDistrict } from '../world/fork';
 import { CareerScreen, held, nextUp, starCount } from './careerScreen';
@@ -35,6 +36,8 @@ export interface MenuActions {
   title(startS: number, screen: Screen): void;
   /** Cancel a pending district change when the driver leaves the hub. */
   leaveHub(): void;
+  /** Turn the weather on the road to the one picked for quick runs. */
+  weather(): void;
   /** Something in the settings changed. */
   settings(): void;
   dress(style: Style): void;
@@ -44,10 +47,10 @@ export interface MenuActions {
   sound(name: 'press' | 'buy' | 'star' | 'level' | 'deny'): void;
 }
 
-function choice(group: string, name: string, value: string, text: string): void {
-  const input = h('input');
-  Object.assign(input, { type: 'radio', name, value });
+function choice(group: string, name: string, value: string, text: string): HTMLInputElement {
+  const input = Object.assign(h('input'), { type: 'radio', name, value });
   element(group).append(h('label', {}, input, text));
+  return input;
 }
 
 /** Every screen: the hub and what opens off it, the pause and settings drawers, and the results. Plain HTML over the live picture. */
@@ -129,6 +132,7 @@ export class Menu {
     });
     this.fillForm();
     this.fillStops();
+    this.fillWeather();
   }
 
   show(screen: Screen | null): void {
@@ -288,6 +292,21 @@ export class Menu {
       });
       return Object.assign(h('label', {}, input, h('i')), { title: district.name });
     }));
+  }
+
+  /** The car on the hub drives on into the weather that is picked. */
+  private fillWeather(): void {
+    const { saved, actions } = this;
+    for (const { name, rain } of WEATHERS) {
+      const input = choice('#weather-options', 'weather', name, name);
+      input.checked = rain === saved.rain;
+      input.addEventListener('change', () => {
+        saved.rain = rain;
+        keep(saved);
+        actions.sound('press');
+        actions.weather();
+      });
+    }
   }
 
   private field(name: string): HTMLInputElement | RadioNodeList {
