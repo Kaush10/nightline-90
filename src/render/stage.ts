@@ -81,23 +81,26 @@ export class Stage {
   shown: Sim;
   private width = 0;
   private height = 0;
+  private capturing = false;
 
-  static async create(canvas: HTMLCanvasElement, startLevel: number): Promise<Stage> {
+  static async create(canvas: HTMLCanvasElement, startLevel: number, signal: AbortSignal): Promise<Stage> {
     const renderer = new WebGLRenderer({ canvas, antialias: false, alpha: false, stencil: false, depth: false, powerPreference: 'high-performance' });
+    signal.addEventListener('abort', () => renderer.dispose(), { once: true });
     const small = renderer.capabilities.maxTextureSize < 8192 || matchMedia('(pointer: coarse)').matches;
     const [kits, signs, interval] = await Promise.all([
-      loadModels(),
+      loadModels(signal),
       signAtlas(small ? 256 : 512, Math.min(8, renderer.capabilities.getMaxAnisotropy())),
       displayInterval(),
     ]);
+    signal.throwIfAborted();
     const track = new Track(kits.track);
-    return new Stage(renderer, track, new Sim(track), kits, signs, new AutoQuality(startLevel, interval));
+    return new Stage(renderer, track, new Sim(track), kits, signs, new AutoQuality(startLevel, interval), signal);
   }
 
   private constructor(
     readonly renderer: WebGLRenderer, private readonly track: Track, readonly sim: Sim,
     kits: Awaited<ReturnType<typeof loadModels>>,
-    signs: Awaited<ReturnType<typeof signAtlas>>, readonly quality: AutoQuality,
+    signs: Awaited<ReturnType<typeof signAtlas>>, readonly quality: AutoQuality, readonly signal: AbortSignal,
   ) {
     this.shown = sim;
     renderer.toneMapping = NoToneMapping;
@@ -184,6 +187,7 @@ export class Stage {
 
   /** Snapshot the drawing buffer before restoring the viewport and scaler. The picture has the shape of the screen it was framed on. */
   capture(receive: (blob: Blob | null, width: number, height: number) => void): void {
+    if (this.capturing || this.signal.aborted) return;
     const { width, height, manual } = this;
     try {
       this.manual = 0;
@@ -194,7 +198,13 @@ export class Stage {
         this.render();
       }
       const { width: wide, height: high } = this;
-      this.renderer.domElement.toBlob((blob) => receive(blob, wide, high), 'image/png');
+      this.renderer.domElement.toBlob((blob) => {
+        this.capturing = false;
+        if (!this.signal.aborted) receive(blob, wide, high);
+      }, 'image/png');
+      this.capturing = true;
+    } catch {
+      receive(null, width, height);
     } finally {
       this.manual = manual;
       // These dimensions already include the pixel budget and rounding.

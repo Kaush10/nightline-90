@@ -70,8 +70,7 @@ export class Menu {
   private readonly under: { readonly screen: Screen; readonly opener: HTMLElement }[] = [];
   /** Where the next quick run starts. */
   private start = DISTRICTS[0]!.start;
-  /** The last run was a challenge. */
-  private raced = false;
+  private attempt: Outcome['attempt'];
   /** Where the results send the driver from here. */
   private next?: Challenge;
   private readonly career: CareerScreen;
@@ -91,7 +90,7 @@ export class Menu {
     on('[data-restart]', () => actions.restart());
     on('#result-next', () => actions.challenge(this.next!));
     on('#result-replay', () => actions.replay());
-    on('[data-title]', () => actions.title(this.start, this.current === 'results' && this.raced ? 'career' : 'hub'));
+    on('[data-title]', () => actions.title(this.start, this.current === 'results' && this.attempt ? 'career' : 'hub'));
     on('[data-hub]', () => this.back());
     on('[data-back]', () => this.back());
     on('[data-skip]', () => void radio.step(1));
@@ -173,10 +172,12 @@ export class Menu {
 
   /** Show the driver's progress as it stands. */
   refresh(): void {
+    if (!this.current) return;
     this.wallet();
     if (this.current === 'hub') this.showHub();
     if (this.current === 'career') this.career.open();
     if (this.current === 'garage') this.garage.open();
+    if (this.current === 'results') this.resultButtons();
   }
 
   /** Open one of the screens off the hub, from the hub or from the results. */
@@ -227,21 +228,26 @@ export class Menu {
   }
 
   results(outcome: Outcome): void {
-    this.raced = !!outcome.attempt;
-    element('#result-back').textContent = this.raced ? 'Career' : 'Hub';
+    this.attempt = outcome.attempt;
+    element('#result-back').textContent = this.attempt ? 'Career' : 'Hub';
+    showResults(outcome, this.saved, (name) => this.actions.sound(name));
+    this.show('results');
+  }
+
+  private resultButtons(): void {
     // With every star won here, the lit button moves the career on. Until then it runs this again.
     const again = element('#result-again'), onward = element('#result-next'), up = nextUp(this.saved.career);
-    this.next = up === outcome.attempt?.challenge ? undefined : up;
-    const lead = this.next && outcome.attempt?.verdict.stars === 3 ? onward : again;
+    this.next = up === this.attempt?.challenge ? undefined : up;
+    const lead = this.next && this.attempt?.verdict.stars === 3 ? onward : again;
+    const moveFocus = !this.next && document.activeElement === onward;
     onward.hidden = !this.next;
     onward.firstElementChild!.textContent = this.next ? `Next: ${this.next.name}` : '';
     for (const button of [again, onward]) {
       button.classList.toggle('slab', button === lead);
       button.classList.toggle('card', button !== lead);
     }
-    lead.parentElement!.prepend(lead);
-    showResults(outcome, this.saved, (name) => this.actions.sound(name));
-    this.show('results');
+    if (lead.previousElementSibling) lead.parentElement!.prepend(lead);
+    if (moveFocus) lead.focus({ preventScroll: true });
   }
 
   pause(note: string, run: readonly (readonly [name: string, figure: string])[]): void {

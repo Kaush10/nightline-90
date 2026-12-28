@@ -66,6 +66,8 @@ export interface KslopClient<Save> {
     save(payload: Save): void;
     /** Says that the game has written its own storage. The upload follows on its own. */
     changed(): void;
+    /** The game has picked up progress saved by another tab. */
+    refreshLocal(): void;
     /** Uploads or downloads whatever is outstanding now. */
     sync(): Promise<void>;
     /** Both copies while they are in conflict, otherwise null. */

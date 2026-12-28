@@ -220,6 +220,7 @@ export class CameraRig {
     f[1] = seconds;
     if (!still) return;
     f[0] = 1;
+    f[17] = Number(this.show.on);
     f[6] = Number(this.shot === 'cabin');
     packBoom(this.goal, boom);
     boom[B.Orbit] = orbit;
@@ -268,6 +269,10 @@ export class CameraRig {
     f[6] = Number(shot === 'cabin');
     f[10] = sim.pose.d;
     f[11] = sim.pose.psi;
+    if (this.replay) {
+      f[9] = 1;
+      f[12] = this.rush(sim, Math.min(1.15, sim.pose.v / 94));
+    }
     this.punch.still();
     this.jolt.still();
     packBoom(this.goal, this.boom);
@@ -285,6 +290,10 @@ export class CameraRig {
   /** Thrown to one side, metres. */
   knock(side: number, metres: number): void {
     if (!this.calm) this.jolt.strike(side * metres * 27);
+  }
+
+  private rush({ player }: Sim, pace: number): number {
+    return Math.pow(pace, 1.6) + player.f[Pl.Draft]! * .14 + (player.boosting ? 0.32 : 0);
   }
 
   update(sim: Sim, hero: Hero, dt: number): void {
@@ -307,7 +316,7 @@ export class CameraRig {
     if (f[9]! < .999) this.feel(poseS, poseD, dt);
     else f[19] = Infinity;
     const pace = Math.min(1.15, poseV / 94);
-    f[12] = damp(f[12]!, Math.pow(pace, 1.6) + plf[Pl.Draft]! * .14 + (player.boosting ? 0.32 : 0), 3.2, dt);
+    f[12] = damp(f[12]!, this.rush(sim, pace), 3.2, dt);
     f[13] = damp(f[13]!, Math.max(-12, Math.min(9, plf[Pl.Ax]!)), 6.5, dt);
     f[14] = damp(f[14]!, plf[Pl.Ay]!, 7.5, dt);
     const trauma = f[15] = Math.max(0, f[15]! - dt * 1.5);

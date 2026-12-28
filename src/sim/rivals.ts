@@ -1,5 +1,5 @@
 import { type DistrictId, districtAt } from '../world/corridor';
-import { splitAt } from '../world/fork';
+import { branchAt, splitAt } from '../world/fork';
 import type { CarId } from './cars';
 import type { Sim } from './sim';
 
@@ -49,6 +49,11 @@ const PATIENCE = 40, CALL = 2.6;
 const LEVEL = 26, START = 55;
 /** The lead changes hands once a car is this far in front, metres. */
 const NOSE = 5;
+
+function together({ player, traffic }: Sim, i: number): boolean {
+  const split = splitAt(player.s);
+  return split === splitAt(traffic.s[i]!) && (!split || branchAt(split, player.d) === branchAt(split, traffic.d[i]!));
+}
 
 /** Who has won, with the player `gap` metres ahead and the leader `raced` metres into the sector. Null while it is still on. */
 export function verdict(gap: number, raced: number): 'won' | 'lost' | null {
@@ -103,8 +108,10 @@ export class Duel {
     if (this.guests === 'nobody') return;
     const { player, traffic, scoring, track } = sim, i = traffic.rivalAt(), f = this.f;
     if (this.phase === 'idle') {
-      if (scoring.distance >= f[3]! && i < 0) this.meet(sim);
-      return;
+      if (scoring.distance < f[3]!) return;
+      if (i < 0) return this.meet(sim);
+      if (this.met >> this.rival & 1) return;
+      this.phase = 'approach';
     }
     const { pace } = RIVALS[this.rival]!;
     if (i < 0) return this.end(scoring.distance);
@@ -113,15 +120,13 @@ export class Duel {
     if (this.phase === 'approach') {
       // It comes up quickly from behind, or idles along and gets moving as the player closes in.
       traffic.cruise[i] = gap > 0 ? player.v + 15 : Math.max(24, player.v - Math.max(4, Math.min(30, -gap / 8)));
-      if (Math.abs(gap) < LEVEL) {
+      if (Math.abs(gap) < LEVEL && together(sim, i)) {
         this.phase = 'challenge';
         f[2] = 0;
         this.events.push({ kind: 'challenge' });
       } else if (t > PATIENCE) {
-        // Never got near. It turns off, and tries again shortly.
         traffic.cruise[i] = 26;
-        this.phase = 'idle';
-        f[3] = scoring.distance + 300;
+        this.end(scoring.distance);
       }
       return;
     }
@@ -130,7 +135,7 @@ export class Duel {
       traffic.beams = t < 1.2 && t % .4 < .2 ? 1 : 0;
       traffic.cruise[i] = Math.max(30, player.v + (gap > 4 ? 5 : gap < -14 ? -4 : 1));
       if (t < CALL) return;
-      if (Math.abs(gap) > START) {
+      if (Math.abs(gap) > START || !together(sim, i)) {
         this.phase = 'approach';
         f[2] = 0;
         return;
@@ -161,10 +166,11 @@ export class Duel {
   }
 
   private end(distance: number): void {
+    const raced = this.phase === 'race';
     this.phase = 'idle';
     this.f[2] = this.f[1] = 0;
-    this.f[3] = distance + REST;
-    if (this.guests !== 'nobody') this.guests = 'locals';
+    this.f[3] = distance + (raced ? REST : 300);
+    if (raced) this.guests = 'locals';
   }
 
   /** Bring on whoever is next, once the road here allows it. */

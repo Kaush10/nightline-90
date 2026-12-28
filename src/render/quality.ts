@@ -53,8 +53,6 @@ export class AutoQuality {
 
   /** Feed one frame interval in ms. Returns true when the level changed. */
   sample(gap: number): boolean {
-    // Tab switches and debugger pauses say nothing about speed.
-    if (gap > 250) return false;
     this.gaps[this.n++] = gap;
     if (this.n < WINDOW) return false;
     this.n = 0;

@@ -12,7 +12,7 @@ const DIALS: readonly { readonly id: string; readonly text: (value: number) => s
 
 /** The DOM stays separate from the drawing buffer, including the photo controls. */
 export function bindPhoto(stage: Stage, toggle: () => void, capture: () => void): () => void {
-  const canvas = stage.renderer.domElement, { photo } = stage.rig, { classList } = document.body;
+  const canvas = stage.renderer.domElement, { photo } = stage.rig, { signal } = stage, { classList } = document.body;
   const dials = DIALS.map(({ id, text, set }) => {
     const input = document.querySelector<HTMLInputElement>(`#${id}`)!, output = document.querySelector<HTMLOutputElement>(`[for=${id}]`)!;
     const turn = () => {
@@ -21,7 +21,7 @@ export function bindPhoto(stage: Stage, toggle: () => void, capture: () => void)
       input.setAttribute('aria-valuetext', output.value = text(value));
       set(photo, value);
     };
-    input.addEventListener('input', turn);
+    input.addEventListener('input', turn, { signal });
     turn();
     return { input, turn };
   });
@@ -31,7 +31,7 @@ export function bindPhoto(stage: Stage, toggle: () => void, capture: () => void)
       act(button);
       // A mouse or a finger leaves the keyboard to the camera.
       if (event.detail) button.blur();
-    });
+    }, { signal });
   };
   press('#photo-freeze', (button) => { button.ariaPressed = String(photo.freeze = !photo.freeze); });
   press('#photo-grid', (button) => { button.ariaPressed = String(button.ariaPressed !== 'true'); });
@@ -60,7 +60,7 @@ export function bindPhoto(stage: Stage, toggle: () => void, capture: () => void)
     },
     // A tap on the picture brings hidden controls back, here and in a replay.
     tap: () => classList.remove('clean'),
-  });
+  }, signal);
 
   // A key can change modes while a drag is still held.
   return () => {
