@@ -83,9 +83,9 @@ export class GarageScreen {
   private tab: Tab = 'car';
   /** What is being tried on. */
   private style: Style;
-  /** The parts under the mouse and the keyboard's focus. The figures show the next stage of `eyed`, the one that came last. */
-  private readonly eyes = new Map<'mouse' | 'keys', PartId>();
-  private eyed: PartId | undefined;
+  /** A deliberate hover can temporarily take over from keyboard focus. */
+  private hovered?: PartId;
+  private focused?: PartId;
   private readonly shelf = element('#shelf');
   private readonly deal = element<HTMLButtonElement>('#deal');
   private readonly seats = document.querySelectorAll<HTMLInputElement>('[name=seen-from]');
@@ -110,12 +110,16 @@ export class GarageScreen {
       actions.frame(seat.value === 'inside' ? 'cabin' : shot === 'cabin' ? 'garage' : shot);
     });
     const { shelf, gas, stalk } = this;
-    // On the shelf, which stays while its cards are replaced after a purchase. A tap leaves nothing behind: a finger does not hover, and its focus does not show.
     const part = ({ target }: Event) => (target as Element).closest<HTMLElement>('[data-part]')?.dataset.part as PartId | undefined;
-    shelf.addEventListener('pointerover', (e) => { if (e.pointerType !== 'touch') this.eye('mouse', part(e)); });
-    shelf.addEventListener('pointerleave', () => this.eye('mouse'));
-    shelf.addEventListener('focusin', (e) => { if ((e.target as Element).matches(':focus-visible')) this.eye('keys', part(e)); });
-    shelf.addEventListener('focusout', () => this.eye('keys'));
+    const point = (e: PointerEvent) => { if (e.pointerType !== 'touch') this.eye(part(e), this.focused); };
+    // Scroll can move an existing hover. Replacing cards also sends Chromium a crossing from the shelf to itself.
+    shelf.addEventListener('pointerover', (e) => { if (this.hovered && e.target !== e.relatedTarget) point(e); });
+    // Tab can scroll cards under a resting mouse. Only real movement or a press takes back the preview.
+    shelf.addEventListener('pointermove', (e) => { if (e.movementX || e.movementY) point(e); });
+    shelf.addEventListener('pointerdown', point);
+    shelf.addEventListener('pointerleave', () => this.eye(undefined, this.focused));
+    shelf.addEventListener('focusin', (e) => { if ((e.target as Element).matches(':focus-visible')) this.eye(undefined, part(e)); });
+    shelf.addEventListener('focusout', () => this.eye(this.hovered));
     seal([gas]);
     gas.addEventListener('pointerdown', (e) => {
       if (e.button) return;
@@ -175,26 +179,27 @@ export class GarageScreen {
 
   /** Put back what the driver owns, on the way out, with the car as quiet and as dark as it was. */
   close(): void {
+    this.eye();
     this.still();
     this.light(false);
     this.actions.preview(this.saved);
   }
 
+  private get eyed(): PartId | undefined {
+    return this.hovered ?? this.focused;
+  }
+
   /** Show what the next stage of a part would do, or with none in sight, the car as it is. */
-  private eye(by: 'mouse' | 'keys', part?: PartId): void {
-    const { eyes } = this;
-    eyes.delete(by);
-    if (part) eyes.set(by, part);
-    const last = [...eyes.values()].at(-1);
-    if (last === this.eyed) return;
-    this.eyed = last;
-    this.describe();
+  private eye(hovered?: PartId, focused?: PartId): void {
+    const previous = this.eyed;
+    this.hovered = hovered;
+    this.focused = focused;
+    if (this.eyed !== previous) this.describe();
   }
 
   private turn(tab: Tab): void {
     this.tab = tab;
-    this.eyes.clear();
-    this.eyed = undefined;
+    this.hovered = this.focused = undefined;
     // Anything tried on another shelf and not bought comes off again.
     const { car, paint, wheels, glow, accent } = this.saved;
     this.try({ car, paint, wheels, glow, accent });
