@@ -1,10 +1,23 @@
-import { describe, expect, it } from 'vitest';
-import { parseStation } from '../src/audio/radio';
+import { describe, expect, it, vi } from 'vitest';
+import { parseStation, Radio } from '../src/audio/radio';
 import manifest from '../public/audio/radio/manifest.json';
 import { SCORES, SECTION, STEPS, type Score, type SynthId } from '../src/audio/scores';
 import { compose, loudness, RATE } from '../src/audio/synth';
 
 describe('the station', () => {
+  it('leaves the radio off when power is cut during a skip waiting for the station', async () => {
+    vi.stubGlobal('fetch', async () => Response.json(manifest));
+    try {
+      const radio = new Radio('/', null, new AbortController().signal);
+      const skip = radio.step(1);
+      radio.power(false);
+      await skip;
+      expect(radio.on).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('plays a dropped-in recording and a score side by side, in the order the manifest lists them', () => {
     const station = parseStation({ station: 'Pirate 90', tracks: [
       { id: 'one', title: 'One', artist: 'A', file: 'one.mp3' }, { id: 'two', title: 'Two', synth: 'lake-effect' },

@@ -115,7 +115,7 @@ export class Sim {
 
   reset(s: number, lane: number, v: number, rain: number | null = null): void {
     this.player.reset(s, laneCentre(lane), v);
-    this.storm.held = rain;
+    this.storm.reset(rain);
     this.windshield.reset(this.storm.intensity * (1 - tunnelAt(s, this.player.d)));
     this.beginRun();
     this.events.length = 0;
@@ -491,8 +491,9 @@ export class Sim {
   private thread(i: number, closing: number): void {
     const { traffic, player, scoring } = this, lane = traffic.opening[i]! - 1;
     traffic.opening[i] = 0;
-    // A driver who gave up is still in the lane.
-    if (lane >= 0 && traffic.target[i] !== lane && player.v >= THREAD && closing >= THREAD_CLOSING && Math.abs(player.d - laneCentre(lane)) < LANE * .6) scoring.clearLane();
+    if (lane < 0 || player.v < THREAD || closing < THREAD_CLOSING) return;
+    const centre = laneCentre(lane);
+    if (Math.abs(traffic.d[i]! - centre) > LANE / 2 && Math.abs(player.d - centre) < LANE * .6) scoring.clearLane();
   }
 
   private collide(i: number, side: -1 | 1, rel: number, overlapD: number, overlapS: number, closing: number): void {

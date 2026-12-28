@@ -59,7 +59,8 @@ function parseReplay(x: unknown): Replay | undefined {
 function parseBest(x: unknown): BestRun | null {
   if (!isRecord(x)) return null;
   const { score, combo, topMph, miles } = x;
-  return typeof score === 'number' && typeof combo === 'number' && typeof topMph === 'number' && typeof miles === 'number' ? { score, combo, topMph, miles, replay: parseReplay(x.replay) } : null;
+  if (!isCount(score) || !isCount(combo) || !isCount(topMph) || typeof miles !== 'number' || !Number.isFinite(miles) || miles < 0) return null;
+  return { score, combo, topMph, miles, replay: parseReplay(x.replay) };
 }
 
 function parseCareer(x: unknown): Career {
@@ -76,7 +77,7 @@ function parseCareer(x: unknown): Career {
   }
   if (isRecord(x.stages)) for (const { id } of CARS) {
     const fitted = x.stages[id];
-    if (!isRecord(fitted)) continue;
+    if (!isRecord(fitted) || !owns(career, 'car', id)) continue;
     const stages: Record<keyof Stages, number> = { ...STOCK };
     for (const part of PARTS) if (isCount(fitted[part.id], STAGES)) stages[part.id] = fitted[part.id] as number;
     career.stages[id] = stages;
@@ -87,7 +88,7 @@ function parseCareer(x: unknown): Career {
   }
   if (isRecord(x.marks)) for (const { id } of CHALLENGES) {
     const mark = x.marks[id];
-    if (typeof mark === 'number' && mark > 0) career.marks[id] = mark;
+    if (typeof mark === 'number' && Number.isFinite(mark) && mark > 0) career.marks[id] = mark;
   }
   if (Array.isArray(x.rivals)) {
     const beaten = x.rivals as unknown[], rivals = RIVALS.map(({ id }) => id).filter((id) => beaten.includes(id));
@@ -95,7 +96,7 @@ function parseCareer(x: unknown): Career {
   }
   if (isRecord(x.traps)) for (const { id } of DISTRICTS) {
     const mph = x.traps[id];
-    if (typeof mph === 'number' && mph > 0) (career.traps ??= {})[id] = mph;
+    if (typeof mph === 'number' && Number.isFinite(mph) && mph > 0) (career.traps ??= {})[id] = mph;
   }
   return career;
 }
@@ -154,8 +155,10 @@ export const onStore = (then: () => void) => void (stored = then);
 export function keep(saved: Saved): void {
   try {
     localStorage.setItem(KEY, JSON.stringify(saved));
-  } catch {
-    // Private windows can refuse storage. The game plays on without it.
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'QuotaExceededError' && saved.best?.replay) {
+      keep({ ...saved, best: { ...saved.best, replay: undefined } });
+    }
   }
 }
 
@@ -176,6 +179,8 @@ export function progressOf(saved: Saved): Progress | null {
 export function takeProgress(saved: Saved, progress: Progress): void {
   const { best } = saved;
   Object.assign(saved, parseProgress({ ...progress }));
-  if (best?.score === saved.best?.score) saved.best = best;
+  const incoming = saved.best;
+  if (best?.replay && incoming && best.score === incoming.score && best.combo === incoming.combo &&
+      best.topMph === incoming.topMph && best.miles === incoming.miles) saved.best = best;
   keep(saved);
 }

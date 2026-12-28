@@ -36,7 +36,7 @@ export function seamless(source: AudioBuffer, overlap = 0.25): { readonly start:
 }
 
 /** Bytes of one recording, or null when it is missing or the connection drops part way. */
-export const loadStem = (url: string): Promise<ArrayBuffer | null> => fetch(url).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
+export const loadStem = (url: string, signal?: AbortSignal): Promise<ArrayBuffer | null> => fetch(url, { signal }).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
 
 /** How loud the road is and how loud and bright the radio, for whatever is on screen. */
 const SCENES = {
@@ -106,14 +106,22 @@ export class Mixer {
   private readonly f = new Float64Array([0, -1, 0, 0, 0]);
   private wiperPhase = 0;
   private links = 0;
+  private resumeId = 0;
   readonly radio: Radio;
 
-  constructor(base: string, track: string | null) {
-    this.radio = new Radio(`${base}audio/radio/`, track);
+  constructor(base: string, track: string | null, private readonly signal: AbortSignal) {
+    this.radio = new Radio(`${base}audio/radio/`, track, signal);
     // Bytes can load before the first click. Decoding needs the audio context, so it waits.
     for (const name of NAMES) {
-      this.files.set(name, loadStem(`${base}audio/${name}.mp3`));
+      this.files.set(name, loadStem(`${base}audio/${name}.mp3`, signal));
     }
+    signal.addEventListener('abort', () => {
+      this.resumeId++;
+      void this.context?.close();
+      this.context = null;
+      this.loops.clear();
+      this.buffers.clear();
+    });
   }
 
   get running(): boolean {
@@ -141,14 +149,16 @@ export class Mixer {
 
   /** Start audio. Safe to call again: later calls only resume a suspended context. */
   async unlock(): Promise<void> {
+    if (this.signal.aborted) return;
     if (this.context) {
+      const id = ++this.resumeId;
       // A suspend still in flight reports itself as running. A browser can
       // also refuse a resume until the next gesture.
       try {
         await this.context.resume();
-        this.radio.hold(false);
+        if (id === this.resumeId) this.radio.hold(false);
       } catch {
-        this.radio.hold(true);
+        if (id === this.resumeId) this.radio.hold(true);
       }
       return;
     }
@@ -208,6 +218,8 @@ export class Mixer {
     this.tone.connect(this.duck).connect(this.musicBus).connect(this.master);
     this.setScene(this.scene);
     this.setVolume(this.volume, this.music);
+    this.radio.hold(context.state !== 'running');
+    if (this.radio.held) void this.wake();
     void this.radio.connect(context, this.tone);
     // Leave nearly 4 dB after the compressor for what outruns it: impacts, crossfades and needles in a row.
     this.master.connect(limiter).connect(new GainNode(context, { gain: .65 })).connect(context.destination);
@@ -219,6 +231,7 @@ export class Mixer {
       } catch {
         buffer = null;
       }
+      if (this.signal.aborted) return;
       if (!buffer) {
         this.missing.push(name);
         buffer = synthesise(name, context);
@@ -230,6 +243,7 @@ export class Mixer {
       this.buffers.set(name, buffer);
     }));
     this.files.clear();
+    if (this.signal.aborted) return;
     this.loopEngineLow = this.startLoop('engine_low', this.exhaust);
     this.loopEngineMid = this.startLoop('engine_mid', this.exhaust);
     this.loopEngineHigh = this.startLoop('engine_high', this.exhaust);
@@ -463,6 +477,7 @@ export class Mixer {
 
   /** Stop everything, for hidden tabs. */
   async suspend(): Promise<void> {
+    this.resumeId++;
     this.radio.hold(true);
     await this.context?.suspend();
   }

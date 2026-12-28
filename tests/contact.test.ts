@@ -12,7 +12,7 @@ const track = new Track();
 const { tune } = CARS[0], WIDTH = (FLEET[0].width + tune.width) / 2;
 
 /** One car ahead at 30 m/s, holding the middle of lane 2, with the player `offset` metres to its left. Drive past or into it. */
-function meet(offset: number, speed: number, seconds = 1, { kind = 0, changing = false, throttle = .5, car = 'gt90' as CarId } = {}) {
+function meet(offset: number, speed: number, seconds = 1, { kind = 0, changing = false, flash = false, throttle = .5, car = 'gt90' as CarId } = {}) {
   const sim = new Sim(track), { player, traffic } = sim, events: SimEvent[] = [], c = { ...makeControls(), throttle };
   const tune = player.tune = carOf(car).tune;
   sim.reset(3000, 2, speed);
@@ -31,6 +31,7 @@ function meet(offset: number, speed: number, seconds = 1, { kind = 0, changing =
   traffic.d[0] = laneCentre(2);
   traffic.v[0] = traffic.cruise[0] = 30;
   traffic.ahead[0] = 1;
+  if (flash) sim.flash();
   for (let t = 0; t < seconds; t += STEP) {
     traffic.count = 1;
     sim.advance(STEP * 1.0001, c);
@@ -50,6 +51,13 @@ describe('contact with traffic', () => {
     expect(player.damage).toBeLessThan(0.15);
     expect(player.v).toBeGreaterThan(62);
     expect(player.v).toBeLessThan(81);
+  });
+
+  it('does not pay for an open lane when passing a driver still signalling', () => {
+    const { events, traffic } = meet(2.1, 70, .5, { flash: true });
+    expect(traffic.move[0]).toBe(Move.Signal);
+    expect(events.some(e => e.kind === 'pass')).toBe(true);
+    expect(events.some(e => e.kind === 'clear-lane')).toBe(false);
   });
 
   it('survives a moving trailer and a sedan crossing the lane line without paying for either pass', () => {

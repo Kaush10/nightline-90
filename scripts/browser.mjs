@@ -17,6 +17,7 @@ if (process.platform === 'darwin') FLAGS.push('--use-angle=metal');
 
 /** WebKit has no flag to mute it, so its sound stops one step short of the speakers. The whole mix still runs. */
 function hush() {
+  if (typeof AudioContext === 'undefined') return;
   const speakers = Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, 'destination').get, ends = new WeakMap();
   Object.defineProperty(AudioContext.prototype, 'destination', { get() {
     if (!ends.has(this)) {

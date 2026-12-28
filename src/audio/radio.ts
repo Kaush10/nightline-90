@@ -76,15 +76,24 @@ export class Radio {
   private readonly fading = new Map<Deck, number>();
   private request?: AbortController;
   private retire?: number;
-  private held = false;
+  held = false;
   private readonly broken = new Set<string>();
   readonly ready: Promise<void>;
 
-  constructor(private readonly base: string, wanted: string | null) {
-    this.ready = fetch(`${base}manifest.json`).then((r) => (r.ok ? r.json() as Promise<unknown> : null)).catch(() => null).then((raw) => {
+  constructor(private readonly base: string, wanted: string | null, private readonly signal: AbortSignal) {
+    this.ready = fetch(`${base}manifest.json`, { signal }).then((r) => (r.ok ? r.json() as Promise<unknown> : null)).catch(() => null).then((raw) => {
+      if (signal.aborted) return;
       this.station = parseStation(raw);
       this.index = Math.max(0, this.station.tracks.findIndex((t) => t.id === wanted));
       this.changed();
+    });
+    signal.addEventListener('abort', () => {
+      this.request?.abort();
+      clearInterval(this.retire);
+      this.deck?.stop();
+      for (const deck of this.fading.keys()) deck.stop();
+      this.fading.clear();
+      this.deck = this.context = this.out = undefined;
     });
   }
 
@@ -95,6 +104,7 @@ export class Radio {
   /** Plug into the speakers and start, once the browser allows sound. */
   async connect(context: AudioContext, out: AudioNode): Promise<void> {
     await this.ready;
+    if (this.signal.aborted) return;
     this.context = context;
     this.out = out;
     if (this.on) await this.tune(this.index);
@@ -102,11 +112,13 @@ export class Radio {
 
   /** Move along the dial, skipping recordings that would not play. */
   async step(way: 1 | -1): Promise<void> {
+    this.on = true;
     await this.ready;
+    if (!this.on || this.signal.aborted) return;
     const { tracks } = this.station;
     let to = this.index;
     do to = (to + way + tracks.length) % tracks.length; while (this.broken.has(tracks[to]!.id) && to !== this.index);
-    return this.play(to);
+    return this.tune(to);
   }
 
   play(index: number): Promise<void> {
@@ -145,7 +157,11 @@ export class Radio {
     // Update the dial immediately. Let a burst of skips settle before opening
     // a stream or spending a full track's worth of work on the next score.
     if (switching) {
-      await new Promise(resolve => setTimeout(resolve, 150));
+      await new Promise<void>(resolve => {
+        const timer = setTimeout(resolve, 150);
+        signal.onabort = () => { clearTimeout(timer); resolve(); };
+      });
+      signal.onabort = null;
       if (signal.aborted) return;
     }
     try {
@@ -212,16 +228,20 @@ export class Radio {
       source.disconnect();
       gain.disconnect();
     };
+    const play = () => audio.play().catch((error: unknown) => {
+      if (!signal.aborted && error instanceof DOMException && error.name === 'NotAllowedError') return this.hold(true);
+      throw error;
+    });
     signal.addEventListener('abort', stop);
     try {
-      await audio.play();
+      await play();
     } catch (error) {
       if (!signal.aborted) stop();
       throw error;
     } finally {
       signal.removeEventListener('abort', stop);
     }
-    return { gain, pause: (paused) => void (paused ? audio.pause() : audio.play().catch(() => {})), stop };
+    return { gain, pause: (paused) => void (paused ? audio.pause() : play().catch(() => {})), stop };
   }
 
   private async synthesise(context: AudioContext, track: Track, id: SynthId, signal: AbortSignal): Promise<Deck> {

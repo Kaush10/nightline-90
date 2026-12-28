@@ -1299,10 +1299,72 @@ async function checkRivals(url, engine) {
   console.log(engine, 'passed a duel, its display, its prize and its replay');
 }
 
+async function checkLifecycle(url, engine) {
+  const { browser, page, problems } = await openGame(url, { engine, held: true });
+  if (engine === 'webkit' && await page.evaluate(() => typeof AudioContext === 'undefined')) {
+    await page.click('#play');
+    await page.keyboard.press('KeyN');
+    await page.evaluate(() => qa.step(.3));
+    assert.equal(await page.evaluate(() => qa.sim.recording.ticks > 0), true);
+    assert.deepEqual(problems, []);
+    await browser.close();
+    console.log(engine, 'passed driving without Web Audio');
+    return;
+  }
+  await page.evaluate(() => {
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () {
+      window.blockedTrack = this;
+      HTMLMediaElement.prototype.play = play;
+      return Promise.reject(new DOMException('Gesture required', 'NotAllowedError'));
+    };
+  });
+  await page.keyboard.press('KeyC');
+  await page.waitForFunction(() => qa.game.mixer.loops.size && window.blockedTrack);
+  await page.click('#play');
+  await page.waitForFunction(() => qa.game.mixer.radio.deck);
+  assert.deepEqual(await page.evaluate(() => [qa.game.mixer.radio.index, blockedTrack.paused]), [0, false]);
+
+  const held = await page.evaluate(async () => {
+    const { mixer } = qa.game;
+    const { promise, resolve } = Promise.withResolvers();
+    mixer.context.resume = () => promise;
+    const waking = mixer.wake();
+    await mixer.suspend();
+    resolve();
+    await waking;
+    delete mixer.context.resume;
+    return blockedTrack.paused;
+  });
+  assert.ok(held, 'A late resume must leave the stream suspended');
+  await page.keyboard.press('KeyN');
+  await page.keyboard.press('KeyN');
+  await page.keyboard.press('KeyR');
+  await page.keyboard.press('KeyR');
+  await page.evaluate(() => qa.step(.3));
+  await page.evaluate(() => {
+    window.audioContext = qa.game.mixer.context;
+    qa.stage.renderer.forceContextLoss();
+  });
+  await page.waitForSelector('#failure.on');
+  const lost = await page.evaluate(async () => {
+    qa.clear();
+    qa.hold(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    await new Promise(resolve => setTimeout(resolve, 250));
+    const { mixer } = qa.game;
+    return [audioContext.state, mixer.radio.playing, !!mixer.radio.deck, mixer.radio.fading.size, qa.samples().cpu.length];
+  });
+  assert.deepEqual(lost, ['closed', false, false, 0, 0]);
+  assert.deepEqual(problems, []);
+  await browser.close();
+  console.log(engine, 'passed autoplay retry, interrupted resume and context loss during a skip');
+}
+
 const server = await preview({ logLevel: 'warn' });
 try {
   // Name one to run it alone: node tests/ui.mjs checkCloud
-  const checks = [checkUI, checkThumbs, checkWords, checkViews, checkFleet, checkRivals, checkCloud].filter(({ name }) => !process.argv[2] || name === process.argv[2]).flatMap((check) => ENGINES.map((engine) => () => check(server.resolvedUrls.local[0], engine)));
+  const checks = [checkUI, checkThumbs, checkWords, checkViews, checkFleet, checkRivals, checkCloud, checkLifecycle].filter(({ name }) => !process.argv[2] || name === process.argv[2]).flatMap((check) => ENGINES.map((engine) => () => check(server.resolvedUrls.local[0], engine)));
   await Promise.all(checks.map((check) => withSlot(check)));
 } finally {
   await closeGames();

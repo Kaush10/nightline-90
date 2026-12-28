@@ -9,11 +9,10 @@ import { CLOSURES, DISTRICTS } from './world/corridor';
 const RING = 7200;
 
 /** Hooks for scripts/verify.mjs. Loaded only when the address has ?qa, so players never download it. */
-export function attach(game: Game, stage: Stage, frame: (now: number) => void): void {
+export function attach(game: Game, stage: Stage, frame: (now: number) => void) {
   const cpu = new Float32Array(RING), gaps = new Float32Array(RING), calls = new Uint16Array(RING);
   let n = 0, last = 0, held = new URLSearchParams(location.search).get('qa') === 'held';
   const run = (now: number) => {
-    requestAnimationFrame(run);
     if (held) return;
     frame(now);
     cpu[n % RING] = game.cpu;
@@ -22,7 +21,6 @@ export function attach(game: Game, stage: Stage, frame: (now: number) => void): 
     last = now;
     n++;
   };
-  requestAnimationFrame(run);
   Object.assign(window, {
     qa: {
       game, stage, sim: game.sim, autopilot, districts: DISTRICTS.length, cars: CARS.map(({ id }) => id), closures: CLOSURES, patrol: PATROL, rivals: RIVALS,
@@ -38,4 +36,5 @@ export function attach(game: Game, stage: Stage, frame: (now: number) => void): 
       clear: () => (n = 0),
     },
   });
+  return run;
 }

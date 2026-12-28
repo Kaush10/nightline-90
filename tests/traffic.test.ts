@@ -78,6 +78,21 @@ describe('traffic', () => {
     20000,
   );
 
+  it('staggers spawns across both two-lane roads on Wacker', () => {
+    const sim = new Sim(track), { traffic, player } = sim;
+    sim.reset(20400, 2, 55);
+    let closest = Infinity;
+    for (let i = 0; i < traffic.count; i++) {
+      for (let j = 0; j < i; j++) {
+        const a = traffic.lane[i]!, b = traffic.lane[j]!;
+        if (a === b || (a < 2) !== (b < 2)) continue;
+        const gap = Math.abs(traffic.s[i]! - traffic.s[j]!) - (traffic.length[i]! + traffic.length[j]!) / 2;
+        closest = Math.min(closest, gap);
+      }
+    }
+    expect(closest).toBeGreaterThanOrEqual(player.tune.length + CHANGE_ROWS * SLICE * 50);
+  });
+
   it('sees a wall even when the player closes a car length in less than a row', () => {
     const sim = new Sim(track);
     sim.reset(7000, 2, 105);
@@ -176,6 +191,24 @@ describe('traffic', () => {
     }
     expect(signalled).toBeGreaterThanOrEqual(.55);
     expect(moved).toBe(true);
+  });
+
+  it.each([11700, 20400])('yields left when the divider blocks the right at %i m', (s) => {
+    const sim = new Sim(track), { traffic } = sim;
+    sim.reset(s, 1, 45);
+    traffic.count = 1;
+    traffic.kind[0] = 0;
+    traffic.s[0] = s + 65;
+    traffic.lane[0] = traffic.target[0] = 1;
+    traffic.d[0] = laneCentre(1);
+    traffic.v[0] = traffic.cruise[0] = 30;
+    traffic.move[0] = Move.Cruise;
+    sim.flash();
+    const controls = makeControls();
+    sim.advance(.1, controls);
+    expect([traffic.move[0], traffic.target[0]]).toEqual([Move.Signal, 0]);
+    for (let i = 0; i < 22; i++) sim.advance(.1, controls);
+    expect(traffic.lane[0]).toBe(0);
   });
 
   it('clears the driving line before a faster car closes a 70 m gap', () => {

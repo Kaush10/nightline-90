@@ -5,6 +5,17 @@ import { Sim, STEP } from '../src/sim/sim';
 import { Track } from '../src/world/track';
 import { SECTORS, Storm, Windshield } from '../src/sim/storm';
 
+it('leaves the lake wave behind when restarting in another district', () => {
+  const sim = new Sim(new Track());
+  sim.reset(26000, 1, 45, 1);
+  const controls = makeControls();
+  for (let i = 0; i < 32; i++) sim.advance(.1, controls);
+  expect(sim.storm.waveActive).toBe(true);
+  sim.reset(1000, 1, 45, 0);
+  for (let i = 0; i < 20; i++) sim.advance(.1, controls);
+  expect(sim.events.some(e => e.kind === 'wave')).toBe(false);
+});
+
 it('builds from mist to downpour and sounds thunder after every strike under open sky', () => {
   const storm = new Storm();
   storm.phase = 0;
