@@ -132,7 +132,7 @@ export class CameraRig {
   /** Unboxed per-frame rig scalars: 0=swing, 1=swingTime, 2=bolt, 3=hood, 4=boltFrom, 5=hoodFrom, 6=study, 7=clock, 8=held, 9=loose, 10=sideD, 11=heading, 12=rush, 13=pull, 14=sway, 15=trauma, 16=length of the car, 17=on show, 18=wallLeft, 19=wallRight. */
   private readonly f = new Float64Array([1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, LENGTH, 0, 0, Infinity]);
   /** The side of the car with more road beside it, and the side the wreck is seen from. */
-  private open: -1 | 1 = 1;
+  open: -1 | 1 = 1;
   /** The side with no room for a lens beside the car, where there is one: 1 right, -1 left. */
   private tight: -1 | 0 | 1 = 0;
   private side: -1 | 1 = 1;

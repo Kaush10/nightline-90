@@ -8,6 +8,7 @@ import { CAMERA_MODES, type CameraMode, REPLAY_VIEWS } from './render/cameraRig'
 import { Director } from './render/director';
 import { CLOSE } from './render/effects';
 import { LOOKS } from './render/garage';
+import { isPreset, type Preset } from './render/photoRig';
 import { Sc } from './render/showCar';
 import type { Stage } from './render/stage';
 import { type Controls, makeControls, MPH, Pl } from './sim/player';
@@ -17,7 +18,7 @@ import { St } from './sim/storm';
 import type { RivalId } from './sim/rivals';
 import { type DistrictId, DISTRICTS, districtAt, LANE } from './world/corridor';
 import { taskText } from './ui/careerScreen';
-import { distanceText, figures, speedText } from './ui/dom';
+import { distanceText, element, figures, speedText } from './ui/dom';
 import { dial, type Hud } from './ui/hud';
 import type { Action, Input } from './ui/input';
 import { bindPhoto, savePhoto } from './ui/photo';
@@ -266,7 +267,7 @@ export class Game {
   }
 
   /** The keys and buttons of the replay, which reuse the ones on the road that mean much the same. */
-  private direct(action: Action): void {
+  private direct(action: Exclude<Action, Preset>): void {
     const { replay } = this;
     if (action === 'photo' || action === 'pause' || action === 'restart') this.deck.cancelScrub();
     switch (action) {
@@ -316,8 +317,10 @@ export class Game {
       if (action === 'photo' || action === 'pause') this.setPaused(false);
       if (action === 'confirm') savePhoto(this.stage, (message) => this.menu.toast(message));
       if (action === 'flash') document.body.classList.toggle('clean');
+      if (isPreset(action)) element(`#photo [value=${action}]`).click();
       return;
     }
+    if (isPreset(action)) return;
     if (action === 'track') return void this.mixer.radio.step(1);
     if (this.menu.inSettings && action !== 'pause') return;
     if (this.replay.active) return this.direct(action);

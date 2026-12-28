@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { Backdrop } from '../src/render/backdrop';
 import { CAMERA_MODES, type CameraMode, CameraRig } from '../src/render/cameraRig';
 import type { Hero } from '../src/render/hero';
+import { type Preset, PRESETS } from '../src/render/photoRig';
 import { Sh } from '../src/render/showRig';
 import { makeControls } from '../src/sim/player';
 import { autopilot, Sim } from '../src/sim/sim';
@@ -385,6 +386,59 @@ describe('the menus', () => {
 });
 
 describe('photo mode', () => {
+  const presets = Object.keys(PRESETS) as Preset[];
+
+  it('eases to each preset the short way round, or goes straight there without motion', () => {
+    const { rig: { photo }, step, lens } = road('close', 3000, 2, 60);
+    photo.open(0);
+    for (const preset of presets) {
+      photo.take(preset, 1);
+      photo.glide(FRAME, true);
+      step(false);
+      const there = lens();
+      // Three times round the car by hand, and back.
+      photo.turn(19, 0);
+      photo.glide(FRAME, true);
+      step(false);
+      photo.take(preset, 1);
+      let before = lens(), swept = 0;
+      for (let i = 0; i < 90; i++) {
+        photo.glide(FRAME, false);
+        step(false);
+        const at = lens();
+        swept += Math.abs(Math.atan2(at.x * before.z - at.z * before.x, at.x * before.x + at.z * before.z));
+        before = at;
+      }
+      expect(swept, preset).toBeLessThan(Math.PI + .1);
+      expect(before.distanceTo(there), preset).toBeLessThan(.05);
+    }
+  });
+
+  it('has the default framing under Hero, whichever side of the car is open', () => {
+    const { rig: { photo } } = road('close', 1000, 1, 60), opening = { ...photo.goal };
+    for (const side of [1, -1] as const) {
+      photo.take('low', side);
+      photo.take('hero', side);
+      expect(photo.goal).toEqual(opening);
+    }
+    photo.take('low', 1);
+    photo.reset();
+    expect(photo.goal).toEqual(opening);
+  });
+
+  it.each([0, 1])('shoots Low and Side from the open side of a narrow tunnel, not over the roof, in lane %i of Lower Wacker', (lane) => {
+    const { rig, step, lens } = road('close', (DECK.from + DECK.to) / 2, lane, 40);
+    rig.photo.open(0);
+    for (const preset of ['low', 'side'] as const) {
+      rig.photo.take(preset, rig.open);
+      rig.photo.glide(FRAME, true);
+      step(false);
+      const { x, y } = lens();
+      expect(Math.sign(x), preset).toBe(lane ? -1 : 1);
+      expect(y, preset).toBeLessThan(1.6);
+    }
+  });
+
   it('opens on the selected framing and resets without finishing a previous drag', () => {
     const { sim, camera, rig: { photo } } = road('close', 1000, 1, 60), target = new Vector3();
     const eye = () => {
@@ -425,21 +479,24 @@ describe('photo mode', () => {
     }
   });
 
-  it('keeps the lens over the road, under the roof and out of the car, however it is dragged, all the way round the loop', () => {
-    const { sim, camera, rig: { photo }, body, step } = road('close', 1000, 1, 60), f = makeFrame(), section = makeSection(), edges = { left: 0, right: 0 };
+  it('keeps the lens over the road, under the roof and out of the car, however it is dragged and from every preset, all the way round the loop', () => {
+    const { sim, camera, rig, body, step } = road('close', 1000, 1, 60), { photo } = rig, f = makeFrame(), section = makeSection(), edges = { left: 0, right: 0 };
     const roof = TUNNEL_SHAPE.ceiling - TUNNEL_SHAPE.beam, away = new Vector3();
     sim.traffic.crowd = 0;
     photo.active = true;
     for (let s = 60; s < track.length - 60; s += 97) {
       const lane = s % 2 ? 0 : Math.floor(sectionAt(s, section).lanes + .03) - 1;
       sim.reset(s, lane, 60);
-      for (const [orbit, lift, nearer] of [[0, -99, .01], [Math.PI / 2, 99, .01], [Math.PI, -99, 99], [-Math.PI / 2, -99, 99]] as const) {
+      const drags = ([[0, -99, .01], [Math.PI / 2, 99, .01], [Math.PI, -99, 99], [-Math.PI / 2, -99, 99]] as const).map(([orbit, lift, nearer]) => () => {
         photo.reset();
         photo.turn(orbit - photo.goal.orbit, lift);
         photo.dolly(nearer);
+      });
+      for (const frame of [...drags, ...presets.map((preset) => () => photo.take(preset, rig.open))]) {
+        frame();
         photo.glide(FRAME, true);
         step(false);
-        const { pose } = sim, radius = Math.max(photo.goal.radius, sim.player.tune.length / 2 + 1.7), at = track.wrap(pose.s - Math.cos(orbit) * radius);
+        const { orbit } = photo.goal, { pose } = sim, radius = Math.max(photo.goal.radius, sim.player.tune.length / 2 + 1.7), at = track.wrap(pose.s - Math.cos(orbit) * radius);
         const { left, right } = pavement(at, pose.d, sectionAt(at, section), edges), where = `at ${s}, from ${orbit.toFixed(1)}`;
         track.sampleAt(at, pose.d, f);
         away.copy(camera.position).sub(new Vector3(f.px, f.py, f.pz));

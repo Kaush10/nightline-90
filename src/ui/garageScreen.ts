@@ -1,4 +1,4 @@
-import { nextStage, offer, stagesOf } from '../career/career';
+import { nextStage, offer, stagesOf, stagesWith } from '../career/career';
 import { ACCENTS, GLOWS, PAINTS, type Shelf, SHELVES, type Style, wareOf, WHEELS } from '../career/shop';
 import type { Shot } from '../render/cameraRig';
 import type { ShowCar } from '../render/showCar';
@@ -83,6 +83,9 @@ export class GarageScreen {
   private tab: Tab = 'car';
   /** What is being tried on. */
   private style: Style;
+  /** The parts under the mouse and the keyboard's focus. The figures show the next stage of `eyed`, the one that came last. */
+  private readonly eyes = new Map<'mouse' | 'keys', PartId>();
+  private eyed: PartId | undefined;
   private readonly shelf = element('#shelf');
   private readonly deal = element<HTMLButtonElement>('#deal');
   private readonly seats = document.querySelectorAll<HTMLInputElement>('[name=seen-from]');
@@ -106,7 +109,13 @@ export class GarageScreen {
       const { shot } = TABS.find((t) => t.id === this.tab)!;
       actions.frame(seat.value === 'inside' ? 'cabin' : shot === 'cabin' ? 'garage' : shot);
     });
-    const { gas, stalk } = this;
+    const { shelf, gas, stalk } = this;
+    // On the shelf, which stays while its cards are replaced after a purchase. A tap leaves nothing behind: a finger does not hover, and its focus does not show.
+    const part = ({ target }: Event) => (target as Element).closest<HTMLElement>('[data-part]')?.dataset.part as PartId | undefined;
+    shelf.addEventListener('pointerover', (e) => { if (e.pointerType !== 'touch') this.eye('mouse', part(e)); });
+    shelf.addEventListener('pointerleave', () => this.eye('mouse'));
+    shelf.addEventListener('focusin', (e) => { if ((e.target as Element).matches(':focus-visible')) this.eye('keys', part(e)); });
+    shelf.addEventListener('focusout', () => this.eye('keys'));
     seal([gas]);
     gas.addEventListener('pointerdown', (e) => {
       if (e.button) return;
@@ -171,8 +180,21 @@ export class GarageScreen {
     this.actions.preview(this.saved);
   }
 
+  /** Show what the next stage of a part would do, or with none in sight, the car as it is. */
+  private eye(by: 'mouse' | 'keys', part?: PartId): void {
+    const { eyes } = this;
+    eyes.delete(by);
+    if (part) eyes.set(by, part);
+    const last = [...eyes.values()].at(-1);
+    if (last === this.eyed) return;
+    this.eyed = last;
+    this.describe();
+  }
+
   private turn(tab: Tab): void {
     this.tab = tab;
+    this.eyes.clear();
+    this.eyed = undefined;
     // Anything tried on another shelf and not bought comes off again.
     const { car, paint, wheels, glow, accent } = this.saved;
     this.try({ car, paint, wheels, glow, accent });
@@ -235,19 +257,21 @@ export class GarageScreen {
     const { career, car } = this.saved, at = stagesOf(career, car)[id], cost = nextStage(career, car, id);
     const pips = h('i', { class: 'pips', label: `Stage ${at} of ${STAGES}` }, ...Array.from({ length: STAGES }, (_, i) => h('i', { class: i < at ? 'lit' : '' })));
     const button = cost === null ? h('span', { class: 'tag', text: 'Best there is' })
-      : h('button', { data: { ware: id }, label: `Fit ${name} stage ${at + 1}`, disabled: career.credits < cost, onclick: () => {
+      : h('button', { data: { ware: id }, label: `Fit ${name} stage ${at + 1}`, onclick: () => {
         if (!this.actions.upgrade(car, id)) return;
         this.draw();
         // Only the stage just fitted lights up.
         this.shelf.children[PARTS.findIndex((p) => p.id === id)]!.querySelector(`.pips :nth-child(${at + 1})`)!.classList.add('fresh');
       } }, price(cost));
-    return h('div', { class: 'card' }, h('b', { text: name }), h('small', { text: line }), pips, button);
+    // Still in reach of the keyboard, which can look at a stage the driver cannot pay for yet.
+    if (cost !== null) button.ariaDisabled = String(career.credits < cost);
+    return h('div', { class: 'card', data: { part: id } }, h('b', { text: name }), h('small', { text: line }), pips, button);
   }
 
   /** The strip under the shelf: what is picked, what it does and what it costs to keep. */
   private describe(): void {
-    const { tab, style, saved, deal } = this, { career } = saved;
-    const car = carOf(style.car), stages = stagesOf(career, style.car);
+    const { tab, style, saved, deal, eyed } = this, { career } = saved;
+    const car = carOf(style.car), stages = eyed ? stagesWith(career, style.car, eyed) : stagesOf(career, style.car);
     element('#offer').classList.toggle('brief', tab !== 'car' && tab !== 'parts');
     element('#ware').textContent = car.name;
     element('#ware-make').textContent = tab === 'car' ? `${car.make}, ${weight(car.tune.mass, saved.metric)}` : '';

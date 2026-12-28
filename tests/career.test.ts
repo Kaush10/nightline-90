@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buy, crossings, isOpen, levelOf, newCareer, nextStage, offer, owns, repFor, settle, stagesOf, starsOf, upgrade } from '../src/career/career';
+import { buy, crossings, isOpen, levelOf, newCareer, nextStage, offer, owns, repFor, settle, stagesOf, stagesWith, starsOf, upgrade } from '../src/career/career';
 import { type Challenge, type ChallengeId, CHALLENGES, gateOf, judge, type Reading } from '../src/career/challenges';
 import { DISTRICTS, LOOP_LENGTH } from '../src/world/corridor';
 
@@ -36,8 +36,11 @@ describe('garage', () => {
     const paid: number[] = [];
     for (let price = nextStage(career, 'gt90', 'turbo'); price !== null; price = nextStage(career, 'gt90', 'turbo')) {
       paid.push(price);
+      const promised = stagesWith(career, 'gt90', 'turbo');
       expect(upgrade(career, 'gt90', 'turbo')).toBe(true);
+      expect(stagesOf(career, 'gt90')).toEqual(promised);
     }
+    expect(stagesWith(career, 'gt90', 'turbo')).toEqual(stagesOf(career, 'gt90'));
     expect(paid).toEqual([500, 1300, 2800]);
     expect(career.credits).toBe(10000 - 4600);
     expect(upgrade(career, 'gt90', 'turbo')).toBe(false);

@@ -68,12 +68,17 @@ const PART_PRICES = [500, 1300, 2800] as const;
 /** What the next stage costs, or null when the part is as good as it gets. */
 export const nextStage = (career: Career, car: CarId, part: PartId): number | null => PART_PRICES[stagesOf(career, car)[part]] ?? null;
 
+/** The parts on a car once the next stage of one of them is fitted. */
+export function stagesWith(career: Career, car: CarId, part: PartId): Stages {
+  const stages = stagesOf(career, car);
+  return { ...stages, [part]: Math.min(STAGES, stages[part] + 1) };
+}
+
 export function upgrade(career: Career, car: CarId, part: PartId): boolean {
   const price = nextStage(career, car, part);
   if (price === null || career.credits < price || !owns(career, 'car', car)) return false;
-  const stages = stagesOf(career, car);
   career.credits -= price;
-  career.stages[car] = { ...stages, [part]: Math.min(STAGES, stages[part] + 1) };
+  career.stages[car] = stagesWith(career, car, part);
   return true;
 }
 

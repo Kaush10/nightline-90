@@ -38,7 +38,7 @@ When a run is over, **Watch replay** plays back the last 15 seconds. Buttons abo
 
 ## Take a photo
 
-Press `P` on the road or pick **Photo mode** from the pause menu. Drag to walk round the car, drag with two fingers or the right mouse button to move the frame, and pinch or scroll to get closer. The sliders set the lens, tilt, exposure and rain. `H` hides the controls and `Enter` saves a 4K PNG in the shape of your screen. When you leave, the drive or replay picks up from the same frame.
+Press `P` on the road or pick **Photo mode** from the pause menu. Drag to walk round the car, drag with two fingers or the right mouse button to move the frame, and pinch or scroll to get closer. **Hero**, **Low**, **Side** and **Chase**, or `1` to `4`, frame the car for you. The sliders set the lens, tilt, exposure and rain. `H` hides the controls and `Enter` saves a 4K PNG in the shape of your screen, named after the car and the district. When you leave, the drive or replay picks up from the same frame.
 
 ## Drive
 
