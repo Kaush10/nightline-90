@@ -20,6 +20,7 @@ const DISTRICTS = [
 /** What happens on the road, where it is met, and how far off it is when the clock starts, metres. */
 const EVENTS = [['patrol escort', 6400, 190], ['lane closure', 8000, 190], ['lake wave', 26200, 190], ['rival duel', 1900, 190]];
 const REPLAYS = ['close', 'gantry', 'hood', 'bumper'];
+const SHOWS = ['garage', 'cabin'];
 const MODES = ['close', 'cockpit', 'far', 'hood'];
 const LOOPS = 8;
 
@@ -148,7 +149,8 @@ async function measure(url, sizes) {
     const drives = DISTRICTS.map(([name, s, mode, lane = 2]) => ({ name, s, mode, lane }));
     const events = EVENTS.map(([name, s, metres]) => ({ name, s, mode: 'close', lane: 2, metres }));
     const replays = REPLAYS.map((view) => ({ name: `replay, ${view}`, mode: view, view }));
-    for (const { name, s, mode, lane, metres, view } of [...drives, ...events, ...replays]) {
+    const shows = SHOWS.map((show) => ({ name: `garage, ${show}`, mode: show, show }));
+    for (const { name, s, mode, lane, metres, view, show } of [...drives, ...events, ...replays, ...shows]) {
       if (view) await page.evaluate(async (view) => {
         const { game, sim } = qa, { replay } = game;
         if (!replay.active) {
@@ -160,10 +162,19 @@ async function measure(url, sizes) {
         replay.seek(0);
         replay.play(true);
       }, view);
+      else if (show) await page.evaluate((show) => {
+        const { game, sim, stage } = qa;
+        if (game.replay.active) game.replay.close();
+        game.title(1900, 'garage');
+        stage.rig.cut(sim, show);
+        if (show === 'garage') stage.rig.show.f[7] = 5;
+        else { stage.rig.show.turn(-80, 12); stage.rig.show.f[7] = 3.2; }
+      }, show);
       else await page.evaluate(({ s, mode, lane }) => {
         const { sim, stage, game } = qa;
         if (game.replay.active) game.replay.close();
-        if (game.phase !== 'drive') game.restart();
+        if (game.phase === 'title') game.play(s);
+        else if (game.phase !== 'drive') game.restart();
         stage.rig.mode = mode;
         sim.reset(s, lane, 62);
         stage.rig.cut(sim);
@@ -178,14 +189,17 @@ async function measure(url, sizes) {
       }, `from-${legs.length}`);
       const load = cpuLoad();
       await page.waitForTimeout(3000);
-      const got = await page.evaluate(({ from, mark }) => {
+      const got = await page.evaluate(({ from, mark, show }) => {
         performance.mark(mark);
         const { stage, game } = qa, { shown: sim } = stage, gl = stage.renderer.getContext();
         return {
           ...qa.samples(), gpu: window.gpu, traffic: sim.traffic.count, drawn: `${gl.drawingBufferWidth}x${gl.drawingBufferHeight}`,
-          metres: sim.track.delta(from, sim.pose.s), driving: game.replay.active ? game.replay.playing : game.phase === 'drive' && !game.paused, error: gl.getError(),
+          metres: sim.track.delta(from, sim.pose.s),
+          driving: show ? game.phase === 'title' && stage.rig.show.on && !game.paused
+            : game.replay.active ? game.replay.playing : game.phase === 'drive' && !game.paused,
+          error: gl.getError(),
         };
-      }, { from, mark: `to-${legs.length}` });
+      }, { from, mark: `to-${legs.length}`, show: !!show });
       check(`${label} ${name}: driving and rendering at target size`,
         got.driving && got.metres > 0 && got.traffic > 0 && Math.min(...got.calls) > 0 && got.drawn === `${width}x${height}` && got.error === 0,
         `${got.drawn}, ${Math.round(got.metres)} m, ${got.traffic} vehicles, GL ${got.error}`);
@@ -257,7 +271,8 @@ async function measureWebKit(url) {
   const drives = DISTRICTS.map(([name, start, mode, lane = 2]) => ({ name, start, mode, lane }));
   const events = EVENTS.map(([name, start, metres]) => ({ name, start, mode: 'close', lane: 2, metres }));
   const replays = REPLAYS.map((view) => ({ name: `replay, ${view}`, mode: view, view }));
-  for (const { name, start, mode, lane, metres, view } of [...drives, ...events, ...replays]) {
+  const shows = SHOWS.map((show) => ({ name: `garage, ${show}`, mode: show, show }));
+  for (const { name, start, mode, lane, metres, view, show } of [...drives, ...events, ...replays, ...shows]) {
     if (view) await page.evaluate((view) => {
       const { game, sim } = qa, { replay } = game;
       if (!replay.active) {
@@ -269,16 +284,25 @@ async function measureWebKit(url) {
       replay.seek(0);
       replay.play(true);
     }, view);
+    else if (show) await page.evaluate((show) => {
+      const { game, sim, stage } = qa;
+      if (game.replay.active) game.replay.close();
+      game.title(1900, 'garage');
+      stage.rig.cut(sim, show);
+      if (show === 'garage') stage.rig.show.f[7] = 5;
+      else { stage.rig.show.turn(-80, 12); stage.rig.show.f[7] = 3.2; }
+    }, show);
     else await page.evaluate(({ start, mode, lane }) => {
       const { stage, sim, game } = qa;
       if (game.replay.active) game.replay.close();
-      if (game.phase !== 'drive') game.restart();
+      if (game.phase === 'title') game.play(start);
+      else if (game.phase !== 'drive') game.restart();
       stage.rig.mode = mode;
       sim.reset(start, lane, 62);
       stage.rig.cut(sim);
     }, { start, mode, lane });
     if (metres) await page.evaluate(MEET, { name, metres });
-    const { gaps, calls, drawn, error, metres: moved, driving } = await page.evaluate(() => {
+    const { gaps, calls, drawn, error, metres: moved, driving } = await page.evaluate((show) => {
       const { stage, game } = qa, gl = stage.renderer.getContext(), pixel = new Uint8Array(4);
       const gaps = [];
       let calls = 0, from = 0;
@@ -292,8 +316,10 @@ async function measureWebKit(url) {
       }
       const { shown: sim } = stage;
       return { gaps, calls, drawn: [gl.drawingBufferWidth, gl.drawingBufferHeight], error: gl.getError(),
-        metres: sim.track.delta(from, sim.pose.s), driving: (game.replay.active ? game.replay.playing : game.phase === 'drive' && !game.paused) && sim.traffic.count > 0 };
-    });
+        metres: sim.track.delta(from, sim.pose.s),
+        driving: (show ? game.phase === 'title' && stage.rig.show.on && !game.paused
+          : game.replay.active ? game.replay.playing : game.phase === 'drive' && !game.paused) && sim.traffic.count > 0 };
+    }, !!show);
     const fps = ms(1000 * gaps.length / gaps.reduce((a, b) => a + b, 0)), frame95 = quantile(gaps, .95);
     legs.push({ name, mode, fps, frame95, calls, drawn, error, metres: moved });
     check(`WebKit 1080p ${name}: completed frames`, driving && moved > 0 && drawn.join('x') === '1920x1080' && !error &&
@@ -1115,6 +1141,11 @@ async function phone(url) {
   }
   await page.tap('#play');
   await page.waitForFunction(() => qa.stage.rig.settled, null, { timeout: 8000 });
+  // The moving title can hand over in the middle of a lane change or behind a truck.
+  // Use the normal restart gap to measure steering from a straight heading.
+  const ran = await page.evaluate(() => qa.sim.recording.ticks);
+  await page.keyboard.press('KeyR');
+  await page.waitForFunction((ran) => qa.sim.recording.ticks < ran, ran);
   const pad = await page.locator('#steer-pad').boundingBox(), from = await page.evaluate(() => qa.sim.player.d);
   const x = pad.x + pad.width / 2, y = pad.y + pad.height / 2;
   const foot = await page.locator('#touch-gas').boundingBox(), gas = { x: foot.x + foot.width / 2, y: foot.y + foot.height / 2, id: 2 };

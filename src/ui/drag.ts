@@ -30,7 +30,8 @@ export function bindDrag(node: HTMLElement, hand: Hand): () => void {
     if (!finger) return;
     const dx = x - finger.x, dy = y - finger.y;
     travel += Math.hypot(dx, dy);
-    const other = fingers.size > 1 && [...fingers.values()].find((f) => f !== finger);
+    let other: { x: number; y: number } | undefined;
+    if (fingers.size > 1) for (const f of fingers.values()) if (f !== finger) { other = f; break; }
     if (other) hand.pinch(Math.hypot(finger.x - other.x, finger.y - other.y) / Math.max(1, Math.hypot(x - other.x, y - other.y)), dx / 2, dy / 2);
     else hand.drag(dx, dy, event);
     finger.x = x;
