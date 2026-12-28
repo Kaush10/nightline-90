@@ -12,6 +12,14 @@ Sign in to sync career progress across devices. Your settings and best-run ghost
 
 ![Nightline 90 chase camera following the car under the lit Lower Wacker tunnel.](https://raw.githubusercontent.com/Kaush10/kaush10.github.io/08e192278a3284b0932971fbfeda0d18bb0bfbf8/src/content/projects/nightline-90/wacker.webp)
 
+## Pick a start
+
+The line under **Play** has a stop for each of the eight districts. Pick one and the car behind the menu moves there, then **Play** starts the run from it. **Race your best** always starts where that best run did, so its ghost leaves the line with you.
+
+## Look round the car
+
+In the garage, drag the car to turn it and scroll or pinch to come closer. Let go and it coasts to a stop, then turns slowly by itself. **Cabin** puts you in the driver's seat of any car on the shelf. Drag to look round. With reduced motion on, the views cut and the car stays put.
+
 ## What you meet on the way
 
 A patrol car with its lights going sees a driverless truck through town. Road crews close a lane behind flares, barrels and an arrow board. In a squall, waves come over the wall on Lake Shore Drive. Traffic is steered to leave you a way past all three.

@@ -109,9 +109,17 @@ export class Game {
     if (banked) this.menu.toast(`Banked ${banked.settlement.credits.toLocaleString('en-US')} credits`);
   }
 
-  /** Hand the moving car over: same world, same moment, the camera sweeps round and the player has the wheel. */
-  play(): void {
+  /**
+   * Hand the moving car over: same world, same moment, the camera sweeps round and the player has the wheel.
+   * Behind the menus it may have cruised out of the district that was picked, or up onto the deck over it. Then the run lines up at its start.
+   */
+  play(startS: number): void {
     if (this.phase !== 'title') return;
+    const { s, d } = this.sim.pose;
+    this.startS = startS;
+    if (routeDistrict(s, d) !== districtAt(startS)) return this.dip(() => this.launch());
+    // A stop picked a moment ago may still be waiting for the dip.
+    this.pending = null;
     this.f[1] = 1;
     this.sim.beginRun();
     this.sim.duel.invite('locals');

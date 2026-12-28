@@ -64,6 +64,9 @@ const PANELS: Record<CarId, Panel> = {
   zephyr: { kind: 'screen', ink: '#9fe4ff', speed: [812, 196, .8], gear: [512, 226, 1.15], tach: { foot: 34, top: 34, bend: 1, wide: 11, base: 306 }, centre: 'map', glass: [0, -.150, .00042, 1.5] },
 };
 
+/** Does this car throw its readings on the windshield? */
+export const headUp = (car: CarId) => !!PANELS[car].glass;
+
 /** Which bars of a seven-segment digit are lit: top, upper right, lower right, bottom, lower left, upper left, middle. */
 const SEGMENTS = [0b0111111, 0b0000110, 0b1011011, 0b1001111, 0b1100110, 0b1101101, 0b1111101, 0b0000111, 0b1111111, 0b1101111];
 

@@ -1050,7 +1050,7 @@ async function play(url, engine) {
     const { stage, sim, game, autopilot } = qa;
     qa.hold(true);
     game.title(0);
-    game.play();
+    game.play(0);
     game.restart();
     stage.manual = 4;
     stage.resize(innerWidth, innerHeight, 1);

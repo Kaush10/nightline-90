@@ -44,8 +44,8 @@ export class Input {
       }
       const action = PRESSED[e.code];
       if (!action || e.repeat) return;
-      // Keys that mean something to a focused control are left to it. Nothing in the replay or photo mode takes a letter.
-      if (e.target instanceof HTMLInputElement && !e.target.closest('#replay, #photo') && action !== 'pause') return;
+      // Keys that mean something to a focused control are left to it. Nothing on the hub, in the replay or in photo mode takes a letter.
+      if (e.target instanceof HTMLInputElement && !e.target.closest('#hub, #replay, #photo') && action !== 'pause') return;
       // A focused button already answers Enter by itself.
       if (action === 'confirm' && document.activeElement instanceof HTMLButtonElement) return;
       if (action !== 'confirm') e.preventDefault();

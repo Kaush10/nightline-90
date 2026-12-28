@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { cityKit } from '../src/render/cityKit';
 import { CLOSURES, districtAt, FORK, indoors, LANE, SECTIONS, TUNNEL, TUNNEL_SHAPE } from '../src/world/corridor';
+import { pavement, splitAt } from '../src/world/fork';
 import { LaneSchedule } from '../src/world/lanes';
 import { BEND, buildLayout } from '../src/world/layout';
 import { makeFrame, makeSection, sectionAt, Track } from '../src/world/track';
@@ -149,6 +151,14 @@ describe('scenery', () => {
       }
       expect(track.length - covered, 'hole at the seam').toBeLessThan(0.1);
     }
+  });
+
+  it('hangs the hull of either ramp clear of the road beside it', () => {
+    const { lod0 } = cityKit().get('ramp_girder')!;
+    lod0.computeBoundingBox();
+    const ramps = buildLayout(track, new LaneSchedule(track)).placements.filter((p) => p.asset === 'ramp_girder');
+    expect(new Set(ramps.map(({ s }) => splitAt(s)))).toHaveLength(2);
+    for (const { s, d } of ramps) expect(d + lod0.boundingBox!.min.x, `at ${s.toFixed()} m`).toBeGreaterThan(pavement(s, 0, sectionAt(s, makeSection()), { left: 0, right: 0 }).right);
   });
 
   it('stands the buildings over Lower Wacker clear of the tunnel, growing away from it', () => {

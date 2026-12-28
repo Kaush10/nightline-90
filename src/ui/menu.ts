@@ -6,7 +6,7 @@ import { CAMERA_MODES, CAMERA_NAMES, type Shot } from '../render/cameraRig';
 import { LEVELS } from '../render/quality';
 import { carOf, CARS } from '../sim/cars';
 import { RIVALS } from '../sim/rivals';
-import { DISTRICTS } from '../world/corridor';
+import { DISTRICTS, districtAt } from '../world/corridor';
 import { CareerScreen, held, nextUp, starCount } from './careerScreen';
 import { element, figures, h, icon, portrait } from './dom';
 import { GarageScreen } from './garageScreen';
@@ -20,7 +20,8 @@ export type Screen = (typeof SCREENS)[number];
 const FRAMES: Partial<Record<Screen, Shot>> = { hub: 'hub', career: 'career', garage: 'garage', radio: 'radio' };
 
 export interface MenuActions {
-  play(): void;
+  /** Drive from the district at `startS`. */
+  play(startS: number): void;
   challenge(challenge: Challenge): void;
   /** Meet a rival on their own road. */
   duel(rival: (typeof RIVALS)[number]): void;
@@ -55,7 +56,8 @@ export class Menu {
   private current: Screen | null = 'loading';
   /** Drawers opened over a screen, newest last, with what opened each. */
   private readonly under: { readonly screen: Screen; readonly opener: HTMLElement }[] = [];
-  private from = 0;
+  /** Where the next quick run starts. */
+  private start = DISTRICTS[0]!.start;
   /** The last run was a challenge. */
   private raced = false;
   /** Where the results send the driver from here. */
@@ -71,7 +73,7 @@ export class Menu {
         act();
       });
     };
-    on('#play', () => actions.play());
+    on('#play', () => actions.play(this.start));
     on('#race', () => actions.raceBest());
     on('#resume', () => actions.resume());
     on('[data-restart]', () => actions.restart());
@@ -81,8 +83,6 @@ export class Menu {
     on('[data-hub]', () => this.back());
     on('[data-back]', () => this.back());
     on('[data-skip]', () => void radio.step(1));
-    on('#from button:first-child', () => this.move(-1));
-    on('#from button:last-child', () => this.move(1));
     for (const node of document.querySelectorAll<HTMLElement>('[data-go]')) node.addEventListener('click', () => {
       actions.sound('press');
       this.visit(node.dataset.go as Screen);
@@ -125,10 +125,8 @@ export class Menu {
       actions.settings();
     });
     this.fillForm();
-    this.move(0);
+    this.fillStops();
   }
-
-  private get start(): number { return DISTRICTS[this.from]!.start; }
 
   show(screen: Screen | null): void {
     if (screen === this.current) return;
@@ -191,7 +189,7 @@ export class Menu {
 
   /** The gamepad's main button, or Enter with nothing in focus. */
   confirm(): void {
-    if (this.current === 'hub') this.actions.play();
+    if (this.current === 'hub') this.actions.play(this.start);
     else if (document.activeElement instanceof HTMLButtonElement) document.activeElement.click();
   }
 
@@ -265,16 +263,25 @@ export class Menu {
     element<HTMLImageElement>('#garage-car').src = portrait(wanted?.id ?? car);
     element('#plate-car').textContent = carOf(car).name;
     element('#plate-make').textContent = carOf(car).make;
-    element('#plate-best').textContent = best ? `Best run ${figures(best.score)}` : '';
+    element('#plate-best').textContent = best ? `Best run ${figures(best.score)}${best.replay ? `, from ${districtAt(best.replay.path[0]! / 100).name}` : ''}` : '';
     element('#race').hidden = !best?.replay;
     document.documentElement.style.setProperty('--accent', ACCENTS[accent].css);
   }
 
-  /** Change the district Quick Run starts from. The hub moves there at once. */
-  private move(way: number): void {
-    this.from = (this.from + way + DISTRICTS.length) % DISTRICTS.length;
-    element('#from output').textContent = DISTRICTS[this.from]!.name;
-    if (way) this.actions.title(this.start, 'hub');
+  /** One stop on the line for each district a quick run can start from. The hub moves to the one that is picked. */
+  private fillStops(): void {
+    const name = element('#from output');
+    name.textContent = DISTRICTS[0]!.name;
+    element('#from-stops').append(...DISTRICTS.map((district) => {
+      const input = Object.assign(h('input', { label: district.name }), { type: 'radio', name: 'from', checked: district.start === this.start });
+      input.addEventListener('change', () => {
+        this.start = district.start;
+        name.textContent = district.name;
+        this.actions.sound('press');
+        this.actions.title(this.start, 'hub');
+      });
+      return Object.assign(h('label', {}, input, h('i')), { title: district.name });
+    }));
   }
 
   private field(name: string): HTMLInputElement | RadioNodeList {
