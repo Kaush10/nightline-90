@@ -198,19 +198,38 @@ export function store(saved: Saved): void {
   stored();
 }
 
+function keepGhost({ best }: Saved, progress: Progress): void {
+  const incoming = progress.best;
+  if (best?.replay && incoming && !incoming.replay && best.score === incoming.score && best.combo === incoming.combo &&
+      best.topMph === incoming.topMph && best.miles === incoming.miles) progress.best = best;
+}
+
+export function refreshProgress(saved: Saved): boolean {
+  const disk = readSaved();
+  if (!disk) return false;
+  const progress = parseProgress(disk);
+  keepGhost(saved, progress);
+  if (JSON.stringify(progress) === JSON.stringify(parseProgress({ ...saved }))) return false;
+  Object.assign(saved, progress);
+  return true;
+}
+
+function cloudProgress(progress: Progress): Progress {
+  const { best } = progress;
+  return parseProgress({ ...progress, best: best && { ...best, replay: undefined } });
+}
+
 /** Written the same way every time, so two copies compare as text. Null for a driver who has not earned anything yet. */
 export function progressOf(saved: Saved): Progress | null {
   const { best, career } = saved;
   if (!best && JSON.stringify(career) === JSON.stringify(newCareer())) return null;
-  return parseProgress({ ...saved, best: best && { ...best, replay: undefined } });
+  return cloudProgress(saved);
 }
 
 /** Carry on from another device. The ghost stays for as long as its run is still the best. */
 export function takeProgress(saved: Saved, progress: Progress): void {
-  const { best } = saved;
-  Object.assign(saved, parseProgress({ ...progress }));
-  const incoming = saved.best;
-  if (best?.replay && incoming && best.score === incoming.score && best.combo === incoming.combo &&
-      best.topMph === incoming.topMph && best.miles === incoming.miles) saved.best = best;
+  const incoming = cloudProgress(progress);
+  keepGhost(saved, incoming);
+  Object.assign(saved, incoming);
   save(saved, true);
 }

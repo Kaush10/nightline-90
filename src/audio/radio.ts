@@ -56,6 +56,7 @@ function composeAway(id: SynthId, signal: AbortSignal): Promise<Tape> {
     signal.onabort = () => reject(signal.reason);
     worker.onmessage = ({ data }: MessageEvent<Tape>) => resolve(data);
     worker.onerror = (e) => reject(new Error(e.message));
+    worker.onmessageerror = () => reject(new Error('The track could not be transferred'));
     worker.postMessage(id);
   }).finally(() => {
     signal.onabort = null;
@@ -168,12 +169,16 @@ export class Radio {
       const deck = 'file' in track.source ? await this.stream(context, track, track.source.file, signal) : await this.synthesise(context, track, track.source.synth, signal);
       if (signal.aborted) return deck.stop();
       this.fade(deck);
+      this.broken.delete(track.id);
     } catch {
-      if (signal.aborted) return;
-      this.broken.add(track.id);
-      if (this.broken.size < this.station.tracks.length) await this.step(1);
-      else this.power(false);
+      if (!signal.aborted) return this.failed(track);
     }
+  }
+
+  private async failed(track: Track): Promise<void> {
+    this.broken.add(track.id);
+    if (this.broken.size < this.station.tracks.length) await this.step(1);
+    else this.power(false);
   }
 
   /** Fade the whole outgoing mix, including any unfinished fade from another skip. */
@@ -235,6 +240,7 @@ export class Radio {
     signal.addEventListener('abort', stop);
     try {
       await play();
+      audio.addEventListener('error', () => void this.failed(track), { signal, once: true });
     } catch (error) {
       if (!signal.aborted) stop();
       throw error;

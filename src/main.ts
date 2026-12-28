@@ -53,10 +53,9 @@ let releaseShow: () => void;
 
 connect(saved, () => {
   // On the road the driver finishes in the car they are in. The run then counts on top of the newer save.
-  if (game && game.phase !== 'title') return;
-  game?.dress(saved);
+  if (game?.phase === 'title') game.dress(saved);
   menu.refresh();
-}).mountAccountBadge(document.querySelector<HTMLElement>('#account')!, { accent: '#ff5fa2', align: 'right' });
+}, signal).mountAccountBadge(document.querySelector<HTMLElement>('#account')!, { accent: '#ff5fa2', align: 'right' });
 
 function applySettings(): void {
   mixer.setVolume(saved.volume, saved.music);
@@ -74,6 +73,7 @@ function applySettings(): void {
 function fit(): void {
   if (!stage) return;
   stage.resize(innerWidth, innerHeight, devicePixelRatio);
+  if (game?.paused) stage.update(0);
   const { width, height } = canvas;
   const output = document.querySelector<HTMLElement>('#output')!;
   output.hidden = !largeOutput(width, height);
@@ -96,26 +96,15 @@ async function boot(): Promise<void> {
     game?.stop();
     game = null;
     lifetime.abort();
-    stage?.renderer.dispose();
     menu.fail('The graphics driver restarted', 'Reload the page to get back on the road. Your best run is saved.');
-  }, { once: true });
-  try {
-    stage = await Stage.create(canvas, matchMedia('(pointer: coarse)').matches ? 2 : 0);
-  } catch (error) {
-    if (signal.aborted) return;
-    menu.fail('The road did not load', `Check your connection, then try again. (${error instanceof Error ? error.message : String(error)})`);
-    return;
-  }
-  if (signal.aborted) {
-    stage.renderer.dispose();
-    return;
-  }
+  }, { once: true, signal });
+  stage = await Stage.create(canvas, matchMedia('(pointer: coarse)').matches ? 2 : 0, signal);
   hud = new Hud(saved);
   input = new Input((action) => game?.act(action), () => game?.phase === 'drive' && !game.paused, signal);
-  releaseShow = bindShow(stage.rig.show);
+  releaseShow = bindShow(stage.rig.show, signal);
   signal.addEventListener('abort', releaseShow);
   game = new Game(stage.sim, stage, input, hud, menu, mixer, saved);
-  bindTouch(input, (action) => game?.act(action));
+  bindTouch(input, (action) => game?.act(action), signal);
   bindViews((mode) => game?.setCamera(mode));
   applySettings();
   stage.warm();
@@ -152,4 +141,9 @@ async function boot(): Promise<void> {
   requestAnimationFrame(spin);
 }
 
-void boot();
+void boot().catch((error: unknown) => {
+  if (signal.aborted) return;
+  game = null;
+  lifetime.abort();
+  menu.fail('The road did not load', `Check your connection, then try again. (${error instanceof Error ? error.message : String(error)})`);
+});

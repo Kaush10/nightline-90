@@ -220,19 +220,21 @@ function O(t) {
 		}, g.status !== "conflict" && (_ = null, F?.close(), F = void 0);
 		for (let e of I) e(g);
 	}
-	let R = () => l(p) ?? {
+	let imported = null, note = l(p) ?? {
 		userId: null,
 		etag: null,
 		sent: null,
 		deferred: null,
 		savedAt: null,
 		schemaVersion: i
+	}, update = (changes) => {
+		note = { ...note, ...changes };
+		u(p, { ...(l(p) ?? note), ...changes });
 	}, z = () => {
-		let { userId: e, etag: t } = R();
+		let { userId: e, etag: t } = note;
 		return e === g.user?.id ? t : null;
 	}, B = (e, t) => {
-		y = t, u(p, {
-			...R(),
+		imported = null, y = t, update({
 			userId: g.user.id,
 			etag: e
 		});
@@ -263,10 +265,9 @@ function O(t) {
 		});
 	}
 	async function W(t, r) {
-		let i = `{"schemaVersion":${R().schemaVersion},"payload":${t}}`;
+		let i = `{"schemaVersion":${note.schemaVersion},"payload":${t}}`;
 		if (D(i) > 262144) return L({ status: "too-large" });
-		O = performance.now(), L({ status: "syncing" }), e(R().schemaVersion, t).then((e) => u(p, {
-			...R(),
+		O = performance.now(), L({ status: "syncing" }), e(note.schemaVersion, t).then((e) => update({
 			sent: e
 		}));
 		let a = await H(`/api/saves/${n}`, {
@@ -288,18 +289,17 @@ function O(t) {
 		if (!n) return r === null ? L({ status: "synced" }) : W(r, null);
 		if (n.schemaVersion > i) return L({ status: "newer" });
 		if (r === null) return K(n);
-		let a = await e(R().schemaVersion, r);
+		let a = await e(note.schemaVersion, r);
 		if (N || V() !== r) return G(n);
 		if (a === n.etag) return B(n.etag, r), L({ status: "synced" });
 		if (a === z()) return K(n);
-		if (n.etag === z() || n.etag === R().sent) return W(r, n.etag);
+		if (n.etag === z() || n.etag === note.sent || n.etag === imported) return W(r, n.etag);
 		if (t.combines) return K(n), W(V(), n.etag);
-		_ = n, L({ status: "conflict" }), n.etag !== R().deferred && $.conflict() && (F ??= x($));
+		_ = n, L({ status: "conflict" }), n.etag !== note.deferred && $.conflict() && (F ??= x($));
 	}
 	function K(e) {
 		if (function(e) {
-			m.write(e.payload), u(p, {
-				...R(),
+			m.write(e.payload), update({
 				savedAt: e.updatedAt,
 				schemaVersion: e.schemaVersion
 			}), B(e.etag, JSON.stringify(e.payload)), L({ status: "synced" });
@@ -332,7 +332,7 @@ function O(t) {
 			let e = V();
 			if (g.user && g.status !== "conflict" && g.status !== "newer" && e !== null) {
 				if (e === y) return L({ status: "synced" });
-				await W(e, z());
+				await W(e, imported ?? z());
 			}
 		});
 	}
@@ -394,25 +394,34 @@ function O(t) {
 			let e = m.read();
 			return e === null ? null : {
 				payload: e,
-				schemaVersion: R().schemaVersion
+				schemaVersion: note.schemaVersion
 			};
 		},
 		save(e) {
 			M || (m.write(e), $.changed());
 		},
 		changed() {
-			k = !0, u(p, {
-				...R(),
+			k = !0, update({
 				savedAt: Date.now(),
 				schemaVersion: i
 			}), g.status !== "guest" && g.status !== "conflict" && (b ??= setTimeout(() => void $.sync(), Math.max(0, O + w - performance.now())));
+		},
+		refreshLocal() {
+			let local = V();
+			if (F) {
+				F.close();
+				F = local === null ? void 0 : x($);
+			}
+			U(async () => {
+				imported = g.user && local !== null ? await e(i, local) : null;
+			});
 		},
 		sync: () => g.user && b ? J() : q(),
 		conflict() {
 			let e = V();
 			return !_ || e === null ? null : {
 				cloud: Q(_.payload, _.updatedAt, JSON.stringify(_.payload)),
-				local: Q(JSON.parse(e), R().savedAt, e)
+				local: Q(JSON.parse(e), note.savedAt, e)
 			};
 		},
 		resolveConflict: (e) => U(async () => {
@@ -420,8 +429,7 @@ function O(t) {
 			_ && t !== null && (e === "cloud" ? K(_) : await W(t, _.etag));
 		}),
 		keepLocal() {
-			_ && (u(p, {
-				...R(),
+			_ && (update({
 				deferred: _.etag
 			}), F?.close(), F = void 0);
 		},

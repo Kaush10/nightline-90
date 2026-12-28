@@ -6,6 +6,15 @@ const feed = (q: AutoQuality, seconds: number, gap: number) => {
 };
 
 describe('automatic quality', () => {
+  it('ignores a single long pause but steps down when every frame takes 300 ms', () => {
+    const quality = new AutoQuality(0, 1000 / 60);
+    quality.sample(30_000);
+    feed(quality, 2, 1000 / 60);
+    expect(quality.level).toBe(0);
+    feed(quality, 30, 300);
+    expect(quality.level).toBeGreaterThan(0);
+  });
+
   it('leaves quality alone on a screen that is simply slow to refresh', () => {
     const q = new AutoQuality(0, 1000 / 60);
     feed(q, 30, 1000 / 60);

@@ -13,18 +13,18 @@ export interface Hand {
   tap?(): void;
 }
 
-/** Drag, pinch and wheel on a picture, with every finger followed until it lifts. Returns what lets go of them all. */
-export function bindDrag(node: HTMLElement, hand: Hand): () => void {
+/** Drag, pinch and wheel on a picture. Returns what lets go of both fingers. */
+export function bindDrag(node: HTMLElement, hand: Hand, signal: AbortSignal): () => void {
   const fingers = new Map<number, { x: number; y: number }>();
   let travel = 0;
   node.addEventListener('pointerdown', (event) => {
-    if (!hand.grab(event)) return;
+    if (fingers.size === 2 || !hand.grab(event)) return;
     const { pointerId, clientX: x, clientY: y, button } = event;
     node.setPointerCapture(pointerId);
     travel = fingers.size || button !== 0 ? TAP : 0;
     fingers.set(pointerId, { x, y });
     hand.hold?.(fingers.size);
-  });
+  }, { signal });
   node.addEventListener('pointermove', (event) => {
     const { pointerId, clientX: x, clientY: y } = event, finger = fingers.get(pointerId);
     if (!finger) return;
@@ -36,7 +36,7 @@ export function bindDrag(node: HTMLElement, hand: Hand): () => void {
     else hand.drag(dx, dy, event);
     finger.x = x;
     finger.y = y;
-  });
+  }, { signal });
   const lift = ({ pointerId }: PointerEvent) => {
     if (!fingers.delete(pointerId)) return false;
     hand.hold?.(fingers.size);
@@ -44,21 +44,21 @@ export function bindDrag(node: HTMLElement, hand: Hand): () => void {
   };
   node.addEventListener('pointerup', (event) => {
     if (lift(event) && travel < TAP) hand.tap?.();
-  });
-  node.addEventListener('pointercancel', lift);
-  node.addEventListener('lostpointercapture', lift);
+  }, { signal });
+  node.addEventListener('pointercancel', lift, { signal });
+  node.addEventListener('lostpointercapture', lift, { signal });
   // A pinch on a trackpad arrives as a wheel too, and would zoom the page.
   node.addEventListener('wheel', (event) => {
     if (!hand.grab(event)) return;
     event.preventDefault();
     hand.pinch(Math.exp(event.deltaY * .0015), 0, 0);
-  }, { passive: false });
+  }, { passive: false, signal });
   const release = () => {
     for (const id of fingers.keys()) if (node.hasPointerCapture(id)) node.releasePointerCapture(id);
     fingers.clear();
     hand.hold?.(0);
   };
-  window.addEventListener('blur', release);
-  document.addEventListener('visibilitychange', release);
+  window.addEventListener('blur', release, { signal });
+  document.addEventListener('visibilitychange', release, { signal });
   return release;
 }

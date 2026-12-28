@@ -4,14 +4,22 @@ import { shared } from './shaders';
 import { tile } from './tiles';
 
 /** Build the fixed world in a short-lived heap. The page owns only the completed buffers. */
-export async function loadModels() {
+export async function loadModels(signal: AbortSignal) {
   const worker = new Worker(new URL('./prepare.worker.ts', import.meta.url), { type: 'module' });
-  const kit = await new Promise<KitData>((resolve, reject) => {
+  const { promise, resolve, reject } = Promise.withResolvers<KitData>();
+  const cancel = () => reject(signal.reason);
+  let kit: KitData;
+  try {
+    signal.addEventListener('abort', cancel);
     worker.onmessage = ({ data }: MessageEvent<KitData | Error>) => data instanceof Error ? reject(data) : resolve(data);
     worker.onerror = e => reject(new Error(e.message));
     worker.onmessageerror = () => reject(new Error('The scene could not be transferred'));
     worker.postMessage(new URL(`${import.meta.env.BASE_URL}models/`, document.baseURI).href);
-  }).finally(() => worker.terminate());
+    kit = await promise;
+  } finally {
+    signal.removeEventListener('abort', cancel);
+    worker.terminate();
+  }
   // Parts that share vertices share one upload.
   const attributes = new Map<TypedArray, BufferAttribute>();
   function mesh(data: MeshData): BufferGeometry {
