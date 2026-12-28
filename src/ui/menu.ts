@@ -4,9 +4,11 @@ import { type Challenge, gateOf } from '../career/challenges';
 import { ACCENTS, type Style } from '../career/shop';
 import { CAMERA_MODES, CAMERA_NAMES, type Shot } from '../render/cameraRig';
 import { LEVELS } from '../render/quality';
+import type { ShowCar } from '../render/showCar';
 import { carOf, CARS } from '../sim/cars';
 import { RIVALS } from '../sim/rivals';
 import { WEATHERS } from '../sim/storm';
+import { CROWDS } from '../sim/traffic';
 import { DISTRICTS } from '../world/corridor';
 import { routeDistrict } from '../world/fork';
 import { CareerScreen, held, nextUp, starCount } from './careerScreen';
@@ -44,6 +46,8 @@ export interface MenuActions {
   /** Light the car up for a moment, to mark something new on it. */
   flare(): void;
   frame(shot: Shot): void;
+  /** The gas and the light stalk of the car in the garage. */
+  showCar(): ShowCar;
   sound(name: 'press' | 'buy' | 'star' | 'level' | 'deny'): void;
 }
 
@@ -110,7 +114,7 @@ export class Menu {
       actions.duel(rival);
     }, click);
     this.garage = new GarageScreen(saved, {
-      frame: actions.frame, preview: actions.dress, press: click,
+      frame: actions.frame, showCar: actions.showCar, preview: actions.dress, press: click,
       buy: (shelf, id) => this.pay(buy(saved.career, shelf, id)),
       upgrade: (car, part) => this.pay(upgrade(saved.career, car, part)),
       wear: ({ car, paint, wheels, glow, accent }) => {
@@ -132,7 +136,7 @@ export class Menu {
     });
     this.fillForm();
     this.fillStops();
-    this.fillWeather();
+    this.fillRoad();
   }
 
   show(screen: Screen | null): void {
@@ -199,6 +203,15 @@ export class Menu {
   confirm(): void {
     if (this.current === 'hub') this.actions.play(this.start);
     else if (document.activeElement instanceof HTMLButtonElement) document.activeElement.click();
+  }
+
+  /** The restart and lights controls, which work the car in the garage. */
+  rev(down: boolean): void {
+    if (this.current === 'garage') this.garage.rev(down);
+  }
+
+  beams(): void {
+    if (this.current === 'garage') this.garage.beams();
   }
 
   toast(text: string): void {
@@ -294,19 +307,25 @@ export class Menu {
     }));
   }
 
-  /** The car on the hub drives on into the weather that is picked. */
-  private fillWeather(): void {
+  /** The weather and the traffic of a quick run. The car on the hub drives on into the one, and starts the district again in the other. */
+  private fillRoad(): void {
     const { saved, actions } = this;
-    for (const { name, rain } of WEATHERS) {
-      const input = choice('#weather-options', 'weather', name, name);
-      input.checked = rain === saved.rain;
+    const pick = (kind: 'weather' | 'traffic', name: string, checked: boolean, act: () => void) => {
+      const input = Object.assign(choice(`#${kind}-options`, kind, name, name), { checked });
       input.addEventListener('change', () => {
-        saved.rain = rain;
+        act();
         keep(saved);
         actions.sound('press');
-        actions.weather();
       });
-    }
+    };
+    for (const { name, rain } of WEATHERS) pick('weather', name, rain === saved.rain, () => {
+      saved.rain = rain;
+      actions.weather();
+    });
+    for (const { name, crowd } of CROWDS) pick('traffic', name, crowd === saved.crowd, () => {
+      saved.crowd = crowd;
+      actions.title(this.start, 'hub');
+    });
   }
 
   private field(name: string): HTMLInputElement | RadioNodeList {

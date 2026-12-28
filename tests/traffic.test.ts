@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { type Challenge, CHALLENGES } from '../src/career/challenges';
 import { CHANGE_ROWS, ROWS, scanGaps, SLICE } from '../src/sim/gaps';
 import { makeControls } from '../src/sim/player';
 import { autopilot, Sim, STEP } from '../src/sim/sim';
-import { Move } from '../src/sim/traffic';
+import { CROWDS, MAX_TRAFFIC, Move } from '../src/sim/traffic';
 import { CLOSURES } from '../src/world/corridor';
 import { laneCentre } from '../src/world/lanes';
 import { Track } from '../src/world/track';
@@ -46,8 +47,9 @@ describe('gap solver', () => {
 });
 
 /** Runs the real simulation with a driver at `speed` and samples it at the traffic's own decision rate. */
-function soak(seed: number, start: number, speed: number, seconds: number, sample: (sim: Sim, t: number) => void) {
+function soak(seed: number, start: number, speed: number, seconds: number, sample: (sim: Sim, t: number) => void, crowd = 1) {
   const sim = new Sim(track, seed);
+  sim.traffic.crowd = crowd;
   sim.reset(start, 2, 30);
   const c = makeControls();
   for (let i = 0; i < seconds / STEP; i++) {
@@ -77,6 +79,29 @@ describe('traffic', () => {
     },
     20000,
   );
+
+  it.each(CROWDS)('leaves a way through nine tenths of the time and more, all round the loop, in $name traffic', ({ crowd }) => {
+    let walls = 0, samples = 0, wrecks = 0;
+    for (let i = 0; i < 12; i++) soak(100 + i, track.length * i / 12, 45 + i % 3 * 15, 40, ({ traffic, wrecked }) => {
+      samples++;
+      walls += +(traffic.clearRows * SLICE < 2.5);
+      wrecks += +wrecked;
+    }, crowd);
+    expect(walls / samples).toBeLessThan(.1);
+    expect(wrecks).toBe(0);
+  }, 30000);
+
+  it('fills the road more with each pick, short of the room there is for it and of the busiest the career gets', () => {
+    const busiest = CROWDS.map(({ crowd }) => {
+      let most = 0;
+      soak(21, 300, 50, 40, ({ traffic }) => { most = Math.max(most, traffic.count); }, crowd);
+      return most;
+    });
+    expect(busiest[1]).toBeGreaterThan(busiest[0]! * 1.3);
+    expect(busiest[2]).toBeGreaterThan(busiest[1]! * 1.2);
+    expect(busiest[2]).toBeLessThan(MAX_TRAFFIC);
+    expect(CROWDS.at(-1)!.crowd).toBeLessThanOrEqual(Math.max(...(CHALLENGES as readonly Challenge[]).map(({ crowd }) => crowd ?? 1)));
+  }, 20000);
 
   it('staggers spawns across both two-lane roads on Wacker', () => {
     const sim = new Sim(track), { traffic, player } = sim;

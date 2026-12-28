@@ -6,6 +6,7 @@ import { CARS, PARTS, STAGES, STOCK, type Stages } from '../sim/cars';
 import { CAPACITY, type Replay } from '../sim/replay';
 import { RIVALS } from '../sim/rivals';
 import { WEATHERS } from '../sim/storm';
+import { CROWDS } from '../sim/traffic';
 import { DISTRICTS } from '../world/corridor';
 
 export const KEY = 'nightline90';
@@ -28,6 +29,8 @@ export interface Saved extends Style {
   autoGas: boolean;
   /** Rain held for a quick run, or null to let the fronts come and go. */
   rain: number | null;
+  /** How busy the road is on a quick run, against the usual 1. */
+  crowd: number;
   /** Track the radio was left on. */
   track: string | null;
   best: BestRun | null;
@@ -36,7 +39,7 @@ export interface Saved extends Style {
 
 const fallback = (): Saved => ({
   version: VERSION, quality: null, native4K: false, camera: 'close', car: 'gt90', paint: 'factory', wheels: 'factory', glow: 'none', accent: 'magenta',
-  volume: 0.8, music: 0.6, metric: false, autoGas: false, rain: null, track: null, best: null, career: newCareer(),
+  volume: 0.8, music: 0.6, metric: false, autoGas: false, rain: null, crowd: 1, track: null, best: null, career: newCareer(),
 });
 
 /** The part of a save that belongs to the driver and not to this device. */
@@ -150,6 +153,7 @@ export function loadSaved(levels: number): Saved {
   if (typeof raw.metric === 'boolean') saved.metric = raw.metric;
   if (raw.version === VERSION) saved.autoGas = raw.autoGas === true;
   saved.rain = WEATHERS.find(({ rain }) => rain === raw.rain)?.rain ?? null;
+  saved.crowd = CROWDS.find(({ crowd }) => crowd === raw.crowd)?.crowd ?? 1;
   if (typeof raw.track === 'string') saved.track = raw.track;
   return Object.assign(saved, parseProgress(raw));
 }

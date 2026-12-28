@@ -136,6 +136,8 @@ async function checkUI(url, engine) {
       await tap(`[data-go=${screen}]`);
       await fits(`#${screen} .back, #${screen} .wallet, #cards .slab, #deal, .transport button`);
       if (screen === 'garage') {
+        await fits('#showcase button, #showcase label');
+        await apart('#garage .bar-top, #seen-from, #rev, #beams, #shelves, #shelf, #deal');
         assert.deepEqual(await page.evaluate(clearOfPanel), [], `The car stays in view at ${width}×${height}`);
         for (const tab of ['paint', 'wheels']) {
           await tap(`[data-tab=${tab}]`);
@@ -153,8 +155,8 @@ async function checkUI(url, engine) {
     }
     // Let the camera swing out of the cabin first.
     await page.evaluate(() => qa.step(1.6, 1 / 30));
-    await fits('#from-stops label, #weather label');
-    await apart('#hub .bar-top, #play, #from, #weather, #hub nav, .plate');
+    await fits('#from-stops label, #weather label, #traffic label');
+    await apart('#hub .bar-top, #play, #from, #weather, #traffic, #hub nav, .plate');
     await tap('#from-stops [title="Lake Shore Drive"]');
     assert.equal(await text('#from output'), 'Lake Shore Drive');
     await dip();
@@ -932,6 +934,265 @@ async function checkWeather(url, engine) {
     await browser.close();
   }
   console.log(engine, 'passed the weather: four to pick, blown in without a cut, kept by quick runs and out of everything else');
+}
+
+/** The traffic picked on the hub: the road changes in the dark, a quick run keeps it, and nothing else is given it. */
+async function checkTraffic(url, engine) {
+  for (const { width, height, touch } of [{ width: 1440, height: 900, touch: false }, { width: 390, height: 844, touch: true }]) {
+    const { browser, page, problems } = await openGame(url, { engine, width, height, touch, held: true, prepare: (page) => page.addInitScript(() => {
+      localStorage.nightline90 ??= JSON.stringify({ rain: .2, crowd: 'packed', career: { credits: 0, rep: 0, owned: [], stages: {}, stars: { 'first-shift': 3, 'toll-tow': 3, runway: 3, 'final-approach': 3 } },
+        best: { score: 9800, combo: 3, topMph: 110, miles: 1, replay: { car: 'gt90', speed: 44, path: [2500000, 925, 0, 2500440, 925, 0, 2500880, 925, 0] } } });
+    }) });
+    const press = (selector) => touch ? page.tap(selector) : page.click(selector);
+    const step = (seconds) => page.evaluate((seconds) => qa.step(seconds), seconds);
+    const road = () => page.evaluate(() => [qa.game.phase, qa.sim.traffic.crowd]);
+    const checked = () => page.locator('#traffic label:has(:checked)').textContent();
+    const pick = (name) => press(`#traffic label:has-text("${name}")`);
+    const home = async () => {
+      await page.keyboard.press('Escape');
+      await press('#pause [data-title]');
+      await step(.4);
+      await page.waitForSelector('#hub.on');
+    };
+    await step(1);
+    await page.evaluate(watchShaders);
+    assert.deepEqual(await page.locator('#traffic label').allTextContents(), ['Light', 'Regular', 'Rush Hour']);
+    assert.deepEqual([await checked(), await road()], ['Regular', ['title', 1]], 'Traffic the game does not know falls back to regular');
+
+    // Cars come and go only while the picture is black, and the weather stays as it was.
+    const counts = {};
+    for (const [name, crowd] of [['Rush Hour', 1.3], ['Light', .65], ['Regular', 1], ['Rush Hour', 1.3]]) {
+      await pick(name);
+      const change = await page.evaluate(() => {
+        const { stage, sim, step } = qa, { traffic } = sim;
+        let seen = null;
+        for (let i = 0; i < 60; i++) {
+          const before = traffic.crowd;
+          step(1 / 60);
+          if (before !== traffic.crowd) seen = { light: stage.pipeline.postData[6], crowd: traffic.crowd, count: traffic.count };
+        }
+        return { ...seen, after: stage.pipeline.postData[6] };
+      });
+      if (name in counts) continue;
+      counts[name] = change.count;
+      assert.ok(change.crowd === crowd && change.light < .05 && change.after === 1, `${name} arrives in the dark: ${JSON.stringify(change)}`);
+      assert.deepEqual([await checked(), await road(), await page.evaluate(() => [JSON.parse(localStorage.nightline90).crowd, qa.sim.storm.held])], [name, ['title', crowd], [crowd, .2]]);
+    }
+    assert.ok(counts.Light * 1.3 < counts.Regular && counts.Regular * 1.15 < counts['Rush Hour'], `Each pick is busier: ${JSON.stringify(counts)}`);
+
+    // Play straight after a pick starts in it, and so does every run after.
+    await pick('Light');
+    await press('#play');
+    await step(.6);
+    assert.deepEqual(await road(), ['drive', .65]);
+    await page.keyboard.press('KeyR');
+    await step(.5);
+    assert.deepEqual(await road(), ['drive', .65], 'R');
+    await page.keyboard.press('Escape');
+    await press('#pause [data-restart]');
+    await step(.5);
+    assert.deepEqual(await road(), ['drive', .65], 'Restart on the pause sheet');
+    await page.evaluate(() => {
+      qa.sim.emit({ kind: 'wreck', side: 0 });
+      qa.step(1.5);
+    });
+    await press('#result-again');
+    await step(.5);
+    assert.deepEqual(await road(), ['drive', .65], 'Again on the results');
+    await home();
+    // A pick the driver walks away from is still the one they get.
+    await pick('Rush Hour');
+    await press('[data-go=garage]');
+    await step(.5);
+    await press('#garage .back');
+    await press('#play');
+    await step(.6);
+    assert.deepEqual(await road(), ['drive', 1.3], 'Picked on the way to the garage');
+    await home();
+
+    const career = async (stop, button) => {
+      await press('#hub [data-go=career]');
+      await press(`#line button:nth-child(${stop})`);
+      await press(button);
+    };
+    for (const [name, start, crowd] of [
+      ['a challenge', () => career(1, '#cards article .slab'), 1],
+      ['Kennedy Rush Hour', () => career(3, '#cards article:has-text("Kennedy Rush Hour") .slab'), 1.3],
+      ['a rival', () => career(1, '.rival .slab'), 1],
+      ['the best run', () => page.evaluate(() => document.querySelector('#race').click()), 1],
+    ]) {
+      // From light traffic, so that a busy road can only be the challenge's own.
+      const [label, picked] = crowd > 1 ? ['Light', .65] : ['Rush Hour', 1.3];
+      await pick(label);
+      await step(.4);
+      await start();
+      await step(.5);
+      assert.deepEqual(await road(), ['drive', crowd], name);
+      await page.keyboard.press('KeyR');
+      await step(.5);
+      assert.deepEqual(await road(), ['drive', crowd], `${name}, started again`);
+      await home();
+      assert.deepEqual([await checked(), await road()], [label, ['title', picked]], `Back from ${name}`);
+    }
+    assert.deepEqual(await page.evaluate(() => [compiles, links]), [0, 0], 'No shader waits for the traffic');
+
+    await page.focus('#traffic input:checked');
+    await page.keyboard.press('ArrowLeft');
+    await step(.4);
+    assert.deepEqual([await checked(), await road()], ['Regular', ['title', 1]]);
+    await page.keyboard.press('ArrowLeft');
+    await page.reload();
+    await page.waitForFunction(() => window.qa);
+    await step(.5);
+    assert.deepEqual([await checked(), await road()], ['Light', ['title', .65]], 'The next visit opens on it');
+    assert.deepEqual(problems, []);
+    await browser.close();
+  }
+  console.log(engine, 'passed the traffic: three to pick, changed in the dark, kept by quick runs and out of everything else');
+}
+
+/** Rev and Beams in the garage: the real revs, dials, sound and lamps, from a finger, a mouse and the keys, all put back on the way out. */
+async function checkShowCar(url, engine) {
+  for (const [width, height, touch] of [[1440, 900, false], [390, 844, true]]) {
+    const { browser, page, problems } = await openGame(url, { engine, width, height, touch, held: true, prepare: (page) => page.addInitScript(seed) });
+    const press = (selector) => touch ? page.tap(selector) : page.click(selector);
+    const step = (seconds) => page.evaluate((seconds) => qa.step(seconds), seconds);
+    /** What is seen, heard and driven, and what the buttons say. */
+    const car = () => page.evaluate(() => {
+      qa.step(1 / 60);
+      const { stage: { showCar, hero, dash }, game: { mix }, sim } = qa, [rev, , rpm] = showCar.f;
+      return { rev, rpm, heard: mix.rpm, voice: mix.presence, dial: dash.uniforms.uDash.value[9] / .94, road: sim.player.rpm, beams: +hero.beams.toFixed(2),
+        held: document.querySelector('#rev').classList.contains('held'), pressed: document.querySelector('#beams').ariaPressed };
+    });
+    const quiet = async (why) => {
+      const { rev, rpm, road, held, voice } = await car();
+      assert.deepEqual([rev, rpm === road, held], [0, true, false], why);
+      assert.ok(voice < .4, why);
+    };
+    const { x, y } = await page.evaluate(() => {
+      qa.step(.5);
+      document.querySelector('#hub [data-go=garage]').click();
+      qa.step(2);
+      const { left, top, width, height } = document.querySelector('#rev').getBoundingClientRect();
+      return { x: left + width / 2, y: top + height / 2 };
+    });
+    await page.evaluate(watchShaders);
+    await quiet('Nobody is in the seat yet');
+
+    // Held down it goes past the red line and stays there, even when the finger slides off. Let go, it settles.
+    const finger = touch ? await fingers(page, engine) : null;
+    const down = () => finger ? finger.land(1, { x, y }) : page.mouse.move(x, y).then(() => page.mouse.down());
+    const slide = () => finger ? finger.slide(1, { x: x - 60, y: y - 90 }) : page.mouse.move(x - 60, y - 90);
+    const up = () => finger ? finger.lift(1) : page.mouse.up();
+    await down();
+    await step(1);
+    await slide();
+    await step(.3);
+    const flat = await car();
+    assert.ok(flat.rev > .99 && flat.rpm > .85 && flat.heard === flat.rpm && flat.voice > .98 && flat.held, `Held: ${JSON.stringify(flat)}`);
+    assert.ok(flat.road < .85, 'The car on the road drives as it did');
+    assert.equal(await page.evaluate(() => qa.stage.rig.show.held), false, 'The pedal does not turn the car');
+    await up();
+    assert.equal((await car()).held, false);
+    await step(3.5);
+    await quiet('Let go');
+    // A tap is a blip.
+    await press('#rev');
+    await step(.2);
+    assert.ok((await car()).rev > .4, 'A tap blips');
+    await step(3.5);
+    await quiet('After the blip');
+
+    // The keys work whatever has the focus, and the dials in the cabin go round with the engine.
+    await press('#seen-from label:last-child');
+    await step(2);
+    await page.keyboard.down('KeyR');
+    await step(.8);
+    const seat = await car();
+    assert.ok(seat.rev > .95 && seat.held && Math.abs(seat.dial - seat.rpm) < .001, `R in the cabin: ${JSON.stringify(seat)}`);
+    await page.keyboard.up('KeyR');
+    await step(3.5);
+    await quiet('R up');
+    await page.keyboard.press('KeyH');
+    assert.deepEqual([(await car()).beams, (await car()).pressed], [1, 'true'], 'H puts the high beams on');
+    await page.keyboard.press('KeyH');
+    await step(1);
+    assert.deepEqual([(await car()).beams, (await car()).pressed], [0, 'false'], 'and off');
+    if (!touch) {
+      await page.focus('#rev');
+      await page.keyboard.press('Enter');
+      await step(.2);
+      assert.ok((await car()).rev > .4, 'Enter on the button blips');
+      await step(3.5);
+    }
+
+    // One press, one change. The beams stay on for the next car, and it has not been revved.
+    await press('#beams');
+    await step(.1);
+    assert.deepEqual([(await car()).beams, (await car()).pressed], [1, 'true']);
+    await page.keyboard.down('KeyR');
+    await step(.6);
+    await page.evaluate(() => document.querySelector('[data-ware=cybertruck]').click());
+    await quiet('Another car');
+    assert.equal((await car()).beams, 1);
+    await page.keyboard.up('KeyR');
+    // The truck has motors, not an engine. They answer too, on a machine that can play sound.
+    const audible = await page.evaluate(() => {
+      void qa.game.mixer.unlock();
+      return !!qa.game.mixer.context;
+    });
+    if (audible) await page.waitForFunction(() => qa.game.mixer.loops.size);
+    await step(.1);
+    const whine = () => page.evaluate(() => qa.game.mixer.levels.rateMotor), cruise = await whine();
+    await page.keyboard.down('KeyR');
+    await step(.8);
+    if (audible) assert.ok(await whine() > cruise * 1.4, `The motors spin up: ${cruise} to ${await whine()}`);
+    // The window losing the driver takes the foot off.
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await step(3.5);
+    await quiet('Blur');
+    await page.keyboard.up('KeyR');
+
+    // A window between a phone and a desk still has the whole bar beside the panel.
+    if (!touch) {
+      await page.setViewportSize({ width: 768, height: 600 });
+      const { left, right, panel } = await page.evaluate(() => {
+        const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+        return { left: box('#seen-from').left, right: box('#beams').right, panel: box('#garage .panel').right };
+      });
+      assert.ok(left >= panel && right <= 768 - 24, `The bar runs from ${left} to ${right}, beside a panel that ends at ${panel}`);
+      await page.setViewportSize({ width, height });
+    }
+
+    // With less motion the shift lights never flash.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.waitForFunction(() => qa.stage.rig.calm);
+    await page.keyboard.down('KeyR');
+    await step(1.5);
+    const calm = await page.evaluate(() => [qa.stage.showCar.f[2], qa.stage.dash.uniforms.uRed.value]);
+    assert.ok(calm[0] > .6 && calm[0] < calm[1], `Calm: ${calm}`);
+
+    // Out of the door with the gas down and the beams on: nothing follows the car onto the road.
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#hub.on');
+    await quiet('Back on the hub');
+    await step(1);
+    assert.deepEqual([(await car()).beams, (await car()).pressed], [0, 'false']);
+    await page.keyboard.up('KeyR');
+    await press('#play');
+    await step(1);
+    await page.keyboard.press('KeyH');
+    await page.keyboard.press('KeyR');
+    assert.equal((await car()).pressed, 'false', 'On the road H flashes at the driver ahead');
+    assert.equal(await page.evaluate(() => qa.stage.showCar.beams || qa.stage.showCar.f[0] > 0), false);
+
+    assert.deepEqual(await page.evaluate(() => matchMedia('(pointer: coarse)').matches ? ['#rev', '#beams'].flatMap((id) =>
+      ['touchstart', 'touchmove', 'gesturestart', 'contextmenu', 'selectstart'].filter((type) => document.querySelector(id).dispatchEvent(new (type.startsWith('touch') ? TouchEvent : Event)(type, { bubbles: true, cancelable: true })))) : []), [], 'No loupe, no callout and no scroll under a held thumb');
+    assert.deepEqual(await page.evaluate(() => [compiles, links]), [0, 0], 'No shader waits for the revs or the beams');
+    assert.deepEqual(problems, []);
+    await browser.close();
+  }
+  console.log(engine, 'passed the car on show: revs held, tapped and keyed, dials, motors, beams, and nothing left on at the door');
 }
 
 /** Fingers on the glass. Chromium takes them through its own input queue. WebKit has no way in for a second finger, so its page is sent the same events. */
@@ -1793,7 +2054,7 @@ async function checkLifecycle(url, engine) {
 const server = await preview({ logLevel: 'warn' });
 try {
   // Name one to run it alone: node tests/ui.mjs checkCloud
-  const checks = [checkUI, checkThumbs, checkWords, checkViews, checkShowroom, checkStarts, checkWeather, checkFleet, checkRivals, checkCloud, checkLifecycle].filter(({ name }) => !process.argv[2] || name === process.argv[2]).flatMap((check) => ENGINES.map((engine) => () => check(server.resolvedUrls.local[0], engine)));
+  const checks = [checkUI, checkThumbs, checkWords, checkViews, checkShowroom, checkStarts, checkWeather, checkTraffic, checkShowCar, checkFleet, checkRivals, checkCloud, checkLifecycle].filter(({ name }) => !process.argv[2] || name === process.argv[2]).flatMap((check) => ENGINES.map((engine) => () => check(server.resolvedUrls.local[0], engine)));
   await Promise.all(checks.map((check) => withSlot(check)));
 } finally {
   await closeGames();

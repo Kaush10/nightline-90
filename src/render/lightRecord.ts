@@ -18,6 +18,8 @@ export const LIGHT_LOOKS: Readonly<Record<string, LightLook>> = {
   emerald: { color: [1.2, 9, 3.6], halo: 5, cone: true, width: 0.9 },
   head: { color: [6.2, 7.3, 9.2], halo: 1.8, width: 0.16 },
   tail: { color: [6.5, 0.14, 0.09], halo: 1.12, width: 0.26 },
+  /** Hot gas in the end of a pipe. Seen only from close by, where a glow is a sixth as bright, and narrow so the road hardly shows it. */
+  exhaust: { color: [78, 17, 2.6], halo: .5, width: .009 },
   turn_l: { color: [6.4, 2.5, 0.16], halo: 0.95, width: 0.14 },
   turn_r: { color: [6.4, 2.5, 0.16], halo: 0.95, width: 0.14 },
   marker: { color: [3.4, 1.35, 0.12], halo: 0.42, width: 0.07 },

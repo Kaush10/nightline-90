@@ -64,6 +64,10 @@
         <span id="weather-label">Weather</span>
         <div id="weather-options" class="segments" role="radiogroup" aria-labelledby="weather-label"></div>
       </div>
+      <div id="traffic">
+        <span id="traffic-label">Traffic</span>
+        <div id="traffic-options" class="segments" role="radiogroup" aria-labelledby="traffic-label"></div>
+      </div>
       <nav aria-label="Main">
         <button data-go="career" class="card"><svg><use href="#career-icon"/></svg><b>Career</b><span id="career-status"></span><i id="career-legs"></i></button>
         <button data-go="garage" class="card"><svg><use href="#garage-icon"/></svg><b>Garage</b><span id="garage-status"></span><img id="garage-car" alt=""></button>
@@ -92,9 +96,13 @@
       <h2>Garage</h2>
       <div class="wallet"></div>
     </header>
-    <div id="seen-from" class="segments" role="radiogroup" aria-label="View">
-      <label><input type="radio" name="seen-from" value="outside" checked>Exterior</label>
-      <label><input type="radio" name="seen-from" value="inside">Cabin</label>
+    <div id="showcase">
+      <div id="seen-from" class="segments" role="radiogroup" aria-label="View">
+        <label><input type="radio" name="seen-from" value="outside" checked>Exterior</label>
+        <label><input type="radio" name="seen-from" value="inside">Cabin</label>
+      </div>
+      <button id="rev" class="card">Rev <kbd>R</kbd></button>
+      <button id="beams" class="card" aria-pressed="false">Beams <kbd>H</kbd></button>
     </div>
     <div class="panel">
       <div id="shelves" class="tabs" role="tablist" aria-label="Garage"></div>
@@ -174,7 +182,7 @@
       <p>Restart <kbd>R</kbd></p><p>Pause <kbd>Esc</kbd></p>
       <p>Next track <kbd>N</kbd></p>
     </div>
-    <p class="hint keyboard">You can also drive with the arrow keys. In a replay C changes camera, H halves the speed, R starts over and P opens photo mode. In photo mode drag to orbit, right-drag to pan, scroll to move closer, H hides the controls and Enter saves. In the garage drag to turn the car and scroll to move closer.</p>
+    <p class="hint keyboard">You can also drive with the arrow keys. In a replay C changes camera, H halves the speed, R starts over and P opens photo mode. In photo mode drag to orbit, right-drag to pan, scroll to move closer, H hides the controls and Enter saves. In the garage drag to turn the car, scroll to move closer, hold R to rev it and press H for its high beams.</p>
     <div class="bindings card gamepad">
       <p>Steer <kbd>Left stick</kbd></p><p>Accelerate <kbd>RT</kbd></p>
       <p>Brake <kbd>LT</kbd></p><p>Steady <kbd>B</kbd></p>
@@ -190,7 +198,7 @@
       <p><b>Lights and view</b>Lights ask the driver ahead to move over. View goes round the four cameras.</p>
       <p><b>Photo mode</b>Tap the camera at the top. Drag to orbit, use two fingers to pan and pinch to move closer. Tap the road to restore hidden controls.</p>
       <p><b>Replay</b>When a run is over, tap Watch replay. Tap a highlight to jump to it, or drag the bar to any moment and open it in photo mode.</p>
-      <p><b>Garage</b>Drag the car to turn it and pinch to move closer. Tap Cabin to sit in it, then drag to look round.</p>
+      <p><b>Garage</b>Drag the car to turn it and pinch to move closer. Tap Cabin to sit in it, then drag to look round. Hold Rev to rev the engine, and tap Beams for the high beams.</p>
     </div>
   </section>
 
