@@ -21,6 +21,14 @@ const DISTRICTS = [
 const EVENTS = [['patrol escort', 6400, 190], ['lane closure', 8000, 190], ['lake wave', 26200, 190], ['rival duel', 1900, 190]];
 const REPLAYS = ['close', 'gantry', 'hood', 'bumper'];
 const SHOWS = ['garage', 'cabin'];
+/** Quick-run weather modes on Lake Shore Drive, including a live Storm.turn() ramp and rain-gated lightning. */
+const WEATHERS = [
+  ['Fronts', 24600, 'far', null, null, 15, 'fronts'],
+  ['Drizzle', 24600, 'far', .2, null, 46.2, 'none'],
+  ['Downpour', 24600, 'far', .78, null, 33.2, 'sheet'],
+  ['Squall', 24600, 'far', 1, null, 46.2, 'bolt'],
+  ['ramp', 24600, 'cockpit', .2, 1, 43.3, 'ramp'],
+];
 const MODES = ['close', 'cockpit', 'far', 'hood'];
 const LOOPS = 8;
 
@@ -81,6 +89,15 @@ const check = (name, ok, detail = '') => {
 const checks = (engine) => (name, ...rest) => check(`${engine}: ${name}`, ...rest);
 const quantile = (list, q) => [...list].sort((a, b) => a - b)[Math.min(list.length - 1, Math.floor(list.length * q))];
 const ms = (x) => Number(x.toFixed(2));
+const weatherOk = (sky, w) => {
+  if (!sky) return true;
+  if (sky === 'fronts') return w.held === null && w.maxRain - w.minRain > .12 && w.maxJump < .06 && w.maxDrops > w.minDrops + 1000;
+  if (sky === 'none') return w.held === .2 && w.minRain === .2 && w.maxRain === .2 && w.maxFlash === 0 && !w.bolt && !w.sheet && w.maxDrops === 1800 && w.phaseEnd > 47.5;
+  if (sky === 'sheet') return w.held === .78 && w.minRain === .78 && w.maxRain === .78 && w.sheet && !w.bolt && w.maxFlash > .2 && w.maxDrops === 7020;
+  if (sky === 'bolt') return w.held === 1 && w.minRain === 1 && w.maxRain === 1 && w.bolt && !w.sheet && w.maxFlash > .4 && w.maxDrops === 9000;
+  return w.held === 1 && w.minRain <= .25 && w.maxRain >= .99 && w.maxJump < .06 && w.minDrops <= 2400 && w.maxDrops === 9000 && w.bolt;
+};
+const weatherText = (w) => w ? `, rain ${w.minRain.toFixed(2)}..${w.maxRain.toFixed(2)}, drops ${w.minDrops}..${w.maxDrops}, flash ${w.maxFlash.toFixed(2)} (${w.bolt ? 'bolt' : w.sheet ? 'sheet' : 'none'})` : '';
 
 const size = (path) => (statSync(path).isDirectory() ? readdirSync(path).reduce((sum, f) => sum + size(join(path, f)), 0) : statSync(path).size);
 
@@ -110,6 +127,8 @@ async function measure(url, sizes) {
     for (const { id } of processInfo) os.setPriority(id, os.constants.priority.PRIORITY_ABOVE_NORMAL);
   }
   await page.click('#play');
+  // Sweep one-time startup and asset-load garbage before the warm-up settles V8's nursery.
+  await page.requestGC();
   await page.waitForTimeout(2500);
   await page.evaluate(() => {
     const { stage, sim, game, autopilot } = qa;
@@ -118,7 +137,27 @@ async function measure(url, sizes) {
     game.driver = (c) => autopilot(sim, 72, c);
     const gl = stage.renderer.getContext();
     // GPU time of one frame in eight, read back once the driver has it.
-    const timer = gl.getExtension('EXT_disjoint_timer_query_webgl2'), render = stage.render.bind(stage), waiting = [];
+    const timer = gl.getExtension('EXT_disjoint_timer_query_webgl2'), render = stage.render.bind(stage), update = stage.update.bind(stage), waiting = [];
+    const sky = window.sky = { on: false, minRain: 1, maxRain: 0, lastRain: -1, maxJump: 0, minDrops: 9000, maxDrops: 0, maxFlash: 0, bolt: false, sheet: false };
+    stage.update = (dt, gap) => {
+      update(dt, gap);
+      if (!sky.on) return;
+      const st = stage.shown.storm, r = st.intensity, f = st.flash, drops = stage.rain.mesh.geometry.instanceCount;
+      if (r < sky.minRain) sky.minRain = r;
+      if (r > sky.maxRain) sky.maxRain = r;
+      if (sky.lastRain >= 0) {
+        const jump = Math.abs(r - sky.lastRain);
+        if (jump > sky.maxJump) sky.maxJump = jump;
+      }
+      sky.lastRain = r;
+      if (drops < sky.minDrops) sky.minDrops = drops;
+      if (drops > sky.maxDrops) sky.maxDrops = drops;
+      if (f > sky.maxFlash) sky.maxFlash = f;
+      if (f > .05) {
+        if (st.far) sky.sheet = true;
+        else sky.bolt = true;
+      }
+    };
     window.gpu = [];
     if (!timer) return;
     let n = 0;
@@ -145,12 +184,15 @@ async function measure(url, sizes) {
     await page.evaluate(() => qa.hold(true));
     await page.waitForTimeout(140);
     await page.setViewportSize({ width, height });
+    if (legs.length) await page.requestGC();
     await page.evaluate(() => qa.hold(false));
+    if (legs.length) await page.waitForTimeout(1500);
     const drives = DISTRICTS.map(([name, s, mode, lane = 2]) => ({ name, s, mode, lane }));
     const events = EVENTS.map(([name, s, metres]) => ({ name, s, mode: 'close', lane: 2, metres }));
+    const weathers = WEATHERS.map(([label, s, mode, rain, turn, phase, sky]) => ({ name: `weather, ${label}`, s, mode, lane: 2, weather: { rain, turn, phase, sky } }));
     const replays = REPLAYS.map((view) => ({ name: `replay, ${view}`, mode: view, view }));
     const shows = SHOWS.map((show) => ({ name: `garage, ${show}`, mode: show, show }));
-    for (const { name, s, mode, lane, metres, view, show } of [...drives, ...events, ...replays, ...shows]) {
+    for (const { name, s, mode, lane, metres, view, show, weather } of [...drives, ...events, ...weathers, ...replays, ...shows]) {
       if (view) await page.evaluate(async (view) => {
         const { game, sim } = qa, { replay } = game;
         if (!replay.active) {
@@ -170,39 +212,53 @@ async function measure(url, sizes) {
         if (show === 'garage') stage.rig.show.f[7] = 5;
         else { stage.rig.show.turn(-80, 12); stage.rig.show.f[7] = 3.2; }
       }, show);
-      else await page.evaluate(({ s, mode, lane }) => {
+      else await page.evaluate(({ s, mode, lane, rain }) => {
         const { sim, stage, game } = qa;
         if (game.replay.active) game.replay.close();
         if (game.phase === 'title') game.play(s);
         else if (game.phase !== 'drive') game.restart();
         stage.rig.mode = mode;
-        sim.reset(s, lane, 62);
+        sim.reset(s, lane, 62, rain);
         stage.rig.cut(sim);
-      }, { s, mode, lane });
+      }, { s, mode, lane, rain: weather ? weather.rain : null });
       if (metres) await page.evaluate(MEET, { name, metres });
       await page.waitForTimeout(500);
-      const from = await page.evaluate((mark) => {
+      const from = await page.evaluate(({ mark, weather }) => {
         qa.clear();
         window.gpu.length = 0;
+        const { sim } = qa, sky = window.sky;
+        if (weather) {
+          const sf = sim.storm.f;
+          sf[1] = 0; sf[5] = 10; sf[6] = 0; sf[4] = weather.phase;
+          sim.storm.held = weather.rain;
+          if (weather.turn !== null) sim.storm.turn(weather.turn);
+          sky.minRain = sky.maxRain = sky.lastRain = sim.storm.intensity;
+          sky.maxJump = sky.maxFlash = sky.maxDrops = 0;
+          sky.minDrops = 9000;
+          sky.bolt = sky.sheet = false;
+          sky.on = true;
+        } else sky.on = false;
         performance.mark(mark);
         return qa.stage.shown.pose.s;
-      }, `from-${legs.length}`);
+      }, { mark: `from-${legs.length}`, weather: weather ?? null });
       const load = cpuLoad();
       await page.waitForTimeout(3000);
-      const got = await page.evaluate(({ from, mark, show }) => {
+      const got = await page.evaluate(({ from, mark, show, weather }) => {
         performance.mark(mark);
+        window.sky.on = false;
         const { stage, game } = qa, { shown: sim } = stage, gl = stage.renderer.getContext();
         return {
           ...qa.samples(), gpu: window.gpu, traffic: sim.traffic.count, drawn: `${gl.drawingBufferWidth}x${gl.drawingBufferHeight}`,
           metres: sim.track.delta(from, sim.pose.s),
           driving: show ? game.phase === 'title' && stage.rig.show.on && !game.paused
             : game.replay.active ? game.replay.playing : game.phase === 'drive' && !game.paused,
+          weather: weather ? { ...window.sky, held: sim.storm.held, phaseEnd: sim.storm.phase } : null,
           error: gl.getError(),
         };
-      }, { from, mark: `to-${legs.length}`, show: !!show });
+      }, { from, mark: `to-${legs.length}`, show: !!show, weather: !!weather });
       check(`${label} ${name}: driving and rendering at target size`,
-        got.driving && got.metres > 0 && got.traffic > 0 && Math.min(...got.calls) > 0 && got.drawn === `${width}x${height}` && got.error === 0,
-        `${got.drawn}, ${Math.round(got.metres)} m, ${got.traffic} vehicles, GL ${got.error}`);
+        got.driving && got.metres > 0 && got.traffic > 0 && Math.min(...got.calls) > 0 && got.drawn === `${width}x${height}` && got.error === 0 && weatherOk(weather?.sky, got.weather),
+        `${got.drawn}, ${Math.round(got.metres)} m, ${got.traffic} vehicles, GL ${got.error}${weatherText(got.weather)}`);
       const gaps = got.gaps.slice(5);
       legs.push({
         size: label, name, camera: mode, frames: gaps.length, fps: Math.round((1000 * gaps.length) / gaps.reduce((sum, gap) => sum + gap, 0)), frame50: ms(quantile(gaps, 0.5)), frame95: ms(quantile(gaps, 0.95)), frame99: ms(quantile(gaps, 0.99)), worst: ms(Math.max(...gaps)),
@@ -270,9 +326,10 @@ async function measureWebKit(url) {
   const legs = [];
   const drives = DISTRICTS.map(([name, start, mode, lane = 2]) => ({ name, start, mode, lane }));
   const events = EVENTS.map(([name, start, metres]) => ({ name, start, mode: 'close', lane: 2, metres }));
+  const weathers = WEATHERS.map(([label, start, mode, rain, turn, phase, sky]) => ({ name: `weather, ${label}`, start, mode, lane: 2, weather: { rain, turn, phase, sky } }));
   const replays = REPLAYS.map((view) => ({ name: `replay, ${view}`, mode: view, view }));
   const shows = SHOWS.map((show) => ({ name: `garage, ${show}`, mode: show, show }));
-  for (const { name, start, mode, lane, metres, view, show } of [...drives, ...events, ...replays, ...shows]) {
+  for (const { name, start, mode, lane, metres, view, show, weather } of [...drives, ...events, ...weathers, ...replays, ...shows]) {
     if (view) await page.evaluate((view) => {
       const { game, sim } = qa, { replay } = game;
       if (!replay.active) {
@@ -292,38 +349,67 @@ async function measureWebKit(url) {
       if (show === 'garage') stage.rig.show.f[7] = 5;
       else { stage.rig.show.turn(-80, 12); stage.rig.show.f[7] = 3.2; }
     }, show);
-    else await page.evaluate(({ start, mode, lane }) => {
+    else await page.evaluate(({ start, mode, lane, rain }) => {
       const { stage, sim, game } = qa;
       if (game.replay.active) game.replay.close();
       if (game.phase === 'title') game.play(start);
       else if (game.phase !== 'drive') game.restart();
       stage.rig.mode = mode;
-      sim.reset(start, lane, 62);
+      sim.reset(start, lane, 62, rain);
       stage.rig.cut(sim);
-    }, { start, mode, lane });
+    }, { start, mode, lane, rain: weather ? weather.rain : null });
     if (metres) await page.evaluate(MEET, { name, metres });
-    const { gaps, calls, drawn, error, metres: moved, driving } = await page.evaluate((show) => {
-      const { stage, game } = qa, gl = stage.renderer.getContext(), pixel = new Uint8Array(4);
+    const { gaps, calls, drawn, error, metres: moved, driving, weather: skyGot } = await page.evaluate(({ show, weather }) => {
+      const { stage, game, sim } = qa, gl = stage.renderer.getContext(), pixel = new Uint8Array(4);
       const gaps = [];
       let calls = 0, from = 0;
+      const sky = weather ? { minRain: 1, maxRain: 0, lastRain: -1, maxJump: 0, minDrops: 9000, maxDrops: 0, maxFlash: 0, bolt: false, sheet: false } : null;
       for (let i = -60; i < 360; i++) {
-        if (i === 0) from = stage.shown.pose.s;
+        if (i === 0) {
+          from = stage.shown.pose.s;
+          if (weather) {
+            const sf = sim.storm.f;
+            sf[1] = 0; sf[5] = 10; sf[6] = 0; sf[4] = weather.phase;
+            sim.storm.held = weather.rain;
+            if (weather.turn !== null) sim.storm.turn(weather.turn);
+            sky.minRain = sky.maxRain = sky.lastRain = sim.storm.intensity;
+          }
+        }
         const t = performance.now();
         game.frame(1 / 120);
         gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
-        if (i >= 0) gaps.push(performance.now() - t);
+        if (i >= 0) {
+          gaps.push(performance.now() - t);
+          if (sky) {
+            const st = stage.shown.storm, r = st.intensity, f = st.flash, drops = stage.rain.mesh.geometry.instanceCount;
+            if (r < sky.minRain) sky.minRain = r;
+            if (r > sky.maxRain) sky.maxRain = r;
+            const jump = Math.abs(r - sky.lastRain);
+            if (jump > sky.maxJump) sky.maxJump = jump;
+            sky.lastRain = r;
+            if (drops < sky.minDrops) sky.minDrops = drops;
+            if (drops > sky.maxDrops) sky.maxDrops = drops;
+            if (f > sky.maxFlash) sky.maxFlash = f;
+            if (f > .05) {
+              if (st.far) sky.sheet = true;
+              else sky.bolt = true;
+            }
+          }
+        }
         calls = Math.max(calls, stage.renderer.info.render.calls);
       }
-      const { shown: sim } = stage;
+      const { shown } = stage;
       return { gaps, calls, drawn: [gl.drawingBufferWidth, gl.drawingBufferHeight], error: gl.getError(),
-        metres: sim.track.delta(from, sim.pose.s),
+        metres: shown.track.delta(from, shown.pose.s),
+        weather: sky ? { ...sky, held: shown.storm.held, phaseEnd: shown.storm.phase } : null,
         driving: (show ? game.phase === 'title' && stage.rig.show.on && !game.paused
-          : game.replay.active ? game.replay.playing : game.phase === 'drive' && !game.paused) && sim.traffic.count > 0 };
-    }, !!show);
+          : game.replay.active ? game.replay.playing : game.phase === 'drive' && !game.paused) && shown.traffic.count > 0 };
+    }, { show: !!show, weather: weather ?? null });
     const fps = ms(1000 * gaps.length / gaps.reduce((a, b) => a + b, 0)), frame95 = quantile(gaps, .95);
     legs.push({ name, mode, fps, frame95, calls, drawn, error, metres: moved });
     check(`WebKit 1080p ${name}: completed frames`, driving && moved > 0 && drawn.join('x') === '1920x1080' && !error &&
-      fps >= BUDGET.fps && frame95 <= BUDGET.frameMs && calls > 0 && calls <= BUDGET.calls, `${fps}/s, p95 ${frame95} ms, ${calls} calls, GL ${error}`);
+      fps >= BUDGET.fps && frame95 <= BUDGET.frameMs && calls > 0 && calls <= BUDGET.calls && weatherOk(weather?.sky, skyGot),
+      `${fps}/s, p95 ${frame95} ms, ${calls} calls, GL ${error}${weatherText(skyGot)}`);
   }
   const { links, compiles } = await page.evaluate(() => ({ links: window.links, compiles: window.compiles }));
   check('WebKit: no shader compilation, links or page problems', compiles === 0 && links === 0 && !problems.length, problems.slice(0, 5).join(' | '));
