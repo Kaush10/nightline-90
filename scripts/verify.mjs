@@ -462,9 +462,10 @@ async function play(url, engine) {
   await page.keyboard.press('KeyR');
   await page.waitForFunction((ran) => qa.sim.recording.ticks < ran, ran);
   const startSpeed = await page.evaluate(() => qa.sim.player.v);
+  const boostingAt = await page.evaluate(() => qa.sim.time);
   await page.keyboard.down('KeyW');
   await page.keyboard.down('ShiftLeft');
-  await page.waitForTimeout(900);
+  await page.waitForFunction((start) => qa.sim.time - start >= .65, boostingAt, { timeout: 5000 });
   const boosted = await page.evaluate(() => ({ boost: qa.sim.player.boosting, v: qa.sim.player.v }));
   await page.keyboard.up('ShiftLeft');
   const lateral = await page.evaluate(() => qa.sim.player.d);
@@ -631,6 +632,66 @@ async function play(url, engine) {
   await (await download).saveAs(file);
   const png = readFileSync(file);
   check('clean 4K PNG export', png.toString('ascii', 1, 4) === 'PNG' && png.readUInt32BE(16) === 3840 && png.readUInt32BE(20) === 2160 && png.length > 100000, png.length);
+  // Repeated Photo Mode 4K capture/restore cycles with Dutch tilt and rain thinning: verify exact restore and zero GPU target leaks.
+  await page.keyboard.press('KeyP');
+  await page.evaluate(() => qa.stage.update(0));
+  await page.evaluate(() => {
+    const { stage } = qa;
+    window.__photoBase = {
+      textures: stage.renderer.info.memory.textures,
+      geometries: stage.renderer.info.memory.geometries,
+      programs: stage.renderer.info.programs.length,
+      rain: stage.rain.mesh.geometry.instanceCount,
+      buf: [stage.renderer.domElement.width, stage.renderer.domElement.height],
+      refs: [],
+    };
+  });
+  const photoCycles = [];
+  for (const [roll, rainPct] of [[-14, 20], [14, 40], [0, 100]]) {
+    await page.evaluate(() => {
+      const { world } = qa.stage.pipeline;
+      window.__photoBase.refs.push(new WeakRef(world));
+      if (world.depthTexture) window.__photoBase.refs.push(new WeakRef(world.depthTexture));
+    });
+    await page.keyboard.press('KeyP');
+    await page.locator('#photo-roll').fill(String(roll));
+    await page.locator('#photo-rain').fill(String(rainPct));
+    await page.evaluate(() => qa.step(.35, 1 / 30));
+    const mid = await page.evaluate((roll) => {
+      const { camera, rain } = qa.stage, e1 = camera.matrixWorld.elements[1];
+      return {
+        tiltOk: roll ? Math.abs(e1) > .2 && Math.sign(e1) === -Math.sign(roll) : Math.abs(e1) < .001,
+        rainCount: rain.mesh.geometry.instanceCount,
+        rainThinned: rain.mesh.geometry.instanceCount < window.__photoBase.rain,
+      };
+    }, roll);
+    const nextDownload = page.waitForEvent('download', { timeout: 15000 });
+    await page.keyboard.press('Enter');
+    const cycleFile = join(folder, `12-export-${roll}.png`);
+    await (await nextDownload).saveAs(cycleFile);
+    const cyclePng = readFileSync(cycleFile);
+    const pngOk = cyclePng.toString('ascii', 1, 4) === 'PNG' && cyclePng.readUInt32BE(16) === 3840 && cyclePng.readUInt32BE(20) === 2160 && cyclePng.length > 100000;
+    await page.keyboard.press('KeyP');
+    await page.evaluate(() => qa.stage.update(0));
+    await page.requestGC();
+    const after = await page.evaluate((beforeCam) => {
+      const { stage } = qa, { renderer, rain } = stage, base = window.__photoBase, gl = renderer.getContext();
+      return {
+        memOk: renderer.info.memory.textures === base.textures && renderer.info.memory.geometries === base.geometries && renderer.info.programs.length === base.programs,
+        bufOk: renderer.domElement.width === base.buf[0] && renderer.domElement.height === base.buf[1],
+        rainRestored: rain.mesh.geometry.instanceCount === base.rain,
+        camOk: stage.camera.position.toArray().every((x, i) => Math.abs(x - beforeCam[i]) < .001),
+        retained: base.refs.filter((ref) => ref.deref()).length,
+        glError: gl.getError(),
+      };
+    }, cockpit);
+    photoCycles.push({ roll, rainPct, pngOk, mid, after, stateOk: await world() === untouched });
+  }
+  await page.keyboard.press('KeyP');
+  await page.evaluate(() => qa.step(.1));
+  check('repeated 4K photo capture/restore cycles preserve Dutch tilt, rain thinning, state and GPU resources',
+    photoCycles.every((c) => c.pngOk && c.mid.tiltOk && (c.rainPct < 100 ? c.mid.rainThinned : true) && c.after.memOk && c.after.bufOk && c.after.rainRestored && c.after.camOk && !c.after.retained && !c.after.glError && c.stateOk),
+    photoCycles.map((c) => `${c.roll}°/${c.rainPct}% retained=${c.after.retained} GL=${c.after.glError}`).join(', '));
   const landscape = await page.evaluate(async () => {
     const { stage } = qa, { manual, renderer: { domElement: canvas } } = stage;
     stage.manual = 2;
@@ -872,15 +933,75 @@ async function play(url, engine) {
   await page.click('#replay-moments .wreck');
   const jumped = await reel(), crash = await page.evaluate(() => qa.game.replay.notes().find(([e]) => e.kind === 'wreck')[1]);
   await page.click('#replay-hide');
-  await page.waitForTimeout(250);
+  await page.locator('#replay-bar').waitFor({ state: 'hidden', timeout: 3000 });
   const hidden = !await page.locator('#replay-bar').isVisible();
   await page.keyboard.press('Escape');
-  await page.waitForTimeout(250);
+  await page.locator('#replay-bar').waitFor({ state: 'visible', timeout: 3000 });
   check('replay: Wreck goes to just before the wreck, and Hide clears the picture until Escape', jumped.playing && about(crash - jumped.at, 1.2, .1) && hidden && await page.locator('#replay-bar').isVisible(), `${jumped.at.toFixed(2)} s of ${crash.toFixed(2)} s`);
   await page.keyboard.press('Escape');
   await page.evaluate(() => qa.step(.4));
   const left = await reel();
   check('replay: Escape goes back to the results', !left.on && left.phase === 'wrecked' && await page.locator('#results.on').isVisible());
+  // Deterministic Replay highlights: clock a speed trap, thread a razor-close pass, and wreck, then verify Trap/Razor/Wreck jumps repeat identically.
+  const highlights = await page.evaluate(() => {
+    const { game, sim, stage } = qa, { traffic, player } = sim;
+    qa.hold(true);
+    game.restart();
+    stage.rig.mode = 'close';
+    sim.reset(1120, 1, 74);
+    stage.rig.cut(sim);
+    game.driver = (c) => Object.assign(c, { steer: 0, throttle: .4, brake: 0, boost: false, stabilise: false });
+    for (let i = 0; i < 360 && !sim.scoring.clocked.addams; i++) {
+      traffic.count = 0;
+      game.frame(1 / 60);
+    }
+    // Straightaway razor-close pass (< 0.65 m clearance) recorded onto the tape.
+    const half = (1.86 + player.tune.width) / 2, laneD = 2.5 * 3.7;
+    player.d = laneD - (half + .28);
+    player.psi = 0;
+    player.slip = 0;
+    traffic.count = 1;
+    traffic.kind[0] = 0; traffic.length[0] = 4.9; traffic.width[0] = 1.86;
+    traffic.s[0] = traffic.prevS[0] = sim.track.wrap(player.s + 14 + (4.9 + player.tune.length) / 2);
+    traffic.d[0] = traffic.prevD[0] = laneD;
+    traffic.lane[0] = traffic.target[0] = 2; traffic.move[0] = 0;
+    traffic.v[0] = traffic.cruise[0] = 30; traffic.ahead[0] = 1; traffic.seed[0] = .19;
+    for (let i = 0; i < 45 && !sim.scoring.nearMisses; i++) {
+      traffic.count = 1;
+      game.frame(1 / 60);
+    }
+    sim.player.damage = 1;
+    for (let i = 0; i < 120 && game.phase !== 'wrecked'; i++) game.frame(1 / 60);
+    for (let i = 0; i < 90 && !document.querySelector('#results.on'); i++) game.frame(1 / 60);
+    const hasTrapLine = /Speed traps/.test(document.querySelector('#result-lines').textContent);
+    game.watch();
+    const notes = game.replay.notes();
+    const expected = {
+      trap: notes.find(([e]) => e.kind === 'trap')?.[1],
+      razor: notes.find(([e]) => e.kind === 'near-miss' && e.grade === 'razor')?.[1],
+      wreck: notes.find(([e]) => e.kind === 'wreck')?.[1],
+    };
+    const jumped = {};
+    for (const kind of ['trap', 'razor', 'wreck']) {
+      const button = document.querySelector(`#replay-moments .${kind}`);
+      if (!button) { jumped[kind] = null; continue; }
+      button.click();
+      game.frame(0);
+      const first = [game.replay.at, stage.shown.pose.s, stage.shown.pose.d, stage.shown.pose.v, game.replay.playing];
+      game.replay.seek(0);
+      game.frame(0);
+      button.click();
+      game.frame(0);
+      const second = [game.replay.at, stage.shown.pose.s, stage.shown.pose.d, stage.shown.pose.v, game.replay.playing];
+      jumped[kind] = { same: JSON.stringify(first) === JSON.stringify(second), at: first[0], playing: first[4], target: expected[kind] };
+    }
+    game.act('pause');
+    qa.step(.4);
+    return { hasTrapLine, jumped };
+  });
+  check('replay: Trap, Razor and Wreck highlight jumps are deterministic',
+    highlights.hasTrapLine && ['trap', 'razor', 'wreck'].every((k) => highlights.jumped[k]?.same && highlights.jumped[k].playing && about(Math.max(0, highlights.jumped[k].target - 1.2), highlights.jumped[k].at, .1)),
+    JSON.stringify(highlights.jumped));
   await page.evaluate(() => qa.hold(false));
   const restarted = await page.evaluate(() => {
     qa.game.driver = null;
@@ -999,15 +1120,16 @@ async function phone(url) {
   const foot = await page.locator('#touch-gas').boundingBox(), gas = { x: foot.x + foot.width / 2, y: foot.y + foot.height / 2, id: 2 };
   const touch = await page.context().newCDPSession(page);
   const throttle = () => page.evaluate(() => qa.sim.player.throttle);
+  const steeringAt = await page.evaluate(() => qa.sim.time);
   await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1 }] });
   await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 40, y, id: 1 }] });
-  await page.waitForTimeout(500);
+  await page.waitForFunction((start) => qa.sim.time - start >= .45, steeringAt, { timeout: 5000 });
   const steered = await page.evaluate(() => qa.sim.player.d), pull = [await throttle()];
   await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x + 40, y, id: 1 }, gas] });
-  await page.waitForTimeout(150);
+  await page.waitForFunction(() => qa.sim.player.throttle === 1, null, { timeout: 3000 });
   pull.push(await throttle());
   await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await page.waitForTimeout(150);
+  await page.waitForFunction(() => qa.sim.player.throttle === 0, null, { timeout: 3000 });
   pull.push(await throttle());
   check('phone: one thumb steers and the car pulls only while the other holds the gas', steered > from + 0.1 && pull.join() === '0,1,0', `${(steered - from).toFixed(2)} m right, throttle ${pull.join(', ')}`);
   await page.waitForFunction((LOOPS) => qa.game.mixer.loops.size >= LOOPS, LOOPS, { timeout: 15_000 });

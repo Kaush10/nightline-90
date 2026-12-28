@@ -1,5 +1,6 @@
-import { PerspectiveCamera, Vector3 } from 'three';
+import { BufferGeometry, PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
+import { Backdrop } from '../src/render/backdrop';
 import { CAMERA_MODES, type CameraMode, CameraRig } from '../src/render/cameraRig';
 import type { Hero } from '../src/render/hero';
 import { makeControls } from '../src/sim/player';
@@ -165,6 +166,27 @@ describe('photo mode', () => {
     expect(eye()).toEqual(framed);
     photo.reset();
     expect(eye()).toEqual(opening);
+  });
+
+  it('levels road bank along the shore while driving and preserves Dutch tilt in photo mode', () => {
+    const backdrop = new Backdrop(track, new BufferGeometry()), glow = new Vector3();
+    for (const s of [25500, 32800]) {
+      const { sim, camera, rig, step } = road('close', s, 2, 50);
+      step(false);
+      backdrop.update(camera, glow, s, false);
+      expect(Math.abs(camera.matrixWorld.elements[1]!)).toBeLessThan(.001);
+
+      rig.photo.open(sim.time);
+      for (const deg of [-14, 14]) {
+        rig.photo.goal.roll = deg;
+        rig.photo.glide(1, true);
+        step(false);
+        backdrop.update(camera, glow, s, false, rig.photo.tilt);
+        const actual = Math.atan2(camera.matrixWorld.elements[1]!, camera.matrixWorld.elements[5]!) * 180 / Math.PI;
+        expect(actual).toBeCloseTo(-deg, 1);
+      }
+      rig.photo.active = false;
+    }
   });
 
   it('keeps the lens over the road, under the roof and out of the car, however it is dragged, all the way round the loop', () => {

@@ -26,13 +26,13 @@ export class Backdrop {
     }), 24);
   }
 
-  update(camera: PerspectiveCamera, glow: Vector3, s: number, upper: boolean): void {
+  update(camera: PerspectiveCamera, glow: Vector3, s: number, upper: boolean, tilt = 0): void {
     // Stabilise the lens against gravity on the shore, leaving the road
-    // bank and the actual water plane untouched. Reproject the sky with it.
+    // bank and the actual water plane untouched while preserving any intentional photo tilt.
     if (s > 22600 && s < 36800) {
       const weight = MathUtils.smoothstep(s, 22600, 23000) * (1 - MathUtils.smoothstep(s, 36400, 36800));
       const basis = camera.matrixWorld.elements;
-      camera.rotateZ(-Math.atan2(basis[1], basis[5]) * weight);
+      camera.rotateZ(-(Math.atan2(basis[1], basis[5]) + tilt) * weight);
       camera.updateMatrixWorld();
     }
     glow.subVectors(this.centre, camera.position).setY(0).normalize();

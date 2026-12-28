@@ -48,6 +48,11 @@ export class PhotoRig {
   /** `covered` says whether anything hangs over the road at a point. */
   constructor(private readonly track: Track, private readonly covered: (s: number, d: number) => boolean) {}
 
+  /** Current smoothed Dutch tilt, radians. */
+  get tilt(): number {
+    return this.at.roll * Math.PI / 180;
+  }
+
   /** The vertical angle of the lens on a 16:9 crop, radians. */
   private get angle(): number {
     return 2 * Math.atan(10.125 / this.at.mm);
