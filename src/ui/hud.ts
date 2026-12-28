@@ -6,17 +6,22 @@ import type { Challenge, Verdict } from '../career/challenges';
 import { CAMERA_MODES, CAMERA_NAMES, type CameraMode } from '../render/cameraRig';
 import type { District } from '../world/corridor';
 import { routeDistrict, ROUTES, type Split, splitAt } from '../world/fork';
+import { clears, TRAPS, trapAhead } from '../world/traps';
 import { COUNTS, goalText } from './careerScreen';
 import { GLOWS } from '../career/shop';
-import { element, h, icon, speedText, starRow } from './dom';
+import { clockText, element, h, icon, Readout, speedFigure, speedText, starRow } from './dom';
+import type { Saved } from './settings';
 
 const CALLS = 3;
-/** The fork is announced this far ahead of its nose, metres. */
-const FORK_NOTICE = 1150;
+/** The fork is announced this far ahead of its nose, and a speed trap this far ahead of its gantry, metres. */
+const FORK_NOTICE = 1150, TRAP_NOTICE = 640;
 const MILE = 1609.344;
 const metres = Array.from({ length: Math.ceil(FORK_NOTICE / 100) + 1 }, (_, i) => `${i * 100} m`);
 const feet = Array.from({ length: Math.ceil(5280 / 4 / 100) + 1 }, (_, i) => `${i * 100} ft`);
 const miles = Array.from({ length: Math.ceil(FORK_NOTICE / MILE * 10) + 1 }, (_, i) => `${i / 10} mi`);
+/** Rounded the way road signs are, so it changes a few times on the way in and not every frame. */
+const roadText = (away: number, metric: boolean): string => metric ? metres[Math.ceil(away / 100)]!
+  : away > MILE / 4 ? miles[Math.ceil(away / MILE * 10)]! : feet[Math.ceil(away * 3.281 / 100)]!;
 /** How close, in the units a driver would brag in. A near miss is under 1.72 m. */
 const inches = Array.from({ length: 69 }, (_, i) => `${i} in`), centimetres = Array.from({ length: 173 }, (_, i) => `${i} cm`);
 const GRADE = { near: 'Near miss', close: 'Close call', razor: 'Razor close' } as const;
@@ -27,21 +32,6 @@ function formatInt(value: number): string {
   let out = '';
   for (let i = s.length; i > 0; i -= 3) out = i > 3 ? `,${s.slice(i - 3, i)}${out}` : `${s.slice(0, i)}${out}`;
   return out;
-}
-
-/** Writes text only when it changes, so a still HUD costs nothing. */
-class Readout {
-  private last: string | number = '';
-  private readonly text: Text;
-  constructor(node: Element, private readonly format: (value: number) => string = String) {
-    this.text = document.createTextNode(node.textContent);
-    node.replaceChildren(this.text);
-  }
-  set(value: string | number): void {
-    if (value === this.last) return;
-    this.last = value;
-    this.text.data = typeof value === 'number' ? this.format(value) : value;
-  }
 }
 
 const scales = Array.from({ length: 501 }, (_, i) => `scaleX(${i / 500})`);
@@ -134,6 +124,14 @@ export class Hud {
   private readonly yours1 = new Flag('#fork > :nth-child(2)', 'yours');
   private upcoming?: Split;
   private readonly forkDistance = new Readout(element('#fork-distance'));
+  private readonly watched = new Flag('#trap-cue');
+  private readonly fast = new Flag('#trap-cue', 'hot');
+  private readonly trapDistance = new Readout(element('#trap-distance'));
+  private readonly trapAim = new Readout(element('#trap-aim'));
+  private readonly trapSpeed = new Readout(element('#trap-speed'));
+  private readonly trapUnit = new Readout(element('#trap-unit'));
+  /** The trap being announced, by its place in TRAPS, or -1. */
+  private trap = -1;
   private readonly duel = element('#duel');
   private readonly dueling = new Flag('#duel');
   private readonly leading = new Flag('#duel', 'ahead');
@@ -172,7 +170,7 @@ export class Hud {
   private district: District | null = null;
   private combo = 0;
 
-  constructor() {
+  constructor(private readonly saved: Saved) {
     for (let i = 0; i < 2; i++) {
       const node = h('div'), label = h('em'), points = h('span'), room = h('i');
       node.addEventListener('animationend', (event) => {
@@ -239,7 +237,7 @@ export class Hud {
 
   /** Where the challenge stands. True when another star has just been won. */
   judge({ value, stars, clock, progress, target, reach, split, over }: Verdict): boolean {
-    const challenge = this.challenge!, sprint = challenge.goal.measure === 'sprint', tenths = Math.floor(clock * 10) / 10;
+    const challenge = this.challenge!, sprint = challenge.goal.measure === 'sprint';
     // A sprint counts its own clock up and leads with the gap to the star's pace, the way a split board does.
     if (sprint) {
       const gap = Math.round(split * 10) / 10;
@@ -251,7 +249,7 @@ export class Hud {
       this.reach = reach;
     } else this.goalValue.set(goalText(challenge, Math.floor(value), this.metric));
     this.goalNext.set(target === null ? '' : goalText(challenge, target, this.metric));
-    this.goalClock.set(`${Math.floor(tenths / 60)}:${(tenths % 60).toFixed(1).padStart(4, '0')}`);
+    this.goalClock.set(clockText(clock));
     this.hurry.set(!sprint && clock < 10);
     this.goalFill.set(Math.round(progress * 500));
     if (sprint ? !over : stars <= this.won) return false;
@@ -318,6 +316,7 @@ export class Hud {
     } else f[2] = gaugeT;
     this.race(sim.duel, dt, reading);
     this.preview(poseS, poseD);
+    this.approach(sim, reading);
     if (lead !== null) this.follow(poseV, dt, lead);
     else if (this.lastGhostKey !== null) this.clearGhost();
     const district = routeDistrict(poseS, poseD);
@@ -349,9 +348,24 @@ export class Hud {
     this.rightward.set(right);
     this.yours0.set(!right);
     this.yours1.set(right);
-    // Rounded the way road signs are, so it changes a few times on the way in and not every frame.
-    this.forkDistance.set(this.metric ? metres[Math.ceil(toFork / 100)]!
-      : toFork > MILE / 4 ? miles[Math.ceil(toFork / MILE * 10)]! : feet[Math.ceil(toFork * 3.281 / 100)]!);
+    this.forkDistance.set(roadText(toFork, this.metric));
+  }
+
+  /** The next speed trap: how far, the speed to beat there, and whether the car is doing it. */
+  private approach({ track, player, pose, scoring }: Sim, reading: boolean): void {
+    // From the car itself and not the picture of it, which is a step behind: the trap has gone off by then.
+    const { s } = player, next = trapAhead(track, s, TRAP_NOTICE), opened = next !== this.trap;
+    this.watched.set((this.trap = next) >= 0);
+    // It is held against the speed on the display, so it takes its readings when that does.
+    if (next < 0 || !reading && !opened) return;
+    const { metric } = this, trap = TRAPS[next]!, { district } = trap;
+    // On a second lap the pass to beat may be from the first, which is not in the career yet.
+    const best = Math.max(this.saved.career.traps?.[district] ?? 0, scoring.clocked[district] ?? 0);
+    this.trapDistance.set(roadText(track.wrap(trap.s - s), metric));
+    this.trapAim.set(best ? 'PB' : 'Beat');
+    this.trapSpeed.set(speedFigure(best || trap.mph, metric));
+    this.trapUnit.set(metric ? 'km/h' : 'mph');
+    this.fast.set(clears(trap, best, pose.v * MPH));
   }
 
   /** The race with a rival: who, how far apart, and how much road is left to settle it. The player sits at the middle of the bar. */

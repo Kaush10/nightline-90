@@ -241,6 +241,7 @@
     <div class="scrub">
       <div id="replay-marks" aria-hidden="true"></div>
       <input id="replay-bar" type="range" min="0" step="any" value="0" aria-label="Moment in the replay, seconds">
+      <p id="replay-time" aria-hidden="true"><b id="replay-at"></b> / <span id="replay-length"></span></p>
     </div>
     <div class="row">
       <button id="replay-play" class="slab small"><svg><use href="#play-icon"/></svg><svg><use href="#stop-icon"/></svg><span>Pause</span></button>
@@ -283,6 +284,10 @@
     <b id="duel-name"></b><output id="duel-gap"></output>
     <i class="bar trail"><i id="duel-trail"></i></i><i class="bar lead"><i id="duel-lead"></i></i>
     <i class="bar road"><i id="duel-road"></i></i>
+  </div>
+  <div id="trap-cue">
+    <svg><use href="#camera"/></svg><span id="trap-distance"></span>
+    <b><span id="trap-aim"></span> <span id="trap-speed"></span> <span id="trap-unit"></span></b>
   </div>
   <div id="callouts"></div>
   <div id="calls"></div>

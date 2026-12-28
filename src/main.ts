@@ -109,7 +109,7 @@ async function boot(): Promise<void> {
     stage.renderer.dispose();
     return;
   }
-  hud = new Hud();
+  hud = new Hud(saved);
   input = new Input((action) => game?.act(action), () => game?.phase === 'drive' && !game.paused, signal);
   releaseShow = bindShow(stage.rig.show);
   signal.addEventListener('abort', releaseShow);

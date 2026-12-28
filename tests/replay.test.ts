@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { makeControls } from '../src/sim/player';
 import { FRAME, moments, replayAt } from '../src/sim/replay';
 import { autopilot, Sim, type SimEvent } from '../src/sim/sim';
+import { clockText } from '../src/ui/dom';
 import { Track } from '../src/world/track';
 
 it('replays a fixed-step drive across the lap seam regardless of display rate', () => {
@@ -29,6 +30,22 @@ it('finds the fastest trap, the longest run of razor-close passes and the wreck'
   expect(moments([[trap(150), .1], [razor, 1], [razor, 2], [razor, 8], [razor, 9], [trap(150), 10]])).toEqual([
     { kind: 'trap', at: .1, mph: 150 }, { kind: 'razor', at: 1, passes: 2 }]);
   expect(moments([])).toEqual([]);
+});
+
+it('finds the best gap threaded and the rival, in among the rest in the order they happen', () => {
+  const needle = (points: number): SimEvent => ({ kind: 'needle', points }), overtake = (points: number): SimEvent => ({ kind: 'overtake', points });
+  const beaten: SimEvent = { kind: 'beaten', points: 2000, clear: false }, trap: SimEvent = { kind: 'trap', district: 'loop', mph: 150, points: 0 };
+  const razor: SimEvent = { kind: 'near-miss', grade: 'razor', side: 1, points: 0, combo: 1, room: .3 }, wreck: SimEvent = { kind: 'wreck', side: 1, along: 0 };
+  const found = (...notes: Parameters<typeof moments>[0]) => moments(notes).map(({ kind, at }) => `${kind} ${at}`);
+  expect(found([overtake(9000), 1], [needle(600), 2], [razor, 3], [needle(1800), 3], [beaten, 5], [needle(1800), 6], [trap, 7], [wreck, 9]))
+    .toEqual(['razor 3', 'needle 3', 'beaten 5', 'trap 7', 'wreck 9']);
+  // Without a win it is the best of the overtakes, and the first of two as good.
+  expect(found([overtake(500), 1], [overtake(1500), 4], [needle(600), 5], [overtake(1500), 8])).toEqual(['overtake 4', 'needle 5']);
+  expect(found([{ kind: 'duel' }, 1], [{ kind: 'lost' }, 2])).toEqual([]);
+});
+
+it('reads the time to the tenth, always at the same width up to ten minutes', () => {
+  expect([0, .04, .1, 7.46, 9.99, 14.983, 59.99, 60, 125.5].map(clockText)).toEqual(['0:00.0', '0:00.0', '0:00.1', '0:07.4', '0:09.9', '0:14.9', '0:59.9', '1:00.0', '2:05.5']);
 });
 
 /** Everything the renderer reads from a moving scene, vehicles by the number they were born with. */

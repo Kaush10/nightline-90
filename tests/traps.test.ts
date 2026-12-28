@@ -8,7 +8,7 @@ import { LaneSchedule } from '../src/world/lanes';
 import { buildLayout } from '../src/world/layout';
 import { signVariant } from '../src/world/signs';
 import { Track } from '../src/world/track';
-import { TRAPS } from '../src/world/traps';
+import { clears, TRAPS, trapAhead } from '../src/world/traps';
 
 const track = new Track();
 
@@ -61,4 +61,24 @@ it('pays for each trap a run sets off and more for a record, and never lowers on
   expect(career.traps).toEqual({ loop: 151.3, addams: 140 });
   expect(career.credits).toBe(950);
   expect(line({})).toBeUndefined();
+});
+
+it('sees the next trap coming from its notice up to the gantry, and across the start of the loop', () => {
+  const next = (s: number, notice = 650) => TRAPS[trapAhead(track, s, notice)]?.district;
+  for (const { district, s } of TRAPS) {
+    expect([s - 651, s - 650, s - 1, s - .01, s, s + .01].map((at) => next(at)), district).toEqual([undefined, district, district, district, undefined, undefined]);
+  }
+  // Byrne and the Loop are the closest pair, and one is gone well before the other is in sight.
+  expect(next(17000)).toBeUndefined();
+  // Addams is the first trap after the seam. A longer notice reaches it from the lap before.
+  expect([track.length - 700, track.length - 1, 0, 1239].map((s) => next(s, 2000))).toEqual(['addams', 'addams', 'addams', 'addams']);
+  expect([track.length - 1, 0].map((s) => next(s))).toEqual([undefined, undefined]);
+});
+
+it('asks for the speed that sets the trap off, or for more than the best pass through it', () => {
+  const [addams] = TRAPS as [typeof TRAPS[number]];
+  expect([129.9, 130, 151].map((mph) => clears(addams, 0, mph))).toEqual([false, true, true]);
+  expect([130, 151.3, 151.34, 151.4].map((mph) => clears(addams, 151.3, mph))).toEqual([false, false, false, true]);
+  // The first pass of a run is not rounded yet, and the second is only a record if it still counts once it is.
+  expect([151.26, 151.34, 151.36].map((mph) => clears(addams, 151.26, mph))).toEqual([false, false, true]);
 });
