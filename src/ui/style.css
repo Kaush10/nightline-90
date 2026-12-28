@@ -313,7 +313,7 @@ article .gate { display: flex; align-items: center; gap: .6em; min-height: 3.5re
 .parts .pips { grid-row: 3; }
 .parts > div > :last-child { grid-column: 2; grid-row: 1 / 4; min-width: 6.4rem; text-align: right; }
 .parts button { background: #ffffff1a; box-shadow: inset 0 0 0 1px #ffffff2e; }
-.parts button:disabled { background: none; box-shadow: none; opacity: .6; }
+.parts button[aria-disabled=true] { color: #8d969d; background: none; box-shadow: none; opacity: .6; pointer-events: none; }
 .pips { display: flex; gap: .3rem; margin-top: .45rem; }
 .pips i { width: 2.4rem; height: .45rem; background: #ffffff2e; transform: skewX(var(--lean)); }
 .pips .lit { background: var(--accent); }

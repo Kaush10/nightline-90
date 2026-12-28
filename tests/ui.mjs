@@ -2300,6 +2300,106 @@ async function checkTraps(url, engine) {
   console.log(engine, 'passed the sign for the next speed trap, on every shape of screen');
 }
 
+/** What the next stage of a part would do, read off the garage before it is paid for. */
+async function checkWorkshop(url, engine) {
+  for (const [width, height, touch] of [[1440, 900, false], [390, 844, true]]) {
+    // Enough for three stages of turbo and two of tires, and then not for the third.
+    const { browser, page, problems } = await openGame(url, { engine, width, height, touch, held: true, prepare: (page) => page.addInitScript(() => {
+      localStorage.nightline90 ??= JSON.stringify({ career: { credits: 7000, rep: 9000, owned: [], stages: {}, stars: {} } });
+    }) });
+    const press = (selector) => touch ? page.tap(selector) : page.click(selector), fit = (part) => `#shelf [data-ware=${part}]`, card = (part, inside) => `.parts > :has([data-ware=${part}]) ${inside}`;
+    const step = () => page.evaluate(() => qa.step(.2));
+    /** The figures, and which of them say they would change. */
+    const specs = () => page.locator('#specs').evaluate((node) => {
+      const rows = [...node.children].map((row) => ({ name: row.querySelector('span').textContent, figure: row.querySelector('b').textContent, gain: row.querySelector('em').textContent,
+        now: row.querySelector('.bar').style.getPropertyValue('--now'), then: row.querySelector('.bar').style.getPropertyValue('--then') }));
+      return { figures: rows.map(({ figure }) => figure), gains: rows.filter(({ gain }) => gain).map(({ name, gain }) => `${name} ${gain[0]}`), moved: rows.filter(({ now, then }) => now !== then).map(({ name }) => name) };
+    });
+    const TURBO = ['Top speed +', 'Boost +'], TYRES = ['Grip at speed +', 'In the wet +'];
+    const gains = async () => {
+      const { gains, moved } = await specs();
+      assert.deepEqual(moved, gains.map((gain) => gain.slice(0, -2)), 'The bars and the figures agree');
+      return gains;
+    };
+    const credits = () => page.evaluate(() => JSON.parse(localStorage.nightline90).career.credits);
+    await step();
+    await press('#hub [data-go=garage]');
+    await press('[data-tab=parts]');
+    await step();
+    const stock = await specs();
+    assert.deepEqual(await gains(), [], 'At rest the figures are the car as it is');
+
+    if (touch) {
+      await page.tap(card('brakes', 'b'));
+      assert.deepEqual(await gains(), [], 'A tap on a card leaves no preview');
+      await page.tap(fit('turbo'));
+      assert.equal(await credits(), 6500);
+      assert.deepEqual(await gains(), [], 'Nor does a tap that buys');
+      assert.notDeepEqual((await specs()).figures, stock.figures);
+    } else {
+      const away = () => page.mouse.move(1100, 300);
+      await page.hover(card('tyres', 'small'));
+      assert.deepEqual(await gains(), TYRES);
+      await page.hover(card('turbo', 'b'));
+      assert.deepEqual(await gains(), TURBO);
+      await away();
+      assert.deepEqual(await specs(), stock, 'Off the card, back to the car as it is');
+
+      // Fitted under a mouse that never leaves the button: straight on to the stage after, then nothing once there is none.
+      await page.hover(fit('turbo'));
+      for (const left of [6500, 5200, 2400]) {
+        const { figures } = await specs();
+        await page.mouse.down();
+        await page.mouse.up();
+        assert.equal(await credits(), left);
+        assert.deepEqual(await gains(), left === 2400 ? [] : TURBO);
+        if (left === 2400) assert.deepEqual((await specs()).figures, figures, 'What was promised is what was fitted');
+      }
+      await away();
+      await page.click(fit('tyres'));
+      assert.deepEqual([await credits(), await gains()], [1900, TYRES], 'Another part, with the last one clicked still in focus');
+      await away();
+      assert.deepEqual(await gains(), []);
+
+      // From the keyboard, which keeps its place through a purchase and past the last one there is money for.
+      await page.focus('[data-tab=accent]');
+      await page.keyboard.press('Tab');
+      const held = () => page.evaluate(() => document.activeElement.dataset.ware ?? null);
+      assert.deepEqual([await held(), await gains()], ['tyres', TYRES]);
+      await page.keyboard.press('Enter');
+      assert.deepEqual([await credits(), await held(), await gains()], [600, 'tyres', TYRES]);
+      assert.equal(await page.getAttribute(fit('tyres'), 'aria-disabled'), 'true');
+      await page.keyboard.press('Enter');
+      assert.deepEqual([await credits(), await gains()], [600, TYRES], 'Out of reach, it can still be looked at');
+      await page.keyboard.press('Tab');
+      assert.deepEqual([await held(), await gains()], ['brakes', ['Brakes +']]);
+      // The mouse takes over while it is on a card, and hands back.
+      await page.hover(card('tank', 'b'));
+      assert.deepEqual(await gains(), ['Boost +']);
+      await away();
+      assert.deepEqual(await gains(), ['Brakes +']);
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Shift+Tab');
+      assert.deepEqual(await gains(), []);
+
+      // Another shelf, and the way out of the garage, both let go of it.
+      await page.hover(card('aero', 'b'));
+      assert.deepEqual(await gains(), ['Top speed +']);
+      await page.click('[data-tab=car]');
+      assert.deepEqual(await gains(), []);
+      await page.click('[data-tab=parts]');
+      assert.deepEqual(await gains(), []);
+      await page.hover(card('aero', 'b'));
+      await page.keyboard.press('Escape');
+      await page.click('#hub [data-go=garage]');
+      assert.deepEqual(await gains(), []);
+    }
+    assert.deepEqual(problems, []);
+    await browser.close();
+  }
+  console.log(engine, 'passed upgrade previews by mouse, keyboard and touch');
+}
+
 async function interruptAudio(page) {
   await page.evaluate(() => {
     const play = HTMLMediaElement.prototype.play;
@@ -2451,7 +2551,7 @@ async function checkLifecycle(url, engine) {
 const server = await preview({ logLevel: 'warn' });
 try {
   // Name one to run it alone: node tests/ui.mjs checkCloud
-  const checks = [checkUI, checkThumbs, checkWords, checkViews, checkShowroom, checkStarts, checkWeather, checkTraffic, checkShowCar, checkFleet, checkRivals, checkTraps, checkCloud, checkStartup, checkLifecycle].filter(({ name }) => !process.argv[2] || name === process.argv[2]).flatMap((check) => ENGINES.map((engine) => () => check(server.resolvedUrls.local[0], engine)));
+  const checks = [checkUI, checkThumbs, checkWords, checkViews, checkShowroom, checkStarts, checkWeather, checkTraffic, checkShowCar, checkFleet, checkRivals, checkTraps, checkWorkshop, checkCloud, checkStartup, checkLifecycle].filter(({ name }) => !process.argv[2] || name === process.argv[2]).flatMap((check) => ENGINES.map((engine) => () => check(server.resolvedUrls.local[0], engine)));
   await Promise.all(checks.map((check) => withSlot(check)));
 } finally {
   await closeGames();
