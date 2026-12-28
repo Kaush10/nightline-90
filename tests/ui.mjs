@@ -153,7 +153,8 @@ async function checkUI(url, engine) {
     }
     // Let the camera swing out of the cabin first.
     await page.evaluate(() => qa.step(1.6, 1 / 30));
-    await fits('#from-stops label');
+    await fits('#from-stops label, #weather label');
+    await apart('#hub .bar-top, #play, #from, #weather, #hub nav, .plate');
     await tap('#from-stops [title="Lake Shore Drive"]');
     assert.equal(await text('#from output'), 'Lake Shore Drive');
     await dip();
@@ -788,6 +789,115 @@ async function checkStarts(url, engine) {
   assert.deepEqual(problems, []);
   await browser.close();
   console.log(engine, 'passed all eight starting districts, Play after a long wait and a best run raced from its own start');
+}
+
+/** The weather picked on the hub: it blows in over the cruising car, a quick run keeps it, and nothing else is given it. */
+async function checkWeather(url, engine) {
+  for (const { width, height, touch } of [{ width: 1440, height: 900, touch: false }, { width: 390, height: 844, touch: true }]) {
+    const { browser, page, problems } = await openGame(url, { engine, width, height, touch, held: true, prepare: (page) => page.addInitScript(() => {
+      localStorage.nightline90 ??= JSON.stringify({ rain: 'hail', career: { credits: 0, rep: 0, owned: [], stages: {}, stars: { 'first-shift': 3, 'toll-tow': 3, runway: 3, 'final-approach': 3, 'rush-hour': 3 } },
+        best: { score: 9800, combo: 3, topMph: 110, miles: 1, replay: { car: 'gt90', speed: 44, path: [2500000, 925, 0, 2500440, 925, 0, 2500880, 925, 0] } } });
+    }) });
+    if (touch) await page.emulateMedia({ reducedMotion: 'reduce' });
+    const press = (selector) => touch ? page.tap(selector) : page.click(selector);
+    const step = (seconds) => page.evaluate((seconds) => qa.step(seconds), seconds);
+    const sky = () => page.evaluate(() => [qa.game.phase, qa.sim.storm.held]);
+    const checked = () => page.locator('#weather label:has(:checked)').textContent();
+    const home = async () => {
+      await page.keyboard.press('Escape');
+      await press('#pause [data-title]');
+      await step(.4);
+      await page.waitForSelector('#hub.on');
+    };
+    await step(1);
+    await page.evaluate(watchShaders);
+    assert.deepEqual(await page.locator('#weather label').allTextContents(), ['Fronts', 'Drizzle', 'Downpour', 'Squall']);
+    assert.deepEqual([await checked(), await sky()], ['Fronts', ['title', null]], 'Weather the game does not know falls back to the fronts');
+
+    // Start at the lake, under open sky, once the camera has come to rest.
+    await press('#from-stops [title="Lake Shore Drive"]');
+    await step(2.5);
+    for (const [name, rain] of [['Squall', 1], ['Drizzle', .2], ['Downpour', .78], ['Fronts', null], ['Squall', 1]]) {
+      const before = await page.evaluate(() => [qa.stage.rain.mesh.geometry.instanceCount, qa.sim.pose.s]);
+      await press(`#weather label:has-text("${name}")`);
+      assert.deepEqual([await checked(), await sky()], [name, ['title', rain]]);
+      const turn = await page.evaluate(() => {
+        const { stage, sim, step } = qa, { geometry } = stage.rain.mesh, eye = stage.camera.position, { position } = stage.hero.body;
+        const full = 9000 * stage.level.rain, drops = [], spots = [], lit = [];
+        for (let i = 0; i < 120; i++) {
+          step(1 / 60);
+          drops.push(geometry.instanceCount / full);
+          spots.push(eye.distanceTo(position));
+          lit.push(stage.pipeline.postData[6]);
+        }
+        const widest = (list) => Math.max(...list.slice(1).map((x, i) => Math.abs(x - list[i])));
+        return { first: drops[0], last: drops.at(-1), rain: sim.storm.intensity, gust: widest(drops), cut: widest(spots), dark: Math.min(...lit), full };
+      });
+      assert.ok(Math.abs(turn.first - before[0] / turn.full) < .02 && turn.gust < .02, `${name} blows in: ${JSON.stringify(turn)}`);
+      assert.ok(turn.cut < .3 && turn.dark === 1, `The camera stays with the car and the picture never dips: ${JSON.stringify(turn)}`);
+      assert.ok(Math.abs(turn.last - turn.rain) < .001 && (rain === null || turn.rain === rain), JSON.stringify(turn));
+      assert.equal(await page.evaluate(() => JSON.parse(localStorage.nightline90).rain), rain);
+    }
+
+    // The run keeps it, however it is started again.
+    await press('#play');
+    await step(1);
+    assert.deepEqual([await sky(), await page.textContent('#district-name')], [['drive', 1], 'Lake Shore Drive']);
+    await page.keyboard.press('KeyR');
+    await step(.5);
+    assert.deepEqual(await sky(), ['drive', 1], 'R');
+    await page.keyboard.press('Escape');
+    await press('#pause [data-restart]');
+    await step(.5);
+    assert.deepEqual(await sky(), ['drive', 1], 'Restart on the pause sheet');
+    await page.evaluate(() => {
+      qa.sim.emit({ kind: 'wreck', side: 0 });
+      qa.step(1.5);
+    });
+    await press('#result-again');
+    await step(.5);
+    assert.deepEqual(await sky(), ['drive', 1], 'Again on the results');
+    await home();
+    assert.deepEqual([await checked(), await sky()], ['Squall', ['title', 1]]);
+
+    // A challenge brings its own weather. A rival and the ghost are met in the fronts. The hub has the squall back after each.
+    const career = async (stop, button) => {
+      await press('#hub [data-go=career]');
+      await press(`#line button:nth-child(${stop})`);
+      await press(button);
+    };
+    for (const [name, start, rain] of [
+      ['a challenge', () => career(1, '#cards article .slab'), null],
+      ['Storm Survival', () => career(7, '#cards article:has-text("Storm Survival") .slab'), 1],
+      ['a rival', () => career(1, '.rival .slab'), null],
+      ['the best run', () => page.evaluate(() => document.querySelector('#race').click()), null],
+    ]) {
+      // From a drizzle, so that a storm can only be the challenge's own.
+      const picked = rain ? ['Drizzle', .2] : ['Squall', 1];
+      await press(`#weather label:has-text("${picked[0]}")`);
+      await start();
+      await step(.5);
+      assert.deepEqual(await sky(), ['drive', rain], name);
+      await page.keyboard.press('KeyR');
+      await step(.5);
+      assert.deepEqual(await sky(), ['drive', rain], `${name}, started again`);
+      await home();
+      assert.deepEqual([await checked(), await sky()], [picked[0], ['title', picked[1]]], `Back from ${name}`);
+    }
+    assert.deepEqual(await page.evaluate(() => [compiles, links]), [0, 0], 'No shader waits for the weather');
+
+    // The arrow keys move along it, and the next visit opens on it.
+    await page.focus('#weather input:checked');
+    await page.keyboard.press('ArrowLeft');
+    assert.deepEqual([await checked(), await sky()], ['Downpour', ['title', .78]]);
+    await page.reload();
+    await page.waitForFunction(() => window.qa);
+    await step(.5);
+    assert.deepEqual([await checked(), await sky()], ['Downpour', ['title', .78]]);
+    assert.deepEqual(problems, []);
+    await browser.close();
+  }
+  console.log(engine, 'passed the weather: four to pick, blown in without a cut, kept by quick runs and out of everything else');
 }
 
 /** Fingers on the glass. Chromium takes them through its own input queue. WebKit has no way in for a second finger, so its page is sent the same events. */
@@ -1627,7 +1737,7 @@ async function checkLifecycle(url, engine) {
 const server = await preview({ logLevel: 'warn' });
 try {
   // Name one to run it alone: node tests/ui.mjs checkCloud
-  const checks = [checkUI, checkThumbs, checkWords, checkViews, checkShowroom, checkStarts, checkFleet, checkRivals, checkCloud, checkLifecycle].filter(({ name }) => !process.argv[2] || name === process.argv[2]).flatMap((check) => ENGINES.map((engine) => () => check(server.resolvedUrls.local[0], engine)));
+  const checks = [checkUI, checkThumbs, checkWords, checkViews, checkShowroom, checkStarts, checkWeather, checkFleet, checkRivals, checkCloud, checkLifecycle].filter(({ name }) => !process.argv[2] || name === process.argv[2]).flatMap((check) => ENGINES.map((engine) => () => check(server.resolvedUrls.local[0], engine)));
   await Promise.all(checks.map((check) => withSlot(check)));
 } finally {
   await closeGames();

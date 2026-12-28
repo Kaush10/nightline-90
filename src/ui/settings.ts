@@ -5,6 +5,7 @@ import { CAMERA_MODES, type CameraMode } from '../render/cameraRig';
 import { CARS, PARTS, STAGES, STOCK, type Stages } from '../sim/cars';
 import { CAPACITY, type Replay } from '../sim/replay';
 import { RIVALS } from '../sim/rivals';
+import { WEATHERS } from '../sim/storm';
 import { DISTRICTS } from '../world/corridor';
 
 export const KEY = 'nightline90';
@@ -25,6 +26,8 @@ export interface Saved extends Style {
   metric: boolean;
   /** On a touch screen the car holds its own gas, in place of the pedal. */
   autoGas: boolean;
+  /** Rain held for a quick run, or null to let the fronts come and go. */
+  rain: number | null;
   /** Track the radio was left on. */
   track: string | null;
   best: BestRun | null;
@@ -33,7 +36,7 @@ export interface Saved extends Style {
 
 const fallback = (): Saved => ({
   version: VERSION, quality: null, native4K: false, camera: 'close', car: 'gt90', paint: 'factory', wheels: 'factory', glow: 'none', accent: 'magenta',
-  volume: 0.8, music: 0.6, metric: false, autoGas: false, track: null, best: null, career: newCareer(),
+  volume: 0.8, music: 0.6, metric: false, autoGas: false, rain: null, track: null, best: null, career: newCareer(),
 });
 
 /** The part of a save that belongs to the driver and not to this device. */
@@ -143,6 +146,7 @@ export function loadSaved(levels: number): Saved {
   if (isShare(raw.music)) saved.music = raw.music;
   if (typeof raw.metric === 'boolean') saved.metric = raw.metric;
   if (raw.version === VERSION) saved.autoGas = raw.autoGas === true;
+  saved.rain = WEATHERS.find(({ rain }) => rain === raw.rain)?.rain ?? null;
   if (typeof raw.track === 'string') saved.track = raw.track;
   return Object.assign(saved, parseProgress(raw));
 }

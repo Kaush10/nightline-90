@@ -168,15 +168,18 @@ h1 img { width: 3.1rem; }
 #play span { font-size: 5.6rem; }
 #play small { font-size: 1.6rem; font-weight: 700; }
 /* Where a quick run starts: the career's line with its eight stops, small enough to sit under Play. */
-#from { margin: 1.9rem 0 1.4rem; }
+#from { margin: 1.9rem 0 .5rem; }
 #from p { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; white-space: nowrap; }
-#from-label { color: var(--soft); }
+:is(#from-label, #weather-label) { color: var(--soft); }
 #from output { font-size: 1.55rem; }
 #from-stops { position: relative; display: grid; grid-template-columns: repeat(8, 1fr); }
 #from-stops::before { content: ''; position: absolute; inset: calc(50% - .15rem) calc(100% / 16) auto; height: .3rem; background: #47515c; }
 #from label { display: grid; place-items: center; min-height: 44px; }
 #from label i { width: 1.05rem; height: 1.05rem; border-radius: 50%; background: #aeb8c2; border: .24rem solid var(--night); box-shadow: 0 0 0 .12rem #aeb8c2; transition: transform .2s var(--out), background-color .15s, box-shadow .15s; }
 #from label:has(:checked) i { transform: scale(1.3); background: #fff; box-shadow: 0 0 0 .13rem #fff, 0 0 0 .34rem var(--accent), 0 0 1.3rem .2rem var(--accent); }
+/* What it is driven through, on the same margins. */
+#weather { display: flex; align-items: center; gap: 1rem; margin-bottom: 1.4rem; }
+#weather-options { flex: 1; }
 nav { display: grid; gap: .5rem; }
 nav button {
   display: grid; grid-template-columns: 2.4rem minmax(0, 1fr) 6.6rem; justify-items: start; align-content: center; gap: .25rem .7rem; min-height: 4.7rem; padding: .5rem 1rem;
@@ -952,7 +955,8 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #play { min-height: 88px; padding: 0 28px; margin-inline: 10px; }
   #play span { font-size: 70px; }
   #play small { font-size: 22px; }
-  #from { margin: 18px 0 6px; }
+  #from { margin: 14px 0 2px; }
+  #weather { gap: 12px; margin-bottom: 12px; }
   #from output { font-size: 21px; }
   /* Three tiles along the foot, where thumbs are. */
   nav { grid-template-columns: repeat(3, 1fr); gap: 8px; }
@@ -1085,6 +1089,8 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   h1 img { width: 21px; }
   .wallet .price { font-size: 19px; }
   .plate b { font-size: 28px; }
+  #weather { gap: 8px; }
+  #weather label { padding-inline: 4px; font-size: 18px; }
   nav b { font-size: 20px; }
   nav img { width: 88px; }
   #deal { padding-inline: 14px; font-size: 21px; }
@@ -1116,6 +1122,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #chain { font-size: 13.5px; white-space: nowrap; }
   #play small { font-size: 19px; }
   #from output { font-size: 18px; }
+  #weather-label { display: none; }
   #pill { width: 134px; }
   #photo .card { padding-inline: 8px; font-size: 17px; }
   #speed { font-size: 48px; }
@@ -1207,6 +1214,8 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #play span { font-size: 54px; }
   #play small { font-size: 19px; }
   #from { margin: 6px 0 0; }
+  #weather { margin-bottom: 8px; }
+  #weather-label { display: none; }
   #from output { font-size: 18px; }
   #seen-from { top: calc(var(--top) + 56px); right: var(--right); bottom: auto; left: auto; width: 190px; translate: none; }
   nav { grid-template-columns: repeat(3, 1fr); gap: 7px; }
@@ -1365,6 +1374,10 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #toast.on { bottom: 184px; }
 }
 @media (max-height: 360px) and (orientation: landscape) {
+  #play { min-height: 54px; }
+  #play span { font-size: 42px; }
+  nav button { min-height: 54px; padding-bottom: 6px; }
+  nav img { width: 70px; margin-bottom: -10px; }
   #line button { min-height: 56px; }
   article { padding: 7px 14px 9px; }
   .meter { margin-top: 6px; }
@@ -1432,6 +1445,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .deck > * { animation: enter .38s var(--out) backwards; }
   .deck > :nth-child(2) { animation-delay: .05s; }
   .deck > :nth-child(3) { animation-delay: .1s; }
+  .deck > :nth-child(4) { animation-delay: .15s; }
   .plate { animation: appear .5s .15s backwards; }
   .panel > *, .sheet.on > * { animation: enter .3s var(--out) backwards; }
   :is(.panel, .sheet.on) > :nth-child(2) { animation-delay: .04s; }
