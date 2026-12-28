@@ -5,6 +5,7 @@ import { Pl } from '../sim/player';
 import { Po, type Sim } from '../sim/sim';
 import { Fr, makeFrame, type Track } from '../world/track';
 import type { CarData, Fittings } from './assets';
+import { headUp } from './dash';
 import { LOOKS, WHEEL_RADIUS, WHEELS } from './garage';
 import type { LampField } from './lamps';
 import { LIGHT_LOOKS, LIGHT_STRIDE } from './lightRecord';
@@ -50,6 +51,8 @@ export class Hero {
   /** The driver's eye and the hood camera, from the middle of the car: right, up, and back. */
   readonly eye = new Vector3();
   readonly bonnet = new Vector3();
+  /** The driver reads the speed off the windshield. */
+  headUp = false;
   readonly windshield: Windshield = { origin: new Vector3(), x: new Vector3(), y: new Vector3(), wipers: [new Vector4(), new Vector4()] };
   /** Where everything is on the car being driven. */
   fittings!: Fittings;
@@ -148,6 +151,7 @@ export class Hero {
     this.radius = fit.hubs[0]![1]!;
     this.eye.fromArray(fit.eye);
     this.bonnet.fromArray(fit.bonnet);
+    this.headUp = headUp(car);
     const [bl, br, tl] = fit.glass;
     origin.fromArray(bl);
     x.fromArray(br).sub(origin).normalize();

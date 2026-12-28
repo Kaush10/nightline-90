@@ -1,7 +1,7 @@
 /** Run with node tests/ui.mjs after building. Exercise the shipped controls in both engines. UI_SHOTS names a folder for pictures of the replay. */
 import assert from 'node:assert/strict';
 import { preview } from 'vite';
-import { closeGames, ENGINES, openGame } from '../scripts/browser.mjs';
+import { closeGames, ENGINES, openGame, watchShaders } from '../scripts/browser.mjs';
 import { account, store } from '../scripts/cloud.mjs';
 import { withSlot } from '../scripts/gate.mjs';
 
@@ -20,7 +20,7 @@ const clearOfPanel = () => {
     for (const [side, end] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
       const point = position.clone().addScaledVector(right, side * width / 2).addScaledVector(fwd, end * length / 2).addScaledVector(up, .3).project(stage.camera);
       const x = (point.x + 1) / 2 * innerWidth, y = (1 - point.y) / 2 * innerHeight;
-      if (x < 0 || x > innerWidth || y < 0 || (x > panel.left && x < panel.right && y > panel.top && y < panel.bottom)) lost.push(`${id} at ${x.toFixed()}, ${y.toFixed()}`);
+      if (x < 0 || x > innerWidth || y < 0 || (x > panel.left && x < panel.right && y > panel.top && y < panel.bottom)) lost.push(`${id} at ${x.toFixed()}, ${y.toFixed()}, driving at ${qa.sim.pose.s.toFixed()} m, ${qa.sim.pose.d.toFixed(1)} m across`);
     }
   }
   document.querySelector('[data-ware=halsted]').click();
@@ -153,11 +153,10 @@ async function checkUI(url, engine) {
     }
     // Let the camera swing out of the cabin first.
     await page.evaluate(() => qa.step(1.6, 1 / 30));
-    // Back from Jane Addams is Calumet Skyway, then Lake Shore Drive.
-    while (await text('#from output') !== 'Lake Shore Drive') {
-      await tap('#from button:first-child');
-      await dip();
-    }
+    await fits('#from-stops label');
+    await tap('#from-stops [title="Lake Shore Drive"]');
+    assert.equal(await text('#from output'), 'Lake Shore Drive');
+    await dip();
     await tap('#play');
     await page.evaluate(() => qa.step(.1));
     assert.equal(await page.textContent('#district-name'), 'Lake Shore Drive');
@@ -460,7 +459,7 @@ async function checkUI(url, engine) {
     const overlapping = hero.lead !== null && !hero.ghost[0].visible;
     game.title(0);
     qa.step(.02);
-    game.play();
+    game.play(0);
     return overlapping && hero.lead === null;
   }), true);
   // At 2× density these viewports exercise UHD and native 1080p in one session.
@@ -525,6 +524,212 @@ async function checkViews(url, engine) {
   assert.deepEqual(problems, []);
   await browser.close();
   console.log(engine, 'passed the camera switch');
+}
+
+/** The car in the garage under a mouse and under fingers: turned, brought nearer, sat in, looked round, and left to turn by itself. */
+async function checkShowroom(url, engine) {
+  for (const [width, height, touch] of [[1440, 900, false], [390, 844, true]]) {
+    const { browser, page, problems } = await openGame(url, { engine, width, height, touch, held: true, prepare: (page) => page.addInitScript(seed) });
+    await page.evaluate(() => qa.step(.5));
+    await page.click('#hub [data-go=garage]');
+    await page.waitForSelector('#garage.on');
+    await page.evaluate(() => qa.step(2));
+    await page.evaluate(watchShaders);
+    const step = (seconds) => page.evaluate((seconds) => qa.step(seconds), seconds);
+    /** Where the lens stands from the car, radians and metres, and which way it looks from the bonnet. */
+    const lens = () => page.evaluate(() => {
+      qa.step(1 / 60);
+      const { stage: { camera, hero: { body }, rig } } = qa, away = camera.position.clone().sub(body.position), gaze = away.clone();
+      camera.getWorldDirection(gaze);
+      return { round: Math.atan2(away.dot(body.right), away.dot(body.fwd)), up: away.dot(body.up), far: away.length(), look: Math.atan2(gaze.dot(body.right), gaze.dot(body.fwd)), seated: rig.seated, zoom: visualViewport.scale };
+    });
+    /** How far the lens has gone to its own right, which takes the near side of the car to the left. */
+    const turned = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+    const from = { x: width * .72, y: touch ? 190 : 420 }, glass = touch && engine === 'chromium' ? await fingers(page, engine) : null;
+    const press = () => glass ? glass.land(1, from) : page.mouse.move(from.x, from.y).then(() => page.mouse.down());
+    const move = (right, down) => glass ? glass.slide(1, { x: from.x + right, y: from.y + down }) : page.mouse.move(from.x + right, from.y + down);
+    const lift = () => glass ? glass.lift(1) : page.mouse.up();
+    const drag = async (right, down) => {
+      await press();
+      for (let i = 1; i <= 8; i++) {
+        await move(right * i / 8, down * i / 8);
+        await step(1 / 60);
+      }
+    };
+
+    // The car follows the hand, coasts when it is let go, and comes to rest.
+    const still = await lens();
+    await drag(-120, 60);
+    const held = await lens();
+    assert.ok(turned(still.round, held.round) > .5, `A drag turns the car at ${width}: ${JSON.stringify([still, held])}`);
+    assert.ok(held.up > still.up + .4, 'and lifts the lens');
+    await lift();
+    await step(.4);
+    const coasting = await lens();
+    assert.ok(turned(held.round, coasting.round) > .05, 'It coasts');
+    await step(2.2);
+    const [rest, after] = [await lens(), (await step(.4), await lens())];
+    assert.ok(Math.abs(turned(rest.round, after.round)) < .03, 'It comes to rest');
+    await step(6);
+    const idle = await lens();
+    await step(1);
+    assert.ok(Math.abs(turned(idle.round, (await lens()).round)) > .06, 'Left alone, it turns by itself');
+
+    // Nearer and further, with the page itself never zoomed.
+    if (glass) {
+      await glass.land(1, { x: 150, y: 190 });
+      await glass.land(2, { x: 210, y: 190 });
+      await glass.slide(2, { x: 330, y: 190 });
+      await step(1);
+      await glass.lift(2);
+      await glass.lift(1);
+    } else if (!touch) {
+      for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -200);
+      await page.waitForTimeout(100);
+    }
+    await step(.6);
+    const near = await lens();
+    if (glass || !touch) assert.ok(near.far < idle.far - .8, `It comes nearer at ${width}: ${idle.far} to ${near.far}`);
+    assert.ok(near.far > 3.5, 'but stays clear of the car');
+    assert.equal(near.zoom, 1);
+
+    // A drag that starts on the panel belongs to the panel.
+    await step(4);
+    const { x, y } = await page.locator('#garage .panel').boundingBox(), before = await page.evaluate(() => qa.stage.rig.show.f[0]);
+    if (!touch) {
+      await page.mouse.move(x + 60, y + 200);
+      await page.mouse.down();
+      await page.mouse.move(x + 260, y + 200);
+      await page.mouse.up();
+      assert.equal(await page.evaluate(() => qa.stage.rig.show.f[0]), before);
+    }
+
+    // Into the seat without a cut, round the cabin, on to another car, and out again.
+    await page.click('#seen-from label:last-child');
+    await step(.3);
+    assert.equal((await lens()).seated, false, 'The lens is on its way');
+    await step(1.4);
+    const seat = await lens();
+    assert.deepEqual([seat.seated, await page.isChecked('[name=seen-from][value=inside]')], [true, true]);
+    await drag(-150, 0);
+    await step(.5);
+    assert.ok((await lens()).look > seat.look + .3, 'The driver looks round');
+    await lift();
+    await page.click('[data-ware=halsted]');
+    await step(.4);
+    assert.deepEqual([(await lens()).seated, await page.evaluate(() => qa.stage.style.car)], [true, 'halsted'], 'Another car is seen from the same seat');
+    await step(8);
+    assert.ok(Math.abs((await lens()).look - seat.look) < .05, 'Then back at the road');
+    await page.click('#seen-from label:first-child');
+    await step(1.6);
+    assert.equal((await lens()).seated, false);
+    // The shelf for the cabin opens in the cabin, and the switch says so.
+    await page.click('[data-tab=accent]');
+    await step(1.6);
+    assert.deepEqual([(await lens()).seated, await page.isChecked('[name=seen-from][value=inside]')], [true, true]);
+
+    // Asked for less motion, it cuts, and nothing moves that is not being moved.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.click('#seen-from label:first-child');
+    const cut = await lens();
+    assert.equal(cut.seated, false);
+    await step(15);
+    // The lens lags a little as the car changes lanes. The turntable would have gone well over a radian.
+    assert.ok(Math.abs(turned(cut.round, (await lens()).round)) < .4);
+
+    assert.deepEqual(await page.evaluate(() => {
+      const node = document.querySelector('#garage'), { userSelect, webkitUserSelect, touchAction } = getComputedStyle(node);
+      const open = ['touchstart', 'touchmove', 'gesturestart', 'contextmenu', 'selectstart'].filter((type) => node.dispatchEvent(new (type.startsWith('touch') ? TouchEvent : Event)(type, { bubbles: true, cancelable: true })));
+      return [userSelect ?? webkitUserSelect, touchAction, matchMedia('(pointer: coarse)').matches ? open : []];
+    }), ['none', 'none', []], 'No loupe, no callout, no scroll and no page zoom on the car');
+    assert.deepEqual(await page.evaluate(() => [compiles, links]), [0, 0], 'No shader waits for the garage');
+    assert.deepEqual(problems, []);
+    await browser.close();
+  }
+  console.log(engine, 'passed the garage: orbit, coasting, turntable, zoom, cabin, calm motion and sealed touch');
+}
+
+/** Every stop a quick run can start from: the right road, weather and sound, room to drive, and a best run raced from the same place. */
+async function checkStarts(url, engine) {
+  const { browser, page, problems } = await openGame(url, { engine, width: 1440, height: 900, held: true, prepare: (page) => page.addInitScript(seed) });
+  await page.evaluate(() => qa.step(.5));
+  await page.evaluate(watchShaders);
+  const names = await page.locator('#from-stops label').evaluateAll((labels) => labels.map((label) => label.title));
+  assert.equal(names.length, 8);
+  const launched = () => page.evaluate(() => {
+    const { game, sim, sim: { player, traffic, track } } = qa;
+    let near = Infinity;
+    for (let i = 0; i < traffic.count; i++) if (Math.abs(traffic.d[i] - player.d) < 2.4) near = Math.min(near, Math.abs(track.delta(player.s, traffic.s[i])));
+    qa.step(.1);
+    const state = { phase: game.phase, name: document.querySelector('#district-name').textContent, near, s: player.s };
+    game.driver = (out) => qa.autopilot(sim, 44, out);
+    qa.step(8, 1 / 30);
+    game.driver = null;
+    return { ...state, wrecked: sim.wrecked, damage: player.damage, further: track.delta(state.s, player.s), score: sim.scoring.score };
+  });
+  const home = async () => {
+    await page.keyboard.press('Escape');
+    await page.click('#pause [data-title]');
+    await page.evaluate(() => qa.step(.4));
+    await page.waitForSelector('#hub.on');
+  };
+  for (const [i, name] of names.entries()) {
+    await page.click(`#from-stops label:nth-child(${i + 1})`);
+    assert.equal(await page.textContent('#from output'), name);
+    // Behind the menu the car drives on. Half the time it is left there until it has gone into another district.
+    await page.evaluate((away) => {
+      qa.step(.4);
+      if (!away) return;
+      qa.sim.reset((qa.sim.player.s + 6000) % qa.sim.track.length, 2, 41);
+      qa.step(.1);
+    }, i % 2);
+    await page.click('#play');
+    await page.evaluate(() => qa.step(.4));
+    const run = await launched(), start = await page.evaluate((i) => {
+      const input = document.querySelectorAll('#from-stops input')[i];
+      return [input.checked, qa.game.runFrom];
+    }, i);
+    assert.deepEqual([run.phase, run.name, run.wrecked, run.damage, start[0]], ['drive', name, false, 0, true], JSON.stringify(run));
+    assert.ok(run.near > 15 && run.further > 200, `${name}: ${JSON.stringify(run)}`);
+    await home();
+  }
+  assert.deepEqual(await page.evaluate(() => [compiles, links]), [0, 0], 'No shader waits for a district');
+
+  // The arrow keys go along the line, and Enter on it drives.
+  await page.focus('#from-stops input:checked');
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await page.textContent('#from output'), 'Lake Shore Drive');
+  // Play straight after a pick starts there too, with no dip still to come that would take the run away.
+  await page.click('#play');
+  await page.evaluate(() => qa.step(1));
+  assert.deepEqual(await page.evaluate(() => [qa.game.phase, document.querySelector('#district-name').textContent]), ['drive', 'Lake Shore Drive']);
+
+  // A best run from here is raced from here, whatever stop is picked, and its ghost leaves from under the car.
+  await page.evaluate(() => { qa.sim.scoring.score = 9e6; });
+  await page.evaluate(() => {
+    const { game, sim } = qa;
+    game.driver = (out) => qa.autopilot(sim, 44, out);
+    qa.step(3);
+    game.driver = null;
+  });
+  await home();
+  assert.match(await page.textContent('#plate-best'), /^Best run [\d,]+, from Lake Shore Drive$/);
+  await page.click('#from-stops label:first-child');
+  await page.evaluate(() => qa.step(.4));
+  await page.click('#race');
+  const chase = await page.evaluate(() => {
+    const { game, sim, stage: { hero } } = qa, path = game.saved.best.replay.path, leads = [];
+    for (let i = 0; i < 90; i++) {
+      qa.step(1 / 60);
+      if (game.phase === 'drive' && hero.lead !== null) leads.push(hero.lead);
+    }
+    return { off: Math.abs(sim.track.delta(path[0] / 100, game.runFrom)), name: document.querySelector('#district-name').textContent, first: leads[0], jump: Math.max(...leads.slice(1).map((lead, i) => Math.abs(lead - leads[i]))) };
+  });
+  assert.equal(chase.name, 'Lake Shore Drive');
+  assert.ok(chase.off < 2 && Math.abs(chase.first) < 1 && chase.jump < 1, JSON.stringify(chase));
+  assert.deepEqual(problems, []);
+  await browser.close();
+  console.log(engine, 'passed all eight starting districts, Play after a long wait and a best run raced from its own start');
 }
 
 /** Fingers on the glass. Chromium takes them through its own input queue. WebKit has no way in for a second finger, so its page is sent the same events. */
@@ -1364,7 +1569,7 @@ async function checkLifecycle(url, engine) {
 const server = await preview({ logLevel: 'warn' });
 try {
   // Name one to run it alone: node tests/ui.mjs checkCloud
-  const checks = [checkUI, checkThumbs, checkWords, checkViews, checkFleet, checkRivals, checkCloud, checkLifecycle].filter(({ name }) => !process.argv[2] || name === process.argv[2]).flatMap((check) => ENGINES.map((engine) => () => check(server.resolvedUrls.local[0], engine)));
+  const checks = [checkUI, checkThumbs, checkWords, checkViews, checkShowroom, checkStarts, checkFleet, checkRivals, checkCloud, checkLifecycle].filter(({ name }) => !process.argv[2] || name === process.argv[2]).flatMap((check) => ENGINES.map((engine) => () => check(server.resolvedUrls.local[0], engine)));
   await Promise.all(checks.map((check) => withSlot(check)));
 } finally {
   await closeGames();

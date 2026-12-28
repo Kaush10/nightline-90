@@ -172,7 +172,7 @@ function wacker({ at, edgeR, farL, put, lamp, building, run, cover }: Yard): voi
   run('barrier_jersey', DECK.from, DECK.to, () => DECK.divider - .18);
   run('barrier_jersey', DECK.from, DECK.to, () => DECK.divider + .18, { upper: true });
   run('barrier_jersey', DECK.from, DECK.to, c => edgeR(c) + .25, { upper: true });
-  run('ramp_girder', DECK.from + 12, DECK.to - 12, () => 12, { upper: true, h: -.08 });
+  run('ramp_girder', DECK.from + 12, DECK.to - 12, () => DECK.divider + RAMP_MID - GORE_D, { upper: true, h: -.08 });
   for (let s = DECK.from + 40; s < DECK.to - 28; s += 43) {
     put('lamp_arm', s, edgeR(at(s)) + 1.5, { upper: true, variant: 1 });
     lamp(s, edgeR(at(s)) - 2.4, 13, 1);

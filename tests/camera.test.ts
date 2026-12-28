@@ -3,10 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { Backdrop } from '../src/render/backdrop';
 import { CAMERA_MODES, type CameraMode, CameraRig } from '../src/render/cameraRig';
 import type { Hero } from '../src/render/hero';
+import { Sh } from '../src/render/showRig';
 import { makeControls } from '../src/sim/player';
 import { autopilot, Sim } from '../src/sim/sim';
 import { DISTRICTS, TUNNEL_SHAPE } from '../src/world/corridor';
-import { pavement, tunnelAt } from '../src/world/fork';
+import { DECK, KENNEDY_SPLIT, pavement, tunnelAt } from '../src/world/fork';
 import { HAZARDS } from '../src/world/hazards';
 import { laneCentre } from '../src/world/lanes';
 import { makeFrame, makeSection, sectionAt, Track } from '../src/world/track';
@@ -145,6 +146,196 @@ describe('the roadside cameras of a replay', () => {
       }
     }
     expect(Math.min(low, high)).toBeGreaterThan(200);
+  });
+});
+
+describe('the garage', () => {
+  /** The lens against the road under it and the car. */
+  function sight({ sim, camera, body }: ReturnType<typeof road>) {
+    const { s, d } = sim.pose, f = track.sampleAt(s, d, makeFrame()), away = camera.position.clone().sub(body.position);
+    const at = track.wrap(s + away.dot(new Vector3(f.fx, f.fy, f.fz))), across = d + away.dot(new Vector3(f.rx, f.ry, f.rz)), { left, right } = pavement(at, d, sectionAt(at, makeSection()), { left: 0, right: 0 });
+    return { at, across, left, right, above: away.dot(body.up), ahead: Math.abs(away.dot(body.fwd)), beside: Math.abs(away.dot(body.right)) };
+  }
+
+  it.each([...DISTRICTS.map(({ id, start }) => [id, start + 900, id === 'wacker' ? 1 : 2] as const), ['the deck over Wacker', 20400, 3], ['the Kennedy locals', 12000, 3], ['the flyover', 15900, 4]] as const)('turns the car all the way round in %s with the lens on the road, clear of the car', (id, s, lane) => {
+    const view = road('close', s, lane, 41), { sim, camera, rig, body, step } = view, { show } = rig;
+    sim.traffic.crowd = 0;
+    rig.cut(sim, 'garage');
+    step();
+    const bearing = () => {
+      const { x, z } = view.lens();
+      return Math.atan2(x, z);
+    };
+    let turned = 0, before = view.lens(), looking = camera.quaternion.clone(), was = bearing();
+    // Down low, up high, right in, right out, and round twice at each.
+    for (const [lift, scale] of [[-999, .01], [999, 1], [0, 99], [-999, 1]] as const) {
+      show.held = true;
+      show.turn(0, lift);
+      show.dolly(scale);
+      for (let i = 0; i < 480; i++) {
+        const from = show.f[Sh.Yaw]!;
+        show.turn(-3, 0);
+        step();
+        turned += show.f[Sh.Yaw]! - from;
+        const { at, across, left, right, above, ahead, beside } = sight(view), where = `${id} after ${turned.toFixed(1)} rad, at ${sim.pose.s.toFixed()} m`;
+        expect(across, where).toBeGreaterThan(left);
+        expect(across, where).toBeLessThan(right);
+        expect(above, where).toBeGreaterThan(.3);
+        if (tunnelAt(at, across)) expect(above, where).toBeLessThan(TUNNEL_SHAPE.ceiling - TUNNEL_SHAPE.beam);
+        const { length, width } = sim.player.tune;
+        expect(ahead > length / 2 + .3 || beside > width / 2 + .3 || above > 1.9, `${where}: ${ahead.toFixed(2)}, ${beside.toFixed(2)}, ${above.toFixed(2)}`).toBe(true);
+        const middle = body.position.clone().project(camera);
+        expect(Math.abs(middle.y), where).toBeLessThan(.9);
+        const lens = view.lens();
+        expect(lens.distanceTo(before), where).toBeLessThan(.8);
+        expect(looking.angleTo(camera.quaternion), where).toBeLessThan(.15);
+        // The drag turns the car all the time, with none of it lost against a wall.
+        if (i % 12 === 11) {
+          const now = bearing();
+          expect(Math.atan2(Math.sin(was - now), Math.cos(was - now)), where).toBeGreaterThan(.03);
+          was = now;
+        }
+        before = lens;
+        looking = camera.quaternion.clone();
+      }
+    }
+    expect(turned).toBeGreaterThan(8 * Math.PI);
+  });
+
+  it.each([['its road narrows', DECK.from - 300, 1, 0], ['it changes lanes underground', DECK.from + 900, 1, -3.7]] as const)('swings round to the open side of the car when %s, and keeps the angle it was turned to', (_, s, lane, over) => {
+    const { sim, camera, rig, body, step, lens } = road('close', s, lane, 41);
+    const hold = (across: number) => {
+      sim.player.d = laneCentre(lane) + across;
+      step();
+    };
+    sim.traffic.crowd = 0;
+    rig.cut(sim, 'garage');
+    for (let i = 0; i < 60; i++) hold(0);
+    rig.show.held = true;
+    rig.show.turn(40, 0);
+    for (let i = 0; i < 60; i++) hold(0);
+    rig.show.held = false;
+    const angle = () => Math.atan2(lens().x, -lens().z), from = angle();
+    let before = lens(), looking = camera.quaternion.clone();
+    for (let i = 0; i < 1500; i++) {
+      // Held short of the turntable, so nothing but the road moves the lens.
+      rig.show.f[Sh.Idle] = 0;
+      hold(over * Math.min(1, i / 240));
+      const at = lens();
+      expect(at.distanceTo(before)).toBeLessThan(.3);
+      expect(looking.angleTo(camera.quaternion)).toBeLessThan(.06);
+      expect(Math.abs(body.position.clone().project(camera).y)).toBeLessThan(.9);
+      before = at;
+      looking = camera.quaternion.clone();
+    }
+    const { s: at, d } = sim.pose, { left, right } = pavement(at, d, sectionAt(at, makeSection()), { left: 0, right: 0 });
+    expect(Math.sign(lens().x)).toBe(right - d > d - left ? 1 : -1);
+    expect(Math.sign(from)).toBe(-Math.sign(angle()));
+    // Along the wall it stands a little nearer the end of the car than it would in the open.
+    expect(Math.abs(Math.abs(angle()) - Math.abs(from))).toBeLessThan(.45);
+  });
+
+  it('coasts after a flick, comes to rest, then turns slowly by itself the way it was thrown', () => {
+    const { sim, rig, step } = road('close', 1000, 1, 41), { show: { f }, show } = rig;
+    rig.cut(sim, 'garage');
+    show.held = true;
+    for (let i = 0; i < 12; i++) {
+      show.turn(8, 0);
+      step();
+    }
+    show.held = false;
+    const thrown = f[Sh.Spin]!, at = f[Sh.Yaw]!;
+    expect(thrown).toBeLessThan(-3);
+    for (let i = 0; i < 240; i++) {
+      const before = Math.abs(f[Sh.Spin]!);
+      step();
+      expect(Math.abs(f[Sh.Spin]!)).toBeLessThan(before);
+    }
+    expect(f[Sh.Yaw]! - at).toBeLessThan(-1);
+    expect(Math.abs(f[Sh.Spin]!)).toBeLessThan(.05);
+    for (let i = 0; i < 1200; i++) step();
+    expect(f[Sh.Spin]).toBeCloseTo(-.12, 2);
+  });
+
+  it('seats the driver from any angle and back without a jump, and the head turns only as far as the cabin is built', () => {
+    const { sim, camera, rig, body, step, lens } = road('close', 1000, 1, 41), { show } = rig;
+    rig.cut(sim, 'garage');
+    show.turn(-420, 60);
+    for (let i = 0; i < 60; i++) step();
+    let before = lens(), looking = camera.quaternion.clone();
+    const swing = () => {
+      for (let i = 0; i < 240; i++) {
+        step();
+        expect(lens().distanceTo(before)).toBeLessThan(.25);
+        expect(looking.angleTo(camera.quaternion)).toBeLessThan(.08);
+        before = lens();
+        looking = camera.quaternion.clone();
+      }
+    };
+    rig.go('cabin', 1.15);
+    swing();
+    expect(rig.seated).toBe(true);
+    /** How far to the right of the bonnet the driver looks. */
+    const glance = () => {
+      const gaze = camera.getWorldDirection(new Vector3());
+      return Math.atan2(gaze.dot(body.right), gaze.dot(body.fwd));
+    };
+    for (const way of [1, -1]) {
+      show.held = true;
+      show.turn(way * -9999, 0);
+      for (let i = 0; i < 90; i++) step();
+      expect(glance() * way).toBeCloseTo(.75, 1);
+      // Let go, and the driver looks back at the road.
+      show.held = false;
+      for (let i = 0; i < 1200; i++) step();
+      expect(glance()).toBeCloseTo(0, 1);
+    }
+    before = lens();
+    looking = camera.quaternion.clone();
+    rig.go('garage', 1.15);
+    swing();
+    expect(rig.seated).toBe(false);
+  });
+
+  it('cuts between views and holds still in calm motion', () => {
+    const { sim, rig, step, lens } = road('close', 1000, 1, 41), { show } = rig;
+    rig.calm = true;
+    rig.cut(sim, 'garage');
+    rig.go('cabin', 1.15);
+    step();
+    expect(rig.seated).toBe(true);
+    rig.go('garage', 1.15);
+    step();
+    expect(rig.seated).toBe(false);
+    const there = lens();
+    step();
+    expect(lens().distanceTo(there)).toBeLessThan(.02);
+    show.held = true;
+    show.turn(-100, 0);
+    show.held = false;
+    const at = show.f[Sh.Yaw]!;
+    for (let i = 0; i < 900; i++) step();
+    expect(show.f[Sh.Yaw]).toBe(at);
+  });
+});
+
+describe('the menus', () => {
+  it.each([['Lower Wacker', 'hub', DECK, 1], ['the Kennedy express', 'hub', KENNEDY_SPLIT, 1], ['Lower Wacker', 'radio', DECK, 1], ['Lower Wacker', 'career', DECK, 1]] as const)('come in to %s with the %s lens beside the car, never behind the end of the divider', (_, shot, split, lane) => {
+    const { sim, camera, rig, body, step, lens } = road('close', split.from - 120, lane, 41), f = makeFrame(), edges = { left: 0, right: 0 };
+    sim.traffic.crowd = 0;
+    rig.cut(sim, shot);
+    step();
+    let before = lens();
+    for (let i = 0; i < 1200; i++) {
+      step();
+      const { s, d } = sim.pose, at = lens();
+      expect(at.distanceTo(before), `at ${s.toFixed()} m`).toBeLessThan(.1);
+      before = at;
+      if (Math.abs(s - split.from) > 15) continue;
+      const past = track.wrap(split.from + 1), { right } = pavement(past, d, sectionAt(past, makeSection()), edges);
+      track.sampleAt(s, d, f);
+      expect(d + camera.position.clone().sub(body.position).dot(new Vector3(f.rx, f.ry, f.rz)), `at ${s.toFixed()} m`).toBeLessThan(right);
+    }
   });
 });
 

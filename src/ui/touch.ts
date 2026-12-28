@@ -7,9 +7,10 @@ const BROWSER = ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'gestures
 // A touch the system has already taken back cannot be refused, and Chrome logs an error at anyone who tries.
 const refuse = (e: Event) => { if (e.cancelable) e.preventDefault(); };
 
-/** Keep every touch on the driving surfaces for the car. Menus sit outside them, so their lists still scroll. */
-function seal(surfaces: readonly HTMLElement[]): void {
-  for (const surface of surfaces) for (const type of BROWSER) surface.addEventListener(type, refuse, { passive: false });
+/** Keep every touch on the driving surfaces for the car. Menus sit outside them, or inside `but`, so their lists still scroll. */
+export function seal(surfaces: readonly HTMLElement[], but = ''): void {
+  const keep = (e: Event) => { if (!but || !(e.target as Element).closest(but)) refuse(e); };
+  for (const surface of surfaces) for (const type of BROWSER) surface.addEventListener(type, keep, { passive: false });
 }
 
 /**

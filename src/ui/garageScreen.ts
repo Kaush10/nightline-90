@@ -1,18 +1,21 @@
 import { nextStage, offer, stagesOf } from '../career/career';
 import { ACCENTS, GLOWS, PAINTS, type Shelf, SHELVES, type Style, wareOf, WHEELS } from '../career/shop';
 import type { Shot } from '../render/cameraRig';
+import type { ShowRig } from '../render/showRig';
 import { LOOKS, type RimId } from '../render/garage';
 import { type RivalId, RIVALS } from '../sim/rivals';
 import { type CarId, carOf, fitted, type PartId, PARTS, STAGES, topSpeed, type Tune } from '../sim/cars';
 import { MPH } from '../sim/player';
 import { DISTRICTS } from '../world/corridor';
 import { element, figures, h, icon, portrait, price } from './dom';
+import { bindDrag } from './drag';
 import type { Saved } from './settings';
+import { seal } from './touch';
 
 type Tab = Shelf | 'parts';
 const TABS: readonly { readonly id: Tab; readonly name: string; readonly shot: Shot }[] = [
   { id: 'car', name: 'Cars', shot: 'garage' }, { id: 'parts', name: 'Upgrades', shot: 'tail' }, { id: 'paint', name: 'Paint', shot: 'garage' },
-  { id: 'wheels', name: 'Wheels', shot: 'wheels' }, { id: 'glow', name: 'Glow', shot: 'sills' }, { id: 'accent', name: 'Cabin', shot: 'cabin' },
+  { id: 'wheels', name: 'Wheels', shot: 'wheels' }, { id: 'glow', name: 'Glow', shot: 'sills' }, { id: 'accent', name: 'Dash', shot: 'cabin' },
 ];
 
 export interface GarageActions {
@@ -60,6 +63,18 @@ const SPECS: readonly { readonly name: string; read(t: Tune): number; readonly f
   { name: 'Boost', read: (t) => t.overdrive * t.tank, from: 8, to: 53, unit: pace },
 ];
 
+/** Let the driver take hold of the car on the road behind the garage, everywhere the garage leaves clear. */
+export function bindShow(show: ShowRig): void {
+  const garage = element('#garage'), menus = '.panel, button, label';
+  seal([garage], menus);
+  bindDrag(garage, {
+    grab: ({ target }) => !(target as Element).closest(menus),
+    drag: (right, down) => show.turn(right, down),
+    pinch: (scale) => show.dolly(scale),
+    hold: (fingers) => { show.held = fingers > 0; },
+  });
+}
+
 /** The garage: six shelves down the left, the car itself on the road beside them wearing whatever is picked. */
 export class GarageScreen {
   private tab: Tab = 'car';
@@ -67,6 +82,7 @@ export class GarageScreen {
   private style!: Style;
   private readonly shelf = element('#shelf');
   private readonly deal = element<HTMLButtonElement>('#deal');
+  private readonly seats = document.querySelectorAll<HTMLInputElement>('[name=seen-from]');
 
   constructor(private readonly saved: Saved, private readonly actions: GarageActions) {
     for (const { id, name } of TABS) {
@@ -78,6 +94,11 @@ export class GarageScreen {
       element('#shelves').append(button);
     }
     this.deal.addEventListener('click', () => this.agree());
+    for (const seat of this.seats) seat.addEventListener('change', () => {
+      actions.press();
+      const { shot } = TABS.find((t) => t.id === this.tab)!;
+      actions.frame(seat.value === 'inside' ? 'cabin' : shot === 'cabin' ? 'garage' : shot);
+    });
   }
 
   open(): void {
@@ -94,7 +115,10 @@ export class GarageScreen {
     // Anything tried on another shelf and not bought comes off again.
     const { car, paint, wheels, glow, accent } = this.saved;
     this.try({ car, paint, wheels, glow, accent });
-    this.actions.frame(TABS.find((t) => t.id === tab)!.shot);
+    // Each shelf opens on the view that shows what it sells.
+    const { shot } = TABS.find((t) => t.id === tab)!;
+    for (const seat of this.seats) seat.checked = (seat.value === 'inside') === (shot === 'cabin');
+    this.actions.frame(shot);
     for (const node of element('#shelves').children) node.ariaSelected = String((node as HTMLElement).dataset.tab === tab);
     const selected = this.shelf.querySelector<HTMLElement>('[aria-pressed=true]');
     this.shelf.scrollTo(selected ? selected.offsetLeft - (this.shelf.clientWidth - selected.offsetWidth) / 2 : 0, selected ? selected.offsetTop - (this.shelf.clientHeight - selected.offsetHeight) / 2 : 0);

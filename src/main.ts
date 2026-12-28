@@ -5,6 +5,7 @@ import { connect } from './cloud';
 import { Game } from './game';
 import { largeOutput, LEVELS } from './render/quality';
 import { Stage } from './render/stage';
+import { bindShow } from './ui/garageScreen';
 import { bindViews, Hud } from './ui/hud';
 import { Input } from './ui/input';
 import { Menu } from './ui/menu';
@@ -17,9 +18,9 @@ const lifetime = new AbortController();
 const { signal } = lifetime;
 const mixer = new Mixer(import.meta.env.BASE_URL, saved.track, signal);
 const menu = new Menu(saved, {
-  play: () => {
+  play: (s) => {
     void mixer.unlock();
-    game?.play();
+    game?.play(s);
   },
   challenge: (challenge) => game?.dip(() => game?.attempt(challenge)),
   duel: ({ id, district }) => game?.dip(() => game?.duel(id, district)),
@@ -92,6 +93,7 @@ async function boot(): Promise<void> {
   game = new Game(stage.sim, stage, input, hud, menu, mixer, saved);
   bindTouch(input, (action) => game?.act(action));
   bindViews((mode) => game?.setCamera(mode));
+  bindShow(stage.rig.show);
   applySettings();
   stage.warm();
   const still = matchMedia('(prefers-reduced-motion: reduce)');

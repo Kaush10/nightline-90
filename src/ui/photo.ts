@@ -1,5 +1,6 @@
 import type { PhotoRig } from '../render/photoRig';
 import type { Stage } from '../render/stage';
+import { bindDrag } from './drag';
 
 /** The sliders: what each one says, and what it moves. */
 const DIALS: readonly { readonly id: string; readonly text: (value: number) => string; readonly set: (photo: PhotoRig, value: number) => void }[] = [
@@ -8,8 +9,6 @@ const DIALS: readonly { readonly id: string; readonly text: (value: number) => s
   { id: 'photo-ev', text: (v) => `${v > 0 ? '+' : ''}${v.toFixed(1)} EV`, set: (photo, v) => { photo.ev = v; } },
   { id: 'photo-rain', text: (v) => `${v}%`, set: (photo, v) => { photo.rain = v / 100; } },
 ];
-/** A finger or mouse that travels less than this is a tap, px. */
-const TAP = 6;
 
 /** The DOM stays separate from the drawing buffer, including the photo controls. */
 export function bindPhoto(stage: Stage, toggle: () => void, capture: () => void): () => void {
@@ -47,46 +46,25 @@ export function bindPhoto(stage: Stage, toggle: () => void, capture: () => void)
   press('#photo-save', capture);
   for (const selector of ['#touch-photo', '#pause-photo', '#photo-exit']) press(selector, toggle);
 
-  /** Where each finger on the picture is. One turns the camera, and two aim it and pinch it nearer. */
-  const fingers = new Map<number, { x: number; y: number }>();
-  let travel = 0;
-  canvas.addEventListener('pointerdown', ({ pointerId, clientX: x, clientY: y, button }) => {
-    if (!photo.active && !classList.contains('clean')) return;
-    canvas.setPointerCapture(pointerId);
-    travel = fingers.size || button !== 0 ? TAP : 0;
-    fingers.set(pointerId, { x, y });
+  const release = bindDrag(canvas, {
+    grab: () => photo.active || classList.contains('clean'),
+    drag(right, down, { shiftKey, buttons }) {
+      if (!photo.active) return;
+      if (shiftKey || buttons & 2) photo.pan(right / innerHeight, down / innerHeight);
+      else photo.turn(right * -.009, down * .018);
+    },
+    pinch(scale, right, down) {
+      if (!photo.active) return;
+      photo.dolly(scale);
+      photo.pan(right / innerHeight, down / innerHeight);
+    },
+    // A tap on the picture brings hidden controls back, here and in a replay.
+    tap: () => classList.remove('clean'),
   });
-  canvas.addEventListener('pointermove', ({ pointerId, clientX: x, clientY: y, buttons, shiftKey }) => {
-    const finger = fingers.get(pointerId);
-    if (!finger) return;
-    const dx = x - finger.x, dy = y - finger.y;
-    travel += Math.hypot(dx, dy);
-    if (photo.active) {
-      const other = fingers.size > 1 && [...fingers.values()].find((f) => f !== finger);
-      if (other) {
-        photo.dolly(Math.hypot(finger.x - other.x, finger.y - other.y) / Math.max(1, Math.hypot(x - other.x, y - other.y)));
-        photo.pan(dx / 2 / innerHeight, dy / 2 / innerHeight);
-      } else if (shiftKey || buttons & 2) photo.pan(dx / innerHeight, dy / innerHeight);
-      else photo.turn(dx * -.009, dy * .018);
-    }
-    finger.x = x;
-    finger.y = y;
-  });
-  const lift = ({ pointerId }: PointerEvent) => fingers.delete(pointerId);
-  // A tap on the picture brings hidden controls back, here and in a replay.
-  canvas.addEventListener('pointerup', (event) => {
-    if (lift(event) && travel < TAP) classList.remove('clean');
-  });
-  canvas.addEventListener('pointercancel', lift);
-  canvas.addEventListener('lostpointercapture', lift);
-  canvas.addEventListener('wheel', ({ deltaY }) => {
-    if (photo.active) photo.dolly(Math.exp(deltaY * .0015));
-  }, { passive: true });
 
   // A key can change modes while a drag is still held.
   return () => {
-    for (const id of fingers.keys()) if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
-    fingers.clear();
+    release();
     classList.remove('clean');
   };
 }
