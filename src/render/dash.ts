@@ -8,6 +8,7 @@ import { type District, LANE } from '../world/corridor';
 import { makeFrame, type Track } from '../world/track';
 import { type Look, LOOKS } from './garage';
 import { shared } from './shaders';
+import { Sc, type ShowCar } from './showCar';
 import { wetGlass } from './weather';
 
 /** Layout units, and canvas pixels per unit. */
@@ -123,10 +124,10 @@ export class Dash {
     this.route.closePath();
   }
 
-  update(sim: Sim, car: CarId, accent: string, metric: boolean): void {
+  update(sim: Sim, { f: show }: ShowCar, car: CarId, accent: string, metric: boolean): void {
     wetGlass(sim.windshield);
     this.reflect(sim);
-    const { player, pose, scoring } = sim, district = routeDistrict(pose.s, pose.d), panel = PANELS[car], { uniforms } = this;
+    const { player, pose, scoring } = sim, rpm = show[Sc.Rpm]!, district = routeDistrict(pose.s, pose.d), panel = PANELS[car], { uniforms } = this;
     if (district !== this.district || car !== this.car || accent !== this.accent || metric !== this.metric) {
       this.district = district;
       this.car = car;
@@ -141,14 +142,14 @@ export class Dash {
     const split = splitAt(pose.s, 1150), dash = uniforms.uDash.value;
     const at = this.track.sample(pose.s, this.here), { x, z, k } = this.bounds, speed = pose.v * (metric ? 3.6 : MPH);
     this.gauges.set(Math.round(speed), player.gear,
-      Math.floor(Math.min(1, player.rpm) * (BARS - 1)), player.boosting ? -player.boost : player.boost);
-    this.feel(sim, panel);
+      Math.floor(Math.min(1, rpm) * (BARS - 1)), player.boosting ? -player.boost : player.boost);
+    this.feel(sim, show, panel);
     dash[4] = panel.centre === 'map' ? MAP_X + (at.px - x) * k : -99;
     dash[5] = MAP_Y + (at.pz - z) * k;
     dash[6] = sim.time;
     dash[7] = scoring.combo;
     dash[8] = speed / (metric ? TOP.kph : TOP.mph);
-    dash[9] = player.rpm * .94;
+    dash[9] = rpm * .94;
     dash[10] = split && pose.s < split.from ? (pose.d > split.divider ? 1 : -1) : 0;
   }
 
@@ -170,8 +171,8 @@ export class Dash {
   }
 
   /** What the windshield shows of the forces on the car, settling as a weight on a spring would. */
-  private feel({ player, pose, time }: Sim, { force }: Panel): void {
-    const { tune, throttle, braking } = player, near = 1 - Math.exp((this.clock - time) * 11);
+  private feel({ player, pose, time }: Sim, show: Float64Array, { force }: Panel): void {
+    const { tune, braking } = player, throttle = show[Sc.Throttle]!, near = 1 - Math.exp((this.clock - time) * 11);
     this.clock = time;
     const torque = throttle * Math.min(1, tune.power / (tune.traction * Math.max(pose.v, 8))) - Math.max(braking, throttle < .05 ? tune.coast / tune.brakes : 0);
     this.force.x += (player.ay / 9.81 - this.force.x) * near;

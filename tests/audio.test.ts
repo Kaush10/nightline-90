@@ -3,7 +3,7 @@ import { type CarId, CARS } from '../src/sim/cars';
 import { doppler, makeLevels, type MixInput, mixLevels, passSound } from '../src/audio/levels';
 import { loadStem } from '../src/audio/mixer';
 
-const input = (over: Partial<MixInput> = {}): MixInput => ({ speed: 50, rpm: 0.5, throttle: 1, slide: 0, boosting: false, scraping: false, cabin: 0, open: 1, crossing: 0, rain: 1, draft: 0, tunnel: 0, presence: 1, ...over });
+const input = (over: Partial<MixInput> = {}): MixInput => ({ speed: 50, rpm: 0.5, throttle: 1, slide: 0, boosting: false, scraping: false, cabin: 0, open: 1, crossing: 0, rain: 1, draft: 0, tunnel: 0, presence: 1, rev: 0, ...over });
 const mix = (over: Partial<MixInput> = {}) => mixLevels(input(over), makeLevels());
 const GAINS = ['engine_low', 'engine_mid', 'engine_high', 'rain_outside', 'rain_cabin', 'tyre_hiss', 'scrape'] as const;
 
@@ -94,6 +94,13 @@ describe('engine character', () => {
     expect(launch.motor).toBeGreaterThan(cruise.motor);
     expect(flat.rateMotor).toBeGreaterThan(launch.rateMotor * 2);
     for (const { id } of CARS) if (id !== 'cybertruck') expect(at(id, {}).motor, id).toBe(0);
+  });
+
+  it('spins the motors up with the car on show, and leaves their note to the road otherwise', () => {
+    const cruise = at('cybertruck', { speed: 41, throttle: .3 }), revved = at('cybertruck', { speed: 41, rev: 1 });
+    expect(revved.motor).toBeGreaterThan(cruise.motor);
+    expect(revved.rateMotor).toBeGreaterThan(cruise.rateMotor * 1.4);
+    expect(at('gt90', { rev: 1 }).motor).toBe(0);
   });
 
   it('whistles with the throttle in a turbo car and with the road in the prototype', () => {

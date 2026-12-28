@@ -18,13 +18,13 @@ The line under **Play** has a stop for each of the eight districts. Pick one and
 
 ## Look round the car
 
-In the garage, drag the car to turn it and scroll or pinch to come closer. Let go and it coasts to a stop, then turns slowly by itself. **Cabin** puts you in the driver's seat of any car on the shelf. Drag to look round. With reduced motion on, the views cut and the car stays put.
+In the garage, drag the car to turn it and scroll or pinch to come closer. Let go and it coasts to a stop, then turns slowly by itself. **Cabin** puts you in the driver's seat of any car on the shelf. Drag to look round. Hold **Rev** or `R` to hear the engine and watch the dials, and press **Beams** or `H` for the high beams. With reduced motion on, the views cut and the car stays put.
 
 ## What you meet on the way
 
 A patrol car with its lights going sees a driverless truck through town. Road crews close a lane behind flares, barrels and an arrow board. In a squall, waves come over the wall on Lake Shore Drive. Traffic is steered to leave you a way past all three.
 
-The rain comes in fronts: drizzle, a downpour, then a squall with lightning overhead. To stay in one of them, pick it under **Play**: a quick run keeps it until you choose again. Flash your lights and a slower driver ahead moves over when there is room. Go through the lane they leave at speed for a **Clear lane**. Each district has one speed trap on a gantry. Beat its speed to set it off. **Career** lists your record in every district, next to your best storm run.
+The rain comes in fronts: drizzle, a downpour, then a squall with lightning overhead. To stay in one of them, pick it under **Play**: a quick run keeps it until you choose again. **Traffic** goes from light to rush hour the same way. Career challenges set their own weather and traffic. A race picked in **Career**, or against your ghost, runs through the fronts in regular traffic. Flash your lights and a slower driver ahead moves over when there is room. Go through the lane they leave at speed for a **Clear lane**. Each district has one speed trap on a gantry. Beat its speed to set it off. **Career** lists your record in every district, next to your best storm run.
 
 ## Midnight rivals
 
@@ -51,6 +51,7 @@ Press `P` on the road or pick **Photo mode** from the pause menu. Drag to walk r
 | Flash lights | `H` | `X` | Lights |
 | Camera | `C` | `Y` | View name |
 | Restart | `R` | View | Pause menu |
+| Rev, high beams in the garage | `R`, `H` | View, `X` | Rev, Beams |
 | Pause | `Esc` | Menu | Pause |
 | Photo Mode | `P` | | Photo |
 

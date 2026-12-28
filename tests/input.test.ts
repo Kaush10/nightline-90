@@ -7,13 +7,17 @@ import { Track } from '../src/world/track';
 
 /** The window, as far as the controls know it. */
 const window = new EventTarget();
-let input: Input;
+let input: Input, seat: AbortController;
 
 beforeEach(() => {
+  seat = new AbortController();
   vi.stubGlobal('addEventListener', window.addEventListener.bind(window));
-  input = new Input(() => {}, () => true);
+  input = new Input(() => {}, () => true, seat.signal);
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  seat.abort();
+  vi.unstubAllGlobals();
+});
 
 it('drops a disconnected stick and accepts a fresh button press between polls', () => {
   const action = vi.fn(), pad = { index: 0, connected: true, mapping: 'standard', axes: [1], buttons: [{ value: 1 }] };
@@ -51,6 +55,29 @@ it('ignores key repeat after the controls have been released', () => {
   input.release();
   window.dispatchEvent(Object.assign(new Event('keydown'), { code: 'KeyA', repeat: true }));
   expect(input.read(makeControls()).steer).toBe(0);
+});
+
+it('says when the restart button comes up, however it does', () => {
+  const lift = input.lift = vi.fn(), pad = { index: 0, connected: true, mapping: 'standard', axes: [], buttons: { 8: { value: 1 } } };
+  key('keyup', 'KeyC');
+  expect(lift).not.toHaveBeenCalled();
+  key('keyup', 'KeyR');
+  expect(lift).toHaveBeenCalledTimes(1);
+  window.dispatchEvent(new Event('blur'));
+  expect(lift).toHaveBeenCalledTimes(2);
+
+  vi.stubGlobal('navigator', { getGamepads: () => [pad] });
+  input.poll();
+  lift.mockClear();
+  pad.buttons[8].value = 0;
+  input.poll();
+  expect(lift).toHaveBeenCalledTimes(1);
+  pad.buttons[8].value = 1;
+  input.poll();
+  // Another controller wakes up in front of the one in hand.
+  vi.stubGlobal('navigator', { getGamepads: () => [{ ...pad, index: 1, buttons: [] }] });
+  input.poll();
+  expect(lift).toHaveBeenCalledTimes(2);
 });
 
 it('keeps keyboard control when the browser denies gamepad access', () => {

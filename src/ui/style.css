@@ -102,7 +102,7 @@ kbd {
 
 @media (hover: hover) {
   button:not(.slab, .card):enabled:hover { background-color: #ffffff17; }
-  button.card:enabled:not([aria-pressed=true], [aria-current]):hover { --tint: #374150f2; --rim: #ffffff40; }
+  button.card:enabled:not([aria-pressed=true], [aria-current], .held):hover { --tint: #374150f2; --rim: #ffffff40; }
   .slab:enabled:hover::before { background: color-mix(in oklab, var(--accent), white 24%); box-shadow: 0 0 3.4rem 0 var(--accent), inset 0 1px #fff; }
   .segments label:hover { color: var(--ink); }
   #from label:hover i { background: #fff; }
@@ -118,7 +118,7 @@ kbd {
   box-shadow: inset 0 0 0 1px var(--rim), 0 1.1rem 2rem -1.3rem #000d;
 }
 button.card { font-size: 1.45rem; }
-.card:is([aria-pressed=true], [aria-current]) {
+.card:is([aria-pressed=true], [aria-current], .held) {
   --rim: var(--accent); --lamp: color-mix(in srgb, var(--accent), #fff 55%); --tint: color-mix(in srgb, var(--accent) 30%, #1b212bf2);
 }
 .card.done { --rim: #ffb54547; --lamp: #ffd79a; }
@@ -170,7 +170,7 @@ h1 img { width: 3.1rem; }
 /* Where a quick run starts: the career's line with its eight stops, small enough to sit under Play. */
 #from { margin: 1.9rem 0 .5rem; }
 #from p { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; white-space: nowrap; }
-:is(#from-label, #weather-label) { color: var(--soft); }
+:is(#from-label, #weather-label, #traffic-label) { color: var(--soft); }
 #from output { font-size: 1.55rem; }
 #from-stops { position: relative; display: grid; grid-template-columns: repeat(8, 1fr); }
 #from-stops::before { content: ''; position: absolute; inset: calc(50% - .15rem) calc(100% / 16) auto; height: .3rem; background: #47515c; }
@@ -178,8 +178,9 @@ h1 img { width: 3.1rem; }
 #from label i { width: 1.05rem; height: 1.05rem; border-radius: 50%; background: #aeb8c2; border: .24rem solid var(--night); box-shadow: 0 0 0 .12rem #aeb8c2; transition: transform .2s var(--out), background-color .15s, box-shadow .15s; }
 #from label:has(:checked) i { transform: scale(1.3); background: #fff; box-shadow: 0 0 0 .13rem #fff, 0 0 0 .34rem var(--accent), 0 0 1.3rem .2rem var(--accent); }
 /* What it is driven through, on the same margins. */
-#weather { display: flex; align-items: center; gap: 1rem; margin-bottom: 1.4rem; }
-#weather-options { flex: 1; }
+:is(#weather, #traffic) { display: grid; grid-template-columns: 5rem 1fr; align-items: center; }
+#weather { margin-bottom: .5rem; }
+#traffic { margin-bottom: 1.4rem; }
 nav { display: grid; gap: .5rem; }
 nav button {
   display: grid; grid-template-columns: 2.4rem minmax(0, 1fr) 6.6rem; justify-items: start; align-content: center; gap: .25rem .7rem; min-height: 4.7rem; padding: .5rem 1rem;
@@ -270,14 +271,16 @@ article.shut :is(ul, .meter, header .stars) { opacity: .5; }
 article .gate { display: flex; align-items: center; gap: .6em; min-height: 3.5rem; margin: 0; color: var(--ink); font-weight: 650; }
 
 /* Garage and radio: one panel on the left, the car to look at on the right. */
-:is(#garage, #radio) { gap: 1.4rem; background: linear-gradient(90deg, #04060af0, #04060ad6 27%, transparent 50%), linear-gradient(#04060a8c, transparent 18%); }
-.panel { display: flex; flex-direction: column; flex: 1; min-height: 0; width: 30rem; }
+:is(#garage, #radio) { --panel: 30rem; gap: 1.4rem; background: linear-gradient(90deg, #04060af0, #04060ad6 27%, transparent 50%), linear-gradient(#04060a8c, transparent 18%); }
+.panel { display: flex; flex-direction: column; flex: 1; min-height: 0; width: var(--panel); }
 .tabs { flex: none; margin-bottom: 1rem; overflow-x: auto; scrollbar-width: none; }
-/* The view switch stands under the car, which turns under a drag anywhere the panel is not. */
+/* The view switch, the gas and the high beams stand under the car, which turns under a drag anywhere the panel is not. */
 #garage { cursor: grab; }
 #garage:active { cursor: grabbing; }
-#garage > * { cursor: auto; }
-#seen-from { position: absolute; bottom: var(--bottom); left: calc(var(--left) + 30rem + (100% - var(--left) - 30rem) / 2); width: 17rem; translate: -50%; }
+#garage > :not(#showcase) { cursor: auto; }
+#showcase { position: absolute; right: 0; bottom: var(--bottom); left: calc(var(--left) + var(--panel)); display: flex; justify-content: center; gap: .6rem; }
+#seen-from { width: 17rem; }
+#showcase .card { gap: .7rem; padding-inline: 1.3rem; }
 #shelf { position: relative; align-content: start; grid-auto-rows: max-content; flex: 0 1 auto; min-height: 0; overflow: auto; scrollbar-width: none; margin: 0 -.5rem; padding: .5rem .5rem 1.8rem; scroll-padding-block: .5rem 1.8rem; overscroll-behavior: contain; mask: linear-gradient(transparent, #000 .5rem calc(100% - 1.8rem), transparent); }
 #shelf .locked:not([aria-pressed=true]) b { color: var(--soft); }
 #shelf .locked .tag { color: #c1c8d0; }
@@ -702,7 +705,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   }
   .for-touch { display: grid; }
   #photo input { height: 44px; }
-  #photo kbd, .menu kbd { display: none; }
+  :is(#photo, #showcase, .menu) kbd { display: none; }
   .driving:not(.photograph):has(#hud.on) .corner { top: var(--top); right: calc(var(--right) - 4px); gap: 6px; }
   #views { display: none; }
   .corner > button { display: flex; width: 44px; min-height: 44px; padding: 0; border-radius: 8px; background: #0a0d13a6; box-shadow: inset 0 0 0 1px #ffffff26; }
@@ -812,7 +815,9 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 }
 @media (max-width: 1050px) {
   :root { --pad: 24px; }
-  .panel { width: min(27rem, 50vw); }
+  :is(#garage, #radio) { --panel: min(27rem, 50vw); }
+  #showcase { right: var(--right); }
+  #showcase kbd { display: none; }
   .drawer { width: min(36rem, 100%); padding-left: 5rem; }
   .field:not(.fader) { grid-template-columns: 5.2rem minmax(0, 1fr); }
   article { padding: 1.3rem; }
@@ -927,7 +932,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   :is(#garage, #radio) { background: linear-gradient(#04060ab3, transparent 14%, transparent 34%, #04060ae0 48%, #04060af5); }
   :is(#garage, #radio) .panel { width: 100%; }
   #garage .panel { flex: none; height: 44%; }
-  #seen-from { position: relative; inset: auto; align-self: center; margin: auto 0 10px; translate: none; }
+  #showcase { position: relative; inset: auto; margin: auto 0 10px; }
   #shelf { flex: 1; }
   /* Cars go by sideways, under a thumb, and leave the road above clear for the one picked. */
   #garage .panel:has(.cars) { height: auto; }
@@ -945,6 +950,8 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 @media (min-width: 761px) and (max-aspect-ratio: 1) {
   #radio .panel { flex: none; height: 58%; margin-top: auto; }
   .tabs button { font-size: 1.6rem; }
+  /* The car fills the picture down to the panel, so the bar goes over the sky. */
+  #showcase { margin: 0 0 auto; }
   #garage .panel { height: 47%; }
   .parts { grid-template-columns: 1fr 1fr; }
 }
@@ -956,7 +963,9 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #play span { font-size: 70px; }
   #play small { font-size: 22px; }
   #from { margin: 14px 0 2px; }
-  #weather { gap: 12px; margin-bottom: 12px; }
+  :is(#weather, #traffic) { grid-template-columns: 74px 1fr; }
+  #weather { margin-bottom: 6px; }
+  #traffic { margin-bottom: 12px; }
   #from output { font-size: 21px; }
   /* Three tiles along the foot, where thumbs are. */
   nav { grid-template-columns: repeat(3, 1fr); gap: 8px; }
@@ -1089,8 +1098,8 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   h1 img { width: 21px; }
   .wallet .price { font-size: 19px; }
   .plate b { font-size: 28px; }
-  #weather { gap: 8px; }
-  #weather label { padding-inline: 4px; font-size: 18px; }
+  :is(#weather, #traffic) { grid-template-columns: 66px 1fr; }
+  :is(#weather, #traffic) label { padding-inline: 4px; font-size: 18px; }
   nav b { font-size: 20px; }
   nav img { width: 88px; }
   #deal { padding-inline: 14px; font-size: 21px; }
@@ -1122,15 +1131,16 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #chain { font-size: 13.5px; white-space: nowrap; }
   #play small { font-size: 19px; }
   #from output { font-size: 18px; }
-  #weather-label { display: none; }
+  :is(#weather, #traffic) { grid-template-columns: 1fr; }
+  :is(#weather-label, #traffic-label) { display: none; }
   #pill { width: 134px; }
   #photo .card { padding-inline: 8px; font-size: 17px; }
   #speed { font-size: 48px; }
   #unit { font-size: 14px; }
 }
 @media (max-width: 760px) and (min-height: 561px) and (max-height: 709px), (max-width: 760px) and (max-height: 709px) and (orientation: portrait) {
-  /* No room under the car, so the view switch goes over the sky. */
-  #seen-from { margin: -6px 0 auto; }
+  /* No room under the car, so the bar goes over the sky. */
+  #showcase { margin: 0 0 auto; }
   #radio .panel { flex: none; height: 62%; margin-top: auto; }
   #garage .panel { height: 62%; }
   .cars button { min-height: 92px; padding: 3px 12px 10px; }
@@ -1184,6 +1194,10 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 }
 /* Upright and short: a small phone with the browser's bars showing. */
 @media (max-width: 760px) and (max-height: 600px) and (orientation: portrait) {
+  #play { min-height: 62px; }
+  #play span { font-size: 50px; }
+  #from { margin-top: 8px; }
+  nav button { min-height: 74px; padding-bottom: 9px; }
   /* A challenge pushes the shout down beside the rev counter, which leaves room for the points alone. */
   .trial #callouts i { display: none; }
   #district, #fork, #duel { top: calc(var(--top) + 84px); }
@@ -1209,15 +1223,21 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 /* Phone on its side */
 @media (max-height: 560px) and (orientation: landscape) {
   #hub, #career, #garage, #radio { gap: 6px; }
-  .deck { width: 290px; }
+  /* Setting up a quick run fills the left. The rest of the hub goes across from it, and the car's name up out of the way. */
+  #hub { --deck: 340px; }
+  .deck { width: var(--deck); }
+  .deck nav { position: absolute; right: var(--right); bottom: var(--bottom); width: min(290px, 100% - var(--deck) - 12px - var(--left) - var(--right)); }
+  .plate { top: calc(var(--top) + 52px); bottom: auto; text-shadow: 0 0 12px #000, 0 0 5px #000; }
   #play { min-height: 70px; padding: 0 22px; margin-left: 8px; }
   #play span { font-size: 54px; }
   #play small { font-size: 19px; }
   #from { margin: 6px 0 0; }
-  #weather { margin-bottom: 8px; }
-  #weather-label { display: none; }
+  :is(#weather, #traffic) { grid-template-columns: 66px 1fr; margin: 0; }
+  :is(#weather, #traffic) label { padding-inline: 4px; }
+  #weather { margin-bottom: 6px; }
   #from output { font-size: 18px; }
-  #seen-from { top: calc(var(--top) + 56px); right: var(--right); bottom: auto; left: auto; width: 190px; translate: none; }
+  #showcase { top: calc(var(--top) + 56px); right: var(--right); bottom: auto; justify-content: flex-end; gap: 6px; }
+  #seen-from { flex: 0 1 190px; }
   nav { grid-template-columns: repeat(3, 1fr); gap: 7px; }
   nav button { grid-template-columns: 1fr; justify-items: center; align-content: end; row-gap: 5px; min-height: 68px; padding: 4px 4px 9px; }
   nav button > :last-child { grid-area: 1 / 1; place-self: center; }
@@ -1374,10 +1394,6 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #toast.on { bottom: 184px; }
 }
 @media (max-height: 360px) and (orientation: landscape) {
-  #play { min-height: 54px; }
-  #play span { font-size: 42px; }
-  nav button { min-height: 54px; padding-bottom: 6px; }
-  nav img { width: 70px; margin-bottom: -10px; }
   #line button { min-height: 56px; }
   article { padding: 7px 14px 9px; }
   .meter { margin-top: 6px; }
@@ -1389,10 +1405,19 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #calls, .trial #calls { top: calc(var(--top) + 102px); }
   .call.tier { font-size: 19px; }
 }
+@media (max-height: 560px) and (orientation: landscape) and (max-width: 600px) {
+  #hub { --deck: 290px; }
+  :is(#weather, #traffic) { grid-template-columns: 1fr; }
+  :is(#weather-label, #traffic-label) { display: none; }
+  #career-legs { gap: 2px; }
+  nav b { font-size: 16px; }
+  nav img { width: 66px; }
+}
 @media (max-height: 560px) and (orientation: landscape) and (max-width: 700px) {
   :root { --gas: 92px; --brake: 70px; --tall: 104px; --rail: 190px; }
   .field { grid-template-columns: 1fr; gap: 3px; padding: 6px 0; }
   .segments label { padding-inline: 4px; font-size: 16px; }
+  #showcase .card { padding-inline: 10px; }
   .drive { width: 134px; }
   .transport .fader > :not(input) { display: none; }
   #speed { font-size: 46px; }
@@ -1446,6 +1471,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .deck > :nth-child(2) { animation-delay: .05s; }
   .deck > :nth-child(3) { animation-delay: .1s; }
   .deck > :nth-child(4) { animation-delay: .15s; }
+  .deck > :nth-child(5) { animation-delay: .2s; }
   .plate { animation: appear .5s .15s backwards; }
   .panel > *, .sheet.on > * { animation: enter .3s var(--out) backwards; }
   :is(.panel, .sheet.on) > :nth-child(2) { animation-delay: .04s; }

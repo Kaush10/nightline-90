@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buy, starsOf, upgrade } from '../src/career/career';
 import { WEATHERS } from '../src/sim/storm';
+import { CROWDS } from '../src/sim/traffic';
 import { keep, loadSaved, onStore, progressOf, store, takeProgress } from '../src/ui/settings';
 
 const stored = (text: string | null) => vi.stubGlobal('localStorage', { getItem: () => text });
@@ -10,7 +11,7 @@ describe('saved settings', () => {
   it('keeps the good fields of a damaged save and drops the rest', () => {
     stored(JSON.stringify({ quality: 9, camera: 'cockpit', car: 'kspec', accent: 'plaid', volume: 4, music: 0.2, metric: true, autoGas: 'no', track: 7, best: { score: 'lots' }, career: { owned: ['car:kspec'] } }));
     expect(loadSaved(5)).toEqual({
-      version: 2, quality: null, native4K: false, camera: 'cockpit', car: 'kspec', accent: 'magenta', paint: 'factory', wheels: 'factory', glow: 'none', volume: 0.8, music: 0.2, metric: true, autoGas: false, rain: null, track: null, best: null,
+      version: 2, quality: null, native4K: false, camera: 'cockpit', car: 'kspec', accent: 'magenta', paint: 'factory', wheels: 'factory', glow: 'none', volume: 0.8, music: 0.2, metric: true, autoGas: false, rain: null, crowd: 1, track: null, best: null,
       career: { credits: 0, rep: 0, owned: ['car:kspec'], stages: {}, stars: {}, marks: {} },
     });
   });
@@ -28,6 +29,26 @@ describe('saved settings', () => {
     }
     disk = '{"rain":1e400}';
     expect(loadSaved(5).rain).toBeNull();
+  });
+
+  it('remembers the traffic of a quick run on this device alone, and puts regular traffic in place of any other', () => {
+    let disk: string | null = null;
+    vi.stubGlobal('localStorage', { getItem: () => disk, setItem: (_: string, text: string) => { disk = text; } });
+    const cloud = vi.fn(), regular = JSON.stringify(progressOf(loadSaved(5)));
+    onStore(cloud);
+    expect(loadSaved(5).crowd).toBe(1);
+    for (const { crowd } of CROWDS) {
+      keep(Object.assign(loadSaved(5), { crowd }));
+      expect(loadSaved(5).crowd).toBe(crowd);
+      expect(JSON.stringify(progressOf(loadSaved(5)))).toBe(regular);
+    }
+    expect(cloud).not.toHaveBeenCalled();
+    for (const crowd of ['1.3', 1.35, null, undefined]) {
+      disk = JSON.stringify({ crowd, metric: true });
+      expect(loadSaved(5)).toMatchObject({ crowd: 1, metric: true });
+    }
+    disk = '{"crowd":1e400}';
+    expect(loadSaved(5).crowd).toBe(1);
   });
 
   it('retains the best score when its ghost recording is truncated', () => {
@@ -93,7 +114,7 @@ describe('saved settings', () => {
       let disk = JSON.stringify(before);
       vi.stubGlobal('localStorage', { getItem: () => disk, setItem: (_: string, text: string) => { disk = text; } });
       const saved = loadSaved(5);
-      expect(saved).toEqual({ ...before, version: 2, autoGas: false, rain: null, career: { ...before.career, marks: held } });
+      expect(saved).toEqual({ ...before, version: 2, autoGas: false, rain: null, crowd: 1, career: { ...before.career, marks: held } });
       // The new cars are for sale beside the old ones, and buying one takes nothing else away.
       expect(buy(saved.career, 'car', 'cybertruck')).toBe(true);
       store(saved);
@@ -116,11 +137,11 @@ describe('saved settings', () => {
       let disk = JSON.stringify({ ...garage, autoGas });
       vi.stubGlobal('localStorage', { getItem: () => disk, setItem: (_: string, text: string) => { disk = text; } });
       const saved = loadSaved(5);
-      expect(saved).toEqual({ ...garage, version: 2, autoGas: false, rain: null });
+      expect(saved).toEqual({ ...garage, version: 2, autoGas: false, rain: null, crowd: 1 });
       // Asked for since, it stays on.
       saved.autoGas = true;
       store(saved);
-      expect(loadSaved(5)).toEqual({ ...garage, version: 2, autoGas: true, rain: null });
+      expect(loadSaved(5)).toEqual({ ...garage, version: 2, autoGas: true, rain: null, crowd: 1 });
     }
   });
 

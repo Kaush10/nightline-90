@@ -29,6 +29,8 @@ const WEATHERS = [
   ['Squall', 24600, 'far', 1, null, 46.2, 'bolt'],
   ['ramp', 24600, 'cockpit', .2, 1, 43.3, 'ramp'],
 ];
+/** The busiest quick run, where it puts the most cars on the road. */
+const BUSY = { name: 'traffic, Rush Hour', at: 39000, mode: 'close', lane: 2, crowd: 1.3 };
 const MODES = ['close', 'cockpit', 'far', 'hood'];
 const LOOPS = 8;
 
@@ -192,7 +194,7 @@ async function measure(url, sizes) {
     const weathers = WEATHERS.map(([label, s, mode, rain, turn, phase, sky]) => ({ name: `weather, ${label}`, s, mode, lane: 2, weather: { rain, turn, phase, sky } }));
     const replays = REPLAYS.map((view) => ({ name: `replay, ${view}`, mode: view, view }));
     const shows = SHOWS.map((show) => ({ name: `garage, ${show}`, mode: show, show }));
-    for (const { name, s, mode, lane, metres, view, show, weather } of [...drives, ...events, ...weathers, ...replays, ...shows]) {
+    for (const { name, s, mode, lane, metres, view, show, weather, crowd = 1 } of [...drives, { ...BUSY, s: BUSY.at }, ...events, ...weathers, ...replays, ...shows]) {
       if (view) await page.evaluate(async (view) => {
         const { game, sim } = qa, { replay } = game;
         if (!replay.active) {
@@ -211,16 +213,20 @@ async function measure(url, sizes) {
         stage.rig.cut(sim, show);
         if (show === 'garage') stage.rig.show.f[7] = 5;
         else { stage.rig.show.turn(-80, 12); stage.rig.show.f[7] = 3.2; }
+        // Flat out in the seat with the high beams on.
+        stage.showCar.press();
+        stage.showCar.beams = true;
       }, show);
-      else await page.evaluate(({ s, mode, lane, rain }) => {
+      else await page.evaluate(({ s, mode, lane, rain, crowd }) => {
         const { sim, stage, game } = qa;
         if (game.replay.active) game.replay.close();
         if (game.phase === 'title') game.play(s);
         else if (game.phase !== 'drive') game.restart();
         stage.rig.mode = mode;
+        sim.traffic.crowd = crowd;
         sim.reset(s, lane, 62, rain);
         stage.rig.cut(sim);
-      }, { s, mode, lane, rain: weather ? weather.rain : null });
+      }, { s, mode, lane, rain: weather ? weather.rain : null, crowd });
       if (metres) await page.evaluate(MEET, { name, metres });
       await page.waitForTimeout(500);
       const from = await page.evaluate(({ mark, weather }) => {
@@ -329,7 +335,7 @@ async function measureWebKit(url) {
   const weathers = WEATHERS.map(([label, start, mode, rain, turn, phase, sky]) => ({ name: `weather, ${label}`, start, mode, lane: 2, weather: { rain, turn, phase, sky } }));
   const replays = REPLAYS.map((view) => ({ name: `replay, ${view}`, mode: view, view }));
   const shows = SHOWS.map((show) => ({ name: `garage, ${show}`, mode: show, show }));
-  for (const { name, start, mode, lane, metres, view, show, weather } of [...drives, ...events, ...weathers, ...replays, ...shows]) {
+  for (const { name, start, mode, lane, metres, view, show, weather, crowd = 1 } of [...drives, { ...BUSY, start: BUSY.at }, ...events, ...weathers, ...replays, ...shows]) {
     if (view) await page.evaluate((view) => {
       const { game, sim } = qa, { replay } = game;
       if (!replay.active) {
@@ -348,16 +354,19 @@ async function measureWebKit(url) {
       stage.rig.cut(sim, show);
       if (show === 'garage') stage.rig.show.f[7] = 5;
       else { stage.rig.show.turn(-80, 12); stage.rig.show.f[7] = 3.2; }
+      stage.showCar.press();
+      stage.showCar.beams = true;
     }, show);
-    else await page.evaluate(({ start, mode, lane, rain }) => {
+    else await page.evaluate(({ start, mode, lane, rain, crowd }) => {
       const { stage, sim, game } = qa;
       if (game.replay.active) game.replay.close();
       if (game.phase === 'title') game.play(start);
       else if (game.phase !== 'drive') game.restart();
       stage.rig.mode = mode;
+      sim.traffic.crowd = crowd;
       sim.reset(start, lane, 62, rain);
       stage.rig.cut(sim);
-    }, { start, mode, lane, rain: weather ? weather.rain : null });
+    }, { start, mode, lane, rain: weather ? weather.rain : null, crowd });
     if (metres) await page.evaluate(MEET, { name, metres });
     const { gaps, calls, drawn, error, metres: moved, driving, weather: skyGot } = await page.evaluate(({ show, weather }) => {
       const { stage, game, sim } = qa, gl = stage.renderer.getContext(), pixel = new Uint8Array(4);

@@ -12,6 +12,7 @@ import { Backdrop } from './backdrop';
 import { CameraRig } from './cameraRig';
 import { Dash } from './dash';
 import { CLOSE, Effects } from './effects';
+import { LOOKS } from './garage';
 import { Hero } from './hero';
 import { LampField } from './lamps';
 import { LightField } from './lightField';
@@ -21,6 +22,7 @@ import { AutoQuality, displayInterval, largeOutput, LEVELS } from './quality';
 import { showRoad } from './roadMesh';
 import { BACK, MAX_RANGE, Scenery } from './scenery';
 import { materialUniforms, packFrame, plainMesh, routeDefines, shader, shared } from './shaders';
+import { Sc, ShowCar } from './showCar';
 import { signAtlas } from './signAtlas';
 import { View } from './stream';
 import { SkywayTraffic } from './skywayTraffic';
@@ -38,6 +40,8 @@ export class Stage {
   readonly camera = new PerspectiveCamera(60, 1, 0.12, 9200);
   readonly rig: CameraRig;
   readonly hero: Hero;
+  /** What is being done to it in the garage. */
+  readonly showCar = new ShowCar();
   readonly movers: Movers;
   readonly pipeline: Pipeline;
   readonly effects: Effects;
@@ -241,9 +245,10 @@ export class Stage {
 
   /** Bring the picture up to date with the simulation. `dt` is game time, and `gap` the time on the clock when the two part company. */
   update(dt: number, gap = dt): void {
-    const { shown: sim, track, hero, rig, camera } = this, pf = sim.pose.f, sf = sim.storm.f, frame = shared.uFrame.value;
+    const { shown: sim, track, hero, showCar, rig, camera } = this, pf = sim.pose.f, sf = sim.storm.f, frame = shared.uFrame.value;
     const poseS = pf[Po.S]!, poseD = pf[Po.D]!, poseV = pf[Po.V]!, simTime = sim.f[2]!;
-    hero.place(sim, dt);
+    showCar.step(dt, sim.player, LOOKS[this.style.car].red, rig.calm);
+    hero.place(sim, dt, showCar.beams);
     rig.update(sim, hero, gap);
     hero.pose(sim, camera.position, rig.seated && !sim.wrecked);
     hero.trace(sim, camera.position);
@@ -286,7 +291,7 @@ export class Stage {
     slot = this.skyways.write(poseS, simTime, camera.position, data, slot);
     slot = this.works.write(at, facing, simTime, data, slot);
     slot = this.traps.write(at, simTime, data, slot);
-    if (!rig.rigid) slot = hero.writeLights(data, slot, sim);
+    if (!rig.rigid) slot = hero.writeLights(data, slot, sim, showCar.f[Sc.Rev]!);
     const { position: p, fwd, right } = hero.body;
     if (poseV > 14 && !rig.rigid) this.spray.player(hero, poseV, .59 * (1 - .93 * tunnelAt(poseS, poseD)));
     this.decals.end(hero, sim.player.tune);
@@ -324,7 +329,7 @@ export class Stage {
     // Rain falls straight past a lens that is standing still.
     shared.uVelocity.value.copy(fwd).multiplyScalar(trackside ? 0 : poseV);
     frame[7] = (2 * Math.tan((camera.fov * Math.PI) / 360)) / this.pipeline.height;
-    if (rig.seated) this.dash.update(sim, this.style.car, ACCENTS[this.style.accent].css, this.metric);
+    if (rig.seated) this.dash.update(sim, showCar, this.style.car, ACCENTS[this.style.accent].css, this.metric);
   }
   private readonly up = new Vector3();
 

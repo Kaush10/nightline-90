@@ -21,6 +21,8 @@ export interface MixInput {
   tunnel: number;
   /** 1 while driving, lower on the title screen and after a wreck. */
   presence: number;
+  /** How far the engine has been revved on show, 0 to 1. */
+  rev: number;
 }
 
 /** Gains for every loop, all 0 to 1, plus playback rates for the engine layers. */
@@ -135,9 +137,10 @@ export function mixLevels(input: MixInput, out: MixLevels, car: CarId = 'gt90', 
   f[ML.Whine] = shrill * presence * (1 - .3 * cabin) * (whine === 'gears' ? pace : clamp(input.throttle) * clamp(rpm * 1.5 - .4));
   f[ML.RateWhine] = whine === 'gears' ? .22 + .62 * pace : .55 + .75 * rpm;
 
-  // Torque makes the motors loud and the road turns them, so the note climbs without a break.
-  f[ML.Motor] = electric ? power * (.45 + .55 * Math.min(1, pace * 2.5)) : 0;
-  f[ML.RateMotor] = .30 + 1.55 * pace;
+  // Torque makes the motors loud and the road turns them, so the note climbs without a break. Revved on show, they spin up by themselves.
+  const spin = pace + .45 * input.rev;
+  f[ML.Motor] = electric ? power * (.45 + .55 * Math.min(1, spin * 2.5)) : 0;
+  f[ML.RateMotor] = .30 + 1.55 * spin;
 
   // A bridge leaves the rain falling either side. In the tunnel there is none to hear.
   const tunnel = clamp(input.tunnel), shelter = (0.35 + 0.65 * clamp(input.open)) * (1 - tunnel);

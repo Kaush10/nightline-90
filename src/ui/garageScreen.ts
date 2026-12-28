@@ -1,6 +1,7 @@
 import { nextStage, offer, stagesOf } from '../career/career';
 import { ACCENTS, GLOWS, PAINTS, type Shelf, SHELVES, type Style, wareOf, WHEELS } from '../career/shop';
 import type { Shot } from '../render/cameraRig';
+import type { ShowCar } from '../render/showCar';
 import type { ShowRig } from '../render/showRig';
 import { LOOKS, type RimId } from '../render/garage';
 import { type RivalId, RIVALS } from '../sim/rivals';
@@ -10,7 +11,7 @@ import { DISTRICTS } from '../world/corridor';
 import { element, figures, h, icon, portrait, price } from './dom';
 import { bindDrag } from './drag';
 import type { Saved } from './settings';
-import { seal } from './touch';
+import { seal, sealButtons } from './touch';
 
 type Tab = Shelf | 'parts';
 const TABS: readonly { readonly id: Tab; readonly name: string; readonly shot: Shot }[] = [
@@ -19,6 +20,8 @@ const TABS: readonly { readonly id: Tab; readonly name: string; readonly shot: S
 ];
 
 export interface GarageActions {
+  /** The gas and the light stalk of the car on show. */
+  showCar(): ShowCar;
   frame(shot: Shot): void;
   /** The click under anything picked up or put down. */
   press(): void;
@@ -79,12 +82,15 @@ export function bindShow(show: ShowRig): () => void {
 export class GarageScreen {
   private tab: Tab = 'car';
   /** What is being tried on. */
-  private style!: Style;
+  private style: Style;
   private readonly shelf = element('#shelf');
   private readonly deal = element<HTMLButtonElement>('#deal');
   private readonly seats = document.querySelectorAll<HTMLInputElement>('[name=seen-from]');
+  private readonly gas = element('#rev');
+  private readonly stalk = element('#beams');
 
   constructor(private readonly saved: Saved, private readonly actions: GarageActions) {
+    this.style = saved;
     for (const { id, name } of TABS) {
       const button = h('button', { text: name, data: { tab: id }, onclick: () => {
         actions.press();
@@ -99,14 +105,60 @@ export class GarageScreen {
       const { shot } = TABS.find((t) => t.id === this.tab)!;
       actions.frame(seat.value === 'inside' ? 'cabin' : shot === 'cabin' ? 'garage' : shot);
     });
+    const { gas, stalk } = this;
+    seal([gas]);
+    gas.addEventListener('pointerdown', (e) => {
+      if (e.button) return;
+      // The pointer stays with the pedal wherever it slides to.
+      gas.setPointerCapture(e.pointerId);
+      this.rev(true);
+    });
+    // Safari can lose a finger's own ending to a system gesture, so any of these takes the foot off.
+    for (const type of ['lostpointercapture', 'touchend', 'touchcancel']) gas.addEventListener(type, () => this.rev(false));
+    // Pressed from the keyboard, it is a blip.
+    gas.addEventListener('click', (e) => {
+      if (e.detail) return;
+      this.rev(true);
+      this.rev(false);
+    });
+    sealButtons(stalk);
+    stalk.addEventListener('click', () => this.beams());
+    // A key left down on the button would strobe the lamps.
+    stalk.addEventListener('keydown', (e) => { if (e.repeat) e.preventDefault(); });
+  }
+
+  /** A foot on the gas of the car on show, for as long as it is `down`. */
+  rev(down: boolean): void {
+    const car = this.actions.showCar();
+    if (down) car.press(); else car.lift();
+    this.gas.classList.toggle('held', down);
+  }
+
+  /** High beams on, or off again. */
+  beams(): void {
+    this.actions.press();
+    this.light(!this.actions.showCar().beams);
+  }
+
+  private light(on: boolean): void {
+    this.actions.showCar().beams = on;
+    this.stalk.ariaPressed = String(on);
+  }
+
+  /** Nobody in the seat: off the gas, with the engine back down. */
+  private still(): void {
+    this.rev(false);
+    this.actions.showCar().still();
   }
 
   open(): void {
     this.turn('car');
   }
 
-  /** Put back what the driver owns, on the way out. */
+  /** Put back what the driver owns, on the way out, with the car as quiet and as dark as it was. */
   close(): void {
+    this.still();
+    this.light(false);
     this.actions.preview(this.saved);
   }
 
@@ -125,6 +177,8 @@ export class GarageScreen {
   }
 
   private try(style: Style): void {
+    // The next car has not been revved.
+    if (style.car !== this.style.car) this.still();
     this.style = style;
     this.actions.preview(style);
     this.draw();

@@ -13,6 +13,9 @@ import type { Storm } from './storm';
 export const MAX_TRAFFIC = 96;
 /** Vehicles per kilometre of open lane. */
 const DENSITY = 8;
+/** How busy a quick run can be. The gap solver is best effort, so the busiest asks no more of it than the career's Kennedy Rush Hour. */
+export const CROWDS: readonly { readonly name: string; readonly crowd: number }[] =
+  [{ name: 'Light', crowd: .65 }, { name: 'Regular', crowd: 1 }, { name: 'Rush Hour', crowd: 1.3 }];
 const BEHIND = -190;
 const AHEAD = 1500;
 /** Spawn positions are centres. Leave room for either end of the longest vehicle. */

@@ -13,6 +13,14 @@ export function seal(surfaces: readonly HTMLElement[], but = ''): void {
   for (const surface of surfaces) for (const type of BROWSER) surface.addEventListener(type, keep, { passive: false });
 }
 
+/** Seal buttons a thumb may rest on. The seal holds back the browser's click, so a finger that lifts off the button it landed on makes one. */
+export function sealButtons(surface: HTMLElement): void {
+  seal([surface]);
+  surface.addEventListener('touchend', ({ target, changedTouches: [finger] }) => {
+    if (target === document.elementFromPoint(finger!.clientX, finger!.clientY)) (target as HTMLElement).click();
+  });
+}
+
 /**
  * Keep the menus at their own size. Safari zooms on a double tap and on a pinch whatever touch-action says, and a zoom
  * picked up in a menu would follow the car onto the road. A control keeps its click, and a finger that scrolled a list
@@ -29,8 +37,9 @@ type Pedal = 'boost' | 'gas' | 'brake';
 
 /** Thumb steering on the left. Under the right thumb, Gas with Brake beside it and Boost straight above. */
 export function bindTouch(input: Input, act: (action: Action) => void): void {
-  const { touch } = input, surface = element('#touch'), corner = element('.corner');
-  seal([element('#view'), surface, corner]);
+  const { touch } = input, surface = element('#touch');
+  seal([element('#view'), surface]);
+  sealButtons(element('.corner'));
   holdZoom();
 
   const pad = element('#steer-pad'), rail = element('#steer-rail'), knob = element('#steer-knob');
@@ -108,8 +117,4 @@ export function bindTouch(input: Input, act: (action: Action) => void): void {
   element('#touch-camera').addEventListener('pointerdown', () => act('camera'));
   element('#touch-skip').addEventListener('click', () => act('track'));
   element('#touch-pause').addEventListener('click', () => act('pause'));
-  // The seal holds back the browser's click, so a finger that lifts off the button it landed on makes one.
-  corner.addEventListener('touchend', ({ target, changedTouches: [finger] }) => {
-    if (target === document.elementFromPoint(finger!.clientX, finger!.clientY)) (target as HTMLElement).click();
-  });
 }

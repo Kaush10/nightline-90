@@ -8,6 +8,7 @@ import { CAMERA_MODES, type CameraMode, REPLAY_VIEWS } from './render/cameraRig'
 import { Director } from './render/director';
 import { CLOSE } from './render/effects';
 import { LOOKS } from './render/garage';
+import { Sc } from './render/showCar';
 import type { Stage } from './render/stage';
 import { type Controls, makeControls, MPH, Pl } from './sim/player';
 import { autopilot, Po, type Sim, type SimEvent, STEP } from './sim/sim';
@@ -73,7 +74,7 @@ export class Game {
   private rolling = false;
   private readonly manual = makeControls();
   private readonly auto = makeControls();
-  private readonly mix: MixInput = { speed: 0, rpm: 0.2, throttle: 0, slide: 0, boosting: false, scraping: false, cabin: 0, open: 1, crossing: 0, rain: 1, draft: 0, tunnel: 0, presence: 0 };
+  private readonly mix: MixInput = { speed: 0, rpm: 0.2, throttle: 0, slide: 0, boosting: false, scraping: false, cabin: 0, open: 1, crossing: 0, rain: 1, draft: 0, tunnel: 0, presence: 0, rev: 0 };
   private readonly train = { distance: Infinity, pan: 0 };
   private readonly jet = { distance: Infinity, pan: 0 };
 
@@ -84,6 +85,7 @@ export class Game {
     this.restoreControls = bindPhoto(stage, () => this.act('photo'), () => this.act('confirm'));
     this.replay = new Director(stage, (e) => this.feel(e));
     this.deck = new ReplayDeck(this.replay, (action) => this.act(action));
+    input.lift = () => menu.rev(false);
     this.title(0);
   }
 
@@ -98,7 +100,7 @@ export class Game {
     this.startS = startS;
     this.guest = null;
     this.stage.hero.replay = undefined;
-    this.enter(null);
+    this.challenge = null;
     this.phase = 'title';
     this.paused = false;
     this.place(startS, CRUISE);
@@ -115,9 +117,10 @@ export class Game {
    */
   play(startS: number): void {
     if (this.phase !== 'title') return;
-    const { s, d } = this.sim.pose;
+    const { pose: { s, d }, traffic } = this.sim;
     this.startS = startS;
-    if (routeDistrict(s, d) !== districtAt(startS)) return this.dip(() => this.launch());
+    // The traffic just picked may not be on the road yet either.
+    if (routeDistrict(s, d) !== districtAt(startS) || traffic.crowd !== this.saved.crowd) return this.dip(() => this.launch());
     this.f[1] = 1;
     this.sim.beginRun();
     this.sim.duel.invite('locals');
@@ -130,7 +133,7 @@ export class Game {
     this.keep();
     this.stage.hero.replay = undefined;
     this.guest = null;
-    this.enter(challenge);
+    this.challenge = challenge;
     this.launch();
   }
 
@@ -140,7 +143,7 @@ export class Game {
     this.stage.hero.replay = undefined;
     this.guest = rival;
     this.startS = DISTRICTS.find((d) => d.id === district)!.start;
-    this.enter(null);
+    this.challenge = null;
     this.launch();
   }
 
@@ -186,12 +189,6 @@ export class Game {
     this.menu.show(null);
     this.mixer.setScene('drive');
     void this.mixer.unlock();
-  }
-
-  /** Set the challenge and its traffic, or put them back. */
-  private enter(challenge: Challenge | null): void {
-    this.challenge = challenge;
-    this.sim.traffic.crowd = challenge?.crowd ?? 1;
   }
 
   /** Leaving a run part way counts the same as ending it: the score and the pay stand. */
@@ -328,10 +325,12 @@ export class Game {
         return this.setCamera(CAMERA_MODES[(CAMERA_MODES.indexOf(this.stage.rig.mode) + 1) % CAMERA_MODES.length]!);
       }
       case 'flash':
-        if (this.phase === 'drive' && !this.paused) this.sim.flash();
+        if (this.phase === 'title') this.menu.beams();
+        else if (this.phase === 'drive' && !this.paused) this.sim.flash();
         return;
       case 'restart':
-        if (this.phase !== 'title') this.dip(() => this.restart());
+        if (this.phase === 'title') this.menu.rev(true);
+        else this.dip(() => this.restart());
         return;
       case 'pause':
         if (!this.menu.back()) this.setPaused(!this.paused);
@@ -437,10 +436,11 @@ export class Game {
   }
 
   private place(s: number, v: number, lane = districtAt(s).id === 'wacker' ? 1 : START_LANE): void {
-    const { sim, stage, challenge } = this;
-    this.dress(this.saved);
-    // The weather picked on the hub is for quick runs. A challenge brings its own, and a rival or a ghost is raced through the fronts.
-    sim.reset(s, lane, v, challenge ? challenge.storm : this.guest || stage.hero.replay ? null : this.saved.rain);
+    const { sim, stage, challenge, saved } = this, quick = !challenge && !this.guest && !stage.hero.replay;
+    this.dress(saved);
+    // The weather and traffic picked on the hub are for quick runs. A challenge brings its own, and a rival or a ghost is raced through the fronts in regular traffic.
+    sim.traffic.crowd = quick ? saved.crowd : challenge?.crowd ?? 1;
+    sim.reset(s, lane, v, quick ? saved.rain : challenge?.storm);
     stage.knock(null);
     stage.effects.clear();
     stage.hero.mend();
@@ -578,8 +578,9 @@ export class Game {
     const { stage, mix, mixer } = this, { shown: sim, rig, movers, hero } = stage, { player } = sim, pf = sim.pose.f, plf = player.f;
     const poseS = pf[Po.S]!, poseD = pf[Po.D]!, poseV = pf[Po.V]!;
     mix.speed = poseV;
-    mix.rpm = plf[Pl.Rpm]!;
-    mix.throttle = plf[Pl.ShiftT]! > 0 ? .1 : plf[Pl.Throttle]!;
+    const show = stage.showCar.f, rev = mix.rev = show[Sc.Rev]!;
+    mix.rpm = show[Sc.Rpm]!;
+    mix.throttle = plf[Pl.ShiftT]! > 0 && !rev ? .1 : show[Sc.Throttle]!;
     mix.slide = plf[Pl.Slide]!;
     mix.boosting = player.boosting;
     mix.scraping = player.contact.side !== 0 && poseV > 4;
@@ -589,7 +590,8 @@ export class Game {
     mix.tunnel = tunnelAt(poseS, poseD);
     mix.rain = sim.storm.f[St.Intensity]!;
     mix.draft = plf[Pl.Draft]!;
-    mix.presence = this.phase === 'drive' || this.replay.active ? 1 : 0.35;
+    // Behind the menus the engine keeps its voice down, until somebody revs it.
+    mix.presence = this.phase === 'drive' || this.replay.active ? 1 : .35 + .65 * rev;
     this.train.distance = movers.train.distance;
     this.train.pan = movers.train.pan(hero.body.right);
     this.jet.distance = movers.jet.distance;

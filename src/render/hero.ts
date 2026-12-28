@@ -6,9 +6,9 @@ import { Po, type Sim } from '../sim/sim';
 import { Fr, makeFrame, type Track } from '../world/track';
 import type { CarData, Fittings } from './assets';
 import { headUp } from './dash';
-import { LOOKS, WHEEL_RADIUS, WHEELS } from './garage';
+import { type Look, LOOKS, WHEEL_RADIUS, WHEELS } from './garage';
 import type { LampField } from './lamps';
-import { LIGHT_LOOKS, LIGHT_STRIDE } from './lightRecord';
+import { LIGHT_LOOKS, LIGHT_STRIDE, writeLight } from './lightRecord';
 import { materialDefines, materialUniforms, plainMesh, shader, shared } from './shaders';
 import { Slot } from './slot';
 
@@ -70,6 +70,7 @@ export class Hero {
   private readonly f = new Float64Array([0, 0, Number.POSITIVE_INFINITY, 0]);
   get flow(): number { return this.f[1]!; }
   get beams(): number { return this.f[3]!; }
+  private pipes: Look['pipes'] = [];
   private readonly lamp = new Float32Array(4);
   private readonly cabinLamp = new Float32Array(4);
   private readonly parts: HeroPart[] = [];
@@ -149,6 +150,7 @@ export class Hero {
       else if (name.startsWith('wiper')) rest.fromArray(fit.wipers[Number(name === 'wiper_r')]!.matrix);
     }
     this.radius = fit.hubs[0]![1]!;
+    this.pipes = look.pipes;
     this.eye.fromArray(fit.eye);
     this.bonnet.fromArray(fit.bonnet);
     this.headUp = headUp(car);
@@ -243,8 +245,8 @@ export class Hero {
     this.f[2] = 0;
   }
 
-  /** Place the car for this frame. Runs before the camera, which hangs off the result. */
-  place(sim: Sim, dt: number): void {
+  /** Place the car for this frame, with its high beams on if `high`. Runs before the camera, which hangs off the result. */
+  place(sim: Sim, dt: number, high = false): void {
     const pf = sim.pose.f, plf = sim.player.f, { body } = this;
     const poseS = pf[Po.S]!, poseD = pf[Po.D]!, posePsi = pf[Po.Psi]!, poseV = pf[Po.V]!;
     const f = this.track.sampleAt(poseS, poseD, this.frame), fd = f.f;
@@ -273,7 +275,7 @@ export class Hero {
     const h = this.heroData;
     h[0] = braking > 0.05 || sim.wrecked ? 1 : 0; h[1] = hazards; h[2] = hazards; h[3] = 1;
     const flashT = s[2] = s[2]! + dt;
-    const on = flashT < PULL || (flashT > PULL * 1.8 && flashT < PULL * 4);
+    const on = high || flashT < PULL || (flashT > PULL * 1.8 && flashT < PULL * 4);
     const beams = s[3] = on ? 1 : s[3]! * Math.exp(-dt * 12);
     if (h[10]!) {
       // It goes in within a tenth of a second.
@@ -324,8 +326,8 @@ export class Hero {
   }
   private readonly scratch = new Vector3();
 
-  /** The car's own lamps: tail lamps that streak on the wet road behind it, and the headlights. */
-  writeLights(lights: Float32Array, slot: number, sim: Sim): number {
+  /** The car's own lamps: tail lamps that streak on the wet road behind it, the headlights, and its exhausts once it has been revved. */
+  writeLights(lights: Float32Array, slot: number, sim: Sim, rev: number): number {
     const { position: p, right, up, fwd } = this.body, { lamps } = this.fittings;
     const heading = Math.atan2(fwd.x, -fwd.z), brake = this.heroData[0]!, beams = this.f[3]!;
     const tailLook = LIGHT_LOOKS.tail!, headLook = LIGHT_LOOKS.head!, haloGain = .97 + .46 * brake;
@@ -351,6 +353,11 @@ export class Hero {
       lights[o + 4] = look.color[0] * power * (1 + .3 * warm); lights[o + 5] = look.color[1] * power; lights[o + 6] = look.color[2] * power * (1 - .35 * warm);
       lights[o + 7] = look.halo * halo * haloGain;
       lights[o + 8] = gx; lights[o + 9] = gy; lights[o + 10] = gz; lights[o + 11] = facing;
+    }
+    if (rev) for (let i = 0; i < this.pipes.length; i++) {
+      const pipe = this.pipes[i]!, x = pipe[0], h = pipe[1], z = pipe[2], { color, halo, width } = LIGHT_LOOKS.exhaust!, power = rev * rev;
+      const gx = px + rx * x + fx * z, gy = py + ry * x + fy * z, gz = pz + rz * x + fz * z;
+      writeLight(lights, slot++, gx + ux * h, gy + uy * h, gz + uz * h, gx, gy, gz, width, color[0] * power, color[1] * power, color[2] * power, halo, heading + Math.PI);
     }
     return slot;
   }

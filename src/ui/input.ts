@@ -19,6 +19,8 @@ export class Input {
   readonly touch = { steer: 0, brake: false, boost: false, gas: false, used: false, autoGas: false };
   /** Takes every thumb off the drawn controls. The touch layer fills this in. */
   letGo: () => void = () => {};
+  /** The restart button is up again. The garage revs the engine for as long as it is down. */
+  lift: () => void = () => {};
   private readonly down = {
     left: new Set<string>(), right: new Set<string>(), gas: new Set<string>(),
     brake: new Set<string>(), boost: new Set<string>(), stabilise: new Set<string>(),
@@ -44,8 +46,8 @@ export class Input {
       }
       const action = PRESSED[e.code];
       if (!action || e.repeat) return;
-      // Keys that mean something to a focused control are left to it. Nothing on the hub, in the replay or in photo mode takes a letter.
-      if (e.target instanceof HTMLInputElement && !e.target.closest('#hub, #replay, #photo') && action !== 'pause') return;
+      // Keys that mean something to a focused control are left to it. Nothing on the hub, in the garage, in the replay or in photo mode takes a letter.
+      if (e.target instanceof HTMLInputElement && !e.target.closest('#hub, #garage, #replay, #photo') && action !== 'pause') return;
       // A focused button already answers Enter by itself.
       if (action === 'confirm' && document.activeElement instanceof HTMLButtonElement) return;
       if (action !== 'confirm') e.preventDefault();
@@ -54,6 +56,7 @@ export class Input {
     addEventListener('keyup', (e) => {
       const held = HELD[e.code];
       if (held) this.down[held].delete(e.code);
+      if (PRESSED[e.code] === 'restart') this.lift();
     }, { signal });
     addEventListener('blur', () => this.release(), { signal });
   }
@@ -61,6 +64,7 @@ export class Input {
   release(): void {
     for (const keys of Object.values(this.down)) keys.clear();
     this.letGo();
+    this.lift();
     this.active = false;
   }
 
@@ -94,7 +98,10 @@ export class Input {
         }
       }
     }
-    if (!pad || pad.index !== this.gamepad?.index) this.padDown.clear();
+    if (!pad || pad.index !== this.gamepad?.index) {
+      this.padDown.clear();
+      this.lift();
+    }
     this.gamepad = pad;
     if (!pad) {
       this.pollPad = false;
@@ -106,7 +113,7 @@ export class Input {
       if (on && !this.padDown.has(button)) {
         this.padDown.add(button);
         this.onAction(action);
-      } else if (!on) this.padDown.delete(button);
+      } else if (!on && this.padDown.delete(button) && action === 'restart') this.lift();
     }
   }
 

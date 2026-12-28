@@ -41,6 +41,7 @@ const menu = new Menu(saved, {
     releaseShow();
     stage?.rig.go(shot, 1.5);
   },
+  showCar: () => stage!.showCar,
   sound: (name) => mixer.ui(name),
 }, mixer.radio);
 let game: Game | null = null;
@@ -130,6 +131,7 @@ async function boot(): Promise<void> {
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) return void mixer.wake();
     game?.setPaused(true);
+    input?.release();
     void mixer.suspend();
   }, { signal });
 

@@ -4,6 +4,7 @@ import { Game } from '../src/game';
 import { makeControls } from '../src/sim/player';
 import { Sim, STEP } from '../src/sim/sim';
 import { WEATHERS } from '../src/sim/storm';
+import { CROWDS } from '../src/sim/traffic';
 import { loadSaved } from '../src/ui/settings';
 import { DISTRICTS } from '../src/world/corridor';
 import { Track } from '../src/world/track';
@@ -22,11 +23,13 @@ function idle(own: object = {}): never {
 const track = new Track(), ghost = { car: 'gt90' as const, speed: 44, path: [100, 925, 0, 540, 925, 0] };
 const lake = DISTRICTS.find(({ id }) => id === 'lake')!.start;
 
-/** The game on its title screen, for a driver who last picked `rain` and has a best run to race. */
-function parked(rain: number | null) {
-  const saved = Object.assign(loadSaved(5), { rain, best: { score: 1, combo: 1, topMph: 90, miles: 1, replay: ghost } }), sim = new Sim(track);
-  const game = new Game(sim, idle({ sim, style: saved, hero: idle({ replay: undefined }) }), idle(), idle(), idle(), idle(), saved);
-  return { game, sim, saved, held: () => sim.storm.held };
+/** The game on its title screen, for a driver who last picked `rain` and `crowd` and has a best run to race. */
+function parked(rain: number | null, crowd = 1) {
+  const saved = Object.assign(loadSaved(5), { rain, crowd, best: { score: 1, combo: 1, topMph: 90, miles: 1, replay: ghost } }), sim = new Sim(track);
+  const input: { lift(): void } = idle(), menu = { rev: vi.fn(), beams: vi.fn(), inSettings: false };
+  const stage = idle({ sim, style: saved, hero: idle({ replay: undefined }), rig: idle({ photo: { active: false } }) });
+  const game = new Game(sim, stage, input as never, idle(), idle(menu), idle(), saved);
+  return { game, sim, saved, menu, input, held: () => sim.storm.held };
 }
 
 beforeEach(() => void vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} }));
@@ -134,4 +137,66 @@ it('leaves Storm Survival in the squall, waves and all, whatever is picked on th
   });
   expect(calm).toBeGreaterThan(0);
   expect(calm).toBe(wild);
+});
+
+it.each(CROWDS)('cruises, drives and starts again in $name traffic', ({ crowd }) => {
+  const { game, sim: { traffic } } = parked(null, crowd), road = () => [game.phase, traffic.crowd];
+  game.title(lake);
+  expect(road()).toEqual(['title', crowd]);
+  const cars = traffic.count;
+  game.play(lake);
+  expect([...road(), traffic.count]).toEqual(['drive', crowd, cars]);
+  game.restart();
+  expect(road()).toEqual(['drive', crowd]);
+});
+
+it('puts more cars on the road behind the hub for each busier pick', () => {
+  const { game, sim, saved } = parked(null), cars = CROWDS.map(({ crowd }) => {
+    saved.crowd = crowd;
+    game.title(0);
+    return sim.traffic.count;
+  });
+  expect(cars[1]).toBeGreaterThan(cars[0]!);
+  expect(cars[2]).toBeGreaterThan(cars[1]!);
+});
+
+it('never starts a quick run in the traffic of the pick before', () => {
+  const { game, sim, saved } = parked(null, .65), started = vi.spyOn(sim, 'beginRun');
+  saved.crowd = 1.3;
+  game.play(0);
+  expect([game.phase, started.mock.calls.length]).toEqual(['title', 0]);
+});
+
+it('keeps the traffic of a quick run out of every challenge, duel and race against the best run', () => {
+  for (const { crowd } of CROWDS) {
+    const { game, sim } = parked(null, crowd), { traffic } = sim;
+    for (const challenge of CHALLENGES as readonly Challenge[]) {
+      game.attempt(challenge);
+      expect(traffic.crowd, challenge.name).toBe(challenge.crowd ?? 1);
+      game.restart();
+      expect(traffic.crowd, challenge.name).toBe(challenge.crowd ?? 1);
+    }
+    game.title(lake);
+    expect(traffic.crowd).toBe(crowd);
+    for (const race of [() => game.duel('whitecap', 'lake'), () => game.raceBest()]) {
+      race();
+      expect([game.phase, traffic.crowd]).toEqual(['drive', 1]);
+      game.restart();
+      expect(traffic.crowd).toBe(1);
+      game.title(lake);
+      expect([game.phase, traffic.crowd]).toEqual(['title', crowd]);
+    }
+  }
+});
+
+it('gives the restart and lights controls to the car on show off the road, and takes them back on it', () => {
+  const { game, sim, menu, input } = parked(null), flash = vi.spyOn(sim, 'flash');
+  game.act('restart');
+  input.lift();
+  game.act('flash');
+  expect([menu.rev.mock.calls, menu.beams.mock.calls.length, flash.mock.calls.length]).toEqual([[[true], [false]], 1, 0]);
+  game.play(0);
+  game.act('flash');
+  game.act('restart');
+  expect([menu.rev.mock.calls.length, menu.beams.mock.calls.length, flash.mock.calls.length]).toEqual([2, 1, 1]);
 });
