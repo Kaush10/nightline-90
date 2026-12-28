@@ -44,7 +44,28 @@ export const price = (credits: number): HTMLElement => h('span', { class: 'price
 const KM_PER_MILE = 1.609344;
 export const distanceText = (metres: number, metric: boolean): string =>
   metric ? `${(metres / 1000).toFixed(1)} km` : `${(metres / 1609.344).toFixed(1)} mi`;
-export const speedText = (mph: number, metric: boolean): string => metric ? `${Math.round(mph * KM_PER_MILE)} km/h` : `${Math.round(mph)} mph`;
+export const speedFigure = (mph: number, metric: boolean): number => Math.round(metric ? mph * KM_PER_MILE : mph);
+export const speedText = (mph: number, metric: boolean): string => `${speedFigure(mph, metric)} ${metric ? 'km/h' : 'mph'}`;
+/** Minutes, seconds and tenths, the way a stopwatch shows them: a tenth counts once it is over. */
+export function clockText(seconds: number): string {
+  const tenths = Math.floor(seconds * 10) / 10;
+  return `${Math.floor(tenths / 60)}:${(tenths % 60).toFixed(1).padStart(4, '0')}`;
+}
+
+/** Writes text only when it changes, so a still display costs nothing. */
+export class Readout {
+  private last: string | number = '';
+  private readonly text: Text;
+  constructor(node: Element, private readonly format: (value: number) => string = String) {
+    this.text = document.createTextNode(node.textContent);
+    node.replaceChildren(this.text);
+  }
+  set(value: string | number): void {
+    if (value === this.last) return;
+    this.last = value;
+    this.text.data = typeof value === 'number' ? this.format(value) : value;
+  }
+}
 
 /** Count a figure up to its value over half a second or so. */
 export function countUp(node: HTMLElement, to: number, delay = 0): void {

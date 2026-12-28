@@ -24,7 +24,7 @@ In the garage, drag the car to turn it and scroll or pinch to come closer. Let g
 
 A patrol car with its lights going sees a driverless truck through town. Road crews close a lane behind flares, barrels and an arrow board. In a squall, waves come over the wall on Lake Shore Drive. Traffic is steered to leave you a way past all three.
 
-The rain comes in fronts: drizzle, a downpour, then a squall with lightning overhead. To stay in one of them, pick it under **Play**: a quick run keeps it until you choose again. **Traffic** goes from light to rush hour the same way. Career challenges set their own weather and traffic. A race picked in **Career**, or against your ghost, runs through the fronts in regular traffic. Flash your lights and a slower driver ahead moves over when there is room. Go through the lane they leave at speed for a **Clear lane**. Each district has one speed trap on a gantry. Beat its speed to set it off. **Career** lists your record in every district, next to your best storm run.
+The rain comes in fronts: drizzle, a downpour, then a squall with lightning overhead. To stay in one of them, pick it under **Play**: a quick run keeps it until you choose again. **Traffic** goes from light to rush hour the same way. Career challenges set their own weather and traffic. A race picked in **Career**, or against your ghost, runs through the fronts in regular traffic. Flash your lights and a slower driver ahead moves over when there is room. Go through the lane they leave at speed for a **Clear lane**. Each district has one speed trap on a gantry. A blue sign counts down the last 640 metres to it with the speed to beat: the trap's own, or your record there once you have one. It turns green while you are fast enough. **Career** lists your record in every district, next to your best storm run.
 
 ## Midnight rivals
 
@@ -34,7 +34,7 @@ The bar at the top shows the gap, with you in the middle, and the thin line unde
 
 ## Watch it again
 
-When a run is over, **Watch replay** plays back the last 15 seconds. Buttons above the bar jump to your fastest speed trap, your longest run of razor-close passes and the wreck. Pick the chase, trackside, hood or bumper camera, drop to half speed, or drag the bar to one frame and open it in Photo Mode. **Hide** clears the screen until you tap or click the picture. On a keyboard, `C` changes camera, `H` halves the speed, `R` starts the clip over and `P` takes the photo.
+When a run is over, **Watch replay** plays back the last 15 seconds. Buttons above the bar jump to your fastest speed trap, your longest run of razor-close passes, your best gap threaded, the rival you beat or overtook, and the wreck. The clock beside the bar shows where you are, to the tenth of a second. Pick the chase, trackside, hood or bumper camera, drop to half speed, or drag the bar to one frame and open it in Photo Mode. **Hide** clears the screen until you tap or click the picture. On a keyboard, `C` changes camera, `H` halves the speed, `R` starts the clip over and `P` takes the photo.
 
 ## Take a photo
 

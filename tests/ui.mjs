@@ -351,6 +351,11 @@ async function checkUI(url, engine) {
   }
   // The end of the run again, by thumb, on every screen. A photograph of it comes back to the same instant.
   const reel = () => page.evaluate(() => { const { at, playing, slow, view, active } = qa.game.replay; return { at, playing, slow, view, active, phase: qa.game.phase }; });
+  const width = (selector) => page.evaluate((selector) => document.querySelector(selector).getBoundingClientRect().width, selector);
+  // With one of everything to find on the tape, each at its widest.
+  await page.evaluate(() => {
+    for (const e of [{ kind: 'trap', district: 'skyway', mph: 188, points: 500 }, { kind: 'needle', points: 600 }, { kind: 'beaten', points: 2000, clear: true }, { kind: 'wreck', side: 1, along: 0 }]) qa.sim.recording.note(e);
+  });
   for (const [width, height] of [[390, 844], [844, 390], [390, 664], [844, 340], [375, 667], [667, 375], [320, 568], [820, 1180], [1280, 720]]) {
     await page.setViewportSize({ width, height });
     await fits('#results button');
@@ -359,8 +364,10 @@ async function checkUI(url, engine) {
     await tap('#result-replay');
     await dip();
     await shown('#replay');
-    await fits('#replay button, #replay-bar, #replay .segments label');
-    await apart('#replay button, #replay-bar, #replay .segments label, #replay-head');
+    assert.deepEqual(await page.locator('#replay-moments button').allTextContents(), ['Razor ×17', 'Trap 303 km/h', 'Needle', 'Rival beaten', 'Wreck']);
+    await fits('#replay button, #replay-bar, #replay-time, #replay .segments label');
+    await apart('#replay button, #replay-bar, #replay-time, #replay .segments label, #replay-head');
+    assert.deepEqual(await page.locator('#replay-marks').evaluate((marks) => [...marks.children].filter((mark) => mark.offsetWidth > 5).map((mark) => mark.className)), [], 'A mark on the bar is a thin one');
     const small = await page.locator('#replay button, #replay .segments label').evaluateAll((nodes) => nodes.filter((node) => node.getBoundingClientRect().height < 40 || (!node.matches('.slab') && node.scrollWidth > node.clientWidth + 1)).map((node) => node.textContent));
     if (width < 1000) assert.deepEqual(small, [], `Too small for a thumb at ${width}×${height}`);
     else assert.equal(await page.locator('#replay > .row, #replay > .segments').evaluateAll((nodes) => new Set(nodes.map((node) => { const { top, bottom } = node.getBoundingClientRect(); return Math.round(top + bottom); })).size), 1, `One row of buttons at ${width}×${height}`);
@@ -373,6 +380,8 @@ async function checkUI(url, engine) {
     await page.locator('#replay-bar').fill('1');
     const { at, playing, slow, phase } = await reel();
     assert.deepEqual([at, playing, slow, phase], [1, false, true, 'finish']);
+    await page.evaluate(() => qa.step(.02));
+    assert.equal(await text('#replay-at'), '0:01.0');
     await tap('#replay-photo');
     await page.evaluate(() => qa.step(.2));
     await fits('#photo input, #photo button');
@@ -381,6 +390,8 @@ async function checkUI(url, engine) {
     assert.equal((await reel()).at, 1);
     await tap('#replay-restart');
     assert.deepEqual(await reel().then(({ at, playing }) => [at, playing]), [0, true]);
+    await page.evaluate(() => qa.step(.5));
+    assert.equal(await text('#replay-at'), '0:00.2', 'Half a second at half speed');
     if (process.env.UI_SHOTS && engine === 'chromium') {
       await page.evaluate(() => qa.step(.6));
       await page.screenshot({ path: `${process.env.UI_SHOTS}/replay-${width}x${height}.png` });
@@ -391,6 +402,27 @@ async function checkUI(url, engine) {
     if (process.env.UI_SHOTS && engine === 'chromium') await page.screenshot({ path: `${process.env.UI_SHOTS}/results-${width}x${height}.png` });
   }
   await page.setViewportSize(held);
+  // The clock beside the bar follows every way of moving the clip, ends on the length it gives, and never changes width.
+  await tap('#result-replay');
+  await dip();
+  const clock = async () => Number((await text('#replay-at')).replace('0:', '')), wide = await width('#replay-time');
+  await tap('#replay-moments .needle');
+  await page.evaluate(() => { qa.game.replay.play(false); qa.step(.02); });
+  const { at: found } = await reel(), needle = await page.evaluate(() => qa.game.replay.notes().find(([e]) => e.kind === 'needle')[1]);
+  assert.ok(Math.abs(needle - 1.2 - found) < .001 && found - await clock() < .1 && found >= await clock(), `${await clock()} s on the clock at ${found} s, for a needle at ${needle} s`);
+  assert.equal(await width('#replay-time'), wide);
+  await page.evaluate(() => { qa.game.replay.play(true); qa.step(20, 1 / 30); });
+  assert.equal((await reel()).playing, false);
+  assert.equal(await text('#replay-at'), await text('#replay-length'));
+  assert.equal(await width('#replay-time'), wide);
+  for (const [width, height] of [[568, 320], [768, 600]]) {
+    await page.setViewportSize({ width, height });
+    await fits('#replay button, #replay-bar, #replay-time, #replay .segments label');
+    await apart('#replay button, #replay-bar, #replay-time, #replay .segments label, #replay-head');
+  }
+  await page.setViewportSize(held);
+  await tap('#replay-back');
+  await dip();
   await tap('#result-next');
   await dip();
   assert.equal(await text('#goal-task'), 'In a slipstream');
@@ -1873,9 +1905,15 @@ async function checkRivals(url, engine) {
   assert.match(await text('#result-lines'), /Beat Exact Change\+800/);
   assert.match(await text('#result-news'), /Exact Change paint and glow/);
 
-  // The rival is in the film of it, from all four cameras.
+  // The rival is in the film of it, from all four cameras, and the win is one press away.
   await page.tap('#result-replay');
   await step(.3);
+  assert.deepEqual((await page.locator('#replay-moments button').allTextContents()).slice(-2), ['Rival beaten', 'Wreck']);
+  await page.tap('#replay-moments .beaten');
+  assert.ok(await page.evaluate(() => {
+    const { replay } = qa.game, [, won] = replay.notes().find(([e]) => e.kind === 'beaten');
+    return replay.playing && Math.abs(replay.at - Math.max(0, won - 1.2)) < .001;
+  }));
   const flow = await page.evaluate(() => {
     const { game: { replay }, stage: { hero } } = qa;
     replay.seek(1);
@@ -1971,6 +2009,136 @@ async function checkRivals(url, engine) {
   console.log(engine, 'passed a duel, its display, its prize and its replay');
 }
 
+/** The sign for the next speed trap: what it says on the way in, when it lights and goes, and that it never lands on anything else. */
+async function checkTraps(url, engine) {
+  for (const [touch, sizes] of [
+    [false, [[1440, 900], [1280, 720], [1024, 768], [768, 600]]],
+    [true, [[390, 844], [390, 664], [375, 667], [360, 640], [320, 568], [844, 390], [844, 340], [740, 360], [740, 304], [667, 375], [640, 360], [568, 320], [768, 600], [1024, 600], [841, 701], [884, 690], [820, 1180], [1180, 820]]],
+  ]) {
+    const { browser, page, problems } = await openGame(url, { engine, width: 1440, height: 900, touch, prepare: (page) => page.addInitScript(seed) });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.waitForSelector('#hub.on');
+    await page.evaluate(() => {
+      qa.hold(true);
+      document.querySelector('#play').click();
+      /** Put the car on an empty road at a steady speed, `before` metres short of `s`. */
+      window.near = (s, before, mph) => {
+        const { sim, stage, game } = qa, v = mph / 2.236936;
+        sim.reset(sim.track.wrap(s - before), 1, v);
+        stage.rig.cut(sim);
+        game.driver = (controls) => {
+          sim.traffic.count = 0;
+          sim.player.v = v;
+          return qa.autopilot(sim, v, controls);
+        };
+        qa.step(.1);
+      };
+    });
+    const cue = () => page.evaluate(() => {
+      const node = document.querySelector('#trap-cue');
+      return node.checkVisibility() ? `${node.textContent.trim().replace(/\s+/g, ' ')}${node.classList.contains('hot') ? ', lit' : ''}` : null;
+    });
+    const at = async (...place) => {
+      await page.evaluate((place) => near(...place), place);
+      return cue();
+    };
+    if (!touch) {
+      assert.deepEqual([await at(1240, 700, 100), await at(1240, 640, 100), await at(1240, 300, 129), await at(1240, 300, 131)],
+        [null, '0.4 mi Beat 130 mph', '1000 ft Beat 130 mph', '1000 ft Beat 130 mph, lit']);
+      // A record is only cleared by going faster than it, and shows in the units picked on the way.
+      await page.evaluate(() => (qa.game.saved.career.traps = { addams: 143.6 }));
+      assert.deepEqual([await at(1240, 300, 143), await at(1240, 300, 144.5)], ['1000 ft PB 144 mph', '1000 ft PB 144 mph, lit']);
+      await page.evaluate(() => { qa.game.hud.metric = true; qa.step(.1); });
+      assert.equal(await cue(), '300 m PB 231 km/h, lit');
+      // The second time round, the pass from the first lap is the one to beat.
+      await page.evaluate(() => { qa.sim.scoring.clocked.addams = 151; qa.step(.1); });
+      assert.equal(await cue(), '300 m PB 243 km/h');
+      // It is there from the first frame inside the notice to the last one before the gantry, and only written to when it changes.
+      const pass = await page.evaluate(() => {
+        near(1240, 700, 150);
+        const { sim, game } = qa, node = document.querySelector('#trap-cue'), wrong = [], said = [];
+        const watch = new MutationObserver(() => {});
+        watch.observe(node, { subtree: true, characterData: true, childList: true, attributes: true });
+        for (let writes = 0; sim.pose.s < 1300;) {
+          game.frame(1 / 60);
+          const ahead = 1240 - sim.player.s, on = node.classList.contains('on');
+          if (on !== (ahead > 0 && ahead <= 640)) wrong.push(ahead);
+          writes = watch.takeRecords().length;
+          if (writes) said.push([on ? document.querySelector('#trap-distance').textContent : 'gone', writes]);
+        }
+        return { wrong, said, shout: document.querySelector('#callouts .trap b')?.textContent };
+      });
+      assert.deepEqual(pass.wrong, []);
+      assert.deepEqual(pass.said.map(([text]) => text), ['700 m', '600 m', '500 m', '400 m', '300 m', '200 m', '100 m', 'gone']);
+      assert.ok(pass.said.slice(1).every(([, writes]) => writes === 1), JSON.stringify(pass.said));
+      assert.equal(pass.shout, 'Speed trap');
+      // It leaves with the rest of the display.
+      await at(1240, 300, 100);
+      await page.keyboard.press('Escape');
+      assert.equal(await cue(), null, 'Paused');
+      await page.keyboard.press('Escape');
+      assert.ok(await cue());
+      await page.keyboard.press('KeyP');
+      assert.equal(await cue(), null, 'Photo mode');
+      await page.keyboard.press('KeyP');
+      assert.ok(await cue());
+      await page.evaluate(() => { qa.sim.player.damage = 1; qa.step(2.5); });
+      await page.click('#result-replay');
+      await page.evaluate(() => qa.step(1));
+      assert.deepEqual([await page.evaluate(() => qa.game.replay.active), await cue()], [true, null], 'Replay');
+      await page.click('#replay-back');
+      await page.evaluate(() => qa.step(1));
+      await page.click('#result-next');
+      await page.evaluate(() => qa.step(1));
+    }
+
+    // Everything that can be up at the same time, on the road before a trap, before each fork, and in a challenge.
+    await page.evaluate(() => (qa.game.saved.career.traps = {}));
+    for (const [name, s, before] of [['skyway', 38000, 401], ['kennedy', 10600, 260], ['wacker', 19480, 401]]) {
+      await page.evaluate(([s, before]) => {
+        near(s, before, 90);
+        for (const id of ['#duel', '#wash', '#draft']) document.querySelector(id).classList.add('on');
+        document.querySelector('#duel-name').textContent = 'Exact Change';
+        document.querySelector('#duel-gap').textContent = '+149 ft';
+        document.querySelector('#combo').classList.add('on');
+        document.querySelector('#multiplier').textContent = '×7.5';
+        document.querySelector('#chain').textContent = '17 in a row';
+        for (let i = 0; i < 3; i++) qa.game.hud.event({ kind: 'overtake', points: 1500 });
+        qa.game.hud.event({ kind: 'needle', points: 1800 });
+      }, [s, before]);
+      assert.equal(await page.isVisible('#fork'), name !== 'skyway');
+      for (const [width, height] of sizes) {
+        await page.setViewportSize({ width, height });
+        const clash = await page.evaluate(() => {
+          const { game: { hud }, sim } = qa, node = document.querySelector('#trap-cue'), box = (node) => node.getBoundingClientRect(), found = new Set();
+          // Nobody pulls up to race in a challenge, and it counts points or, at its widest, speed.
+          for (const metric of [false, true]) for (const trial of [null, ['In a slipstream', '19,400', '1:08.2', '24,000'], ['Top speed', '286 km/h', '0:31.1', '298 km/h']]) {
+            hud.metric = metric;
+            hud.update(sim, .2, false);
+            document.querySelector('#hud').classList.toggle('trial', !!trial);
+            document.querySelector('#goal').classList.toggle('on', !!trial);
+            document.querySelector('#duel').classList.toggle('on', !trial);
+            if (trial) ['task', 'value', 'clock', 'next'].forEach((id, i) => { document.querySelector(`#goal-${id}`).textContent = trial[i]; });
+            const sign = box(node);
+            if (!sign.width || sign.left < 0 || sign.right > innerWidth || [...node.children].some((part) => box(part).width && (box(part).left < sign.left || box(part).right > sign.right))) found.add('its own edge');
+            for (const other of document.querySelectorAll('#district, #fork, #duel, #callouts, .call, #pill, #goal > *, #score, #combo, .gauge, .drive, .tells > span, #views, .corner button, #touch button, #steer-pad')) {
+              if (!other.checkVisibility({ visibilityProperty: true })) continue;
+              const b = box(other);
+              if (b.left < sign.right && sign.left < b.right && b.top < sign.bottom && sign.top < b.bottom) found.add(`${other.id || other.className}${trial ? ` in a challenge, ${trial[1]}` : ''}, ${node.textContent.trim().replace(/\s+/g, ' ')}`);
+            }
+          }
+          return [...found];
+        });
+        assert.deepEqual(clash, [], `The ${name} trap has its own space at ${width}×${height}`);
+        if (process.env.UI_SHOTS && engine === 'chromium') await page.screenshot({ path: `${process.env.UI_SHOTS}/trap-${name}-${touch ? 'touch-' : ''}${width}x${height}.png` });
+      }
+    }
+    assert.deepEqual(problems, []);
+    await browser.close();
+  }
+  console.log(engine, 'passed the sign for the next speed trap, on every shape of screen');
+}
+
 async function interruptAudio(page) {
   await page.evaluate(() => {
     const play = HTMLMediaElement.prototype.play;
@@ -2054,7 +2222,7 @@ async function checkLifecycle(url, engine) {
 const server = await preview({ logLevel: 'warn' });
 try {
   // Name one to run it alone: node tests/ui.mjs checkCloud
-  const checks = [checkUI, checkThumbs, checkWords, checkViews, checkShowroom, checkStarts, checkWeather, checkTraffic, checkShowCar, checkFleet, checkRivals, checkCloud, checkLifecycle].filter(({ name }) => !process.argv[2] || name === process.argv[2]).flatMap((check) => ENGINES.map((engine) => () => check(server.resolvedUrls.local[0], engine)));
+  const checks = [checkUI, checkThumbs, checkWords, checkViews, checkShowroom, checkStarts, checkWeather, checkTraffic, checkShowCar, checkFleet, checkRivals, checkTraps, checkCloud, checkLifecycle].filter(({ name }) => !process.argv[2] || name === process.argv[2]).flatMap((check) => ENGINES.map((engine) => () => check(server.resolvedUrls.local[0], engine)));
   await Promise.all(checks.map((check) => withSlot(check)));
 } finally {
   await closeGames();

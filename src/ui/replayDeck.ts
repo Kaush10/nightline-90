@@ -2,13 +2,13 @@ import { REPLAY_NAMES, REPLAY_VIEWS, type ReplayView } from '../render/cameraRig
 import type { Director } from '../render/director';
 import { type Moment, moments } from '../sim/replay';
 import type { SimEvent } from '../sim/sim';
-import { element, h, speedText } from './dom';
+import { clockText, element, h, Readout, speedText } from './dom';
 import type { Action } from './input';
 
 /** The bar moves this many times a second. */
 const TICKS = 30;
 /** How each thing worth finding is marked on the bar. */
-const MARKS: Partial<Record<SimEvent['kind'], string>> = { 'near-miss': 'miss', needle: 'needle', overtake: 'miss', beaten: 'needle', trap: 'needle', 'clear-lane': 'miss', bump: 'hit', wreck: 'wreck' };
+const MARKS: Partial<Record<SimEvent['kind'], string>> = { 'near-miss': 'miss', needle: 'needle', overtake: 'duel', beaten: 'duel', trap: 'needle', 'clear-lane': 'miss', bump: 'hit', wreck: 'wreck' };
 
 /** Seconds of road before a moment, to see it coming. */
 const RUN_UP = 1.2;
@@ -17,6 +17,9 @@ function momentText(moment: Moment, metric: boolean): string {
   switch (moment.kind) {
     case 'trap': return `Trap ${speedText(moment.mph, metric)}`;
     case 'razor': return moment.passes > 1 ? `Razor ×${moment.passes}` : 'Razor';
+    case 'needle': return 'Needle';
+    case 'beaten': return 'Rival beaten';
+    case 'overtake': return 'Overtake';
     case 'wreck': return 'Wreck';
   }
 }
@@ -25,6 +28,8 @@ function momentText(moment: Moment, metric: boolean): string {
 export class ReplayDeck {
   private readonly bar = element<HTMLInputElement>('#replay-bar');
   private readonly marks = element('#replay-marks');
+  private readonly time = new Readout(element('#replay-at'));
+  private readonly total = new Readout(element('#replay-length'));
   private readonly play = element('#replay-play');
   private readonly jumps = element('#replay-moments');
   private readonly half = element<HTMLInputElement>('#replay-speed [value=half]');
@@ -39,6 +44,8 @@ export class ReplayDeck {
   private dragging = false;
   private resume = false;
   private levels: string[] = [];
+  /** What the clock says at each tenth of a second. */
+  private times: string[] = [];
 
   constructor(private readonly replay: Director, act: (action: Action) => void) {
     const { bar } = this;
@@ -73,6 +80,8 @@ export class ReplayDeck {
     const { replay, bar } = this, { length } = replay, notes = replay.notes(), steps = Math.ceil(length * TICKS);
     bar.max = String(length);
     this.levels = Array.from({ length: steps + 1 }, (_, i) => `${i / steps * 100}%`);
+    this.times = Array.from({ length: Math.floor(length * 10) + 1 }, (_, i) => clockText(i / 10));
+    this.total.set(clockText(length));
     this.marks.replaceChildren(...notes.flatMap(([e, seconds]) => {
       const name = MARKS[e.kind];
       return name ? [h('i', { class: name, style: `left:${seconds / length * 100}%` })] : [];
@@ -96,6 +105,7 @@ export class ReplayDeck {
       if (!this.dragging) bar.valueAsNumber = replay.at;
       bar.style.setProperty('--level', this.levels[Math.min(step, this.levels.length - 1)]!);
     }
+    this.time.set(this.times[Math.floor(replay.at * 10)]!);
     if (replay.playing !== this.playing) {
       this.playing = replay.playing;
       this.play.classList.toggle('rolling', this.playing);

@@ -213,10 +213,22 @@ export class Recorder {
 export type Moment = { readonly at: number } & (
   | { readonly kind: 'trap'; readonly mph: number }
   | { readonly kind: 'razor'; readonly passes: number }
-  | { readonly kind: 'wreck' });
+  | { readonly kind: 'needle' | 'beaten' | 'overtake' | 'wreck' });
 
-/** The fastest speed trap, the longest run of razor-close passes and the wreck, in the order they happen. */
-export function moments(notes: readonly (readonly [e: SimEvent, seconds: number])[]): Moment[] {
+type Notes = readonly (readonly [e: SimEvent, seconds: number])[];
+
+/** The event of a kind that paid the most, and the first of those that paid the same. */
+function richest(notes: Notes, kind: 'needle' | 'beaten' | 'overtake'): Moment | undefined {
+  let best: Moment | undefined, most = 0;
+  for (const [e, at] of notes) if (e.kind === kind && e.points > most) {
+    most = e.points;
+    best = { kind, at };
+  }
+  return best;
+}
+
+/** The fastest speed trap, the longest run of razor-close passes, the best gap threaded, the rival beaten or else overtaken, and the wreck, in the order they happen. */
+export function moments(notes: Notes): Moment[] {
   let trap: Moment & { kind: 'trap' } | undefined, razor: Moment & { kind: 'razor' } | undefined, wreck: Moment | undefined;
   let from = 0, passes = 0, last = -Infinity;
   for (const [e, at] of notes) {
@@ -232,7 +244,7 @@ export function moments(notes: readonly (readonly [e: SimEvent, seconds: number]
     last = tick;
     if (++passes > (razor?.passes ?? 0)) razor = { kind: 'razor', at: from, passes };
   }
-  return [trap, razor, wreck].filter((moment) => moment !== undefined).sort((a, b) => a.at - b.at);
+  return [trap, razor, richest(notes, 'needle'), richest(notes, 'beaten') ?? richest(notes, 'overtake'), wreck].filter((moment) => moment !== undefined).sort((a, b) => a.at - b.at);
 }
 
 export interface GhostPose { s: number; d: number; psi: number }
