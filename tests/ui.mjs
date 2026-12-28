@@ -273,7 +273,7 @@ async function checkUI(url, engine) {
   await tap('#play');
   const impact = await page.evaluate(() => {
     qa.step(.2);
-    qa.sim.scoring.trap('loop', 150);
+    qa.sim.scoring.trap('loop', 144.46);
     qa.step(.3);
     qa.game.saved.best = null;
     qa.sim.player.damage = 1;
@@ -293,7 +293,37 @@ async function checkUI(url, engine) {
   assert.match(await text('#result-lines'), / km/);
   await tap('#result-replay');
   await dip();
-  assert.equal(await text('#replay-moments .trap'), 'Trap 241 km/h');
+  assert.equal(await text('#replay-moments .trap'), 'Trap 233 km/h');
+  // A button and its shortcut can both arrive between frames.
+  await tap('#replay-speed label:has([value=half])');
+  await key('KeyH');
+  await page.evaluate(() => qa.step(.02));
+  assert.equal(await page.isChecked('#replay-speed [value=full]'), true);
+
+  // Opening photo mode can cause a late change event or swallow the release.
+  const bar = page.locator('#replay-bar'), box = await bar.boundingBox();
+  const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.mouse.move(middle.x, middle.y);
+  await page.mouse.down();
+  const picked = await page.evaluate(() => qa.game.replay.at);
+  await key('KeyP');
+  await page.mouse.up();
+  await key('KeyP');
+  await page.evaluate(() => qa.step(.2));
+  assert.deepEqual(await page.evaluate(() => [qa.game.replay.playing, qa.game.replay.at]), [false, picked]);
+
+  if (engine === 'chromium') {
+    const finger = await fingers(page, engine);
+    await finger.land(1, { x: middle.x + box.width * .2, y: middle.y });
+    await finger.slide(1, { x: middle.x + box.width * .1, y: middle.y });
+    await page.waitForFunction(from => qa.game.replay.at > from + .1, picked);
+    await finger.cancel();
+  }
+  // Play without moving focus. A blur or restart would clear the drag on its own.
+  const stopped = await page.evaluate(() => qa.game.replay.at);
+  await page.evaluate(() => document.querySelector('#replay-play').click());
+  await page.evaluate(() => qa.step(.4));
+  assert.ok(await bar.evaluate((b, from) => b.valueAsNumber > from + .3 && Math.abs(b.valueAsNumber - qa.game.replay.at) < .04, stopped), 'The thumb follows playback after interruption');
   await tap('#replay-moments .trap');
   assert.equal(await page.evaluate(() => qa.game.replay.at), 0);
   await tap('#replay-hide');
@@ -328,6 +358,9 @@ async function checkUI(url, engine) {
   await fits('#goal, #goal > :not(:empty)');
   await shown('#callouts .on');
   await page.evaluate(() => {
+    // Put one of each highlight on the tape while the driver still has the wheel.
+    qa.step(1.4);
+    for (const e of [{ kind: 'trap', district: 'skyway', mph: 188, points: 500 }, { kind: 'needle', points: 600 }, { kind: 'beaten', points: 2000, clear: true }, { kind: 'wreck', side: 1, along: 0 }]) qa.sim.recording.note(e);
     for (let i = 0; i < 6; i++) qa.sim.scoring.pass(.4, 30, 1, false);
     qa.step(1.6);
   });
@@ -352,10 +385,6 @@ async function checkUI(url, engine) {
   // The end of the run again, by thumb, on every screen. A photograph of it comes back to the same instant.
   const reel = () => page.evaluate(() => { const { at, playing, slow, view, active } = qa.game.replay; return { at, playing, slow, view, active, phase: qa.game.phase }; });
   const width = (selector) => page.evaluate((selector) => document.querySelector(selector).getBoundingClientRect().width, selector);
-  // With one of everything to find on the tape, each at its widest.
-  await page.evaluate(() => {
-    for (const e of [{ kind: 'trap', district: 'skyway', mph: 188, points: 500 }, { kind: 'needle', points: 600 }, { kind: 'beaten', points: 2000, clear: true }, { kind: 'wreck', side: 1, along: 0 }]) qa.sim.recording.note(e);
-  });
   for (const [width, height] of [[390, 844], [844, 390], [390, 664], [844, 340], [375, 667], [667, 375], [320, 568], [820, 1180], [1280, 720]]) {
     await page.setViewportSize({ width, height });
     await fits('#results button');
@@ -411,9 +440,17 @@ async function checkUI(url, engine) {
   const { at: found } = await reel(), needle = await page.evaluate(() => qa.game.replay.notes().find(([e]) => e.kind === 'needle')[1]);
   assert.ok(Math.abs(needle - 1.2 - found) < .001 && found - await clock() < .1 && found >= await clock(), `${await clock()} s on the clock at ${found} s, for a needle at ${needle} s`);
   assert.equal(await width('#replay-time'), wide);
-  await page.evaluate(() => { qa.game.replay.play(true); qa.step(20, 1 / 30); });
+  // The last two frames can land in the same thirtieth on the bar.
+  await page.evaluate(() => {
+    const { game } = qa;
+    game.replay.seek(game.replay.length - .01);
+    game.frame(0);
+    game.replay.play(true);
+    qa.step(.04);
+  });
   assert.equal((await reel()).playing, false);
   assert.equal(await text('#replay-at'), await text('#replay-length'));
+  assert.ok(await bar.evaluate(b => Math.abs(b.valueAsNumber - Number(b.max)) < 1e-6 && b.style.getPropertyValue('--level') === '100%'), 'Both the thumb and the fill reach the end');
   assert.equal(await width('#replay-time'), wide);
   for (const [width, height] of [[568, 320], [768, 600]]) {
     await page.setViewportSize({ width, height });
@@ -1037,6 +1074,8 @@ async function checkTraffic(url, engine) {
     await press('[data-go=garage]');
     await step(.5);
     await press('#garage .back');
+    await step(.5);
+    assert.deepEqual([await checked(), await road()], ['Rush Hour', ['title', 1.3]], 'The hub previews the saved pick after a cancelled transition');
     await press('#play');
     await step(.6);
     assert.deepEqual(await road(), ['drive', 1.3], 'Picked on the way to the garage');
@@ -1111,6 +1150,17 @@ async function checkShowCar(url, engine) {
     await page.evaluate(watchShaders);
     await quiet('Nobody is in the seat yet');
 
+    // The page can go to sleep before the first frame of a blip.
+    await page.keyboard.down('KeyR');
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      delete document.hidden;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.keyboard.up('KeyR');
+    await quiet('Returning to the tab');
+
     // Held down it goes past the red line and stays there, even when the finger slides off. Let go, it settles.
     const finger = touch ? await fingers(page, engine) : null;
     const down = () => finger ? finger.land(1, { x, y }) : page.mouse.move(x, y).then(() => page.mouse.down());
@@ -1124,10 +1174,28 @@ async function checkShowCar(url, engine) {
     assert.ok(flat.rev > .99 && flat.rpm > .85 && flat.heard === flat.rpm && flat.voice > .98 && flat.held, `Held: ${JSON.stringify(flat)}`);
     assert.ok(flat.road < .85, 'The car on the road drives as it did');
     assert.equal(await page.evaluate(() => qa.stage.rig.show.held), false, 'The pedal does not turn the car');
+    await page.keyboard.press('KeyR');
+    assert.equal((await car()).held, true, 'Releasing R leaves the pedal under the pointer down');
     await up();
     assert.equal((await car()).held, false);
     await step(3.5);
     await quiet('Let go');
+    if (await page.evaluate(() => !!qa.game.mixer.context)) {
+      await page.waitForFunction(() => {
+        const { mixer } = qa.game;
+        return mixer.loops.size && mixer.context.currentTime - mixer.f[3] > .6;
+      });
+      await page.keyboard.down('KeyR');
+      await step(.8);
+      const lifted = () => page.evaluate(() => qa.game.mixer.f[3]);
+      const before = await lifted();
+      await page.keyboard.press('Escape');
+      await quiet('Closing the garage');
+      assert.equal(await lifted(), before, 'Closing the garage is silent even at high road RPM');
+      await page.keyboard.up('KeyR');
+      await press('#hub [data-go=garage]');
+      await step(2);
+    }
     // A tap is a blip.
     await press('#rev');
     await step(.2);
@@ -1139,6 +1207,8 @@ async function checkShowCar(url, engine) {
     await press('#seen-from label:last-child');
     await step(2);
     await page.keyboard.down('KeyR');
+    await down();
+    await up();
     await step(.8);
     const seat = await car();
     assert.ok(seat.rev > .95 && seat.held && Math.abs(seat.dial - seat.rpm) < .001, `R in the cabin: ${JSON.stringify(seat)}`);
@@ -2013,7 +2083,7 @@ async function checkRivals(url, engine) {
 async function checkTraps(url, engine) {
   for (const [touch, sizes] of [
     [false, [[1440, 900], [1280, 720], [1024, 768], [768, 600]]],
-    [true, [[390, 844], [390, 664], [375, 667], [360, 640], [320, 568], [844, 390], [844, 340], [740, 360], [740, 304], [667, 375], [640, 360], [568, 320], [768, 600], [1024, 600], [841, 701], [884, 690], [820, 1180], [1180, 820]]],
+    [true, [[390, 844], [390, 664], [375, 667], [360, 640], [320, 568], [844, 390], [844, 340], [740, 360], [740, 304], [667, 375], [640, 360], [568, 320], [1024, 580], [761, 561], [768, 600], [1024, 600], [841, 701], [884, 690], [820, 1180], [1180, 820]]],
   ]) {
     const { browser, page, problems } = await openGame(url, { engine, width: 1440, height: 900, touch, prepare: (page) => page.addInitScript(seed) });
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -2048,10 +2118,15 @@ async function checkTraps(url, engine) {
       // A record is only cleared by going faster than it, and shows in the units picked on the way.
       await page.evaluate(() => (qa.game.saved.career.traps = { addams: 143.6 }));
       assert.deepEqual([await at(1240, 300, 143), await at(1240, 300, 144.5)], ['1000 ft PB 144 mph', '1000 ft PB 144 mph, lit']);
-      await page.evaluate(() => { qa.game.hud.metric = true; qa.step(.1); });
+      await page.keyboard.press('Escape');
+      await page.click('#pause [data-open=settings]');
+      await page.click('#units [value=kmh]');
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
+      await page.evaluate(() => qa.step(1 / 120));
       assert.equal(await cue(), '300 m PB 231 km/h, lit');
       // The second time round, the pass from the first lap is the one to beat.
-      await page.evaluate(() => { qa.sim.scoring.clocked.addams = 151; qa.step(.1); });
+      await page.evaluate(() => { qa.sim.scoring.trap('addams', 151.34); qa.step(.1); });
       assert.equal(await cue(), '300 m PB 243 km/h');
       // It is there from the first frame inside the notice to the last one before the gantry, and only written to when it changes.
       const pass = await page.evaluate(() => {
@@ -2082,6 +2157,12 @@ async function checkTraps(url, engine) {
       assert.equal(await cue(), null, 'Photo mode');
       await page.keyboard.press('KeyP');
       assert.ok(await cue());
+      await page.keyboard.press('Escape');
+      await page.click('#pause [data-title]');
+      await page.evaluate(() => qa.step(.4));
+      await page.click('#play');
+      assert.equal(await cue(), null, 'Play never reveals the last run’s sign while waiting for the first frame');
+      await at(1240, 300, 100);
       await page.evaluate(() => { qa.sim.player.damage = 1; qa.step(2.5); });
       await page.click('#result-replay');
       await page.evaluate(() => qa.step(1));
@@ -2120,6 +2201,9 @@ async function checkTraps(url, engine) {
             document.querySelector('#duel').classList.toggle('on', !trial);
             if (trial) ['task', 'value', 'clock', 'next'].forEach((id, i) => { document.querySelector(`#goal-${id}`).textContent = trial[i]; });
             const sign = box(node);
+            for (const id of ['#draft', '#wash']) {
+              if (!box(document.querySelector(id)).width) found.add(`${id} missing`);
+            }
             if (!sign.width || sign.left < 0 || sign.right > innerWidth || [...node.children].some((part) => box(part).width && (box(part).left < sign.left || box(part).right > sign.right))) found.add('its own edge');
             for (const other of document.querySelectorAll('#district, #fork, #duel, #callouts, .call, #pill, #goal > *, #score, #combo, .gauge, .drive, .tells > span, #views, .corner button, #touch button, #steer-pad')) {
               if (!other.checkVisibility({ visibilityProperty: true })) continue;

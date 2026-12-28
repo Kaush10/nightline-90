@@ -88,6 +88,7 @@ export class GarageScreen {
   private readonly seats = document.querySelectorAll<HTMLInputElement>('[name=seen-from]');
   private readonly gas = element('#rev');
   private readonly stalk = element('#beams');
+  private readonly holding = new Set<number | 'key'>();
 
   constructor(private readonly saved: Saved, private readonly actions: GarageActions) {
     this.style = saved;
@@ -111,13 +112,18 @@ export class GarageScreen {
       if (e.button) return;
       // The pointer stays with the pedal wherever it slides to.
       gas.setPointerCapture(e.pointerId);
-      this.rev(true);
+      this.rev(true, e.pointerId);
     });
-    // Safari can lose a finger's own ending to a system gesture, so any of these takes the foot off.
-    for (const type of ['lostpointercapture', 'touchend', 'touchcancel']) gas.addEventListener(type, () => this.rev(false));
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+      gas.addEventListener(type, (e) => this.rev(false, e.pointerId));
+    }
+    // Safari can lose a finger's pointer ending to a system gesture.
+    for (const type of ['touchend', 'touchcancel'] as const) gas.addEventListener(type, (e) => {
+      if (!e.targetTouches.length) for (const id of this.holding) if (id !== 'key') this.rev(false, id);
+    });
     // Pressed from the keyboard, it is a blip.
     gas.addEventListener('click', (e) => {
-      if (e.detail) return;
+      if (e.detail || this.holding.size) return;
       this.rev(true);
       this.rev(false);
     });
@@ -128,7 +134,9 @@ export class GarageScreen {
   }
 
   /** A foot on the gas of the car on show, for as long as it is `down`. */
-  rev(down: boolean): void {
+  rev(down: boolean, source: number | 'key' = 'key'): void {
+    if (down) this.holding.add(source);
+    else if (!this.holding.delete(source) || this.holding.size) return;
     const car = this.actions.showCar();
     if (down) car.press(); else car.lift();
     this.gas.classList.toggle('held', down);
@@ -146,8 +154,9 @@ export class GarageScreen {
   }
 
   /** Nobody in the seat: off the gas, with the engine back down. */
-  private still(): void {
-    this.rev(false);
+  still(): void {
+    this.holding.clear();
+    this.gas.classList.remove('held');
     this.actions.showCar().still();
   }
 

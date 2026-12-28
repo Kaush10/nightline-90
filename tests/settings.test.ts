@@ -219,6 +219,32 @@ describe('saved settings', () => {
       expect(loadSaved(5)).toEqual({ ...road, rain: 1 });
     });
 
+    it('banks a run without reverting the traffic picked in another tab', () => {
+      disks();
+      const hub = loadSaved(5), road = loadSaved(5);
+      hub.crowd = .65;
+      keep(hub);
+      road.best = { ...best, replay };
+      store(road);
+      expect(loadSaved(5)).toEqual({ ...road, crowd: .65 });
+      road.volume = .3;
+      keep(road);
+      expect(loadSaved(5)).toEqual({ ...road, crowd: .65 });
+    });
+
+    it('retries a traffic choice when banking after storage was full', () => {
+      disks();
+      const saved = loadSaved(5);
+      keep(saved);
+      vi.spyOn(localStorage, 'setItem').mockImplementationOnce(() => { throw new DOMException('Full', 'QuotaExceededError'); });
+      saved.crowd = .65;
+      keep(saved);
+      expect(loadSaved(5).crowd).toBe(1);
+      saved.best = best;
+      store(saved);
+      expect(loadSaved(5)).toEqual(saved);
+    });
+
     it('never evicts a stored ghost to make room for a weather change', () => {
       let disk = '', quota = 1e6;
       vi.stubGlobal('localStorage', { getItem: () => disk, setItem: (_: string, text: string) => {

@@ -197,7 +197,14 @@ export class Hud {
   show(on: boolean): void {
     this.root.classList.toggle('on', on);
     if (on) this.f[1] = this.f[2] = Infinity;
-    else this.district = null;
+    else this.clearSigns();
+  }
+
+  private clearSigns(): void {
+    this.district = null;
+    this.trap = -1;
+    this.watched.set(false);
+    this.fast.set(false);
   }
 
   reset(): void {
@@ -209,7 +216,7 @@ export class Hud {
     this.score.set(0);
     for (let i = 0; i < this.calls.length; i++) this.calls[i]!.node.className = 'call';
     for (let i = 0; i < this.shouts.length; i++) this.shouts[i]!.node.className = '';
-    this.district = null;
+    this.clearSigns();
     this.dueling.set(false);
     this.clearGhost();
   }

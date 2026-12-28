@@ -140,9 +140,15 @@ function readSaved(): Record<string, unknown> | null {
   }
 }
 
+const parseCrowd = (value: unknown) => CROWDS.find(({ crowd }) => crowd === value)?.crowd;
+/** This tab's choice at load or its last successful save. Never part of the save itself. */
+const localCrowd = new WeakMap<Saved, number>();
+
 /** Read stored settings. Storage can be blocked, stale or edited by hand, so each field falls back on its own. */
 export function loadSaved(levels: number): Saved {
   const saved = fallback(), raw = readSaved();
+  saved.crowd = parseCrowd(raw?.crowd) ?? saved.crowd;
+  localCrowd.set(saved, saved.crowd);
   if (!raw) return saved;
   const camera = CAMERA_MODES.find((m) => m === raw.camera);
   if (isCount(raw.quality, levels - 1)) saved.quality = raw.quality;
@@ -153,7 +159,6 @@ export function loadSaved(levels: number): Saved {
   if (typeof raw.metric === 'boolean') saved.metric = raw.metric;
   if (raw.version === VERSION) saved.autoGas = raw.autoGas === true;
   saved.rain = WEATHERS.find(({ rain }) => rain === raw.rain)?.rain ?? null;
-  saved.crowd = CROWDS.find(({ crowd }) => crowd === raw.crowd)?.crowd ?? 1;
   if (typeof raw.track === 'string') saved.track = raw.track;
   return Object.assign(saved, parseProgress(raw));
 }
@@ -162,25 +167,34 @@ let stored = () => {};
 /** What to do after each change to the driver's progress. */
 export const onStore = (then: () => void) => void (stored = then);
 
-function write(saved: Saved, banking: boolean): void {
+function write(saved: Saved, banking: boolean): boolean {
   try {
     localStorage.setItem(KEY, JSON.stringify(saved));
+    return true;
   } catch (error) {
     if (banking && error instanceof DOMException && error.name === 'QuotaExceededError' && saved.best?.replay) {
-      write({ ...saved, best: { ...saved.best, replay: undefined } }, false);
+      return write({ ...saved, best: { ...saved.best, replay: undefined } }, false);
     }
+    return false;
   }
+}
+
+function save(saved: Saved, banking: boolean): void {
+  const disk = readSaved(), data = { ...saved };
+  // Leave another tab's traffic alone unless this driver has an unsaved pick.
+  if (saved.crowd === localCrowd.get(saved)) data.crowd = parseCrowd(disk?.crowd) ?? saved.crowd;
+  if (!banking && disk) Object.assign(data, parseProgress(disk));
+  if (write(data, banking)) localCrowd.set(saved, saved.crowd);
 }
 
 /** A setting must not replace progress banked in another tab or evict a ghost to make room. */
 export function keep(saved: Saved): void {
-  const disk = readSaved();
-  write(disk ? { ...saved, ...parseProgress(disk) } : saved, false);
+  save(saved, false);
 }
 
 /** Keep the driver's progress. */
 export function store(saved: Saved): void {
-  write(saved, true);
+  save(saved, true);
   stored();
 }
 
@@ -198,5 +212,5 @@ export function takeProgress(saved: Saved, progress: Progress): void {
   const incoming = saved.best;
   if (best?.replay && incoming && best.score === incoming.score && best.combo === incoming.combo &&
       best.topMph === incoming.topMph && best.miles === incoming.miles) saved.best = best;
-  write(saved, true);
+  save(saved, true);
 }

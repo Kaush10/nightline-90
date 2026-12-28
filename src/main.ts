@@ -30,6 +30,7 @@ const menu = new Menu(saved, {
   replay: () => game?.dip(() => game?.watch()),
   title: (s, screen) => game?.dip(() => game?.title(s, screen)),
   leaveHub: () => game?.dip(null),
+  crowd: () => stage!.sim.traffic.crowd,
   weather: () => stage?.sim.storm.turn(saved.rain),
   settings: () => applySettings(),
   dress: (style) => {

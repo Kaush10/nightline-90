@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { makeControls } from '../src/sim/player';
 import { FRAME, moments, replayAt } from '../src/sim/replay';
-import { autopilot, Sim, type SimEvent } from '../src/sim/sim';
+import { autopilot, Sim, type SimEvent, STEP } from '../src/sim/sim';
 import { clockText } from '../src/ui/dom';
 import { Track } from '../src/world/track';
 
@@ -78,6 +78,34 @@ function film(track: Track, hz: number, seconds: number, start = track.length - 
 
 describe('the tape of a run', () => {
   const track = new Track();
+
+  it('keeps a paid trap when the car wrecks on the crossing step', () => {
+    const sim = new Sim(track), controls = makeControls(), { recording, traffic, player } = sim;
+    sim.reset(1237, 2, 70);
+    sim.advance(5 * STEP, controls);
+    traffic.count = 1;
+    traffic.s[0] = player.s + (player.tune.length + traffic.length[0]!) / 2 + .1;
+    traffic.d[0] = player.d;
+    traffic.lane[0] = traffic.target[0] = 2;
+    traffic.v[0] = traffic.cruise[0] = 26;
+    sim.advance(STEP, controls);
+    expect(sim.wrecked && sim.scoring.clocked.addams).toBeGreaterThan(130);
+    const notes = Array.from({ length: recording.lastNote }, (_, i) => [recording.noteAt(i), recording.noteTime(i)] as const);
+    expect(moments(notes).map(m => m.kind)).toEqual(['trap', 'wreck']);
+  });
+
+  it.each([79, 1801])('plays the final note on the last frame after a finish at step %i', (steps) => {
+    const sim = new Sim(track), { recording } = sim;
+    sim.reset(3000, 2, 44);
+    for (let i = 0; i < steps; i++) recording.film(sim);
+    recording.wrap();
+    for (let i = 0; i < 480; i++) {
+      if (i >= 478) recording.note({ kind: 'thunder', far: false });
+      recording.film(sim);
+    }
+    expect(recording.noteTime(0)).toBe(recording.length);
+    expect(recording.lastNote).toBe(1);
+  });
 
   it('seeks to the final frame with its own traffic and wreck state across the lap seam', () => {
     const sim = new Sim(track), copy = new Sim(track, 90, sim.recording);

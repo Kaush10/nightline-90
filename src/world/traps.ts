@@ -26,5 +26,8 @@ export function trapAhead(track: Track, s: number, notice: number): number {
   return -1;
 }
 
-/** Is `mph` fast enough here? A trap goes off at its own speed. Once the driver has a `best` through it, only more than that counts, in the tenths a record is kept in. */
-export const clears = (trap: Trap, best: number, mph: number): boolean => best ? Math.round(mph * 10) > Math.round(best * 10) : mph >= trap.mph;
+/** The camera records tenths of a mile per hour, before conversion to display units. */
+export const trapMph = (mph: number): number => Math.round(mph * 10) / 10;
+
+/** A trap goes off at its own speed. Only a faster reading beats a record. */
+export const clears = (trap: Trap, best: number, mph: number): boolean => best ? trapMph(mph) > trapMph(best) : mph >= trap.mph;

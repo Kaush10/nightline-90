@@ -20,6 +20,9 @@ export const FRAME = FILM_EVERY / RATE;
 const AFTERMATH = 4;
 /** Events the tape can hold. A busy fifteen seconds has about a hundred. */
 const NOTES = 512;
+/** The road stays alive after the finish, but the driver has stopped scoring. */
+export const afterFinish = (e: SimEvent): boolean =>
+  e.kind === 'pass' || e.kind === 'thunder' || e.kind === 'wave' || e.kind === 'barrel' || e.kind === 'crunch';
 const enum M { Time, Ticks, Traffic, Boosting, Wrecked, Side, Count }
 const enum C { Rel, D, V, Accel, Rock, Startled, MoveT, Seed, Bits, Count }
 
@@ -74,7 +77,8 @@ export class Recorder {
 
   /** The run is over. Film a little more, then keep what is on the tape. */
   wrap(): void {
-    this.last = this.steps + AFTERMATH * RATE;
+    // Stop on a filmed step so no note can outlive the last frame.
+    this.last = this.steps - this.steps % FILM_EVERY + AFTERMATH * RATE;
   }
 
   /** True once the tape has everything it is going to have. */
@@ -84,7 +88,7 @@ export class Recorder {
 
   /** Something happened during the step about to be filmed. */
   note(e: SimEvent): void {
-    if (this.wrapped) return;
+    if (this.wrapped || this.last !== Infinity && !afterFinish(e)) return;
     const i = this.noted++ % NOTES;
     this.notes[i] = e;
     this.noteSteps[i] = this.steps + 1;
@@ -128,9 +132,9 @@ export class Recorder {
     return Math.min(this.frames, FRAMES);
   }
 
-  /** Seconds from the first frame on the tape to the last. */
+  /** Use the same tick clock as noteTime so a note on the last frame is reachable. */
   get length(): number {
-    return Math.max(0, this.held - 1) * FRAME;
+    return Math.max(0, this.held - 1) * FILM_EVERY / RATE;
   }
 
   /** Events on the tape run from `firstNote` up to `lastNote`, oldest first. */
