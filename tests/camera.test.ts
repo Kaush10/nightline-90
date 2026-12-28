@@ -235,6 +235,25 @@ describe('the garage', () => {
     expect(Math.abs(Math.abs(angle()) - Math.abs(from))).toBeLessThan(.45);
   });
 
+  it('waits for the hand to let go before crossing to the open side of the Kennedy split', () => {
+    const { sim, rig, step, lens } = road('close', KENNEDY_SPLIT.from - 150, 1, 41);
+    sim.traffic.crowd = 0;
+    rig.cut(sim, 'garage');
+    rig.show.held = true;
+    const stay = (seconds: number) => {
+      for (let i = 0; i < seconds / FRAME; i++) {
+        sim.player.d = laneCentre(1);
+        step();
+      }
+    };
+    stay(4);
+    expect(sim.pose.s).toBeGreaterThan(KENNEDY_SPLIT.from);
+    expect(lens().x).toBeGreaterThan(0);
+    rig.show.held = false;
+    stay(2);
+    expect(lens().x).toBeLessThan(0);
+  });
+
   it('coasts after a flick, comes to rest, then turns slowly by itself the way it was thrown', () => {
     const { sim, rig, step } = road('close', 1000, 1, 41), { show: { f }, show } = rig;
     rig.cut(sim, 'garage');

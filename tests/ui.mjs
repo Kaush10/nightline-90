@@ -593,6 +593,14 @@ async function checkShowroom(url, engine) {
     assert.ok(near.far > 3.5, 'but stays clear of the car');
     assert.equal(near.zoom, 1);
 
+    if (glass) {
+      await press();
+      await glass.land(2, { x: 110, y: 190 });
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      assert.equal(await page.evaluate(() => qa.stage.rig.show.held), false, 'A hidden page lets go of both fingers');
+      await glass.cancel();
+    }
+
     // A drag that starts on the panel belongs to the panel.
     await step(4);
     const { x, y } = await page.locator('#garage .panel').boundingBox(), before = await page.evaluate(() => qa.stage.rig.show.f[0]);
@@ -637,6 +645,40 @@ async function checkShowroom(url, engine) {
     // The lens lags a little as the car changes lanes. The turntable would have gone well over a radian.
     assert.ok(Math.abs(turned(cut.round, (await lens()).round)) < .4);
 
+    if (!touch) {
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await page.waitForFunction(() => !qa.stage.rig.calm);
+      await press();
+      await page.evaluate(() => document.querySelector('[value=inside]').click());
+      await move(-120, 0);
+      await lift();
+      await step(.4);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.waitForFunction(() => qa.stage.rig.calm);
+      const inside = await lens();
+      assert.ok(inside.seated && Math.abs(inside.look) < .05, 'The swing cuts to the seat without carrying the exterior drag inside');
+
+      await press();
+      await page.keyboard.press('Escape');
+      await move(-120, 0);
+      assert.equal(await page.evaluate(() => qa.stage.rig.show.held), false, 'The hub releases the garage drag');
+      await lift();
+      await page.click('#play');
+      await step(.5);
+      await page.keyboard.press('p');
+      await page.keyboard.press('h');
+      await press();
+      await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+      const orbit = () => page.evaluate(() => qa.stage.rig.photo.goal.orbit);
+      const beforeBlur = await orbit();
+      await move(-120, 0);
+      await lift();
+      assert.equal(await orbit(), beforeBlur);
+      assert.equal(await page.isVisible('#photo'), false);
+      await page.mouse.click(from.x, from.y);
+      assert.equal(await page.isVisible('#photo'), true, 'A fresh tap restores the controls');
+    }
+
     assert.deepEqual(await page.evaluate(() => {
       const node = document.querySelector('#garage'), { userSelect, webkitUserSelect, touchAction } = getComputedStyle(node);
       const open = ['touchstart', 'touchmove', 'gesturestart', 'contextmenu', 'selectstart'].filter((type) => node.dispatchEvent(new (type.startsWith('touch') ? TouchEvent : Event)(type, { bubbles: true, cancelable: true })));
@@ -651,7 +693,11 @@ async function checkShowroom(url, engine) {
 
 /** Every stop a quick run can start from: the right road, weather and sound, room to drive, and a best run raced from the same place. */
 async function checkStarts(url, engine) {
-  const { browser, page, problems } = await openGame(url, { engine, width: 1440, height: 900, held: true, prepare: (page) => page.addInitScript(seed) });
+  const { browser, page, problems } = await openGame(url, { engine, width: 1440, height: 900, held: true, prepare: (page) => page.addInitScript(() => {
+    // A saved run from before the district selector, on the deck above Lower Wacker.
+    localStorage.nightline90 = JSON.stringify({ best: { score: 9800, combo: 3, topMph: 110, miles: 1,
+      replay: { car: 'gt90', speed: 44, path: [2040000, 925, 0, 2040440, 925, 0, 2040880, 925, 0] } } });
+  }) });
   await page.evaluate(() => qa.step(.5));
   await page.evaluate(watchShaders);
   const names = await page.locator('#from-stops label').evaluateAll((labels) => labels.map((label) => label.title));
@@ -673,6 +719,18 @@ async function checkStarts(url, engine) {
     await page.evaluate(() => qa.step(.4));
     await page.waitForSelector('#hub.on');
   };
+  assert.match(await page.textContent('#plate-best'), /from Upper Wacker Drive$/);
+  await page.click('#race');
+  await page.evaluate(() => qa.step(.3));
+  assert.equal(await page.textContent('#district-name'), 'Upper Wacker Drive');
+  assert.equal(await page.evaluate(() => qa.game.runFrom), 20400);
+  await home();
+
+  await page.click('#from-stops label:nth-child(6)');
+  await page.click('#hub [data-go=garage]');
+  await page.evaluate(() => qa.step(.5));
+  assert.ok(await page.isVisible('#garage'), 'A pending district change cannot take back the screen');
+  await page.keyboard.press('Escape');
   for (const [i, name] of names.entries()) {
     await page.click(`#from-stops label:nth-child(${i + 1})`);
     assert.equal(await page.textContent('#from output'), name);
@@ -700,7 +758,7 @@ async function checkStarts(url, engine) {
   await page.keyboard.press('ArrowLeft');
   assert.equal(await page.textContent('#from output'), 'Lake Shore Drive');
   // Play straight after a pick starts there too, with no dip still to come that would take the run away.
-  await page.click('#play');
+  await page.keyboard.press('Enter');
   await page.evaluate(() => qa.step(1));
   assert.deepEqual(await page.evaluate(() => [qa.game.phase, document.querySelector('#district-name').textContent]), ['drive', 'Lake Shore Drive']);
 

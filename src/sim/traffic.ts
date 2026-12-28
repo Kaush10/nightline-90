@@ -15,6 +15,8 @@ export const MAX_TRAFFIC = 96;
 const DENSITY = 8;
 const BEHIND = -190;
 const AHEAD = 1500;
+/** Spawn positions are centres. Leave room for either end of the longest vehicle. */
+const HALF_LENGTH = Math.max(...FLEET.map(({ length }) => length)) / 2;
 /** A lane that shuts sooner than this takes no more traffic, so it has emptied before a fast car gets there and nobody has to merge in front of it. */
 const CLOSING = 1500;
 /** Decisions run at 30 Hz, motion at the full step rate. */
@@ -143,7 +145,7 @@ export class Traffic {
     const goal = this.goal(player.s);
     for (let tries = 0; this.count < goal && tries < 4000; tries++) {
       const at = BEHIND + this.random() * (AHEAD - BEHIND);
-      if (at > -30 && at < 90) continue;
+      if (at >= -20 - HALF_LENGTH && at <= 80 + HALF_LENGTH) continue;
       this.trySpawn(player, at);
     }
     this.think(player);
