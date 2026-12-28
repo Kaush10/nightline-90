@@ -187,6 +187,34 @@ describe('saved settings', () => {
     const replay = { car: 'gt90' as const, speed: 44, path: [100, 925, 0, 540, 925, 0] };
     const best = { score: 3200, combo: 6, topMph: 145, miles: 4 };
 
+    it('keeps a weather change from overwriting a run banked in another tab', () => {
+      disks();
+      const hub = loadSaved(5), road = loadSaved(5);
+      road.career.credits = 420;
+      road.best = { ...best, replay };
+      store(road);
+      hub.rain = 1;
+      keep(hub);
+      expect(loadSaved(5)).toEqual({ ...road, rain: 1 });
+    });
+
+    it('never evicts a stored ghost to make room for a weather change', () => {
+      let disk = '', quota = 1e6;
+      vi.stubGlobal('localStorage', { getItem: () => disk, setItem: (_: string, text: string) => {
+        if (text.length > quota) throw new DOMException('Full', 'QuotaExceededError');
+        disk = text;
+      } });
+      const saved = loadSaved(5);
+      saved.best = { ...best, replay };
+      saved.rain = 1;
+      store(saved);
+      quota = disk.length;
+      saved.rain = .2;
+      keep(saved);
+      expect(saved.rain).toBe(.2);
+      expect(loadSaved(5).best?.replay).toEqual(replay);
+    });
+
     it('still banks the run when the ghost would exceed the storage quota', () => {
       let disk: string | null = null;
       vi.stubGlobal('localStorage', { getItem: () => disk, setItem: (_: string, text: string) => {

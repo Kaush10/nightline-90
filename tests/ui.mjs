@@ -798,7 +798,7 @@ async function checkWeather(url, engine) {
       localStorage.nightline90 ??= JSON.stringify({ rain: 'hail', career: { credits: 0, rep: 0, owned: [], stages: {}, stars: { 'first-shift': 3, 'toll-tow': 3, runway: 3, 'final-approach': 3, 'rush-hour': 3 } },
         best: { score: 9800, combo: 3, topMph: 110, miles: 1, replay: { car: 'gt90', speed: 44, path: [2500000, 925, 0, 2500440, 925, 0, 2500880, 925, 0] } } });
     }) });
-    if (touch) await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.emulateMedia({ reducedMotion: touch ? 'reduce' : 'no-preference' });
     const press = (selector) => touch ? page.tap(selector) : page.click(selector);
     const step = (seconds) => page.evaluate((seconds) => qa.step(seconds), seconds);
     const sky = () => page.evaluate(() => [qa.game.phase, qa.sim.storm.held]);
@@ -850,10 +850,44 @@ async function checkWeather(url, engine) {
     await press('#pause [data-restart]');
     await step(.5);
     assert.deepEqual(await sky(), ['drive', 1], 'Restart on the pause sheet');
+    // Switch motion preferences during a bolt. The reduced light belongs to this instant of the storm.
+    const light = () => page.evaluate(() => qa.stage.rain.mesh.material.uniforms.uFlash.value);
+    await page.evaluate(() => {
+      qa.sim.storm.phase = 46.99;
+      qa.step(1 / 60);
+    });
+    if (!touch) {
+      assert.ok(await light() > .3);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+    }
+    await page.waitForFunction(() => qa.stage.rig.calm);
+    await step(1 / 60);
+    const glow = await light();
+    assert.ok(glow > 0 && glow < .1, `Low lightning after reducing motion: ${glow}`);
     await page.evaluate(() => {
       qa.sim.emit({ kind: 'wreck', side: 0 });
       qa.step(1.5);
     });
+    await press('#result-replay');
+    await step(.4);
+    await page.evaluate(() => {
+      qa.game.replay.seek(0);
+      qa.step(.65);
+      qa.game.replay.play(false);
+    });
+    const lit = await light();
+    assert.ok(lit > 0 && lit < .1);
+    await page.evaluate(() => {
+      qa.game.replay.seek(qa.game.replay.length);
+      qa.step(1 / 60);
+    });
+    assert.equal(await light(), 0, 'Seeking past the strike clears the light even with the replay paused');
+    await press('#replay-photo');
+    await step(.1);
+    assert.equal(await light(), 0);
+    await press('#photo-exit');
+    await press('#replay-back');
+    await step(.4);
     await press('#result-again');
     await step(.5);
     assert.deepEqual(await sky(), ['drive', 1], 'Again on the results');
@@ -1387,7 +1421,10 @@ async function checkCloud(url, engine) {
   const best = { score: 900, combo: 3, topMph: 120, miles: 2 }, career = { credits: 3400, rep: 9000, owned: [], stages: {}, stars: { 'first-shift': 2 }, marks: {} };
   const { browser, page, problems } = await openGame(url, {
     engine, width: 390, height: 844, touch: true, scale: 2, api,
-    prepare: (page) => page.addInitScript((raw) => { localStorage.nightline90 ??= raw; }, JSON.stringify({ version: 2, quality: 1, volume: .3, best: { ...best, replay }, career })),
+    prepare: (page) => page.addInitScript((raw) => {
+      localStorage.nightline90 ??= raw;
+      localStorage['kslop.sync.nightline90'] ??= '{}';
+    }, JSON.stringify({ version: 2, quality: 1, volume: .3, rain: 1, best: { ...best, replay }, career })),
   });
   const badge = (name) => page.locator('#account').getByRole('button', { name }), chooser = page.getByRole('dialog', { name: 'Which save do you want to keep?' });
   const saved = () => page.evaluate(() => JSON.parse(localStorage.nightline90));
@@ -1435,6 +1472,7 @@ async function checkCloud(url, engine) {
   await reload();
   await badge('Player One').waitFor();
   await until('the career went up', () => api.save);
+  assert.equal(api.save.schemaVersion, 2, 'An incomplete sync note cannot invalidate the upload');
   assert.deepEqual(api.save.payload, { version: 2, car: 'gt90', paint: 'factory', wheels: 'factory', glow: 'none', accent: 'magenta', best, career });
 
   // Another device buys a car during a drive. This one finishes in its own, and is paid on top of the newer career.
@@ -1452,7 +1490,7 @@ async function checkCloud(url, engine) {
   await page.waitForSelector('#hub.on');
   const after = await saved();
   assert.ok(after.career.credits > 5000, 'The drive was paid');
-  assert.deepEqual([await page.evaluate(() => qa.stage.style.car), after.quality, after.volume, after.best.replay], ['halsted', 1, .3, replay]);
+  assert.deepEqual([await page.evaluate(() => qa.stage.style.car), after.quality, after.volume, after.rain, after.best.replay], ['halsted', 1, .3, 1, replay]);
   await until('the pay went up', () => api.save.payload.career.credits === after.career.credits);
   assert.equal(await chooser.count(), 0);
 
@@ -1672,18 +1710,7 @@ async function checkRivals(url, engine) {
   console.log(engine, 'passed a duel, its display, its prize and its replay');
 }
 
-async function checkLifecycle(url, engine) {
-  const { browser, page, problems } = await openGame(url, { engine, held: true });
-  if (engine === 'webkit' && await page.evaluate(() => typeof AudioContext === 'undefined')) {
-    await page.click('#play');
-    await page.keyboard.press('KeyN');
-    await page.evaluate(() => qa.step(.3));
-    assert.equal(await page.evaluate(() => qa.sim.recording.ticks > 0), true);
-    assert.deepEqual(problems, []);
-    await browser.close();
-    console.log(engine, 'passed driving without Web Audio');
-    return;
-  }
+async function interruptAudio(page) {
   await page.evaluate(() => {
     const play = HTMLMediaElement.prototype.play;
     HTMLMediaElement.prototype.play = function () {
@@ -1692,7 +1719,7 @@ async function checkLifecycle(url, engine) {
       return Promise.reject(new DOMException('Gesture required', 'NotAllowedError'));
     };
   });
-  await page.keyboard.press('KeyC');
+  await page.click('#weather label:has-text("Squall")');
   await page.waitForFunction(() => qa.game.mixer.loops.size && window.blockedTrack);
   await page.click('#play');
   await page.waitForFunction(() => qa.game.mixer.radio.deck);
@@ -1715,6 +1742,21 @@ async function checkLifecycle(url, engine) {
   await page.keyboard.press('KeyR');
   await page.keyboard.press('KeyR');
   await page.evaluate(() => qa.step(.3));
+}
+
+async function checkLifecycle(url, engine) {
+  const { browser, page, problems } = await openGame(url, { engine, held: true });
+  const silent = engine === 'webkit' && await page.evaluate(() => typeof AudioContext === 'undefined');
+  if (silent) {
+    await page.click('#weather label:has-text("Squall")');
+    await page.evaluate(() => qa.step(2));
+    await page.click('#play');
+    await page.keyboard.press('KeyN');
+    await page.evaluate(() => qa.step(.3));
+    assert.equal(await page.evaluate(() => qa.sim.recording.ticks > 0), true);
+  } else await interruptAudio(page);
+  await page.keyboard.press('KeyP');
+  await page.waitForSelector('#photo');
   await page.evaluate(() => {
     window.audioContext = qa.game.mixer.context;
     qa.stage.renderer.forceContextLoss();
@@ -1726,12 +1768,26 @@ async function checkLifecycle(url, engine) {
     document.dispatchEvent(new Event('visibilitychange'));
     await new Promise(resolve => setTimeout(resolve, 250));
     const { mixer } = qa.game;
-    return [audioContext.state, mixer.radio.playing, !!mixer.radio.deck, mixer.radio.fading.size, qa.samples().cpu.length];
+    return [audioContext?.state, mixer.radio.playing, !!mixer.radio.deck, mixer.radio.fading.size, qa.samples().cpu.length];
   });
-  assert.deepEqual(lost, ['closed', false, false, 0, 0]);
+  assert.deepEqual(lost, [silent ? undefined : 'closed', false, false, 0, 0]);
+  assert.equal(await page.isVisible('#photo'), false, 'A disposed renderer cannot take photos');
+  if (engine === 'chromium') {
+    // Lose the replacement context while the worker is still building the road.
+    const loading = page.waitForEvent('worker', worker => worker.url().includes('prepare.worker'));
+    await page.click('#failure button');
+    const finished = (await loading).waitForEvent('close');
+    await page.evaluate(() => document.querySelector('#view').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext());
+    await finished;
+    await page.waitForSelector('#failure.on');
+  }
+  await page.click('#failure button');
+  await page.waitForSelector('#hub.on');
+  await page.waitForFunction(() => window.qa);
+  assert.deepEqual(await page.evaluate(() => [qa.game.phase, qa.sim.storm.held]), ['title', 1]);
   assert.deepEqual(problems, []);
   await browser.close();
-  console.log(engine, 'passed autoplay retry, interrupted resume and context loss during a skip');
+  console.log(engine, silent ? 'passed driving without Web Audio and context recovery' : 'passed autoplay retry, interrupted resume and context recovery during a skip');
 }
 
 const server = await preview({ logLevel: 'warn' });

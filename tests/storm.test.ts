@@ -71,6 +71,50 @@ it('blows one weather in over another without a jump, and is there within two se
   expect(storm.intensity).toBe(1);
 });
 
+it('turns back to a moving front at the same rate, even after rapid changes of mind', () => {
+  const storm = new Storm(), front = new Storm();
+  storm.phase = front.phase = 58;
+  storm.reset(.78);
+  for (const rain of [1, .2, 1, .78, null]) {
+    storm.turn(rain);
+    for (let i = 0; i < (rain === null ? 240 : 3); i++) {
+      const before = storm.intensity;
+      storm.step(STEP, 1, 41 * STEP);
+      front.step(STEP, 1, 41 * STEP);
+      expect(Math.abs(storm.intensity - before)).toBeLessThanOrEqual(.5 * STEP + 1e-12);
+    }
+  }
+  expect(storm.intensity).toBe(front.intensity);
+});
+
+it.each([[1, .78, 47], [.78, .2, 34]])('leaves no lightning from %s once %s has settled', (from, to, at) => {
+  const storm = new Storm();
+  storm.phase = at - STEP / 2;
+  storm.reset(from);
+  storm.step(STEP, 1);
+  expect(storm.flash).toBeGreaterThan(0);
+  storm.turn(to);
+  let flash = 0, thunder = 0;
+  for (let i = 0; i < 4 / STEP; i++) {
+    if (storm.step(STEP, 1)) thunder++;
+    if (storm.intensity === to) flash = Math.max(flash, storm.flash);
+  }
+  expect([storm.intensity, flash, thunder]).toEqual([to, 0, 0]);
+});
+
+it('leaves no breaking wave on a lake that has settled into drizzle', () => {
+  const storm = new Storm();
+  storm.reset(1);
+  storm.lake(3, 25000, 41);
+  expect(storm.waveActive).toBe(true);
+  storm.turn(.2);
+  for (let i = 0; i < 2 / STEP; i++) {
+    storm.step(STEP, 1);
+    const broke = storm.lake(STEP, 25000, 41);
+    if (storm.intensity === .2) expect(broke || storm.waveActive).toBe(false);
+  }
+});
+
 it('throws the lightning its rain calls for: none in drizzle, far sheets in a downpour, and the bolt in a squall', () => {
   const strikes = WEATHERS.map(({ rain }) => {
     const storm = new Storm(), seen: string[] = [];

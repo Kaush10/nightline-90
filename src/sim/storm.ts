@@ -19,7 +19,8 @@ export const WEATHERS: readonly { readonly name: string; readonly rain: number |
 const TURN = .5;
 
 /** Lightning in each front, by phase: the bolt overhead in the squall, and sheets that light the far cloud as it comes and goes. Each needs that much rain, so held drizzle has none and a held downpour only the sheets. */
-const STRIKES = [{ at: 34, power: .42, rain: .5 }, { at: 47, power: 1, rain: .9 }, { at: 57, power: .34, rain: .5 }] as const;
+const SHEET = .5, BOLT = .9;
+const STRIKES = [{ at: 34, power: .42, rain: SHEET }, { at: 47, power: 1, rain: BOLT }, { at: 57, power: .34, rain: SHEET }] as const;
 /** Rain hard enough to drive the lake over the wall of DuSable Lake Shore Drive, and the stretch of the loop beside it. */
 const SURGE = .72, SHORE = { from: 23150, to: 30250 } as const;
 /** Seconds a wave rears up behind the wall before it breaks, how long after that the car gets to it, and how long it takes to fall. */
@@ -27,34 +28,47 @@ const REAR = 1.7, LEAD = .7, WASH = 1.7;
 /** Half the length of wall it comes over, metres. */
 export const CREST = 26;
 /** Numbers in the state of the weather. */
-export const SKY = 11;
-export const enum St { Intensity, Flash, Wind, Bearing, Phase, Age, Delay, Wave, Broke, Calm, Power, Count }
+export const enum St { Intensity, Flash, Wind, Bearing, Phase, Age, Delay, Wave, Broke, Calm, Power, Glow, Count }
+export const SKY = St.Count;
+const INITIAL = new Float64Array([.78, 0, 0, 0, 36, 10, 0, 0, WASH, 3, 1, 0]);
 export class Storm {
   /** Rain stuck at one strength, or null to let the fronts come and go. */
   private hold: number | null = null;
+  private turning = false;
   get held(): number | null { return this.hold; }
   set held(rain: number | null) {
     this.hold = rain;
-    this.lag[0] = 0;
     this.intensity = rain ?? rainAt(this.phase);
+    this.settle();
   }
-  /** Rain left over from the weather before, which dies away. */
-  private readonly lag = new Float64Array(1);
+  private settle(): void {
+    this.turning = false;
+    const rain = this.hold;
+    if (rain === null) return;
+    // Once the lighter weather has arrived, nothing from the old squall can still break or sound.
+    const { f } = this;
+    if (rain < (this.far ? SHEET : BOLT)) {
+      f[St.Age] = INITIAL[St.Age]!;
+      f[St.Flash] = f[St.Glow] = f[St.Delay] = 0;
+    }
+    if (rain <= SURGE) f[St.Broke] = WASH;
+  }
   private cell = 0;
-  /** Mutable scalars in unboxed storage: 0=intensity, 1=flash, 2=wind, 3=bearing, 4=phase, 5=age, 6=delay, 7=wave, 8=broke, 9=calm, 10=power. */
-  readonly f = new Float64Array([.78, 0, 0, 0, 36, 10, 0, 0, WASH, 3, 1]);
+  readonly f = INITIAL.slice();
 
   reset(rain: number | null): void {
+    // The front keeps moving. A strike or wave from the previous drive stays behind.
+    const { phase } = this;
+    this.f.set(INITIAL);
+    this.phase = phase;
+    this.cell = 0;
     this.held = rain;
-    this.f[St.Broke] = WASH;
   }
 
   /** Hold the rain, or let it go, and get there gradually. */
   turn(rain: number | null): void {
-    const { intensity } = this;
-    this.held = rain;
-    this.lag[0] = intensity - this.intensity;
-    this.intensity = intensity;
+    this.hold = rain;
+    this.turning = true;
   }
 
   get intensity(): number { return this.f[0]!; }
@@ -113,8 +127,15 @@ export class Storm {
     const f = this.f;
     const previous = f[4]!;
     const t = f[4] = (previous + dt + metres * PERIOD / 5000) % PERIOD;
-    const lag = this.lag[0]!, left = this.lag[0] = Math.sign(lag) * Math.max(0, Math.abs(lag) - TURN * dt);
-    const rain = f[St.Intensity] = (this.hold ?? rainAt(t)) + left;
+    // Keep both branches numeric so changing fronts don't box rain on every tick.
+    let rain = this.hold === null ? rainAt(t) : +this.hold;
+    if (this.turning) {
+      // Approach the current front, even when it is moving towards us.
+      const before = f[St.Intensity]!, change = rain - before;
+      if (Math.abs(change) <= TURN * dt) this.settle();
+      else rain = before + Math.sign(change) * TURN * dt;
+    }
+    f[St.Intensity] = rain;
     const gust = Math.max(0, Math.min(1, (t - 32) / 10, (58 - t) / 7));
     f[2] = sky * gust * (7 * Math.sin(t * 1.37) + 4 * Math.sin(t * .63));
     let a = f[5]! + dt;
@@ -130,6 +151,10 @@ export class Storm {
     // The bolt is two hard pulses. A sheet swells and flickers as it runs through the cloud.
     f[1] = sky * (this.far ? (a > 1.4 ? 0 : f[10]! * Math.sin(Math.PI * a / 1.4) * (.85 + .15 * Math.sin(a * 13)))
       : a > 1 ? 0 : a < .18 ? .46 * Math.exp(-a * 15) : .66 * Math.exp(-8 * (a - .18)));
+    // Record the low swell used for reduced motion so a paused seek has the same light as playback.
+    const glow = f[St.Glow]!;
+    const next = glow + (.35 * f[St.Flash]! - glow) * Math.min(1, dt * 4);
+    f[St.Glow] = next < .002 && !f[St.Flash] ? 0 : next;
     if (!f[6]! || a < f[6]!) return false;
     f[6] = 0;
     return sky > 0;
