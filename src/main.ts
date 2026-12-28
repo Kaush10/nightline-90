@@ -88,10 +88,24 @@ async function boot(): Promise<void> {
     menu.fail('This browser cannot draw the road', 'Nightline 90 needs WebGL 2. Turn on hardware acceleration, or try a current version of Chrome, Edge, Firefox or Safari.');
     return;
   }
+  // The context can be lost while the road is still loading.
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    game?.stop();
+    game = null;
+    lifetime.abort();
+    stage?.renderer.dispose();
+    menu.fail('The graphics driver restarted', 'Reload the page to get back on the road. Your best run is saved.');
+  }, { once: true });
   try {
     stage = await Stage.create(canvas, matchMedia('(pointer: coarse)').matches ? 2 : 0);
   } catch (error) {
+    if (signal.aborted) return;
     menu.fail('The road did not load', `Check your connection, then try again. (${error instanceof Error ? error.message : String(error)})`);
+    return;
+  }
+  if (signal.aborted) {
+    stage.renderer.dispose();
     return;
   }
   hud = new Hud();
@@ -118,14 +132,6 @@ async function boot(): Promise<void> {
     game?.setPaused(true);
     void mixer.suspend();
   }, { signal });
-  canvas.addEventListener('webglcontextlost', (e) => {
-    e.preventDefault();
-    game?.keep();
-    game = null;
-    lifetime.abort();
-    stage!.renderer.dispose();
-    menu.fail('The graphics driver restarted', 'Reload the page to get back on the road. Your best run is saved.');
-  }, { once: true });
 
   const { quality } = stage;
   const frame = (now: number) => {

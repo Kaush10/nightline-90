@@ -42,7 +42,10 @@ var o = (e) => ({
 	write(t) {
 		for (let n of e) n in t ? r(n, JSON.stringify(t[n])) : i(n);
 	}
-}), s = (e) => `kslop.sync.${e}`, c = (e) => `kslop.play.${e}`, l = (e) => a(s(e)), u = (e, t) => r(s(e), JSON.stringify(t)), d = (e) => a(c(e)), 
+}), s = (e) => `kslop.sync.${e}`, c = (e) => `kslop.play.${e}`, l = (e) => {
+	const note = a(s(e));
+	return Number.isSafeInteger(note?.schemaVersion) && note.schemaVersion > 0 ? note : null;
+}, u = (e, t) => r(s(e), JSON.stringify(t)), d = (e) => a(c(e)),
 // src/ui.ts
 f = (e) => `
 ${e} { width: 44px; padding: 0; justify-content: center; }

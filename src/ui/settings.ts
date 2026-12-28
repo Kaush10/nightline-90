@@ -128,16 +128,19 @@ function parseProgress(raw: Record<string, unknown>): Progress {
   return progress;
 }
 
+function readSaved(): Record<string, unknown> | null {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(KEY) ?? 'null');
+    return isRecord(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Read stored settings. Storage can be blocked, stale or edited by hand, so each field falls back on its own. */
 export function loadSaved(levels: number): Saved {
-  const saved = fallback();
-  let raw: unknown;
-  try {
-    raw = JSON.parse(localStorage.getItem(KEY) ?? 'null');
-  } catch {
-    return saved;
-  }
-  if (!isRecord(raw)) return saved;
+  const saved = fallback(), raw = readSaved();
+  if (!raw) return saved;
   const camera = CAMERA_MODES.find((m) => m === raw.camera);
   if (isCount(raw.quality, levels - 1)) saved.quality = raw.quality;
   saved.native4K = raw.native4K === true;
@@ -155,20 +158,25 @@ let stored = () => {};
 /** What to do after each change to the driver's progress. */
 export const onStore = (then: () => void) => void (stored = then);
 
-/** Keep the settings on this device. */
-export function keep(saved: Saved): void {
+function write(saved: Saved, banking: boolean): void {
   try {
     localStorage.setItem(KEY, JSON.stringify(saved));
   } catch (error) {
-    if (error instanceof DOMException && error.name === 'QuotaExceededError' && saved.best?.replay) {
-      keep({ ...saved, best: { ...saved.best, replay: undefined } });
+    if (banking && error instanceof DOMException && error.name === 'QuotaExceededError' && saved.best?.replay) {
+      write({ ...saved, best: { ...saved.best, replay: undefined } }, false);
     }
   }
 }
 
+/** A setting must not replace progress banked in another tab or evict a ghost to make room. */
+export function keep(saved: Saved): void {
+  const disk = readSaved();
+  write(disk ? { ...saved, ...parseProgress(disk) } : saved, false);
+}
+
 /** Keep the driver's progress. */
 export function store(saved: Saved): void {
-  keep(saved);
+  write(saved, true);
   stored();
 }
 
@@ -186,5 +194,5 @@ export function takeProgress(saved: Saved, progress: Progress): void {
   const incoming = saved.best;
   if (best?.replay && incoming && best.score === incoming.score && best.combo === incoming.combo &&
       best.topMph === incoming.topMph && best.miles === incoming.miles) saved.best = best;
-  keep(saved);
+  write(saved, true);
 }

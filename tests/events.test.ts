@@ -169,9 +169,9 @@ describe('lake wave', () => {
   it('soaks a car that stays in the edge lane and leans on it, without hurting it or moving it a lane over', () => {
     const drive = (calm: boolean) => {
       const sim = shore(4, 3), controls = makeControls();
-      if (calm) sim.storm.f[9] = 1e9;
       sim.traffic.crowd = 0;
       sim.reset(26200, 3, FAST, 1);
+      sim.storm.f[9] = calm ? 1e9 : 0;
       let spray = 0;
       for (let i = 0; i < 3.4 / STEP; i++) {
         sim.advance(STEP * 1.0001, controls);

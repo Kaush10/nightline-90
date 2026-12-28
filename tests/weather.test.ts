@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { type Challenge, CHALLENGES } from '../src/career/challenges';
 import { Game } from '../src/game';
 import { makeControls } from '../src/sim/player';
-import { Sim } from '../src/sim/sim';
+import { Sim, STEP } from '../src/sim/sim';
 import { WEATHERS } from '../src/sim/storm';
 import { loadSaved } from '../src/ui/settings';
 import { DISTRICTS } from '../src/world/corridor';
@@ -49,6 +49,41 @@ it.each(WEATHERS)('cruises, drives and starts again through $name', ({ rain }) =
   expect(through()).toEqual(['title', rain]);
 });
 
+it('leaves the preview strike and its thunder out of a restart during a turn', () => {
+  const { game, sim, saved } = parked(1), { storm, recording } = sim, controls = makeControls();
+  storm.phase = 46.99;
+  sim.advance(.05, controls);
+  expect(storm.flash).toBeGreaterThan(0);
+  saved.rain = .2;
+  storm.turn(saved.rain);
+  game.play(0);
+  sim.advance(.1, controls);
+  expect(storm.intensity).toBeGreaterThan(.2);
+  const phase = storm.phase;
+  game.restart();
+  expect([storm.phase, storm.intensity, sim.windshield.water]).toEqual([phase, .2, .2]);
+  const copy = new Sim(track, 90, recording);
+  for (let i = 0; i < 40; i++) sim.advance(.1, controls);
+  copy.recall(0);
+  expect(copy.storm.flash).toBe(0);
+  expect(sim.events.some(e => e.kind === 'thunder')).toBe(false);
+  for (let n = recording.firstNote; n < recording.lastNote; n++) expect(recording.noteAt(n).kind).not.toBe('thunder');
+});
+
+it('starts challenge, rival and best-run recordings without any lightning from the hub', () => {
+  const { game, sim } = parked(1), { storm, recording } = sim, controls = makeControls();
+  for (const start of [() => game.attempt(CHALLENGES[0]!), () => game.duel('whitecap', 'lake'), () => game.raceBest()]) {
+    game.title(0);
+    storm.phase = 46.99;
+    sim.advance(.05, controls);
+    expect(storm.flash).toBeGreaterThan(0);
+    start();
+    expect(storm.flash).toBe(0);
+    for (let i = 0; i < 40; i++) sim.advance(.1, controls);
+    for (let n = recording.firstNote; n < recording.lastNote; n++) expect(recording.noteAt(n).kind).not.toBe('thunder');
+  }
+});
+
 it('keeps the weather of a quick run out of every challenge, duel and race against the best run', () => {
   const { game, held } = parked(.2);
   for (const challenge of CHALLENGES as readonly Challenge[]) {
@@ -67,6 +102,22 @@ it('keeps the weather of a quick run out of every challenge, duel and race again
     game.title(lake);
     expect([game.phase, held()]).toEqual(['title', .2]);
   }
+});
+
+it('starts the lake wave clock afresh after cruising in the rain', () => {
+  const causeway = CHALLENGES.find(({ id }) => id === 'causeway')!;
+  const firstWave = (rain: number) => {
+    const { game, sim } = parked(rain), controls = makeControls();
+    game.title(25000);
+    for (let i = 0; i < 25; i++) sim.advance(.1, controls);
+    game.attempt(causeway);
+    for (let i = 1; i <= 5 / STEP; i++) {
+      sim.advance(STEP, controls);
+      if (sim.storm.waveActive) return i;
+    }
+    throw Error('No wave on the causeway');
+  };
+  expect(firstWave(1)).toBe(firstWave(.2));
 });
 
 it('leaves Storm Survival in the squall, waves and all, whatever is picked on the hub', () => {

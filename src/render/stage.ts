@@ -65,8 +65,6 @@ export class Stage {
   private readonly decals = new Decals();
   private readonly works: Works;
   private readonly traps: TrapLights;
-  /** Lightning as it is drawn. */
-  private readonly glare = new Float64Array(1);
   /** The wave standing over the lake wall: where along it, and how high. */
   private readonly surge = new Vector2();
   private readonly dash: Dash;
@@ -299,9 +297,8 @@ export class Stage {
 
     this.surge.set(sf[St.Wave]! - SURF.start, sim.storm.crest);
     // In calm motion a strike is one low swell of light, with no flicker in it.
-    const flash = sf[St.Flash]!, { glare } = this;
-    const g = glare[0] = rig.calm ? glare[0]! + (.35 * flash - glare[0]!) * Math.min(1, dt * 4) : flash;
-    const clampedG = g < .002 ? (glare[0] = 0) : g;
+    const g = sf[rig.calm ? St.Glow : St.Flash]!;
+    const clampedG = g < .002 ? 0 : g;
     frame[19] = clampedG;
     frame[75] = sf[St.Power]! < 1 ? 0 : 1;
     const wind = sf[St.Wind]!, bearing = sf[St.Bearing]!, gust = shared.uGust.value;

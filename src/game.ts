@@ -199,6 +199,13 @@ export class Game {
     return this.phase === 'drive' ? this.bank() : null;
   }
 
+  /** Context lost. Leave only the reload screen in control, without resuming the drive or replay. */
+  stop(): void {
+    this.keep();
+    this.input.release();
+    this.closePhoto();
+  }
+
   /** Dress the car on the road and fit the parts its driver has bought for it. */
   dress(style: Style): void {
     this.stage.wear(style, stagesOf(this.saved.career, style.car));
@@ -208,9 +215,7 @@ export class Game {
     if (this.phase === 'title' || (this.phase !== 'drive' && paused)) return;
     if (this.stage.rig.photo.active) {
       if (paused) return;
-      this.stage.rig.photo.active = false;
-      this.restoreControls();
-      document.body.classList.remove('photograph');
+      this.closePhoto();
       paused = this.sheet;
       if (paused) this.stage.update(0);
     }
@@ -295,6 +300,12 @@ export class Game {
     pipeline.rush.value = 0;
     this.restoreControls();
     document.body.classList.add('photograph');
+  }
+
+  private closePhoto(): void {
+    this.stage.rig.photo.active = false;
+    this.restoreControls();
+    document.body.classList.remove('photograph');
   }
 
   act(action: Action): void {
