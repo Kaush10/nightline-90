@@ -50,6 +50,11 @@ async function checkUI(url, engine) {
     });
     assert.deepEqual(clash, [], `Overlap at ${page.viewportSize().width}×${page.viewportSize().height}`);
   };
+  /** Every choice stays between the walls of its switch, and the room its lean takes up is left free at both ends. */
+  const housed = async () => assert.deepEqual(await page.locator('.segments, .tabs').evaluateAll(nodes => nodes.filter(node => node.getClientRects().length).flatMap(node => {
+    const slot = node.getBoundingClientRect(), room = parseFloat(getComputedStyle(node).paddingLeft) - .6;
+    return [...node.children].filter(item => { const { left, right } = item.getBoundingClientRect(); return left < slot.left + room || right > slot.right - room; }).map(item => `${node.id} ${item.textContent}`);
+  })), [], `Out of its switch at ${page.viewportSize().width}×${page.viewportSize().height}`);
   const tap = (selector) => page.tap(selector);
   const key = (name) => page.keyboard.press(name);
   const text = (selector) => page.textContent(selector);
@@ -129,11 +134,28 @@ async function checkUI(url, engine) {
   assert.deepEqual([volume, metric], [.79, true]);
   assert.deepEqual(await page.evaluate(() => Object.keys(localStorage).sort()), ['kslop.sync.nightline90', 'nightline90']);
 
+  // The narrowest phones, either way up, where a switch has the least room.
+  for (const [width, height] of [[320, 568], [344, 882], [360, 780], [568, 320], [740, 360]]) {
+    await page.setViewportSize({ width, height });
+    await fits('#hub button, #hub .wallet');
+    await housed();
+    await tap('[data-go=garage]');
+    await housed();
+    await tap('#garage .back');
+    await tap('#hub [data-open=settings]');
+    await housed();
+    await tap('#settings .back');
+  }
   for (const [width, height] of [[390, 844], [844, 390], [390, 664], [844, 340], [375, 667], [667, 375], [820, 1180]]) {
     await page.setViewportSize({ width, height });
     await fits('#hub button, #hub .wallet');
+    await housed();
+    await tap('#hub [data-open=settings]');
+    await housed();
+    await tap('#settings .back');
     for (const screen of ['career', 'garage', 'radio']) {
       await tap(`[data-go=${screen}]`);
+      await housed();
       await fits(`#${screen} .back, #${screen} .wallet, #cards .slab, #deal, .transport button`);
       if (screen === 'garage') {
         await fits('#showcase button, #showcase label');
@@ -397,7 +419,12 @@ async function checkUI(url, engine) {
     await fits('#replay button, #replay-bar, #replay-time, #replay .segments label');
     await apart('#replay button, #replay-bar, #replay-time, #replay .segments label, #replay-head');
     assert.deepEqual(await page.locator('#replay-marks').evaluate((marks) => [...marks.children].filter((mark) => mark.offsetWidth > 5).map((mark) => mark.className)), [], 'A mark on the bar is a thin one');
-    const small = await page.locator('#replay button, #replay .segments label').evaluateAll((nodes) => nodes.filter((node) => node.getBoundingClientRect().height < 40 || (!node.matches('.slab') && node.scrollWidth > node.clientWidth + 1)).map((node) => node.textContent));
+    const small = await page.locator('#replay button, #replay .segments label').evaluateAll((nodes) => nodes.filter((node) => {
+      // The words, not the slab under them, which leans out past its own box.
+      const words = document.createRange();
+      words.selectNodeContents(node);
+      return node.getBoundingClientRect().height < 40 || (!node.matches('.slab') && words.getBoundingClientRect().width > node.clientWidth + 1);
+    }).map((node) => node.textContent));
     if (width < 1000) assert.deepEqual(small, [], `Too small for a thumb at ${width}×${height}`);
     else assert.equal(await page.locator('#replay > .row, #replay > .segments').evaluateAll((nodes) => new Set(nodes.map((node) => { const { top, bottom } = node.getBoundingClientRect(); return Math.round(top + bottom); })).size), 1, `One row of buttons at ${width}×${height}`);
     for (const view of ['gantry', 'hood', 'bumper', 'close']) {

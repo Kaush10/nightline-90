@@ -34,7 +34,7 @@ html, body, #view, #garage, #hud, #touch, #touch *, .corner, .corner * {
 }
 html, body { height: 100%; overflow: hidden; background: var(--night); overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
 :is(#tracks, #cards, #shelf, .drawer, .sheet) { touch-action: pan-y; }
-:is(#line, .tabs) { touch-action: pan-x; }
+#line { touch-action: pan-x; }
 /* A press lands on the button, never on the words or the picture inside it. */
 button > *, label > :not(input), img { pointer-events: none; }
 canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
@@ -46,7 +46,7 @@ svg:not(.wordmark, .ticks, .rim) {
   width: 1.3em; height: 1.3em; flex: none;
   fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
 }
-.wordmark { display: block; aspect-ratio: 388 / 54; }
+.wordmark { display: block; aspect-ratio: 691.4 / 214; }
 h2, h3, dd, .slab, .card, .price, .segments, .tabs, .plate b, #from output, #tracks b, #views, #hud, .pedals { font-family: var(--face); font-weight: 700; line-height: 1; letter-spacing: .012em; text-transform: uppercase; }
 h2 { font-size: 3.2rem; font-weight: 900; }
 h3 { font-size: 2.2rem; font-weight: 900; }
@@ -126,14 +126,27 @@ button.card { font-size: 1.45rem; }
 .onward { justify-content: flex-start; min-height: 3.5rem; padding-inline: 1.3rem; }
 .onward::after { content: ''; width: .5rem; height: .5rem; margin-left: auto; flex: none; border: solid var(--soft); border-width: 2px 2px 0 0; rotate: 45deg; }
 
-/* One switch for every choice: a dark slot, with the lit slab under the one in use. */
-.segments, .tabs, #views > div { display: flex; padding: 3px; border-radius: 6px; background: #04060acc; box-shadow: inset 0 0 0 1px #ffffff1c, inset 0 .2rem .5rem #000c; }
-:is(.segments label, .tabs button) { flex: 1 0 auto; display: grid; place-items: center; min-height: max(2.7rem, 44px); padding: 0 .4rem; font-size: 1.3rem; color: var(--soft); white-space: nowrap; isolation: isolate; transition: color .15s; }
+/* One switch for every choice: a dark slot, with the lit slab under the one in use. Both lean about the same line, so the slab
+   has the same 4px round it on every side that has a wall. The letters have their own lean and stay as they are. */
+.segments, .tabs, #views > div {
+  --slot: max(2.7rem, 44px);
+  /* How far the lean pushes the top of the slot one way and its foot the other. The box makes room for it. */
+  --over: calc(tan(-1 * var(--lean)) * (var(--slot) / 2 + 3px));
+  position: relative; display: flex; padding: 3px calc(var(--over) + 3px); isolation: isolate;
+}
+:is(.segments, .tabs)::before, #views > div::after {
+  content: ''; position: absolute; inset: 0 var(--over); z-index: -1; border-radius: 6px; background: #04060acc; box-shadow: inset 0 0 0 1px #ffffff1c, inset 0 .2rem .5rem #000c;
+  transform: skewX(var(--lean));
+}
+:is(.segments label, .tabs button) { flex: 1 0 auto; display: grid; place-items: center; min-height: var(--slot); padding: 0 .2rem; font-size: 1.3rem; color: var(--soft); white-space: nowrap; isolation: isolate; transition: color .15s; }
 :is(.segments label, .tabs button)::before, #views > div::before {
-  content: ''; position: absolute; inset: 2px 4px; z-index: -1; border-radius: 3px; background: var(--accent); box-shadow: 0 0 1.4rem -.3rem var(--accent), inset 0 1px #ffffff8c;
+  content: ''; position: absolute; inset: 1px; z-index: -1; border-radius: 3px; background: var(--accent); box-shadow: 0 0 1.4rem -.3rem var(--accent), inset 0 1px #ffffff8c;
   transform: skewX(var(--lean));
 }
 :is(.segments label, .tabs button)::before { opacity: 0; scale: .8 1; transition: opacity .12s, scale .2s var(--out); }
+/* The ring leans too, in the gap between the slab and its slot. */
+:is(.segments label:has(:focus-visible), .tabs :focus-visible) { outline: 0; }
+:is(.segments label:has(:focus-visible), .tabs :focus-visible)::after { content: ''; position: absolute; inset: 1px; border-radius: 3px; outline: 2px solid var(--amber); outline-offset: 1px; transform: skewX(var(--lean)); }
 .segments label:has(:checked), .tabs [aria-selected=true] { color: var(--lit); }
 :is(.segments label:has(:checked), .tabs [aria-selected=true])::before { opacity: 1; scale: 1; }
 @media (hover: hover) {
@@ -160,9 +173,7 @@ button.card { font-size: 1.45rem; }
   justify-content: space-between;
   background: linear-gradient(90deg, #04060adb, #04060a80 28%, transparent 50%), linear-gradient(#04060a99, transparent 20%, transparent 72%, #04060ab3);
 }
-h1 { display: flex; align-items: center; gap: .9rem; }
-h1 .wordmark { width: 18.5rem; }
-h1 img { width: 3.1rem; }
+h1 .wordmark { width: 14rem; }
 .deck { display: grid; width: 26rem; margin-top: auto; }
 #play { justify-content: space-between; min-height: 6.6rem; padding: 0 2.2rem; }
 #play span { font-size: 5.6rem; }
@@ -275,7 +286,7 @@ article .gate { display: flex; align-items: center; gap: .6em; min-height: 3.5re
 /* Garage and radio: one panel on the left, the car to look at on the right. */
 :is(#garage, #radio) { --panel: 30rem; gap: 1.4rem; background: linear-gradient(90deg, #04060af0, #04060ad6 27%, transparent 50%), linear-gradient(#04060a8c, transparent 18%); }
 .panel { display: flex; flex-direction: column; flex: 1; min-height: 0; width: var(--panel); }
-.tabs { flex: none; margin-bottom: 1rem; overflow-x: auto; scrollbar-width: none; }
+.tabs { flex: none; margin-bottom: 1rem; }
 /* The view switch, the gas and the high beams stand under the car, which turns under a drag anywhere the panel is not. */
 #garage { cursor: grab; }
 #garage:active { cursor: grabbing; }
@@ -483,8 +494,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 
 /* Lane dashes going under the car while the road loads. */
 #loading { inset: 0; flex-direction: column; align-items: center; justify-content: center; background: radial-gradient(60% 50% at 50% 46%, #121926, var(--night)); }
-#loading img { width: 5.4rem; }
-#loading .wordmark { width: min(22rem, 70vw); margin: 1.6rem 0 1rem; }
+#loading .wordmark { width: min(26rem, 76vw); margin-bottom: 2rem; }
 #loading span { color: var(--soft); font-size: 1.05rem; }
 #loading > i { position: relative; margin-top: 1.8rem; width: min(22rem, 70vw); height: .4rem; overflow: hidden; transform: skewX(var(--lean)); }
 #loading > i::after { content: ''; position: absolute; inset: 0 -25% 0 0; background: repeating-linear-gradient(90deg, var(--accent) 0 12%, transparent 0 20%); }
@@ -501,9 +511,8 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 #photo p { margin-right: auto; font: 900 2.2rem/1 var(--face); text-transform: uppercase; white-space: nowrap; }
 #photo p span { display: block; margin-top: .4rem; font: 500 .95rem/1.2 Overpass, sans-serif; text-transform: none; color: var(--soft); }
 .lens-controls { display: flex; order: -1; flex: 1 0 100%; align-items: end; gap: 2rem; }
-#photo-presets { align-items: center; }
 #photo-presets label { padding-inline: .9rem; }
-#photo-presets kbd { margin: 0 .5rem; }
+.lens-controls > kbd { align-self: center; margin-left: -1.4rem; }
 .lens-controls > label { display: grid; flex: 1; grid-template-columns: 1fr auto; color: var(--soft); font-weight: 600; }
 #photo output { color: var(--ink); }
 .lens-controls > label input { grid-column: span 2; height: 30px; }
@@ -607,9 +616,9 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 .driving:not(.photograph):has(#hud.on) .corner { position: fixed; z-index: 1; top: calc(var(--top) + 2.6rem); right: var(--right); display: flex; }
 .corner > button { display: none; }
 #views { display: flex; align-items: center; gap: .6rem; padding: 0 .7rem 0 0; color: var(--soft); background: none; box-shadow: none; opacity: .9; transition: opacity .15s; }
-#views > div { position: relative; display: grid; grid-template-columns: repeat(4, 5.2rem); }
-#views > div::before { inset: 4px auto 4px 5px; z-index: 0; width: calc(25% - 5px); transform: translateX(calc(var(--at) * (100% + 3px))) skewX(var(--lean)); transition: transform .24s var(--out); }
-#views button { min-height: 2.4rem; padding: 0; font: 700 1.25rem/1 var(--face); transition: color .15s; }
+#views > div { --slot: 2.4rem; display: grid; grid-template-columns: repeat(4, 5.2rem); }
+#views > div::before { inset: 4px auto 4px calc(var(--over) + 4px); z-index: 0; width: calc(5.2rem - 2px); transform: translateX(calc(var(--at) * 5.2rem)) skewX(var(--lean)); transition: transform .24s var(--out); }
+#views button { min-height: var(--slot); padding: 0; font: 700 1.25rem/1 var(--face); transition: color .15s; }
 #views button[aria-pressed=true] { color: var(--lit); }
 #views > svg { display: none; }
 @media (hover: hover) { #views:hover { opacity: 1; } #views button:hover { background: none !important; } #views button:not([aria-pressed=true]):hover { color: var(--ink); } }
@@ -654,7 +663,8 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   color: #fff; background: linear-gradient(#0a7b59, #006246); border-radius: .55em;
   box-shadow: inset 0 0 0 .14em #006246, inset 0 0 0 .28em #f3fff9, 0 .3em 1.2em #0008;
 }
-.sign img { width: 2.1em; grid-row: span 2; }
+.sign .shield { width: 2.3em; height: 2.3em; grid-row: span 2; }
+.sign .shield b { margin-top: .3em; font-size: 1em; letter-spacing: 0; }
 .sign b { font-weight: 800; font-size: 1.35em; letter-spacing: -.015em; }
 .sign span { font-size: .95em; }
 #district, #fork, #duel { top: var(--top); left: 50%; translate: -50%; }
@@ -836,7 +846,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   :root { --pad: 24px; }
   :is(#garage, #radio) { --panel: min(27rem, 50vw); }
   #showcase { right: var(--right); }
-  #showcase kbd { display: none; }
+  :is(#showcase, .lens-controls) kbd { display: none; }
   .drawer { width: min(36rem, 100%); padding-left: 5rem; }
   .field:not(.fader) { grid-template-columns: 5.2rem minmax(0, 1fr); }
   article { padding: 1.3rem; }
@@ -875,9 +885,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 /* Phones */
 @media (max-width: 760px), (max-height: 560px) {
   :root { --pad: 16px; --top: max(12px, env(safe-area-inset-top)); --bottom: max(14px, env(safe-area-inset-bottom)); }
-  h1 { gap: 7px; }
-  h1 .wordmark { width: 134px; }
-  h1 img { width: 25px; }
+  h1 .wordmark { width: 138px; }
   h2 { font-size: 34px; }
   .bar-top { gap: 6px; min-height: 44px; }
   .bar-top .back, .icon { width: 44px; margin-inline: -10px; }
@@ -989,6 +997,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #play small { font-size: 22px; }
   #from { margin: 14px 0 2px; }
   :is(#weather, #traffic) { grid-template-columns: 74px 1fr; }
+  :is(#weather, #traffic) label { font-size: min(18px, 4.62vw); }
   #weather { margin-bottom: 6px; }
   #traffic { margin-bottom: 12px; }
   #from output { font-size: 21px; }
@@ -1041,7 +1050,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   :is(#garage, #radio) { gap: 0; }
   #garage .panel { height: 56%; }
   .tabs { margin-bottom: 6px; }
-  .tabs button { padding-inline: 4px; font-size: 18px; }
+  .tabs button { font-size: min(18px, 4.8vw); }
   #shelf.cars { gap: 8px; padding-block: 6px; }
   .cars button { flex-basis: 136px; min-height: 124px; padding: 8px 12px 12px; }
   .cars img { width: 128px; margin: 0 -8px; }
@@ -1124,12 +1133,10 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 }
 @media (max-width: 375px) and (orientation: portrait) {
   :root { --gas: 86px; --brake: 62px; --tall: 114px; --rail: 166px; }
-  h1 .wordmark { width: 30vw; }
-  h1 img { width: 21px; }
+  h1 .wordmark { width: 36vw; }
   .wallet .price { font-size: 19px; }
   .plate b { font-size: 28px; }
   :is(#weather, #traffic) { grid-template-columns: 66px 1fr; }
-  :is(#weather, #traffic) label { padding-inline: 4px; font-size: 18px; }
   nav b { font-size: 20px; }
   nav img { width: 88px; }
   #deal { padding-inline: 14px; font-size: 21px; }
@@ -1152,8 +1159,8 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #line button { flex-basis: 98px; }
   #line button > b { font-size: 16px; }
   :root { --gas: 80px; --brake: 54px; --boost: 96px; --tall: 104px; --gap: 8px; --rail: 136px; }
-  .tabs button { padding-inline: 3px; font-size: 15px; }
-  .segments label { padding-inline: 3px; font-size: 16px; }
+  .tabs button { font-size: 15px; }
+  .segments label { font-size: 16px; }
   :is(.swatches, .chips) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   article .slab { min-width: 0; }
   article footer { white-space: nowrap; }
@@ -1163,6 +1170,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #play small { font-size: 19px; }
   #from output { font-size: 18px; }
   :is(#weather, #traffic) { grid-template-columns: 1fr; }
+  :is(#weather, #traffic) label { font-size: 18px; }
   :is(#weather-label, #traffic-label) { display: none; }
   #pill { width: 134px; }
   #photo .card { padding-inline: 8px; font-size: 17px; }
@@ -1264,7 +1272,6 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #play small { font-size: 19px; }
   #from { margin: 6px 0 0; }
   :is(#weather, #traffic) { grid-template-columns: 66px 1fr; margin: 0; }
-  :is(#weather, #traffic) label { padding-inline: 4px; }
   #weather { margin-bottom: 6px; }
   #from output { font-size: 18px; }
   #showcase { top: calc(var(--top) + 56px); right: var(--right); bottom: auto; justify-content: flex-end; gap: 6px; }
@@ -1322,7 +1329,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .cars ~ #offer #ware-make, :is(.cars, .parts) ~ #offer #ware { display: none; }
   .tag, #shelf .price { font-size: 16px; }
   .tabs { margin-bottom: 4px; }
-  .tabs button { min-height: 44px; padding-inline: 4px; font-size: 17px; }
+  .tabs button { font-size: 17px; }
   #shelf { flex: 1; }
   .parts b { font-size: 18px; }
   .parts > div { padding: 7px 12px; }
@@ -1356,8 +1363,9 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .drawer { padding-block: 10px; }
   #settings form { grid-template-columns: 1fr 1fr; align-items: start; }
   #settings form > .card:nth-child(2) { grid-area: 1 / 2 / span 3; }
-  .field { grid-template-columns: 70px minmax(0, 1fr); min-height: 58px; }
-  .field.fader { grid-template-columns: 50px minmax(0, 1fr) 44px; }
+  .field:not(.fader) { grid-template-columns: 1fr; gap: 3px; padding: 6px 0; }
+  .field small { grid-column: 1; margin: 0; }
+  .field.fader { grid-template-columns: 50px minmax(0, 1fr) 44px; min-height: 58px; }
   .bindings { grid-template-columns: repeat(3, 1fr); }
   .bindings p { min-height: 40px; }
   .bindings p:nth-child(3) { border-top: 0; }
@@ -1447,15 +1455,14 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 }
 @media (max-height: 560px) and (orientation: landscape) and (max-width: 700px) {
   :root { --gas: 92px; --brake: 70px; --tall: 104px; --rail: 190px; }
-  .field { grid-template-columns: 1fr; gap: 3px; padding: 6px 0; }
-  .segments label { padding-inline: 4px; font-size: 16px; }
+  .segments label { padding-inline: 2px; font-size: min(16px, 2.6vw); }
   #showcase .card { padding-inline: 10px; }
   .drive { width: 134px; }
   .transport .fader > :not(input) { display: none; }
   #speed { font-size: 46px; }
   #gear { font-size: 28px; }
   .sign { font-size: 10px; }
-  .tabs button { padding-inline: 3px; font-size: 14.5px; }
+  .tabs button { padding-inline: 2px; font-size: min(14.5px, 2.4vw); }
   #line button > b { font-size: 13px; }
 }
 /* A short phone, either way up, has no line to spare for the presets below the car, so they go over the sky. */

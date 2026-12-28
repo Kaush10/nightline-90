@@ -1,7 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-  <path fill="#f6f8f8" d="M50 1Q31 13 9 4C-8 40 9 84 50 99 91 84 108 40 91 4 69 13 58 6 50 1Z"/>
-  <path fill="#c52b39" d="M50 6Q32 17 12 10Q8 20 8 31H92Q92 20 88 10 68 17 50 6Z"/>
-  <path fill="#154384" d="M8 35H92Q89 77 50 94 11 77 8 35Z"/>
-  <text x="50" y="26" fill="white" text-anchor="middle" font-family="Arial,sans-serif" font-size="10" font-weight="bold" letter-spacing=".5">INTERSTATE</text>
-  <path fill="white" fill-rule="evenodd" d="M23 74Q34 70 37 62C25 67 19 60 19 52 19 36 45 34 46 53Q47 72 27 81ZM27 52C27 60 38 60 38 52S27 44 27 52ZM52 59C52 32 81 32 81 59S52 86 52 59ZM60 59C60 77 73 77 73 59S60 41 60 59Z"/>
+  <defs>
+    <linearGradient id="night" x2="0" y2="1"><stop stop-color="#1b2130"/><stop offset="1" stop-color="#06070b"/></linearGradient>
+    <linearGradient id="chrome" x2="0" y2="1"><stop stop-color="#fff"/><stop offset=".55" stop-color="#dfe5ec"/><stop offset="1" stop-color="#a9b3c0"/></linearGradient>
+    <clipPath id="tile"><rect width="100" height="100" rx="23"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <path fill="url(#night)" d="M0 0h100v100H0z"/>
+    <g fill-rule="evenodd" transform="translate(23.9 16) skewX(-13) scale(.34)">
+      <path fill="#ff3d9a" d="M-60 168H64V200H-60Z"/>
+      <path fill="url(#chrome)" d="M22 0H98V178L76 200H64V122H0V22ZM34 32V90H64V32ZM132 0H208V178L186 200H110V22ZM144 32V168H174V32Z"/>
+    </g>
+  </g>
 </svg>
