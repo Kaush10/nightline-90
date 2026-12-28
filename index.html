@@ -18,7 +18,7 @@
 <meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="A sports car cruising rain-slick I-90 toward Chicago at night.">
+<meta property="og:image:alt" content="The Nightline 90 logo over a sports car cruising rain-slick I-90 toward Chicago at night.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Nightline 90">
 <meta name="twitter:description" content="Drive I-90 into Chicago at night, in the rain. A browser highway game.">
@@ -27,11 +27,12 @@
 <body>
 <canvas id="view" aria-label="Nightline 90 driving view"></canvas>
 <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
-  <symbol id="wordmark" viewBox="0 0 388 54">
-    <g fill="currentColor" stroke="none" transform="translate(12 2) skewX(-13)">
-      <path id="n" d="M0 50V0h15l19 29V0h13v50H33L13 20v30Z"/>
-      <path d="M53 0h14v50H53zm26 0h40v11H86v28h20v-9H95V20h24v23l-7 7H72V8ZM125 0h14v19h19V0h14v50h-14V30h-19v20h-14zm51 0h46v12h-16v38h-14V12h-16zm50 0h14v38h24v12h-38zm42 0h14v50h-14z"/>
-      <use href="#n" x="288"/><path d="M341 0h34v11h-21v9h20v10h-20v9h21v11h-34Z"/>
+  <symbol id="wordmark" viewBox="0 0 691.4 214">
+    <!-- The tail of the 9 trails off as one line of light, as heavy as its own bars. -->
+    <g stroke="none" fill-rule="evenodd" transform="translate(49.4) skewX(-13)">
+      <path fill="currentColor" d="M0 0L29 0L56 55L56 0L82 0L82 100L53 100L26 45L26 100L0 100ZM92 0L118 0L118 100L92 100ZM144 0L208 0L199 24L154 24L154 76L182 76L182 62L166 62L174 40L208 40L208 84L192 100L128 100L128 16ZM218 0L244 0L244 38L272 38L272 0L298 0L298 100L272 100L272 62L244 62L244 100L218 100ZM317 0L388 0L379 24L361 24L361 100L335 100L335 24L308 24ZM0 114L26 114L26 190L66 190L57 214L0 214ZM76 114L102 114L102 214L76 214ZM112 114L141 114L168 169L168 114L194 114L194 214L165 214L138 159L138 214L112 214ZM204 114L280 114L271 138L230 138L230 152L274 152L265 176L230 176L230 190L280 190L271 214L204 214Z"/>
+      <path fill="currentColor" d="M422 0L514 0L514 190L490 214L476 214L476 130L398 130L398 24ZM436 34L436 96L476 96L476 34ZM550 0L642 0L642 190L618 214L526 214L526 24ZM564 34L564 180L604 180L604 34Z"/>
+      <path fill="var(--accent)" d="M305.8 180L476 180L476 214L293 214Z"/>
     </g>
   </symbol>
   <symbol id="fork-arrow" viewBox="0 0 32 32"><path fill="currentColor" stroke="none" d="M3 3h21l-7.6 7.6 9.7 9.7V30h-6v-7.2L12 14.7l-9 9Z"/></symbol>
@@ -55,17 +56,13 @@
 
 <main id="menu">
   <section id="loading" class="screen on" role="status">
-    <img src="%BASE_URL%icon.svg" alt="">
     <svg class="wordmark" role="img" aria-label="Nightline 90"><use href="#wordmark"/></svg>
     <span>Loading the expressway</span><i></i>
   </section>
 
   <section id="hub" class="screen" aria-label="Nightline 90">
     <header class="bar-top">
-      <h1 aria-label="Nightline 90">
-          <svg class="wordmark" aria-hidden="true"><use href="#wordmark"/></svg>
-          <img src="%BASE_URL%icon.svg" alt="">
-      </h1>
+      <h1 aria-label="Nightline 90"><svg class="wordmark" aria-hidden="true"><use href="#wordmark"/></svg></h1>
       <div class="wallet"></div>
       <button class="icon" data-open="settings" aria-label="Settings"><svg><use href="#gear-icon"/></svg></button>
       <div id="account"></div>
@@ -289,7 +286,7 @@
     <span id="ghost-gap"></span>
   </div>
   <div id="district" class="sign">
-    <img src="%BASE_URL%icon.svg" alt=""><b id="district-name"></b><span id="district-detail"></span>
+    <i class="shield"><svg><use href="#shield"/></svg><b>90</b></i><b id="district-name"></b><span id="district-detail"></span>
   </div>
   <div id="fork">
     <div class="sign"><svg><use href="#fork-arrow"/></svg><b>The Loop</b><span>I-90/94 · Left</span></div>
@@ -344,8 +341,8 @@
       <label><input type="radio" name="photo-preset" value="low">Low</label>
       <label><input type="radio" name="photo-preset" value="side">Side</label>
       <label><input type="radio" name="photo-preset" value="chase">Chase</label>
-      <kbd>1–4</kbd>
     </div>
+    <kbd>1–4</kbd>
     <label>Lens <output for="photo-mm"></output><input id="photo-mm" type="range" min="16" max="90" value="26"></label>
     <label>Tilt <output for="photo-roll"></output><input id="photo-roll" type="range" min="-20" max="20" value="0"></label>
     <label>Exposure <output for="photo-ev"></output><input id="photo-ev" type="range" min="-2" max="2" step=".1" value="0"></label>
