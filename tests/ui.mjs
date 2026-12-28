@@ -2550,6 +2550,14 @@ async function checkWorkshop(url, engine) {
       assert.deepEqual([await credits(), await gains()], [600, TYRES], 'Out of reach, it can still be looked at');
       await page.keyboard.press('Tab');
       assert.deepEqual([await held(), await gains()], ['brakes', ['Brakes +']]);
+      // Tabbing scrolls the shelf under a stationary mouse.
+      await page.hover(card('tyres', 'small'));
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Tab');
+      await page.waitForFunction(() => document.querySelector('#shelf').scrollTop > 0);
+      assert.deepEqual([await held(), await gains()], ['tank', ['Boost +']]);
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Shift+Tab');
       // The mouse takes over while it is on a card, and hands back.
       await page.hover(card('tank', 'b'));
       assert.deepEqual(await gains(), ['Boost +']);
@@ -2559,15 +2567,18 @@ async function checkWorkshop(url, engine) {
       await page.keyboard.press('Shift+Tab');
       assert.deepEqual(await gains(), []);
 
-      // Another shelf, and the way out of the garage, both let go of it.
+      // Leave the mouse in place while switching shelves and leaving the garage.
       await page.hover(card('aero', 'b'));
       assert.deepEqual(await gains(), ['Top speed +']);
-      await page.click('[data-tab=car]');
+      await page.focus('[data-tab=car]');
+      await page.keyboard.press('Enter');
       assert.deepEqual(await gains(), []);
-      await page.click('[data-tab=parts]');
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Enter');
       assert.deepEqual(await gains(), []);
-      await page.hover(card('aero', 'b'));
+      await page.hover(card('aero', 'small'));
       await page.keyboard.press('Escape');
+      assert.deepEqual(await gains(), []);
       await page.click('#hub [data-go=garage]');
       assert.deepEqual(await gains(), []);
     }
