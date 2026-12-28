@@ -4,7 +4,8 @@ import { RIVAL } from '../src/sim/fleet';
 import { makeControls } from '../src/sim/player';
 import { RIVALS, type RivalId, rivalOf, verdict } from '../src/sim/rivals';
 import { autopilot, Sim, type SimEvent, STEP } from '../src/sim/sim';
-import { DISTRICTS } from '../src/world/corridor';
+import { DISTRICTS, FORK } from '../src/world/corridor';
+import { RAMP_MID } from '../src/world/fork';
 import { Track } from '../src/world/track';
 
 const track = new Track();
@@ -38,6 +39,52 @@ describe('who wins', () => {
 });
 
 describe('a duel', () => {
+  function appointment(s: number, id: RivalId) {
+    const sim = new Sim(track, 7);
+    sim.reset(s, 1, 40);
+    sim.traffic.count = 0;
+    sim.duel.invite(id);
+    sim.scoring.distance = 350;
+    sim.duel.step(STEP, sim);
+    expect(sim.duel.phase).toBe('approach');
+    return sim;
+  }
+
+  it('waits for the flyover and expressway to rejoin before calling a challenge', () => {
+    const sim = appointment(FORK.from - 600, 'corkscrew'), { duel, player, traffic } = sim;
+    player.s = FORK.from + 100;
+    traffic.s[0] = player.s + 4;
+    traffic.d[0] = RAMP_MID;
+    duel.step(STEP, sim);
+    expect(duel.events).toEqual([]);
+    player.s = FORK.to + 100;
+    traffic.s[0] = player.s + 4;
+    duel.step(STEP, sim);
+    expect(duel.events).toEqual([{ kind: 'challenge' }]);
+  });
+
+  it('retries a missed appointment when the same rival catches up across the lap seam', () => {
+    const sim = appointment(track.length - 1400, 'lastexit'), { duel, player, traffic, scoring } = sim;
+    for (let t = 0; t < 41; t += STEP) duel.step(STEP, sim);
+    expect(duel.phase).toBe('idle');
+    scoring.distance += 1402;
+    player.s = 2;
+    traffic.s[0] = track.length - 8;
+    duel.step(STEP, sim);
+    expect(duel.events).toEqual([{ kind: 'challenge' }]);
+  });
+
+  it('keeps the appointment when traffic recycles the rival before the start', () => {
+    const sim = appointment(track.length - 200, 'lastexit'), { duel, traffic, scoring } = sim;
+    traffic.count = 0;
+    duel.step(STEP, sim);
+    scoring.distance += 310;
+    sim.player.s = 110;
+    duel.step(STEP, sim);
+    expect(duel.phase).toBe('approach');
+    expect(RIVALS[traffic.rival]!.id).toBe('lastexit');
+  });
+
   it('has one rival waiting on every stretch of the loop', () => {
     expect(DISTRICTS.map((d) => rivalOf(d.id).id)).toEqual(['exactchange', 'redeye', 'rushhour', 'corkscrew', 'thirdrail', 'nosignal', 'whitecap', 'lastexit']);
   });

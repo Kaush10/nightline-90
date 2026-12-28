@@ -5,6 +5,25 @@ import { SCORES, SECTION, STEPS, type Score, type SynthId } from '../src/audio/s
 import { compose, loudness, RATE } from '../src/audio/synth';
 
 describe('the station', () => {
+  it('retires the worker and switches off when the last track cannot be transferred', async () => {
+    const lifetime = new AbortController(), terminate = vi.fn();
+    vi.stubGlobal('fetch', async () => Response.json({ tracks: [{ id: 'one', title: 'One', synth: 'lake-effect' }] }));
+    vi.stubGlobal('Worker', class {
+      terminate = terminate;
+      onmessageerror?: () => void;
+      postMessage() { this.onmessageerror?.(); }
+    });
+    try {
+      const radio = new Radio('/', null, lifetime.signal);
+      await radio.connect({} as AudioContext, {} as AudioNode);
+      expect(terminate).toHaveBeenCalledOnce();
+      expect(radio.on).toBe(false);
+    } finally {
+      lifetime.abort();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('leaves the radio off when power is cut during a skip waiting for the station', async () => {
     vi.stubGlobal('fetch', async () => Response.json(manifest));
     try {

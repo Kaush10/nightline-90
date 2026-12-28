@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buy, starsOf, upgrade } from '../src/career/career';
 import { WEATHERS } from '../src/sim/storm';
 import { CROWDS } from '../src/sim/traffic';
-import { keep, loadSaved, onStore, progressOf, store, takeProgress } from '../src/ui/settings';
+import { keep, loadSaved, onStore, progressOf, refreshProgress, store, takeProgress } from '../src/ui/settings';
 
 const stored = (text: string | null) => vi.stubGlobal('localStorage', { getItem: () => text });
 afterEach(() => vi.unstubAllGlobals());
@@ -273,6 +273,10 @@ describe('saved settings', () => {
       saved.career.credits = 420;
       store(saved);
       expect(loadSaved(5)).toMatchObject({ best, career: { credits: 420 } });
+      const other = loadSaved(5);
+      other.volume = .3;
+      keep(other);
+      refreshProgress(saved);
       expect(saved.best.replay).toBe(replay);
     });
 
@@ -304,6 +308,15 @@ describe('saved settings', () => {
       saved.best = { ...best, replay };
       takeProgress(saved, { ...progressOf(saved)!, best: tied });
       expect(loadSaved(5).best).toEqual(tied);
+    });
+
+    it('never imports a ghost embedded in a cloud best', () => {
+      disks();
+      const saved = loadSaved(5);
+      saved.career.credits = 10;
+      takeProgress(saved, { ...progressOf(saved)!, best: { ...best, replay } });
+      expect(saved.best).toEqual(best);
+      expect(loadSaved(5).best).toEqual(best);
     });
 
     it('reads the same after a visit, whatever order things were won in', () => {

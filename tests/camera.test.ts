@@ -42,7 +42,7 @@ function road(mode: CameraMode, s: number, lane: number, speed: number) {
   rig.mode = mode;
   rig.cut(sim, 'drive');
   step();
-  return { sim, camera, rig, body, step, lens };
+  return { sim, camera, rig, body, hero, step, lens };
 }
 
 describe('changing views', () => {
@@ -113,7 +113,21 @@ describe('the view of a wreck', () => {
   });
 });
 
-describe('the roadside cameras of a replay', () => {
+describe('the cameras of a replay', () => {
+  it('frames a paused hood replay the same after a fast or slow section', () => {
+    const { rig, hero, sim, camera } = road('hood', 1000, 1, 60);
+    rig.replay = 'hood';
+    const seek = (speed: number) => {
+      sim.reset(1000, 1, speed);
+      rig.update(sim, hero, 2);
+      sim.reset(1000, 1, 60);
+      rig.cut(sim);
+      rig.update(sim, hero, 0);
+      return camera.fov;
+    };
+    expect(seek(90)).toBeCloseTo(seek(10));
+  });
+
   it('stand over the car\'s own road, clear of barrels and the tunnel roof, all the way round the loop', () => {
     const { sim, camera, rig, body, step } = road('close', 1000, 1, 60), f = makeFrame(), section = makeSection(), edges = { left: 0, right: 0 };
     const roof = TUNNEL_SHAPE.ceiling - TUNNEL_SHAPE.beam, away = new Vector3();
@@ -314,6 +328,18 @@ describe('the garage', () => {
     rig.go('garage', 1.15);
     swing();
     expect(rig.seated).toBe(false);
+  });
+
+  it('finishes the garage cut at once beside the Lower Wacker divider in reduced motion', () => {
+    const { sim, rig, hero, camera } = road('close', 20400, 1, 41);
+    rig.calm = true;
+    rig.cut(sim, 'hub');
+    rig.update(sim, hero, 5);
+    rig.go('garage', 1.5);
+    rig.update(sim, hero, FRAME);
+    const first = camera.position.clone();
+    rig.update(sim, hero, 2);
+    expect(camera.position.distanceTo(first)).toBeLessThan(.01);
   });
 
   it('cuts between views and holds still in calm motion', () => {
