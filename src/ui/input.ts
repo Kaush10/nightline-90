@@ -19,24 +19,27 @@ export class Input {
   readonly touch = { steer: 0, brake: false, boost: false, gas: false, used: false, autoGas: false };
   /** Takes every thumb off the drawn controls. The touch layer fills this in. */
   letGo: () => void = () => {};
-  private readonly down = new Set<string>();
+  private readonly down = {
+    left: new Set<string>(), right: new Set<string>(), gas: new Set<string>(),
+    brake: new Set<string>(), boost: new Set<string>(), stabilise: new Set<string>(),
+  };
   private readonly padDown = new Set<number>();
 
-  constructor(private readonly onAction: (action: Action) => void, private readonly driving: () => boolean) {
+  constructor(private readonly onAction: (action: Action) => void, private readonly driving: () => boolean, signal?: AbortSignal) {
     // A snapshot from getGamepads allocates an array. Only poll while a controller is present.
-    addEventListener('gamepadconnected', () => { this.pollPad = true; this.padT[0] = Infinity; });
+    addEventListener('gamepadconnected', () => { this.pollPad = true; this.padT[0] = Infinity; }, { signal });
     addEventListener('gamepaddisconnected', ({ gamepad }) => {
       if (gamepad.index !== this.gamepad?.index) return;
       this.gamepad = undefined;
       this.padDown.clear();
       this.padT[0] = Infinity;
-    });
+    }, { signal });
     addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const held = HELD[e.code];
       if (held && driving()) {
         e.preventDefault();
-        this.down.add(held);
+        if (!e.repeat) this.down[held].add(e.code);
         return;
       }
       const action = PRESSED[e.code];
@@ -47,16 +50,16 @@ export class Input {
       if (action === 'confirm' && document.activeElement instanceof HTMLButtonElement) return;
       if (action !== 'confirm') e.preventDefault();
       this.onAction(action);
-    });
+    }, { signal });
     addEventListener('keyup', (e) => {
       const held = HELD[e.code];
-      if (held) this.down.delete(held);
-    });
-    addEventListener('blur', () => this.release());
+      if (held) this.down[held].delete(e.code);
+    }, { signal });
+    addEventListener('blur', () => this.release(), { signal });
   }
 
   release(): void {
-    this.down.clear();
+    for (const keys of Object.values(this.down)) keys.clear();
     this.letGo();
     this.active = false;
   }
@@ -75,7 +78,12 @@ export class Input {
       return;
     }
     this.padT[0] = 0;
-    const list = navigator.getGamepads?.();
+    let list;
+    try {
+      list = navigator.getGamepads?.();
+    } catch {
+      list = null;
+    }
     let pad: Gamepad | undefined;
     if (list) {
       for (let i = 0; i < list.length; i++) {
@@ -104,9 +112,9 @@ export class Input {
 
   read(out: Controls): Controls {
     const { down, touch } = this;
-    let steer = Number(down.has('right')) - Number(down.has('left')), brake = Number(down.has('brake') || touch.brake);
-    let throttle = Number(down.has('gas') || touch.gas || (touch.autoGas && touch.used && !touch.brake));
-    let boost = down.has('boost') || touch.boost, stabilise = down.has('stabilise');
+    let steer = Number(down.right.size > 0) - Number(down.left.size > 0), brake = Number(down.brake.size > 0 || touch.brake);
+    let throttle = Number(down.gas.size > 0 || touch.gas);
+    let boost = down.boost.size > 0 || touch.boost, stabilise = down.stabilise.size > 0;
     if (touch.steer) steer = touch.steer;
     const pad = this.gamepad;
     if (pad) {
@@ -117,6 +125,7 @@ export class Input {
       boost ||= (pad.buttons[0]?.value ?? 0) > 0.5 && this.driving();
       stabilise ||= (pad.buttons[1]?.value ?? 0) > 0.5;
     }
+    if (touch.autoGas && touch.used && !brake) throttle = 1;
     out.steer = Math.max(-1, Math.min(1, steer));
     out.throttle = throttle;
     out.brake = brake;

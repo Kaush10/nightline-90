@@ -1,5 +1,5 @@
 import { FORK, LANE } from '../world/corridor';
-import { branchMask, laneRank, lanesInReach, nearFork, splitAt } from '../world/fork';
+import { branchMask, DECK, laneRank, lanesInReach, nearFork, splitAt } from '../world/fork';
 import { laneCentre, MAX_LANES, type LaneSchedule } from '../world/lanes';
 import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
 import { carOf, ROLLING, type Tune } from './cars';
@@ -425,9 +425,11 @@ export class Traffic {
     }
     if (this.yielding[i]! > 0) {
       // Signal at once so the driver behind sees the answer, then move over when the gap comes.
-      const next = this.lanes.openAhead(lane + 1, s) > 720 ? lane + 1 : lane - 1;
+      const reach = lanesInReach(s, this.d[i]!);
       this.nudge[i] = Math.max(this.nudge[i]!, 1);
-      if ((lanesInReach(s, this.d[i]!) & (1 << next)) && this.lanes.openAhead(next, s) > 720) this.begin(i, next);
+      for (let next = lane + 1; next >= lane - 1; next -= 2) {
+        if ((reach & (1 << next)) && this.lanes.openAhead(next, s) > 720) return this.begin(i, next);
+      }
       return;
     }
     if (this.patience[i]! > 0 || this.kind[i] === PATROL) return;
@@ -618,7 +620,7 @@ export class Traffic {
     const { length } = FLEET[kind]!;
     const branch = lanesInReach(s, laneCentre(lane));
     // On a two-lane branch, stagger adjacent lanes by a full weave at 50 m/s closing speed.
-    const narrow = branch === 0b11 || (fork && lane > FORK.gore);
+    const narrow = branch === 0b11 || splitAt(s) === DECK || (fork && lane > FORK.gore);
     const spread = !fork ? 1 : lane > FORK.gore ? 3 : 1.8;
     for (let j = 0; j < this.count; j++) {
       const adjacent = narrow && Math.abs(lane - this.lane[j]!) === 1 && (branch & (1 << this.lane[j]!));

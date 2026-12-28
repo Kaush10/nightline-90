@@ -141,6 +141,20 @@ describe('saved settings', () => {
     });
   });
 
+  it('does not fit upgrades from a damaged save when buying a locked car', () => {
+    stored(JSON.stringify({ career: { credits: 9000, rep: 60000, stages: { halsted: { turbo: 3 } } } }));
+    const { career } = loadSaved(5);
+    expect(buy(career, 'car', 'halsted')).toBe(true);
+    expect(upgrade(career, 'halsted', 'turbo')).toBe(true);
+    expect(career.stages.halsted?.turbo).toBe(1);
+  });
+
+  it('drops overflowing records without losing the rest of the career', () => {
+    stored('{"best":{"score":1e400,"combo":1,"topMph":98,"miles":1},"career":{"credits":125,"marks":{"runway":1e400},"traps":{"lake":1e400}}}');
+    const { best, career } = loadSaved(5);
+    expect([best, career.credits, career.marks, career.traps]).toEqual([null, 125, {}, undefined]);
+  });
+
   it('starts fresh when storage is blocked or unreadable', () => {
     const fresh = (stored(null), loadSaved(5));
     stored('{oops');
@@ -156,6 +170,20 @@ describe('saved settings', () => {
     };
     const replay = { car: 'gt90' as const, speed: 44, path: [100, 925, 0, 540, 925, 0] };
     const best = { score: 3200, combo: 6, topMph: 145, miles: 4 };
+
+    it('still banks the run when the ghost would exceed the storage quota', () => {
+      let disk: string | null = null;
+      vi.stubGlobal('localStorage', { getItem: () => disk, setItem: (_: string, text: string) => {
+        if (text.includes('"replay"')) throw new DOMException('Full', 'QuotaExceededError');
+        disk = text;
+      } });
+      const saved = loadSaved(5);
+      saved.best = { ...best, replay };
+      saved.career.credits = 420;
+      store(saved);
+      expect(loadSaved(5)).toMatchObject({ best, career: { credits: 420 } });
+      expect(saved.best.replay).toBe(replay);
+    });
 
     it('takes the progress and leaves the settings and the ghost', () => {
       disks();
@@ -177,6 +205,14 @@ describe('saved settings', () => {
       expect([saved.best.replay, saved.career.credits]).toEqual([replay, 50]);
       takeProgress(saved, { ...progress, best: { ...best, score: 9000 } });
       expect(saved.best).toEqual({ ...best, score: 9000, replay: undefined });
+    });
+
+    it('takes a different run with the same score without attaching the old ghost', () => {
+      disks();
+      const saved = loadSaved(5), tied = { ...best, miles: 5 };
+      saved.best = { ...best, replay };
+      takeProgress(saved, { ...progressOf(saved)!, best: tied });
+      expect(loadSaved(5).best).toEqual(tied);
     });
 
     it('reads the same after a visit, whatever order things were won in', () => {

@@ -13,7 +13,9 @@ import { bindTouch } from './ui/touch';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
 const saved = loadSaved(LEVELS.length);
-const mixer = new Mixer(import.meta.env.BASE_URL, saved.track);
+const lifetime = new AbortController();
+const { signal } = lifetime;
+const mixer = new Mixer(import.meta.env.BASE_URL, saved.track, signal);
 const menu = new Menu(saved, {
   play: () => {
     void mixer.unlock();
@@ -86,7 +88,7 @@ async function boot(): Promise<void> {
     return;
   }
   hud = new Hud();
-  input = new Input((action) => game?.act(action), () => game?.phase === 'drive' && !game.paused);
+  input = new Input((action) => game?.act(action), () => game?.phase === 'drive' && !game.paused, signal);
   game = new Game(stage.sim, stage, input, hud, menu, mixer, saved);
   bindTouch(input, (action) => game?.act(action));
   bindViews((mode) => game?.setCamera(mode));
@@ -95,23 +97,26 @@ async function boot(): Promise<void> {
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   const settleDown = () => { stage!.rig.calm = still.matches; };
   settleDown();
-  still.addEventListener('change', settleDown);
-  // The first touch or key anywhere lets the browser play sound, so the radio is on before the first run.
-  for (const gesture of ['pointerdown', 'keydown']) addEventListener(gesture, () => void mixer.unlock(), { once: true });
-
-  addEventListener('resize', fit);
+  still.addEventListener('change', settleDown, { signal });
+  const unlock = () => {
+    if (!mixer.running || mixer.radio.held) void mixer.unlock();
+  };
+  addEventListener('pointerdown', unlock, { signal });
+  addEventListener('keydown', unlock, { signal });
+  addEventListener('resize', fit, { signal });
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) return void mixer.wake();
     game?.setPaused(true);
     void mixer.suspend();
-  });
+  }, { signal });
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
     game?.keep();
-    game = null; // Every key, button and frame goes through it.
-    void mixer.suspend();
+    game = null;
+    lifetime.abort();
+    stage!.renderer.dispose();
     menu.fail('The graphics driver restarted', 'Reload the page to get back on the road. Your best run is saved.');
-  });
+  }, { once: true });
 
   const { quality } = stage;
   const frame = (now: number) => {
@@ -120,14 +125,13 @@ async function boot(): Promise<void> {
     if (saved.quality === null && quality.sample(gap * 1000)) fit();
     game.frame(gap);
   };
-  if (new URLSearchParams(location.search).has('qa')) (await import('./qa')).attach(game, stage, frame);
-  else {
-    const spin = (now: number) => {
-      requestAnimationFrame(spin);
-      frame(now);
-    };
+  const run = new URLSearchParams(location.search).has('qa') ? (await import('./qa')).attach(game, stage, frame) : frame;
+  const spin = (now: number) => {
+    if (!game) return;
     requestAnimationFrame(spin);
-  }
+    run(now);
+  };
+  requestAnimationFrame(spin);
 }
 
 void boot();

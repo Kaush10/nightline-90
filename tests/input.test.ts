@@ -37,6 +37,29 @@ const drive = () => {
   return player.v;
 };
 
+it('keeps the gas down until both accelerator keys are up', () => {
+  key('keydown', 'KeyW');
+  key('keydown', 'ArrowUp');
+  key('keyup', 'KeyW');
+  expect(input.read(makeControls()).throttle).toBe(1);
+  key('keyup', 'ArrowUp');
+  expect(input.read(makeControls()).throttle).toBe(0);
+});
+
+it('ignores key repeat after the controls have been released', () => {
+  key('keydown', 'KeyA');
+  input.release();
+  window.dispatchEvent(Object.assign(new Event('keydown'), { code: 'KeyA', repeat: true }));
+  expect(input.read(makeControls()).steer).toBe(0);
+});
+
+it('keeps keyboard control when the browser denies gamepad access', () => {
+  vi.stubGlobal('navigator', { getGamepads: () => { throw new DOMException('Denied', 'SecurityError'); } });
+  key('keydown', 'KeyW');
+  input.poll();
+  expect(input.read(makeControls()).throttle).toBe(1);
+});
+
 describe('touch controls', () => {
   it('leaves the gas to the driver: steering coasts, the pedal pulls', () => {
     input.touch.used = true;
@@ -62,6 +85,16 @@ describe('touch controls', () => {
     expect(input.read(makeControls())).toMatchObject({ throttle: 1, brake: 0 });
     input.touch.brake = true;
     expect(input.read(makeControls())).toMatchObject({ throttle: 0, brake: 1 });
+  });
+
+  it('lifts automatic gas for a keyboard or controller brake', () => {
+    input.touch.autoGas = input.touch.used = true;
+    key('keydown', 'KeyS');
+    expect(input.read(makeControls())).toMatchObject({ throttle: 0, brake: 1 });
+    key('keyup', 'KeyS');
+    vi.stubGlobal('navigator', { getGamepads: () => [{ connected: true, mapping: 'standard', axes: [], buttons: { 6: { value: .5 } } }] });
+    input.poll();
+    expect(input.read(makeControls())).toMatchObject({ throttle: 0, brake: .5 });
   });
 
   it('drops every key and thumb when the window loses the driver', () => {

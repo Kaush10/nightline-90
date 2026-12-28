@@ -35,6 +35,11 @@ export class Storm {
   /** Mutable scalars in unboxed storage: 0=intensity, 1=flash, 2=wind, 3=bearing, 4=phase, 5=age, 6=delay, 7=wave, 8=broke, 9=calm, 10=power. */
   readonly f = new Float64Array([.78, 0, 0, 0, 36, 10, 0, 0, WASH, 3, 1]);
 
+  reset(rain: number | null): void {
+    this.held = rain;
+    this.f[St.Broke] = WASH;
+  }
+
   get intensity(): number { return this.f[0]!; }
   set intensity(v: number) { this.f[0] = v; }
   get flash(): number { return this.f[1]!; }
