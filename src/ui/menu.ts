@@ -6,7 +6,8 @@ import { CAMERA_MODES, CAMERA_NAMES, type Shot } from '../render/cameraRig';
 import { LEVELS } from '../render/quality';
 import { carOf, CARS } from '../sim/cars';
 import { RIVALS } from '../sim/rivals';
-import { DISTRICTS, districtAt } from '../world/corridor';
+import { DISTRICTS } from '../world/corridor';
+import { routeDistrict } from '../world/fork';
 import { CareerScreen, held, nextUp, starCount } from './careerScreen';
 import { element, figures, h, icon, portrait } from './dom';
 import { GarageScreen } from './garageScreen';
@@ -32,6 +33,8 @@ export interface MenuActions {
   replay(): void;
   /** Off the road and onto a screen, cruising through a district. */
   title(startS: number, screen: Screen): void;
+  /** Cancel a pending district change when the driver leaves the hub. */
+  leaveHub(): void;
   /** Something in the settings changed. */
   settings(): void;
   dress(style: Style): void;
@@ -130,6 +133,7 @@ export class Menu {
 
   show(screen: Screen | null): void {
     if (screen === this.current) return;
+    if (this.current === 'hub') this.actions.leaveHub();
     if (this.current === 'garage' && screen !== 'settings') this.garage.close();
     this.current = screen;
     this.toastNode.classList.remove('on');
@@ -263,7 +267,9 @@ export class Menu {
     element<HTMLImageElement>('#garage-car').src = portrait(wanted?.id ?? car);
     element('#plate-car').textContent = carOf(car).name;
     element('#plate-make').textContent = carOf(car).make;
-    element('#plate-best').textContent = best ? `Best run ${figures(best.score)}${best.replay ? `, from ${districtAt(best.replay.path[0]! / 100).name}` : ''}` : '';
+    const path = best?.replay?.path;
+    const from = path ? routeDistrict(path[0]! / 100, path[1]! / 100).name : '';
+    element('#plate-best').textContent = best ? `Best run ${figures(best.score)}${from ? `, from ${from}` : ''}` : '';
     element('#race').hidden = !best?.replay;
     document.documentElement.style.setProperty('--accent', ACCENTS[accent].css);
   }

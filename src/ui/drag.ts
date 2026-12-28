@@ -52,9 +52,12 @@ export function bindDrag(node: HTMLElement, hand: Hand): () => void {
     event.preventDefault();
     hand.pinch(Math.exp(event.deltaY * .0015), 0, 0);
   }, { passive: false });
-  return () => {
+  const release = () => {
     for (const id of fingers.keys()) if (node.hasPointerCapture(id)) node.releasePointerCapture(id);
     fingers.clear();
     hand.hold?.(0);
   };
+  window.addEventListener('blur', release);
+  document.addEventListener('visibilitychange', release);
+  return release;
 }

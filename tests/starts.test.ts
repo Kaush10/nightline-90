@@ -9,10 +9,12 @@ import { makeSection, sectionAt, Track } from '../src/world/track';
 
 /** As the game lines a quick run up: the second lane from the left on Wacker, which has two below ground, and the third elsewhere. */
 const SPEED = 44, track = new Track(), laneOf = (id: string) => (id === 'wacker' ? 1 : 2);
+// Seed 72 puts the tail of a semi just inside the clear stretch on the Kennedy.
+const seeds = [...Array.from({ length: 24 }, (_, i) => i + 1), 72];
 
 describe.each(DISTRICTS)('a quick run from $name', ({ id, start }) => {
   it('starts on its own road with a way through the traffic, whatever the traffic', () => {
-    for (let seed = 1; seed <= 24; seed++) {
+    for (const seed of seeds) {
       const sim = new Sim(track, seed), { traffic, player, pose } = sim, controls = makeControls();
       sim.reset(start, laneOf(id), SPEED);
       expect(routeDistrict(pose.s, pose.d).id).toBe(id);
@@ -20,8 +22,8 @@ describe.each(DISTRICTS)('a quick run from $name', ({ id, start }) => {
       expect(traffic.count).toBeGreaterThan(20);
       expect(traffic.clearRows, `seed ${seed}`).toBe(ROWS);
       for (let i = 0; i < traffic.count; i++) {
-        const ahead = track.delta(start, traffic.s[i]!);
-        expect(ahead < -20 || ahead > 80, `seed ${seed}, a car at ${ahead.toFixed()} m`).toBe(true);
+        const ahead = track.delta(start, traffic.s[i]!), half = traffic.length[i]! / 2;
+        expect(ahead + half < -20 || ahead - half > 80, `seed ${seed}, a car at ${ahead.toFixed()} m`).toBe(true);
         for (let j = 0; j < i; j++) {
           const along = Math.abs(track.delta(traffic.s[i]!, traffic.s[j]!)) - (traffic.length[i]! + traffic.length[j]!) / 2;
           const across = Math.abs(traffic.d[i]! - traffic.d[j]!) - (traffic.width[i]! + traffic.width[j]!) / 2;

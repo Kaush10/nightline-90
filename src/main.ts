@@ -29,19 +29,24 @@ const menu = new Menu(saved, {
   restart: () => game?.dip(() => game?.restart()),
   replay: () => game?.dip(() => game?.watch()),
   title: (s, screen) => game?.dip(() => game?.title(s, screen)),
+  leaveHub: () => game?.dip(null),
   settings: () => applySettings(),
   dress: (style) => {
     document.documentElement.style.setProperty('--accent', ACCENTS[style.accent].css);
     game?.dress(style);
   },
   flare: () => { if (stage) stage.effects.thrill = 1.6; },
-  frame: (shot) => stage?.rig.go(shot, 1.5),
+  frame: (shot) => {
+    releaseShow();
+    stage?.rig.go(shot, 1.5);
+  },
   sound: (name) => mixer.ui(name),
 }, mixer.radio);
 let game: Game | null = null;
 let stage: Stage | null = null;
 let hud: Hud | null = null;
 let input: Input | null = null;
+let releaseShow: () => void;
 
 connect(saved, () => {
   // On the road the driver finishes in the car they are in. The run then counts on top of the newer save.
@@ -90,10 +95,11 @@ async function boot(): Promise<void> {
   }
   hud = new Hud();
   input = new Input((action) => game?.act(action), () => game?.phase === 'drive' && !game.paused, signal);
+  releaseShow = bindShow(stage.rig.show);
+  signal.addEventListener('abort', releaseShow);
   game = new Game(stage.sim, stage, input, hud, menu, mixer, saved);
   bindTouch(input, (action) => game?.act(action));
   bindViews((mode) => game?.setCamera(mode));
-  bindShow(stage.rig.show);
   applySettings();
   stage.warm();
   const still = matchMedia('(prefers-reduced-motion: reduce)');

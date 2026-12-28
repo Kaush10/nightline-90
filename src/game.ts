@@ -88,7 +88,7 @@ export class Game {
   }
 
   /** Dip to black, change the scene there, and come back up. */
-  dip(change: () => void): void {
+  dip(change: (() => void) | null): void {
     this.pending = change;
   }
 
@@ -118,8 +118,6 @@ export class Game {
     const { s, d } = this.sim.pose;
     this.startS = startS;
     if (routeDistrict(s, d) !== districtAt(startS)) return this.dip(() => this.launch());
-    // A stop picked a moment ago may still be waiting for the dip.
-    this.pending = null;
     this.f[1] = 1;
     this.sim.beginRun();
     this.sim.duel.invite('locals');

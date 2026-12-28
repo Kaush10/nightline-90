@@ -116,7 +116,12 @@ export class CameraRig {
   readonly foot = new Vector3();
   facing: 1 | -1 = -1;
   /** Less shaking, for people who have asked their system for less motion. */
-  calm = false;
+  private reducedMotion = false;
+  get calm(): boolean { return this.reducedMotion; }
+  set calm(value: boolean) {
+    this.reducedMotion = value;
+    if (value && this.show.on && this.f[0]! < 1) this.swing(this.f[1]!, true);
+  }
   readonly photo: PhotoRig;
   readonly show = new ShowRig();
   readonly position = new Vector3();
@@ -356,9 +361,10 @@ export class CameraRig {
     f[18] = cut ? wallL : f[18]! + Math.max(-most, Math.min(most, (wallL - f[18]!) * near));
     f[19] = cut ? wallR : f[19]! + Math.max(-most, Math.min(most, (wallR - f[19]!) * near));
     const roomL = poseD - wallL, roomR = wallR - poseD, tight = Math.min(roomL, roomR) > 3.5 || Math.abs(roomL - roomR) < 1 ? 0 : roomR < roomL ? 1 : -1;
-    if (tight === this.tight) return;
+    // Keep a change of side pending until the hand lets go.
+    if (tight === this.tight || this.show.held) return;
     this.tight = tight;
-    if (this.show.on && !this.show.held && tight * Math.sin(this.boom[B.Orbit]! + this.show.f[Sh.Yaw]!) > .1) this.cross(cut || this.calm);
+    if (this.show.on && tight * Math.sin(this.boom[B.Orbit]! + this.show.f[Sh.Yaw]!) > .1) this.cross(cut || this.calm);
   }
 
   /** Move between the boom and the car's own mounts. Going in the boom leads, and coming out the mount lets go first. */

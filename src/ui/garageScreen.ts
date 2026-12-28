@@ -64,10 +64,10 @@ const SPECS: readonly { readonly name: string; read(t: Tune): number; readonly f
 ];
 
 /** Let the driver take hold of the car on the road behind the garage, everywhere the garage leaves clear. */
-export function bindShow(show: ShowRig): void {
+export function bindShow(show: ShowRig): () => void {
   const garage = element('#garage'), menus = '.panel, button, label';
   seal([garage], menus);
-  bindDrag(garage, {
+  return bindDrag(garage, {
     grab: ({ target }) => !(target as Element).closest(menus),
     drag: (right, down) => show.turn(right, down),
     pinch: (scale) => show.dolly(scale),
