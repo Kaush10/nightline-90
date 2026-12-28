@@ -108,6 +108,7 @@ export class Mixer {
   private links = 0;
   /** The engine heard last. */
   private car: CarId = 'gt90';
+  private revving = false;
   private resumeId = 0;
   readonly radio: Radio;
 
@@ -301,7 +302,9 @@ export class Mixer {
       this.trainPan.pan.setTargetAtTime(train.pan, now, 0.1);
     }
     // Off the throttle at high revs, for a corner or for the next gear. Another car has not been on it yet.
-    if (car === this.car && f[2]! > .6 && input.throttle < .2 && input.rpm > .5 && now - f[3]! > .5) {
+    // A garage reset cuts straight to road RPM. A real lift leaves the revs falling.
+    const revving = input.rev > 0;
+    if (car === this.car && revving === this.revving && f[2]! > .6 && input.throttle < .2 && input.rpm > .5 && now - f[3]! > .5) {
       f[3] = now;
       const engine = ENGINES[car];
       this.sound(this.crackle, .15 * engine.crackle * input.presence, 0, .82 + .3 * engine.pitch * input.rpm, this.exhaust);
@@ -309,6 +312,7 @@ export class Mixer {
     }
     f[2] = input.throttle;
     this.car = car;
+    this.revving = revving;
     if (!this.underpass && m.rush > .18) {
       this.play('pass_car_a', .32 * input.speed / 95, 0, 1.45 + .005 * input.speed);
       this.underpass = true;

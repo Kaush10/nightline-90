@@ -38,6 +38,8 @@ export interface MenuActions {
   title(startS: number, screen: Screen): void;
   /** Cancel a pending district change when the driver leaves the hub. */
   leaveHub(): void;
+  /** Traffic currently on the road behind the menus. */
+  crowd(): number;
   /** Turn the weather on the road to the one picked for quick runs. */
   weather(): void;
   /** Something in the settings changed. */
@@ -123,6 +125,9 @@ export class Menu {
         actions.dress(saved);
       },
     });
+    const still = () => { if (this.current === 'garage') this.garage.still(); };
+    window.addEventListener('blur', still);
+    document.addEventListener('visibilitychange', still);
     this.jukebox = new RadioScreen(radio, click, (track) => {
       saved.track = track;
       keep(saved);
@@ -274,6 +279,8 @@ export class Menu {
   }
 
   private showHub(): void {
+    // Leaving before the fade cancelled the preview, but the choice still stands.
+    if (this.actions.crowd() !== this.saved.crowd) this.actions.title(this.start, 'hub');
     const { career, best, car, accent } = this.saved, next = nextUp(career);
     element('#career-status').textContent = starsOf(career) && next ? `${starCount(career)}${career.rivals ? ` · ${career.rivals.length} of ${RIVALS.length} rivals` : ''}` : next ? `Start with ${next.name}` : 'Every star won';
     // Point at the nearest car the driver could be saving for.

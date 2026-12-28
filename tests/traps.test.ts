@@ -79,6 +79,6 @@ it('asks for the speed that sets the trap off, or for more than the best pass th
   const [addams] = TRAPS as [typeof TRAPS[number]];
   expect([129.9, 130, 151].map((mph) => clears(addams, 0, mph))).toEqual([false, true, true]);
   expect([130, 151.3, 151.34, 151.4].map((mph) => clears(addams, 151.3, mph))).toEqual([false, false, false, true]);
-  // The first pass of a run is not rounded yet, and the second is only a record if it still counts once it is.
+  // Two readings in the same tenth count as a tie.
   expect([151.26, 151.34, 151.36].map((mph) => clears(addams, 151.26, mph))).toEqual([false, false, true]);
 });

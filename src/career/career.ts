@@ -1,6 +1,7 @@
 import { type CarId, type PartId, STAGES, type Stages, STOCK } from '../sim/cars';
 import { type RivalId, RIVALS } from '../sim/rivals';
 import { type DistrictId, DISTRICTS, LOOP_LENGTH } from '../world/corridor';
+import { trapMph } from '../world/traps';
 import { type Challenge, CHALLENGES, type ChallengeId, gateOf, type Reading, type Verdict } from './challenges';
 import { type Shelf, type Style, wareOf } from './shop';
 
@@ -159,7 +160,7 @@ export function settle(career: Career, run: Reading, start: number, attempt?: At
   }
   if (newRivals.length) career.rivals = RIVALS.map(({ id }) => id).filter((id) => hasBeaten(career, id) || newRivals.includes(id));
   const passes = DISTRICTS.filter(({ id }) => clocked[id]).map(({ id }): TrapPass => {
-    const mph = Math.round(clocked[id]! * 10) / 10, before = career.traps?.[id] ?? 0;
+    const mph = trapMph(clocked[id]!), before = career.traps?.[id] ?? 0;
     return { district: id, mph, record: mph > before, best: Math.max(mph, before) };
   });
   if (passes.length) {

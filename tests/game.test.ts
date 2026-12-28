@@ -107,6 +107,19 @@ it('keeps the weather of a quick run out of every challenge, duel and race again
   }
 });
 
+it('does not give the driver the trap the autopilot reached after the finish', () => {
+  const { game, sim } = parked(null);
+  game.attempt(CHALLENGES[0]!);
+  sim.reset(1230, 1, 70);
+  sim.scoring.nearMisses = 16;
+  game.frame(.06);
+  expect(game.phase).toBe('finish');
+  expect(sim.scoring.clocked.addams).toBeUndefined();
+  for (let i = 0; i < 4; i++) game.frame(.05);
+  expect(sim.player.s).toBeGreaterThan(1240);
+  expect(game.replay.notes().map(([event]) => event.kind)).not.toContain('trap');
+});
+
 it('starts the lake wave clock afresh after cruising in the rain', () => {
   const causeway = CHALLENGES.find(({ id }) => id === 'causeway')!;
   const firstWave = (rain: number) => {

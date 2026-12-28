@@ -11,6 +11,7 @@ import { LOOKS } from './render/garage';
 import { Sc } from './render/showCar';
 import type { Stage } from './render/stage';
 import { type Controls, makeControls, MPH, Pl } from './sim/player';
+import { afterFinish } from './sim/replay';
 import { autopilot, Po, type Sim, type SimEvent, STEP } from './sim/sim';
 import { St } from './sim/storm';
 import type { RivalId } from './sim/rivals';
@@ -225,7 +226,10 @@ export class Game {
       this.menu.pause(challenge ? `${challenge.name}. ${taskText(challenge, metric)}.` : routeDistrict(pose.s, pose.d).name,
         [['Score', figures(scoring.score)], ['Distance', distanceText(scoring.distance, metric)], ['Top speed', speedText(scoring.topSpeed * MPH, metric)]]);
     }
-    else this.menu.show(null);
+    else {
+      this.hud.show(true);
+      this.menu.show(null);
+    }
     this.mixer.setScene(paused ? 'paused' : 'drive');
     if (!paused) void this.mixer.unlock();
   }
@@ -264,6 +268,7 @@ export class Game {
   /** The keys and buttons of the replay, which reuse the ones on the road that mean much the same. */
   private direct(action: Action): void {
     const { replay } = this;
+    if (action === 'photo' || action === 'pause' || action === 'restart') this.deck.cancelScrub();
     switch (action) {
       case 'pause':
         if (document.body.classList.contains('clean')) return this.restoreControls();
@@ -477,7 +482,7 @@ export class Game {
     for (let i = 0; i < events.length; i++) {
       const e = events[i]!;
       // Behind the menus the road goes on, but nobody is keeping score.
-      if (this.phase !== 'drive' && e.kind !== 'pass' && e.kind !== 'thunder' && e.kind !== 'wave' && e.kind !== 'barrel' && e.kind !== 'crunch') continue;
+      if (this.phase !== 'drive' && !afterFinish(e)) continue;
       switch (e.kind) {
         case 'near-miss': case 'needle': case 'slipstream': case 'tier': case 'flyover': case 'route':
         case 'overtake': case 'beaten': case 'challenge': case 'duel': case 'lost': case 'clear-lane': case 'trap':

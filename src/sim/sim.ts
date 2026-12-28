@@ -299,6 +299,10 @@ export class Sim {
     this.f[4] = 0;
     p.spill();
     p.jar(1, side);
+    // Points earned on this step stand, but a wreck cannot collect the repairs.
+    const { events } = this.scoring;
+    for (let i = 0; i < events.length; i++) this.emit(events[i]!);
+    events.length = 0;
     this.emit({ kind: 'wreck', side, along });
   }
 

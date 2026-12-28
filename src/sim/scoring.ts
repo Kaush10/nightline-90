@@ -1,4 +1,5 @@
 import type { DistrictId } from '../world/corridor';
+import { trapMph } from '../world/traps';
 import { MPH } from './player';
 
 /** Speed tiers multiply everything that scores. */
@@ -156,7 +157,8 @@ export class Scoring {
     this.events.push({ kind: 'clear-lane', points: this.award(150) });
   }
 
-  trap(district: DistrictId, mph: number): void {
+  trap(district: DistrictId, speed: number): void {
+    const mph = trapMph(speed);
     this.clocked[district] = Math.max(mph, this.clocked[district] ?? 0);
     this.events.push({ kind: 'trap', district, mph, points: this.award(500) });
   }

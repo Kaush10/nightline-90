@@ -40,9 +40,8 @@ export class ReplayDeck {
   private playing: boolean | null = null;
   private slowed: boolean | null = null;
   private view: ReplayView | null = null;
-  /** A drag stops the clip, and lets it go again if it was running. */
-  private dragging = false;
-  private resume = false;
+  /** Playback before the drag, or null when nobody is scrubbing. */
+  private resume: boolean | null = null;
   private levels: string[] = [];
   /** What the clock says at each tenth of a second. */
   private times: string[] = [];
@@ -50,20 +49,23 @@ export class ReplayDeck {
   constructor(private readonly replay: Director, act: (action: Action) => void) {
     const { bar } = this;
     bar.addEventListener('input', () => {
-      if (!this.dragging) this.resume = replay.playing;
-      this.dragging = true;
+      this.resume ??= replay.playing;
       replay.play(false);
       replay.seek(bar.valueAsNumber);
     });
     bar.addEventListener('change', () => {
-      this.dragging = false;
       if (this.resume && replay.at < replay.length) replay.play(true);
+      this.cancelScrub();
     });
+    const cancel = () => this.cancelScrub();
+    bar.addEventListener('pointercancel', cancel);
+    bar.addEventListener('blur', cancel);
+    window.addEventListener('blur', cancel);
+    document.addEventListener('visibilitychange', cancel);
     const on = (selector: string, action: Action) => element(selector).addEventListener('click', () => act(action));
     on('#replay-play', 'confirm');
     on('#replay-restart', 'restart');
-    this.half.addEventListener('change', () => { replay.slow = true; });
-    this.full.addEventListener('change', () => { replay.slow = false; });
+    element('#replay-speed').addEventListener('change', () => { this.slowed = replay.slow = this.half.checked; });
     element('#replay-hide').addEventListener('click', () => document.body.classList.add('clean'));
     on('#replay-photo', 'photo');
     on('#replay-back', 'pause');
@@ -73,6 +75,11 @@ export class ReplayDeck {
       input.addEventListener('change', () => replay.look(view));
       return h('label', {}, input, REPLAY_NAMES[view]);
     }));
+  }
+
+  /** An interrupted drag may never send change, or send it after the next action. */
+  cancelScrub(): void {
+    this.resume = null;
   }
 
   /** Lay a new clip out along the bar. */
@@ -92,20 +99,22 @@ export class ReplayDeck {
         replay.play(true);
       },
     }, momentText(moment, metric))));
-    this.dragging = false;
+    this.cancelScrub();
     this.shown = -1;
     this.update();
   }
 
   /** Follow the replay, whether a key, a button or the clip itself moved it. */
   update(): void {
-    const { replay, bar } = this, step = Math.round(replay.at * TICKS), { view } = replay;
+    const { replay, bar } = this, { at, length, view } = replay;
+    // Reserve the last stop for the end, even when the clip ends between ticks.
+    const step = at >= length ? this.levels.length - 1 : Math.floor(at * TICKS);
     if (step !== this.shown) {
       this.shown = step;
-      if (!this.dragging) bar.valueAsNumber = replay.at;
-      bar.style.setProperty('--level', this.levels[Math.min(step, this.levels.length - 1)]!);
+      if (this.resume === null) bar.valueAsNumber = at;
+      bar.style.setProperty('--level', this.levels[step]!);
     }
-    this.time.set(this.times[Math.floor(replay.at * 10)]!);
+    this.time.set(this.times[Math.floor(at * 10)]!);
     if (replay.playing !== this.playing) {
       this.playing = replay.playing;
       this.play.classList.toggle('rolling', this.playing);
