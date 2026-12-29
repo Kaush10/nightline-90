@@ -63,6 +63,18 @@ async function checkUI(url, engine) {
   const dip = () => page.evaluate(() => qa.step(.3));
   const saved = () => page.evaluate(() => JSON.parse(localStorage.nightline90));
 
+  // The Home Screen gets the game's name and icons that fill their tiles.
+  assert.deepEqual(await page.evaluate(async () => {
+    const { href } = document.querySelector('link[rel=manifest]'), { name, start_url, scope, display, icons } = await (await fetch(href)).json();
+    const home = new URL('.', location).href, drawn = await Promise.all(icons.map(async ({ src, sizes, purpose = 'any' }) => {
+      const image = Object.assign(new Image(), { src: new URL(src, href).href }), pen = document.createElement('canvas').getContext('2d');
+      await image.decode();
+      pen.drawImage(image, 0, 0);
+      return `${purpose} ${sizes === `${image.width}x${image.height}` ? sizes : 'the wrong size'} ${pen.getImageData(0, 0, 1, 1).data[3]}`;
+    }));
+    return [name, new URL(start_url, href).href === home, new URL(scope, href).href === home, display, ...drawn];
+  }), ['Nightline 90', true, true, 'standalone', 'any 192x192 255', 'any 512x512 255', 'maskable 512x512 255']);
+
   // Garage: trying on is free, buying is not, and what is out of reach says so.
   await fits('#hub button, #hub .wallet');
   assert.match(await text('#hub .wallet'), /6.*3,400/);
