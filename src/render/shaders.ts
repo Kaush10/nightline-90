@@ -80,15 +80,18 @@ export function packFrame(): void {
 
 /** Lanes of the frame with the light of whatever is going on nearby: its place, how fast it fades with distance, its colour, and how much of it gets to the car. */
 export const SPILL = 76;
+const spillTarget = new Vector3();
 
 /** Nothing is going on, until one of the lamps written for this frame says otherwise. */
-export function resetSpill(): void {
+export function resetSpill(car: Vector3): void {
+  spillTarget.copy(car);
   frameData.fill(0, SPILL);
 }
 
-/** Let the lamp just written at `o`, `away` metres up or down the road, shine on everything around it, unless more gets here from another. Bodywork, spray, walls and road all share the one. */
-export function spillLight(lights: Float32Array, o: number, away: number, gain: number, fade: number): void {
-  const v = frameData, here = gain * Math.max(lights[o + 4]!, lights[o + 5]!, lights[o + 6]!) / (1 + away * away * fade);
+/** Rank lamps by the light reaching the car, even when the lens is watching from the roadside. */
+export function spillLight(lights: Float32Array, o: number, gain: number, fade: number): void {
+  const x = lights[o]! - spillTarget.x, y = lights[o + 1]! - spillTarget.y, z = lights[o + 2]! - spillTarget.z;
+  const v = frameData, here = gain * Math.max(lights[o + 4]!, lights[o + 5]!, lights[o + 6]!) / (1 + (x * x + y * y + z * z) * fade);
   if (here <= v[SPILL + 7]!) return;
   v[SPILL] = lights[o]!; v[SPILL + 1] = lights[o + 1]!; v[SPILL + 2] = lights[o + 2]!; v[SPILL + 3] = fade;
   v[SPILL + 4] = lights[o + 4]! * gain; v[SPILL + 5] = lights[o + 5]! * gain; v[SPILL + 6] = lights[o + 6]! * gain; v[SPILL + 7] = here;

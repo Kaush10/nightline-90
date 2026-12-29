@@ -2,7 +2,7 @@ import { CanvasTexture, Color, LinearMipmapLinearFilter, SRGBColorSpace, Vector2
 import type { CarId } from '../sim/cars';
 import { FLEET, PATROL, RIVAL } from '../sim/fleet';
 import { MPH } from '../sim/player';
-import { pavement, routeDistrict, splitAt, tunnelAt } from '../world/fork';
+import { GORE_HALF, routeDistrict, splitAt, tunnelAt } from '../world/fork';
 import type { Sim } from '../sim/sim';
 import { type District, LANE } from '../world/corridor';
 import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
@@ -74,26 +74,32 @@ const SEGMENTS = [0b0111111, 0b0000110, 0b1011011, 0b1001111, 0b1100110, 0b11011
 
 /** How many vehicles the mirrors show either way. */
 const SHOWN = 3;
+const BEHIND = 220;
 /** What they know of each: metres across from us, back to its near end and its far one, and its width, then its height, how bright its lamps are (below zero for the red ones), its signals and its beacon. */
 export const enum B { Across, Near, Far, Width, Tall, Lamps, Signals, Beacon, Stride }
 
 /** Find what the mirrors show: the nearest vehicles following, then the nearest going away on the other carriageway. The road bends by `kappa`. */
-export function fillMirrors({ pose, traffic, oncoming, track, time }: Sim, kappa: number, out: Float32Array): void {
-  const split = splitAt(pose.s);
+export function fillMirrors({ pose, traffic, oncoming, track, time, alpha }: Sim, kappa: number, out: Float32Array): void {
   out.fill(0);
   for (let side = 0; side < 2; side++) {
     const cars = side ? oncoming : traffic, count = side ? oncoming.s.length : traffic.count, first = side * SHOWN * B.Stride;
     for (let i = 0; i < count; i++) {
-      const kind = cars.kind[i]!, { length, height, width } = FLEET[kind]!, gap = track.delta(cars.s[i]!, pose.s);
+      const kind = cars.kind[i]!, { length, height, width } = FLEET[kind]!;
+      const prev = cars.prevS[i]!, gap = track.delta(prev, pose.s) - alpha * track.delta(prev, cars.s[i]!);
       // One drawing level still shows until its tail has gone by.
-      if (gap + length / 2 < 1 || gap > 220 || split && (cars.d[i]! > split.divider) !== (pose.d > split.divider)) continue;
-      const near = Math.max(.6, gap - length / 2);
+      if (gap + length / 2 < 1 || gap > BEHIND) continue;
+      const d = side ? cars.d[i]! : traffic.prevD[i]! + alpha * (traffic.d[i]! - traffic.prevD[i]!);
+      const split = splitAt(pose.s - gap);
+      if (split && (d > split.divider) !== (pose.d > split.divider)) continue;
+      const near = gap - length / 2, far = gap + length / 2, across = d - pose.d + .5 * kappa * gap * gap;
+      // Even the outermost door mirror ray (slope .69 from 1 m out) must reach the flank or the 1.5 m halo.
+      if (Math.abs(across) > 2.5 + width / 2 + far * (.69 + Math.abs(pose.psi))) continue;
       let o = first + (SHOWN - 1) * B.Stride;
       if (out[o + B.Width] && near >= out[o + B.Near]!) continue;
       for (; o > first && (!out[o - B.Stride + B.Width] || near < out[o - B.Stride + B.Near]!); o -= B.Stride) out.copyWithin(o, o - B.Stride, o);
-      out[o + B.Across] = cars.d[i]! - pose.d + .5 * kappa * gap * gap;
+      out[o + B.Across] = across;
       out[o + B.Near] = near;
-      out[o + B.Far] = gap + length / 2;
+      out[o + B.Far] = far;
       out[o + B.Width] = width;
       out[o + B.Tall] = height;
       out[o + B.Lamps] = side ? -1 : kind === RIVAL ? 1 + 2.4 * traffic.beams : 1;
@@ -141,7 +147,6 @@ export class Dash {
   private readonly bounds: { x: number; z: number; k: number };
   private readonly here = makeFrame();
   private readonly section = makeSection();
-  private readonly edges = { left: 0, right: 0 };
 
   constructor(private readonly track: Track) {
     this.texture = new CanvasTexture(this.c.canvas);
@@ -218,9 +223,14 @@ export class Dash {
   private reflect(sim: Sim): void {
     const { pose, track } = sim, dash = this.uniforms.uDash.value;
     const { kappa } = track.sampleAt(pose.s, pose.d, this.here);
-    const { left, right } = pavement(pose.s, pose.d, sectionAt(pose.s, this.section), this.edges);
+    const { shoulderL, shoulderR, lanes } = sectionAt(pose.s, this.section);
+    const split = splitAt(pose.s) ?? splitAt(pose.s - BEHIND);
     dash[0] = pose.s; dash[1] = pose.d / LANE; dash[2] = pose.psi; dash[3] = tunnelAt(pose.s, pose.d);
-    dash[12] = left - pose.d; dash[13] = right - pose.d; dash[14] = kappa;
+    dash[12] = -shoulderL - pose.d; dash[13] = lanes * LANE + shoulderR - pose.d; dash[14] = kappa;
+    // Sign the road coordinate by which edge it bounds, even as we cross the old divider after a merge.
+    dash[11] = split ? pose.d > split.divider ? -split.divider - GORE_HALF : split.divider - GORE_HALF : 0;
+    // A positive length runs back to the entrance. After the merge, a negative one locates the far end.
+    dash[15] = split ? pose.s < split.to ? pose.s - split.from : split.to - pose.s : 0;
     fillMirrors(sim, kappa, this.uniforms.uBehind.value);
   }
 

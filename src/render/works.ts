@@ -1,4 +1,5 @@
 import { BLINK, HAZARDS, WAVE } from '../world/hazards';
+import { LIT } from '../world/layout';
 import { makeFrame, type Track } from '../world/track';
 import { LIGHT_LOOKS, LIGHT_STRIDE, OMNI } from './lightRecord';
 import { spillLight } from './shaders';
@@ -27,7 +28,9 @@ export class Works {
       if (lamp === undefined && !truck) return [];
       track.sample(s - (truck ? BOARD_BACK : 0), f);
       const x = f.px + f.rx * d, y = f.py + f.ry * d, z = f.pz + f.rz * d, up = truck ? BOARD_UP : lamp === 'flare' ? .2 : 1.08;
-      return [s, x, y + up, z, x, y - .02, z, truck ? Math.atan2(f.fx, -f.fz) + Math.PI : OMNI, truck ? ARROW : lamp === 'flare' ? FLARE : lamp!, i];
+      // The lens receives the phase as the fractional part of the packed variant.
+      const phase = truck ? ARROW : lamp === 'flare' ? FLARE : Math.fround(LIT.taper + lamp!) - LIT.taper;
+      return [s, x, y + up, z, x, y - .02, z, truck ? Math.atan2(f.fx, -f.fz) + Math.PI : OMNI, phase, i];
     }));
     const count = this.lamps.length / W.Stride;
     this.positions = new Float64Array(count);
@@ -43,12 +46,12 @@ export class Works {
   write(at: number, facing: 1 | -1, time: number, out: Float32Array, slot: number): number {
     const L = this.track.length, span = PAST + AHEAD;
     const from = this.track.wrap(at - (facing > 0 ? PAST : AHEAD)), to = from + span;
-    slot = this.writeSpan(at, from, to < L ? to : L, time, out, slot);
-    if (to > L) slot = this.writeSpan(at, 0, to - L, time, out, slot);
+    slot = this.writeSpan(from, to < L ? to : L, time, out, slot);
+    if (to > L) slot = this.writeSpan(0, to - L, time, out, slot);
     return slot;
   }
 
-  private writeSpan(at: number, from: number, to: number, time: number, out: Float32Array, slot: number): number {
+  private writeSpan(from: number, to: number, time: number, out: Float32Array, slot: number): number {
     const { lamps, positions, down } = this, n = positions.length;
     let lo = 0, hi = n;
     while (lo < hi) {
@@ -58,6 +61,8 @@ export class Works {
     }
     if (lo === n || positions[lo]! > to) return slot;
     const amber = LIGHT_LOOKS.turn_l!.color, flare = LIGHT_LOOKS.fusee!;
+    // Match the lens shader's single-precision clock, including the tick where fract wraps.
+    const wave = Math.fround(Math.fround(Math.fround(time % 3600) * Math.fround(WAVE)) + 1);
     for (let i = lo; i < n && positions[i]! <= to; i++) {
       const k = i * W.Stride;
       if (down[lamps[k + W.Hazard]!]) continue;
@@ -74,7 +79,7 @@ export class Works {
         halo = 5 + 8 * drawn;
         width = 1;
       } else {
-        const beat = (time * WAVE + 1 - lamp) % 1, lit = beat < BLINK ? (1 - beat / BLINK) ** 1.5 : 0;
+        const beat = Math.fround(wave - lamp) % 1, lit = beat < BLINK ? (1 - beat / BLINK) ** 1.5 : 0;
         power = .3 + 6 * lit;
         halo = .9 + 5 * lit;
         width = .26;
@@ -82,7 +87,7 @@ export class Works {
       out[o] = lamps[k + W.X]!; out[o + 1] = lamps[k + W.Y]!; out[o + 2] = lamps[k + W.Z]!; out[o + 3] = width;
       out[o + 4] = color[0] * power; out[o + 5] = color[1] * power; out[o + 6] = color[2] * power; out[o + 7] = halo;
       out[o + 8] = lamps[k + W.FootX]!; out[o + 9] = lamps[k + W.FootY]!; out[o + 10] = lamps[k + W.FootZ]!; out[o + 11] = lamps[k + W.Heading]!;
-      if (lamp === ARROW) spillLight(out, o, this.track.delta(at, positions[i]!), .06, .02);
+      if (lamp === ARROW) spillLight(out, o, .06, .02);
     }
     return slot;
   }

@@ -38,11 +38,11 @@ export class RadioScreen {
       if (i === radio.index) row.firstElementChild!.setAttribute('aria-current', 'true');
       else row.firstElementChild!.removeAttribute('aria-current');
     });
-    this.reveal();
     element('#station').textContent = station.name;
     element('#tuner').style.setProperty('--at', String((radio.index + .5) / station.tracks.length));
     element('#track-title').textContent = track.title;
     element('#track-artist').textContent = on ? track.artist : 'Off';
+    this.reveal();
     element('#radio').classList.toggle('silent', !on);
     const power = element('#track-power');
     power.replaceChildren(icon(on ? 'stop-icon' : 'play-icon'));

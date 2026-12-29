@@ -90,6 +90,11 @@ export class Director {
     stage.placeCars(0);
     for (this.next = tape.firstNote; this.next < tape.lastNote && tape.noteTime(this.next) < 0;) this.next++;
     this.at = 0;
+    // Preview the flash without consuming the first frame's sound or camera kick.
+    if (end === 0) for (let i = this.next; i < tape.lastNote && tape.noteTime(i) === 0; i++) {
+      const e = tape.noteAt(i);
+      if (e.kind === 'trap') stage.picture(e);
+    }
     this.runTo(end, false);
     movers.shift(copy.time - from);
     rig.cut(copy);

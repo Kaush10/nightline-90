@@ -11,7 +11,9 @@ uniform vec4 uDash[4];
 #define uRadio uDash[1]
 #define uNeedles uDash[2].xy
 #define uTurn uDash[2].z
+#define uDivider uDash[2].w
 #define uEdges uDash[3].xyz // of the road, left and right of the car, and how it bends
+#define uSplit uDash[3].w
 uniform vec3 uAccent;
 uniform vec4 uBehind[12]; // two to a car: across, nearest and furthest end, width, then height, lamps, signals, beacon
 uniform vec3 uNeedle;
@@ -452,11 +454,26 @@ float glare(vec2 d, float far, float edge) {
   return 2.6 * exp(-spot / (.011 + .000011 * far * far)) + edge * .024 / (.05 + spot);
 }
 
+// First positive intersection of slope * back - .5 * curvature * back² with an edge.
+float wallHit(float edge, float slope) {
+  float disc = slope * slope - 2. * uEdges.z * edge;
+  if (disc < 0.) return 10000.;
+  float speed = sign(edge) * slope + sqrt(disc);
+  return speed > 0. ? 2. * abs(edge) / speed : 10000.;
+}
+
+bool divided(float back) {
+  return uSplit > 0. ? back < uSplit : back > -uSplit;
+}
+
 /* Wide-angle mirror. The roof probe supplies real buildings and overhead
  * lights. Project the road and the traffic on it, which the probe leaves out. */
 vec3 rearView() {
   float side = abs(vLocal.x) > .5 ? sign(vLocal.x) : 0.;
-  vec2 q = vUv * (1. + .14 * dot(vUv, vUv));
+  // The left lens is a mirrored copy of the right one, with U still increasing outwards.
+  vec2 uv = vUv;
+  if (side < 0.) uv.x = -uv.x;
+  vec2 q = uv * (1. + .14 * dot(uv, uv));
   vec2 look = q * (side == 0. ? vec2(.84, .22) : vec2(.68, .35));
   look += vec2(side * .32 - uRear.z, -.036);
   vec3 ray = normalize(vBasis * vec3(look, -1.));
@@ -467,7 +484,13 @@ vec3 rearView() {
   float h = 1.13 - abs(side) * .21;
   // The wall along the edge of the road, whichever side of it this is.
   float slant = look.x < 0. ? min(look.x, -.0001) : max(look.x, .0001);
-  float wall = max(((look.x < 0. ? uEdges.x : uEdges.y) - side) / slant, 0.), top = h + look.y * wall;
+  float wall = min(wallHit(uEdges.x - side, look.x), wallHit(uEdges.y - side, look.x));
+  float divider = abs(uDivider) - uRear.y * 3.7;
+  if (uDivider != 0.) {
+    float split = wallHit(divider - side, look.x);
+    if (divided(split)) wall = min(wall, split);
+  }
+  float top = h + look.y * wall;
   col = mix(col, dim * (.8 + .5 * smoothstep(.70, .80, top)), smoothstep(.02, .05, top) * (1. - smoothstep(.82, .86, top)) * step(.01, wall) * exp(-wall * .012));
   if (look.y < -.005) {
     float back = h / -look.y;
@@ -475,15 +498,20 @@ vec3 rearView() {
     float lane = uRear.y + across / 3.7;
     float line = 1. - smoothstep(.017, .026 + back * .0006, abs(fract(lane + .5) - .5));
     float dash = 1. - smoothstep(.21, .29, abs(fract((uRear.x - back) / 12.) - .5));
-    float inside = step(uEdges.x + .6, across) * step(across, uEdges.y - .6);
+    vec2 edges = uEdges.xy;
+    if (uDivider != 0. && divided(back)) {
+      if (uDivider < 0.) edges.x = divider;
+      else edges.y = divider;
+    }
+    float inside = step(edges.x + .6, across) * step(across, edges.y - .6);
     vec3 road = dim * .8 + textureLod(uDistrict, reflect(ray, vBasis[1]), 3.).rgb * .24;
-    road += line * inside * (abs(lane) < .1 ? vec3(.9,.45,.04) : vec3(.52) * (across > uEdges.y - 3.6 ? 1. : dash));
-    if (across > uEdges.x && across < uEdges.y) col = mix(col, road, smoothstep(.005, .030, -look.y));
+    road += line * inside * (abs(lane) < .1 ? vec3(.9,.45,.04) : vec3(.52) * (across > edges.y - 3.6 ? 1. : dash));
+    if (back < wall && across > edges.x && across < edges.y) col = mix(col, road, smoothstep(.005, .030, -look.y));
   }
   for (int i = 5; i >= 0; i--) {
     vec4 car = uBehind[2 * i], how = uBehind[2 * i + 1];
-    if (car.w == 0.) continue;
-    float middle = car.x - side, near = car.y, half_ = car.w * .5, tall = how.x, blur = .0024 * near;
+    if (car.w == 0. || (top < .86 && car.y > wall)) continue;
+    float middle = car.x - side, near = max(.6, car.y), half_ = car.w * .5, tall = how.x, blur = .0024 * near;
     bool heavy = tall > 2.2;
     // Down the flank on our side of it, where one shows.
     if (abs(middle) > half_) for (int k = heavy ? 1 : 0; k < 2; k++) {
@@ -492,17 +520,18 @@ vec3 rearView() {
       float lean = windows ? .27 * smoothstep(.56, 1., (h + look.y * (middle - sign(middle) * half_ * .86) / slant) / tall) : 0.;
       float gone = (middle - sign(middle) * half_ * (1. - lean)) / slant, up = h + look.y * gone;
       // Each starts a little under the end that faces us, and the doors go up behind the glass, so nothing shows between them.
-      if (gone < near - .5 || gone > car.z - (windows ? .7 : 0.)) continue;
+      if (gone < near - .5 || gone > car.z - (windows ? .7 : 0.) || (top < .86 && gone > wall)) continue;
       float low = windows ? .56 * tall : .16, high = heavy || windows ? tall : .66 * tall;
       vec3 skin = dim * (windows ? .4 : 1.1);
       if (heavy) {
         // Sheets between posts over a dark undercarriage, with a row of amber lamps along the seam.
-        float load = smoothstep(1.06, 1.14, up), post = abs(fract(gone * .82) - .5);
+        float along = car.z - gone, load = smoothstep(1.06, 1.14, up), post = abs(fract(along * .82) - .5);
         skin = dim * mix(.35, 1.25 + .5 * up / tall - .35 * smoothstep(.40, .46, post) * exp(-gone * .05), load);
-        skin += vec3(1., .42, .04) * .8 * exp(-(sq(up - 1.1) * 260. + sq((fract(gone / 3.2) - .5) * 3.2) * 60.));
+        skin += vec3(1., .42, .04) * .8 * exp(-(sq(up - 1.1) * 260. + sq((fract(along / 3.2) - .5) * 3.2) * 60.));
       }
       col = mix(col, skin, smoothstep(low, low + .1, up) * (1. - smoothstep(high - .05, high, up)));
     }
+    if (car.y <= 0.) continue; // The nose has passed us. Only its flank can still show.
     vec2 p = look * near + vec2(-middle, h);
     float x = abs(p.x), over = p.y / tall;
     if (x > half_ + 1.5 || p.y > tall + 1.) continue;
@@ -528,15 +557,15 @@ vec3 rearView() {
   }
   if (side == 0.) {
     // Through the back window: the lining above it, a pillar at either end, and the shelf.
-    vec2 frame = abs(vUv - vec2(0., .015)) - vec2(.482 - .05 * (vUv.y + .5), .42);
+    vec2 frame = abs(uv - vec2(0., .015)) - vec2(.482 - .05 * (uv.y + .5), .42);
     float rim = length(max(frame + .06, 0.)) + min(max(frame.x, frame.y) + .06, 0.) - .06;
     col = mix(col, dim * .22, .92 * smoothstep(-.012, .014, rim));
   } else {
     // The car's own flank down the near side.
-    float flank = vUv.x * side + .425 + .05 * vUv.y;
+    float flank = uv.x * side + .425 + .05 * uv.y;
     col = mix(col, vTint.rgb * dim * (2. + 2. * smoothstep(-.05, .0, flank)), 1. - smoothstep(-.004, .010, flank));
   }
-  float edge = smoothstep(.40, .54, max(abs(vUv.x), abs(vUv.y)));
+  float edge = smoothstep(.40, .54, max(abs(uv.x), abs(uv.y)));
   return col * mix(vec3(.80, .90, .96), vec3(.92, .90, .86), uRear.w) * (1. - .5 * edge) + vec3(.003, .004, .005);
 }
 
@@ -807,7 +836,7 @@ void main() {
       break;
     }
     case FX_HEAD: glow = vEmit.rgb * vState.w; break;
-    case FX_TAIL: glow = vEmit.rgb * (1.18 + 1.78 * vState.x) * vState.w; break;
+    case FX_TAIL: glow = vEmit.rgb * (1.18 + (vLocal.y > 3. ? 0. : 1.78 * vState.x)) * vState.w; break;
     case FX_BRAKE: glow = vEmit.rgb * (vState.x + .035); break;
     case FX_WEATHERED:
     case FX_STACK: {

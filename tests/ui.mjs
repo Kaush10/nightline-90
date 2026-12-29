@@ -586,8 +586,11 @@ async function checkUI(url, engine) {
   assert.equal(await text('#replay-at'), await text('#replay-length'));
   assert.ok(await bar.evaluate(b => Math.abs(b.valueAsNumber - Number(b.max)) < 1e-6 && b.style.getPropertyValue('--level') === '100%'), 'Both the thumb and the fill reach the end');
   assert.equal(await width('#replay-time'), wide);
-  for (const [width, height] of [[568, 320], [768, 600]]) {
+  const session = engine === 'chromium' && await page.context().newCDPSession(page);
+  for (const [width, height, side = 0] of [[568, 320], [568, 320, 47], [768, 600]]) {
+    if (side && !session) continue;
     await page.setViewportSize({ width, height });
+    if (session) await session.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, right: side, bottom: side ? 21 : 0, left: side } });
     await fits('#replay button, #replay-bar, #replay-time, #replay .segments label');
     await apart('#replay button, #replay-bar, #replay-time, #replay .segments label, #replay-head');
   }
@@ -688,9 +691,8 @@ async function checkUI(url, engine) {
   await page.setViewportSize({ width: 960, height: 540 });
   await page.waitForSelector('#output', { state: 'hidden' });
   assert.deepEqual(await resolution(), [1920, 1080, 1920, 1080, 0]);
-  if (engine === 'chromium') {
+  if (session) {
     // A phone on its side, with its camera at one end and the home bar below.
-    const session = await page.context().newCDPSession(page);
     const inside = async (selector, separate = '') => {
       for (const [width, height, side] of [[568, 320, 47], [667, 375, 47], [932, 430, 59], [844, 390, 47]]) {
         await page.setViewportSize({ width, height });
@@ -784,6 +786,17 @@ async function checkViews(url, engine) {
   assert.deepEqual(await lit(), ['close', 'Chase']);
   await page.click('[data-view=cockpit]');
   assert.deepEqual(await lit(), ['cockpit', 'Cockpit']);
+  // Twenty metres beyond the Kennedy merge, cross the strip that used to hold the divider.
+  const edges = await page.evaluate(() => {
+    const { sim, stage: { dash } } = qa;
+    return [7.3, 7.5].map(d => {
+      Object.assign(sim.pose, { s: 12600, d });
+      dash.reflect(sim);
+      const u = dash.uniforms.uDash.value;
+      return [Math.sign(u[11]), +Math.abs(u[11]).toFixed(2), u[15]];
+    });
+  });
+  assert.deepEqual(edges, [[1, 6.85, -20], [-1, 7.95, -20]], 'The barrier bounds the correct side of the reflected carriageway');
   await page.keyboard.press('c');
   assert.deepEqual(await lit(), ['hood', 'Hood']);
   await page.keyboard.press('Space');
@@ -791,7 +804,7 @@ async function checkViews(url, engine) {
   await page.click('[data-view=close]');
   assert.deepEqual(await lit(), ['close', 'Chase']);
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.nightline90).camera), 'close');
-  for (const [width, height] of [[1440, 900], [1920, 1080], [1100, 700], [1024, 768]]) {
+  for (const [width, height] of [[744, 1133], [820, 1180], [1440, 900], [1920, 1080], [1100, 700], [1024, 768]]) {
     await page.setViewportSize({ width, height });
     const clash = await page.evaluate(() => {
       qa.sim.reset(15080, 4, 49);
@@ -2105,8 +2118,11 @@ async function checkLayout(url, engine) {
   await page.waitForSelector('#hub.on');
   await page.evaluate(() => qa.hold(true));
   await page.evaluate(() => document.fonts.ready);
-  for (const [width, height] of [[1440, 900], [1180, 820], [820, 1180], [744, 1133], [390, 844], [375, 812], [390, 664], [360, 640], [844, 390], [932, 430]]) {
+  const session = engine === 'chromium' && await page.context().newCDPSession(page);
+  for (const [width, height, side] of [[1440, 900], [1180, 820], [820, 1180], [744, 1133], [390, 844], [375, 812], [390, 664], [360, 640], [320, 568], [568, 320], [844, 390], [932, 430], [568, 320, 47], [844, 390, 47], [932, 430, 59]]) {
+    if (side && !session) continue;
     await page.setViewportSize({ width, height });
+    if (side) await session.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, right: side, bottom: 21, left: side } });
     const at = `at ${width}×${height}`, tablet = width > 743 && height > 560;
     /** Air on each side of the words in a switch, and room for a finger on them. */
     const roomy = async (selector, least) => assert.deepEqual(await page.locator(`${selector} .segments label`).evaluateAll((labels, least) => labels.filter((label) => label.getClientRects().length).flatMap((label) => {
@@ -2128,6 +2144,7 @@ async function checkLayout(url, engine) {
     await page.tap('#hub [data-open=settings]');
     // Six words for the graphics on the narrowest.
     await roomy('#settings', 3.9);
+    assert.ok(await page.locator('#settings form').evaluate(form => form.scrollWidth <= form.clientWidth), `All switches fit ${at}`);
     await page.tap('#settings .back');
     await page.tap('[data-go=career]');
     assert.ok(await page.locator('#line button > span').evaluateAll((counts) => {
@@ -2135,7 +2152,24 @@ async function checkLayout(url, engine) {
       return Math.max(...tops) - Math.min(...tops) < 1;
     }), `Every stop counts its stars at one height ${at}`);
     for (let stop = 0; stop < 8; stop++) {
-      await page.evaluate((stop) => document.querySelectorAll('#line button')[stop].click(), stop);
+      assert.deepEqual(await page.evaluate((stop) => {
+        const select = document.querySelectorAll('#line button')[stop], bad = [];
+        for (const metric of [true, false]) {
+          qa.game.saved.metric = metric;
+          select.click();
+          for (const target of document.querySelectorAll('article li b')) {
+            const range = document.createRange();
+            range.selectNodeContents(target);
+            if (range.getBoundingClientRect().right > target.closest('article').getBoundingClientRect().right + 1) bad.push(target.textContent);
+          }
+        }
+        const rival = document.querySelector('.rival').getBoundingClientRect();
+        for (const item of document.querySelectorAll('#career h2, #career .wallet')) {
+          const box = item.getBoundingClientRect();
+          if (box.right > rival.left && box.left < rival.right && box.bottom > rival.top) bad.push(item.textContent);
+        }
+        return bad;
+      }, stop), [], `Targets and rival have their own space at stop ${stop + 1} ${at}`);
       await goesOn('#cards', ':scope > *');
       const last = await page.locator('.rival p').evaluateAll((lines) => lines.filter((line) => line.getClientRects().length).map((line) => {
         const words = document.createRange();
@@ -2169,10 +2203,29 @@ async function checkLayout(url, engine) {
       const [title, artist] = [...row.children].map((words) => words.getBoundingClientRect());
       return artist.left - title.right < 10 || artist.right > row.getBoundingClientRect().right;
     }).map((row) => row.textContent)), [], `Every title stands clear of who plays it ${at}`);
+    assert.deepEqual(await page.locator('#tracks').evaluate((list) => {
+      const radio = qa.game.mixer.radio, hidden = [];
+      for (let i = 0; i < list.children.length; i++) {
+        radio.index = i;
+        radio.changed();
+        const { top, bottom } = list.getBoundingClientRect(), fade = parseFloat(getComputedStyle(list).paddingBottom);
+        const row = list.querySelector('[aria-current]');
+        if ([...row.children].some(child => {
+          const box = child.getBoundingClientRect();
+          return box.top < top - 1 || box.bottom > bottom - fade + 1;
+        })) hidden.push(row.textContent);
+      }
+      return hidden;
+    }), [], `The current song stays clear of the fade ${at}`);
     await page.tap('#radio .back');
     await page.tap('#play');
     await page.evaluate(() => qa.step(.5));
     await page.keyboard.press('Escape');
+    if (side) {
+      await page.locator('#pause-note').evaluate(note => { note.textContent = 'Lower Wacker Clean Sprint. Sprint 2.5 km. A knock costs 3 seconds.'; });
+      assert.ok(await page.locator('#pause button').evaluateAll(buttons => buttons.every(button => button.getBoundingClientRect().bottom <= innerHeight - 21)),
+        `A long challenge keeps the last pause row above the home bar ${at}`);
+    }
     const rows = await page.locator('#pause .menu > *').evaluateAll((buttons) => Object.values(Object.groupBy(buttons.map((button) => button.getBoundingClientRect()), ({ top, bottom }) => Math.round((top + bottom) / 2)))
       .map((row) => [row.length, Math.round(row[0].height)]));
     const across = Math.max(...rows.map(([count]) => count));
@@ -2351,6 +2404,65 @@ async function checkFleet(url, engine) {
     return out;
   });
 
+  const lighting = await page.evaluate(() => {
+    const { sim, stage } = qa, { lights, rig } = stage, { traffic } = sim;
+    const patrol = 10, box = 8;
+    const place = (s, ahead, d, kind = patrol) => {
+      sim.reset(s, 1, 45);
+      sim.time = 56.22;
+      traffic.count = 1;
+      traffic.kind[0] = kind;
+      traffic.d[0] = traffic.prevD[0] = d;
+      traffic.s[0] = traffic.prevS[0] = s + ahead;
+      rig.replay = null;
+      rig.photo.active = false;
+    };
+    const spill = () => {
+      rig.cut(sim);
+      stage.update(0);
+      return [...lights.halos.material.uniforms.uFrame.value.slice(76)];
+    };
+    place(19846, 0, 9.25);
+    const upper = spill();
+    place(19846, 10, 5.55);
+    const lower = spill();
+    place(2172, 70, 5.55);
+    const chase = spill();
+    rig.replay = 'gantry';
+    rig.finish = 2240;
+    const gantry = spill();
+    place(1400, 25, 9.25);
+    const photo = (orbit) => {
+      Object.assign(rig.photo.goal, { orbit, radius: 4.2, height: .8 });
+      rig.photo.open(sim.time);
+      return spill();
+    };
+    const front = photo(0), side = photo(Math.PI / 2);
+    place(1400, 21, 5.55, box);
+    const truck = (accel) => {
+      traffic.accel[0] = accel;
+      spill();
+      const a = lights.data, red = [];
+      for (let i = lights.start * 12; i < (lights.start + 6) * 12; i += 12) {
+        if (a[i + 3] === Math.fround(.26)) red.push([a[i + 4], a[i + 7]]);
+      }
+      return red;
+    };
+    const street = lights.street, floods = [];
+    for (let i = 0; i < street.data.length; i += 12) {
+      if (street.data[i + 3] === Math.fround(.3) && street.data[i + 7] === Math.fround(1.2)) floods.push(street.data[i + 11]);
+    }
+    return { upper, lower, chase, gantry, front, side, rolling: truck(0), braking: truck(-3), floods };
+  });
+  assert.ok(lighting.lower[7] > 0 && !lighting.upper[7], 'A beacon lights only its own deck');
+  assert.ok(lighting.chase[4] > lighting.chase[6], 'The arrow board is closest to the car');
+  assert.deepEqual(lighting.gantry, lighting.chase, 'A roadside cut keeps the same light on the car');
+  assert.ok(lighting.front[7] > 0);
+  assert.deepEqual(lighting.side, lighting.front, 'A beacon out of shot still lights the photograph');
+  assert.equal(lighting.rolling.length, 4);
+  assert.ok(lighting.braking[0][0] > lighting.rolling[0][0], 'The brake lamps brighten');
+  assert.deepEqual(lighting.braking.slice(2), lighting.rolling.slice(2), 'The red roof markers stay steady');
+  assert.ok(lighting.floods.length && lighting.floods.every(angle => angle === -9), 'Overhead floods spill light around the hood in both directions');
   assert.equal(results.length, 12, 'All 12 cars exercised');
   for (const r of results) {
     assert.ok(r.glass, `${r.car} sweeps the driver's sightline and keeps both blade tips on the glass`);
@@ -2898,6 +3010,46 @@ async function checkTraps(url, engine) {
       await page.evaluate(() => qa.step(.4));
       await page.click('#play');
       assert.equal(await cue(), null, 'Play never reveals the last run’s sign while waiting for the first frame');
+      const [normal, flash, restarted] = await page.evaluate(() => {
+        const { game, stage } = qa, exposure = () => stage.pipeline.postData[5];
+        near(1240, 12, 150);
+        const normal = exposure();
+        qa.step(.1);
+        const flash = exposure();
+        game.setPaused(true);
+        game.restart();
+        game.frame(0);
+        return [normal, flash, exposure()];
+      });
+      assert.ok(flash > normal, 'Crossing the gantry lights the scene');
+      assert.equal(restarted, normal, 'Restarting during the flash leaves it on the old road');
+      const [opened, rewound, shutters] = await page.evaluate(() => {
+        const { sim, stage, game: { replay, mixer } } = qa;
+        // Cross the gantry on tick two, the first recorded frame. Leave another trap as the last one seen.
+        near(1240, .8, 150);
+        let count = 0;
+        const event = mixer.event;
+        mixer.event = e => { if (e.kind === 'trap') count++; };
+        stage.traps.trip('skyway', sim.time);
+        const light = () => {
+          stage.update(0);
+          return stage.lights.halos.material.uniforms.uFrame.value[82];
+        };
+        replay.open('close');
+        const first = light();
+        replay.seek(.05);
+        replay.seek(0);
+        const again = light();
+        const silent = count;
+        replay.advance(.02);
+        replay.advance(.02);
+        mixer.event = event;
+        replay.close();
+        return [first, again, [silent, count]];
+      });
+      assert.ok(rewound > 1, 'The tape starts on a speed trap flash');
+      assert.equal(opened, rewound, 'Opening and rewinding show the same flash on frame one');
+      assert.deepEqual(shutters, [0, 1], 'Only playback sounds the shutter, exactly once');
       await at(1240, 300, 100);
       await page.evaluate(() => { qa.sim.player.damage = 1; qa.step(2.5); });
       await page.click('#result-replay');

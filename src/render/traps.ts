@@ -32,6 +32,10 @@ export class TrapLights {
     }));
   }
 
+  reset(): void {
+    this.tripped = -1;
+  }
+
   trip(district: DistrictId, time: number): void {
     this.tripped = TRAPS.findIndex((trap) => trap.district === district);
     this.at[0] = time;
@@ -57,7 +61,7 @@ export class TrapLights {
         out[o + 8] = lamps[at + 3]!; out[o + 9] = lamps[at + 4]!; out[o + 10] = lamps[at + 5]!; out[o + 11] = OMNI;
         // The last one is nowhere to be seen. The next light takes its place.
         if (k === 6) {
-          spillLight(out, o, away, calm ? .03 : .12, .002);
+          spillLight(out, o, calm ? .03 : .12, .002);
           slot--;
         }
       }
