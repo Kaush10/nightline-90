@@ -197,6 +197,8 @@ h1 .wordmark { width: 14rem; }
 /* What it is driven through, on the same margins. */
 :is(#weather, #traffic) { display: grid; grid-template-columns: 5rem 1fr; align-items: center; }
 #weather { margin-bottom: .5rem; }
+/* Four words share the slot that holds three for the traffic. */
+#weather label { font-size: 1.15rem; }
 #traffic { margin-bottom: 1.4rem; }
 nav { display: grid; gap: .5rem; }
 nav button {
@@ -225,9 +227,9 @@ nav .eq { font-size: 1.9rem; }
   content: ''; position: absolute; top: 1.05rem; left: calc(100% / 16); width: calc(100% * 7 / 8); height: .5rem; border-radius: 1rem; background: #39414b;
 }
 #line::after { background: var(--accent); transform: scaleX(var(--reached)); transform-origin: left; transition: transform .5s var(--out); }
-#line button { z-index: 1; display: grid; justify-items: center; align-content: start; gap: .3rem; min-height: 6.6rem; padding: .4rem .3rem; }
+#line button { z-index: 1; display: grid; grid-template-rows: auto 1fr auto; justify-items: center; gap: .3rem; min-height: 6.6rem; padding: .4rem .3rem; }
 #line button > i { width: 1.8rem; height: 1.8rem; border-radius: 50%; background: #fff; border: .42rem solid var(--night); box-shadow: 0 0 0 .2rem #fff; transition: transform .2s var(--out), box-shadow .2s; }
-#line button > b { margin-top: .6rem; font: 700 1.35rem/1 var(--face); letter-spacing: .012em; text-transform: uppercase; white-space: normal; text-wrap: balance; }
+#line button > b { align-self: start; margin-top: .6rem; font: 700 1.35rem/1 var(--face); letter-spacing: .012em; text-transform: uppercase; white-space: normal; text-wrap: balance; }
 #line button > span { display: flex; align-items: center; gap: .3em; color: var(--soft); font-size: 1rem; font-variant-numeric: tabular-nums; }
 #line button > span svg { width: 1em; height: 1em; }
 #line .done > span svg { color: var(--amber); }
@@ -248,7 +250,7 @@ nav .eq { font-size: 1.9rem; }
 .rival { grid-column: 1 / -1; display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: .1rem 1.4rem; padding: .9rem 1.4rem .9rem 1.6rem; }
 .rival .swatch { grid-row: span 2; }
 .rival h3 { align-self: end; font-size: 2.1rem; font-weight: 900; white-space: nowrap; }
-.rival p { grid-area: 2 / 2; align-self: start; font: 500 1.1rem/1.3 Overpass, sans-serif; letter-spacing: 0; text-transform: none; color: var(--soft); }
+.rival p { grid-area: 2 / 2; align-self: start; font: 500 1.1rem/1.3 Overpass, sans-serif; letter-spacing: 0; text-transform: none; text-wrap: balance; color: var(--soft); }
 .rival > :is(.price, .tag) { grid-area: 1 / 3 / span 2; font-size: 1.45rem; }
 .rival .slab { grid-area: 1 / 4 / span 2; min-width: 9rem; }
 /* Every record at once: a figure for each trap, and the three distances of the storm run. */
@@ -377,7 +379,8 @@ article .gate { display: flex; align-items: center; gap: .6em; min-height: 3.5re
 .transport svg { width: 1.6rem; height: 1.6rem; }
 #track-prev svg { transform: scaleX(-1); }
 .transport .fader { display: flex; align-items: center; gap: 1rem; flex: 1; margin-left: 1.2rem; font: 600 1rem/1 Overpass, sans-serif; letter-spacing: 0; text-transform: none; color: var(--soft); }
-#tracks { margin: 1rem -.9rem 0; padding-bottom: 1.2rem; min-height: 0; overflow: auto; scrollbar-width: none; overscroll-behavior: contain; mask: linear-gradient(#000 calc(100% - 1.2rem), transparent); }
+/* The fade is as tall as a row, so there is always a name on its way out. */
+#tracks { --fade: max(3.4rem, 50px); margin-top: 1rem; padding-bottom: var(--fade); min-height: 0; overflow: auto; scrollbar-width: none; overscroll-behavior: contain; mask: linear-gradient(#000 calc(100% - var(--fade)), transparent); }
 #tracks button { display: grid; grid-template-columns: 1fr auto; justify-items: start; width: 100%; min-height: max(2.95rem, 44px); padding: 0 1.1rem 0 .9rem; border-radius: 4px; }
 #tracks li + li { border-top: 1px solid var(--hair); }
 #tracks b { font-size: 1.5rem; }
@@ -894,7 +897,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #replay kbd { display: none; }
 }
 @media (max-width: 1120px) {
-  #replay { justify-content: center; }
+  #replay, #replay-moments { justify-content: center; }
 }
 @media (max-width: 1120px) and (orientation: landscape) {
   /* The car stands in the other half. */
@@ -1072,6 +1075,9 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 }
 /* Tablet upright */
 @media (min-width: 744px) and (max-aspect-ratio: 1) {
+  /* Six words for the graphics, beside switches of two and three. */
+  #settings form { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); }
+  .segments label { min-width: 44px; }
   /* A long best run takes a second line beside the deck. */
   .plate { max-width: calc(100% - var(--left) - var(--right) - 27rem); text-wrap: balance; }
   #radio .panel { flex: none; height: 54%; margin-top: auto; }
@@ -1096,7 +1102,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #duel :is(b, output) { font-size: min(1.9rem, var(--wide) * .082); }
   #pause { background: linear-gradient(#04060ae8, #04060a94 calc(var(--top) + 12rem), transparent calc(var(--top) + 19rem), transparent calc(100% - var(--bottom) - 28rem), #04060ac4 calc(100% - var(--bottom) - 19rem), #04060af2); }
   /* With Resume as one of six, they fill three rows. */
-  .menu .slab { grid-column: auto; margin: 0 .4rem; }
+  .menu .slab { grid-column: auto; min-height: 3.6rem; margin: 0 .4rem; }
   /* The car stands between the headline and the tally. */
   #results { background: linear-gradient(#04060ae0, #04060a94 calc(var(--top) + 14rem), transparent calc(var(--top) + 18rem), transparent calc(100% - var(--bottom) - 34rem), #04060ac4 calc(100% - var(--bottom) - 25rem), #04060af2); }
   #results.on { grid-template: repeat(3, auto) 1fr auto / minmax(0, 1fr) 19rem; }
@@ -1119,7 +1125,9 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #play small { font-size: 22px; }
   #from { margin: 14px 0 2px; }
   :is(#weather, #traffic) { grid-template-columns: 74px 1fr; }
-  :is(#weather, #traffic) label { font-size: min(18px, 4.62vw); }
+  #traffic label { font-size: min(18px, 4.62vw); }
+  #weather label { font-size: min(16px, 4.1vw); }
+  #quality label { min-width: 44px; font-size: min(16px, 3.75vw); }
   #weather { margin-bottom: 6px; }
   #traffic { margin-bottom: 12px; }
   #from output { font-size: 21px; }
@@ -1197,7 +1205,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #playing .eq { font-size: 34px; }
   #playing p { margin-top: 4px; }
   #tracks { margin-top: 6px; }
-  #tracks b { font-size: 20px; }
+  #tracks b { font-size: min(20px, 4.7vw); }
   /* A label over its switch, so the switch gets the width of the screen. */
   .field:not(.fader) { grid-template-columns: 1fr; gap: 6px; padding: 10px 0 12px; }
   .field small { grid-column: 1; margin: 0; }
@@ -1292,6 +1300,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   :root { --gas: 80px; --brake: 54px; --boost: 96px; --tall: 104px; --gap: 8px; --rail: 136px; }
   .tabs button { font-size: 15px; }
   .segments label { font-size: 16px; }
+  #quality label { min-width: 0; }
   :is(.swatches, .chips) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   article .slab { min-width: 0; }
   article footer { white-space: nowrap; }
@@ -1345,7 +1354,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #playing h3 { font-size: 28px; }
   #playing .eq { font-size: 24px; }
   #tracks button { min-height: 44px; }
-  #tracks b { font-size: 18px; }
+  #tracks b { font-size: min(18px, 4.7vw); }
   #tracks span { font-size: 13px; }
   /* Both of a district's challenges on the one screen. */
   #career { gap: 4px; }
@@ -1435,6 +1444,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #from { margin: 6px 0 0; }
   :is(#weather, #traffic) { grid-template-columns: 66px 1fr; margin: 0; }
   #weather { margin-bottom: 6px; }
+  #weather label { font-size: min(15px, 2.6vw); }
   #from output { font-size: 18px; }
   #showcase { top: calc(var(--top) + 56px); right: var(--right); bottom: auto; justify-content: flex-end; gap: 6px; }
   #seen-from { flex: 0 1 190px; }
@@ -1456,7 +1466,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #line [aria-selected=true] > i { transform: none; box-shadow: 0 0 0 2px #fff, 0 0 0 5px var(--accent); }
   #line button > b { margin-top: 7px; font-size: 15px; white-space: nowrap; }
   #line button > span { font-size: 12.5px; }
-  #cards { min-height: 0; overflow: auto; overscroll-behavior: contain; gap: 10px; }
+  #cards { min-height: 0; overflow: auto; overscroll-behavior: contain; gap: 6px 10px; padding-bottom: 14px; mask: linear-gradient(#000 calc(100% - 14px), transparent); }
   #cards > .sign { display: none; }
   .radar { grid-column: 1 / -1; justify-self: start; margin-bottom: -10px; padding: 1px 12px; font-size: 13px; border-radius: 6px 6px 0 0; box-shadow: none; }
   /* Up beside the title, where nothing else is, so the challenges keep their height. */
@@ -1471,8 +1481,8 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   article h3 { font-size: 24px; }
   article header .stars { font-size: 15px; }
   article > p { font-size: 13.5px; margin: 2px 0 0; }
-  .meter { height: 6px; margin-top: 9px; }
-  article ul { margin: 7px 0 11px; }
+  .meter { display: none; }
+  article ul { margin: 4px 0 8px; }
   article li { padding: 2px 0 6px 11px; gap: 3px; }
   article li .stars { font-size: 11px; }
   article li b { font-size: 21px; }
@@ -1532,7 +1542,8 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   dd { font-size: 22px; }
   .menu { width: 370px; margin-top: 12px; gap: 6px; }
   .menu .card { min-height: 46px; padding-inline: 14px; font-size: 19px; }
-  .menu .slab { min-height: 52px; margin: 0 6px 4px; font-size: 28px; }
+  /* One of six, in three rows. */
+  .menu .slab { grid-column: auto; min-height: 46px; margin: 0 6px; font-size: 26px; }
   .sheet { padding-block: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-bottom)); }
   #result-head { font-size: 26px; }
   #result-stars { margin-top: 2px; }
@@ -1561,6 +1572,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .photograph:not(.clean) #photo::before { height: 44vh; }
   /* The way out goes up beside the title, so that the rest fits on one line below the car. */
   #replay { justify-content: space-between; gap: 6px 12px; padding-top: 2.4rem; }
+  #replay-moments { justify-content: flex-start; }
   #replay-head { font-size: 26px; }
   #replay .row { gap: 6px; }
   #replay .row:last-child { position: fixed; top: var(--top); right: var(--right); }
