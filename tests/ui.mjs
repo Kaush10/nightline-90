@@ -1401,7 +1401,7 @@ async function checkThumbs(url, engine) {
   // Out of the autopilot's hands first.
   await page.evaluate(() => qa.step(3, 1 / 30));
 
-  for (const [width, height] of [[390, 844], [844, 390], [820, 1180]]) {
+  for (const [width, height] of [[390, 844], [844, 390], [820, 1180], [744, 1133], [768, 1024], [1180, 820]]) {
     await page.setViewportSize({ width, height });
     await page.evaluate(() => qa.step(.1));
     const at = `at ${width}×${height}`, wheel = await middle('#steer-pad'), right = { x: wheel.x + 45, y: wheel.y };
@@ -1463,6 +1463,54 @@ async function checkThumbs(url, engine) {
     await page.evaluate(() => { qa.game.setPaused(true); qa.game.setPaused(false); });
     assert.deepEqual([await drive(), await held()], [idle, []], `Pausing lets go ${at}`);
     await glass.cancel();
+
+    // A thumb that lands wide of what is drawn still works it, and has steering left on both sides.
+    const pad = await page.locator('#steer-pad').boundingBox(), tablet = Math.min(width, height) > 700;
+    const lands = async (spot) => {
+      await glass.land(1, spot);
+      const on = await held();
+      await glass.lift(1);
+      return on;
+    };
+    assert.deepEqual(await lands({ x: gas.x, y: height - 2 }), ['gas'], `Gas works from the foot of the glass ${at}`);
+    assert.deepEqual(await lands({ x: wheel.x, y: height - 2 }), ['pad'], `Steering works from the foot of the glass ${at}`);
+    if (tablet) assert.deepEqual(await lands({ x: wheel.x, y: pad.y - 40 }), ['pad'], `Steering works from above the pad ${at}`);
+    const lock = () => page.evaluate(() => qa.game.input.touch.steer);
+    await glass.land(1, { x: Math.min(40, pad.x + 20), y: wheel.y });
+    assert.ok(Math.abs(await lock()) < .7, `${await lock()} of full lock for landing at the edge ${at}`);
+    await glass.slide(1, { x: 0, y: wheel.y });
+    assert.equal(await lock(), -1);
+    await glass.slide(1, { x: pad.x + pad.width, y: wheel.y });
+    assert.equal(await lock(), 1);
+    await glass.lift(1);
+
+    // Where a hand on the side of a tablet finds them, with the speed between the two and the chassis on the pad.
+    const { gauge, speed, brakeLeft } = await page.evaluate(() => {
+      const box = (selector) => document.querySelector(selector).getBoundingClientRect().toJSON();
+      return { gauge: box('.gauges'), speed: box('.drive'), brakeLeft: box('#touch-brake').left };
+    });
+    assert.ok(pad.y - gauge.bottom > 0 && pad.y - gauge.bottom < 16, `The chassis bar rests on the pad ${at}`);
+    if (tablet) {
+      assert.ok(height - gas.y > 145, `Gas is ${height - gas.y} px up ${at}`);
+      assert.ok(speed.left > pad.x + pad.width && speed.right < brakeLeft && height - speed.bottom < 60, `The speed is at the foot of the picture, between the hands ${at}`);
+    }
+
+    // A key or a controller takes the pads away, and a finger brings them back.
+    const driven = () => page.evaluate(() => {
+      const box = (node) => node.getBoundingClientRect(), shown = [...document.querySelectorAll('.gauge, .drive, .corner button, #score')].filter((node) => node.checkVisibility());
+      return {
+        pads: document.querySelector('#touch').checkVisibility(), boost: document.querySelector('.gauge.boost').checkVisibility(), corner: document.querySelector('#touch-pause').checkVisibility(),
+        low: ['.gauges', '.drive'].every((name) => innerHeight - box(document.querySelector(name)).bottom < 60), right: innerWidth - box(document.querySelector('.drive')).right < 60,
+        fits: document.querySelector('.figures').scrollWidth <= document.querySelector('.figures').clientWidth,
+        clash: shown.flatMap((a, i) => shown.slice(i + 1).filter((b) => { const p = box(a), q = box(b); return p.left < q.right && q.left < p.right && p.top < q.bottom && q.top < p.bottom; }).map((b) => `${a.id || a.className} on ${b.id || b.className}`)),
+      };
+    });
+    await page.keyboard.press('ArrowUp');
+    assert.deepEqual(await driven(), { pads: false, boost: true, corner: true, low: true, right: true, fits: true, clash: [] }, `Keys ${at}`);
+    await glass.land(1, { x: width / 2, y: height / 2 });
+    await glass.lift(1);
+    const { pads, boost: gauged } = await driven();
+    assert.deepEqual([pads, gauged], [true, false], `A finger ${at}`);
   }
 
   // Boost says when it is ready, and an empty tank is only gas.
@@ -2047,7 +2095,7 @@ async function checkRivals(url, engine) {
     assert.ok(Math.abs((ahead > 0 ? lead : trail) - Math.abs(gap) / 150) < .03 && (ahead > 0 ? trail : lead) === 0, `${lead} and ${trail} at ${gap} m`);
     assert.ok(Math.abs(road - raced / 2800) < .02);
   }
-  for (const [width, height] of [[390, 844], [844, 390], [390, 664], [844, 340], [375, 667], [667, 375], [320, 568], [820, 1180], [1440, 900]]) {
+  for (const [width, height] of [[390, 844], [844, 390], [390, 664], [844, 340], [375, 667], [667, 375], [320, 568], [820, 1180], [744, 1133], [768, 1024], [1180, 820], [1440, 900]]) {
     await page.setViewportSize({ width, height });
     await step(.05);
     const clash = await page.evaluate(() => {
@@ -2059,7 +2107,7 @@ async function checkRivals(url, engine) {
       };
       // The list beside it at its fullest, between the chain above and the chassis below.
       for (let i = 0; i < 3; i++) qa.game.hud.event({ kind: 'overtake', points: 1500 });
-      const listed = [...document.querySelectorAll('.call')].map(box).filter(({ height }) => height), rest = [...document.querySelectorAll('.gauge, #combo, #score, #steer-pad')].filter((node) => node.getClientRects().length);
+      const listed = [...document.querySelectorAll('.call')].map(box).filter(({ height }) => height), rest = [...document.querySelectorAll('.gauge, #combo, #score, #steer-pad, #duel')].filter((node) => node.getClientRects().length);
       const crowded = rest.filter((node) => { const b = box(node); return listed.some((a) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom); }).map((node) => `${node.id || node.className} and the list`);
       const clear = under('#touch button, .corner button, #steer-pad, #views, .drive, .gauge, #score, #pill, #combo, #callouts');
       // The road divides in the middle of it all.
@@ -2205,7 +2253,7 @@ async function checkRivals(url, engine) {
 async function checkTraps(url, engine) {
   for (const [touch, sizes] of [
     [false, [[1440, 900], [1280, 720], [1024, 768], [768, 600]]],
-    [true, [[390, 844], [390, 664], [375, 667], [360, 640], [320, 568], [844, 390], [844, 340], [740, 360], [740, 304], [667, 375], [640, 360], [568, 320], [1024, 580], [761, 561], [768, 600], [1024, 600], [841, 701], [884, 690], [820, 1180], [1180, 820]]],
+    [true, [[390, 844], [390, 664], [375, 667], [360, 640], [320, 568], [844, 390], [844, 340], [740, 360], [740, 304], [667, 375], [640, 360], [568, 320], [1024, 580], [761, 561], [768, 600], [1024, 600], [841, 701], [884, 690], [820, 1180], [744, 1133], [768, 1024], [1180, 820]]],
   ]) {
     const { browser, page, problems } = await openGame(url, { engine, width: 1440, height: 900, touch, prepare: (page) => page.addInitScript(seed) });
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -2322,6 +2370,31 @@ async function checkTraps(url, engine) {
             document.querySelector('#goal').classList.toggle('on', !!trial);
             document.querySelector('#duel').classList.toggle('on', !trial);
             if (trial) ['task', 'value', 'clock', 'next'].forEach((id, i) => { document.querySelector(`#goal-${id}`).textContent = trial[i]; });
+            // What stands beside it: the chain at its longest on one line, the warnings and the pads, and a gantry with nothing across it
+            // wherever there is height or width enough to give it a place of its own.
+            const roomy = innerHeight > innerWidth || innerWidth >= 1024;
+            const chain = document.querySelector('#combo'), meets = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+            for (const [factor, links] of [['×7.5', 17], ['×13.125', 18]]) {
+              document.querySelector('#multiplier').textContent = factor;
+              document.querySelector('#chain').textContent = `${links} in a row`;
+              const plate = box(chain), lean = Math.tan(13 * Math.PI / 180) * plate.height / 2;
+              if (box(document.querySelector('#chain')).height > 1.6 * parseFloat(getComputedStyle(document.querySelector('#chain')).fontSize)) found.add('the chain wraps');
+              for (const other of document.querySelectorAll('.corner button, #pill, #fork')) {
+                const b = box(other);
+                if (b.width && (roomy || other.id !== 'fork') && meets({ left: plate.left - lean, right: plate.right + lean, top: plate.top, bottom: plate.bottom }, b)) found.add(`the chain at ${factor} on ${other.id}${trial ? ' in a challenge' : ''}`);
+              }
+            }
+            const gantry = box(document.querySelector('#fork'));
+            if (gantry.width && roomy && innerWidth > 743 && meets(gantry, box(document.querySelector('#callouts .on')))) found.add(`the shout on the gantry${trial ? ' in a challenge' : ''}`);
+            for (const seated of [false, true]) {
+              document.querySelector('#hud').classList.toggle('seated', seated);
+              for (const warning of document.querySelectorAll('.tells > span')) for (const other of document.querySelectorAll('#touch button, #steer-pad, .gauge')) {
+                if (meets(box(warning), box(other))) found.add(`${warning.id} on ${other.id || other.className}${seated ? ' from the seat' : ''}`);
+              }
+            }
+            document.querySelector('#hud').classList.remove('seated');
+            const { scrollWidth, clientWidth } = document.querySelector('.figures');
+            if (scrollWidth > clientWidth) found.add('the speed is cut');
             const sign = box(node);
             for (const id of ['#draft', '#wash']) {
               if (!box(document.querySelector(id)).width) found.add(`${id} missing`);

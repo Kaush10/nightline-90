@@ -857,6 +857,8 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .remote { --dash: 21rem; }
   .drive { right: calc(var(--right) + var(--feet) + 18px); bottom: var(--bottom); width: var(--dash); }
   .drive::before { inset: -2rem; }
+  /* A duel is as wide as the sign it takes the place of, so the track goes by below it. */
+  #duel.on ~ #pill { top: calc(var(--top) + 76px); }
   #speed { font-size: calc(var(--dash) * .41); }
   #gear { font-size: calc(var(--dash) * .2); }
   #unit { font-size: calc(var(--dash) * .09); }
@@ -1212,9 +1214,9 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   article .slab { min-width: 0; }
   article footer { white-space: nowrap; }
   .transport .fader > :not(input) { display: none; }
-  #combo { min-width: 126px; }
-  #multiplier { font-size: 22px; }
-  #chain { font-size: 13.5px; }
+  #combo { min-width: 126px; column-gap: 5px; }
+  #multiplier { font-size: 20px; }
+  #chain { font-size: 13px; }
   #play small { font-size: 19px; }
   #from output { font-size: 18px; }
   :is(#weather, #traffic) { grid-template-columns: 1fr; }
@@ -1512,6 +1514,9 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .segments label { padding-inline: 2px; font-size: min(16px, 2.6vw); }
   #showcase .card { padding-inline: 10px; }
   .drive { width: 134px; }
+  #combo { padding-inline: 9px; column-gap: 7px; }
+  #multiplier { font-size: 24px; }
+  #chain { font-size: 14px; }
   .transport .fader > :not(input) { display: none; }
   #speed { font-size: 46px; }
   #gear { font-size: 28px; }
