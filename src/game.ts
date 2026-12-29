@@ -377,12 +377,9 @@ export class Game {
     }
     const { active } = this.replay, dt = active ? this.replay.advance(gap) : this.live(gap);
     // A replay runs on its own clock, and everything in the picture stops with it.
-    const clock = active ? dt : gap, { player } = stage.shown, pf = stage.shown.pose.f, plf = player.f;
+    const clock = active ? dt : gap;
     postData[4] = postData[4]! * Math.exp(-clock * 3.2);
     impact.value.z *= Math.exp(-clock * 5.5);
-    const v = pf[Po.V]!;
-    postData[3] = stage.rig.trackside ? 0
-      : Math.pow(Math.min(1.1, v / 92), 2.2) + .16 * plf[Pl.Draft]! + (player.boosting ? 0.45 : 0) + (stage.rig.calm ? 0 : .5 * stage.effects.thrill ** 2);
     const show = active ? 0 : this.phase === 'title' ? 1 : this.phase === 'finish' ? .7 : 0;
     const hd = stage.hero.heroData;
     hd[23] = hd[23]! + (show - hd[23]!) * Math.min(1, gap * 2.4);
@@ -503,7 +500,7 @@ export class Game {
 
   /** What an event does to the ear, and to a lens that is carried by the car. */
   private feel(e: SimEvent): void {
-    const { rig, pipeline: { impact, shock } } = this.stage;
+    const { rig, rush, pipeline: { impact, shock } } = this.stage;
     this.mixer.event(e);
     if (rig.trackside) return;
     switch (e.kind) {
@@ -514,9 +511,7 @@ export class Game {
         return rig.knock(-e.side, .045 * CLOSE[e.grade] ** 2);
       case 'needle':
         rig.shake(.21);
-        rig.kick(5);
-        if (!rig.calm) shock.value = Math.max(shock.value, .45);
-        return;
+        return rig.kick(3.4);
       case 'bump':
         rig.shake(0.22 + e.force * 0.4);
         rig.knock(-e.side, .05 + .12 * e.force);
@@ -526,7 +521,8 @@ export class Game {
       case 'wreck':
         rig.shake(1);
         rig.kick(-4);
-        if (!rig.calm) impact.value.set(-e.side, e.side ? 0 : -1, 1);
+        if (rig.calm) return;
+        impact.value.set(-e.side, e.side ? 0 : -1, 1);
         shock.value = 1;
         return;
       case 'crunch': return rig.shake(.2 + .5 * e.force);
@@ -534,8 +530,8 @@ export class Game {
       case 'trap': return rig.kick(2.4);
       case 'duel': return rig.kick(3);
       case 'beaten':
-        rig.kick(5);
-        if (!rig.calm) shock.value = Math.max(shock.value, .4);
+        rig.kick(3.6);
+        rush.startle(1);
     }
   }
 

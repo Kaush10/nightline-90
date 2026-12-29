@@ -4,6 +4,7 @@ import { Backdrop } from '../src/render/backdrop';
 import { CAMERA_MODES, type CameraMode, CameraRig } from '../src/render/cameraRig';
 import type { Hero } from '../src/render/hero';
 import { type Preset, PRESETS } from '../src/render/photoRig';
+import { Rush } from '../src/render/rush';
 import { Sh } from '../src/render/showRig';
 import { makeControls } from '../src/sim/player';
 import { autopilot, Sim } from '../src/sim/sim';
@@ -17,7 +18,7 @@ const track = new Track(), FRAME = 1 / 120;
 
 /** The simulation and its camera, with the car placed as the game places it. */
 function road(mode: CameraMode, s: number, lane: number, speed: number) {
-  const sim = new Sim(track), camera = new PerspectiveCamera(60, 16 / 9), rig = new CameraRig(track, camera, () => false), f = makeFrame();
+  const sim = new Sim(track), camera = new PerspectiveCamera(60, 16 / 9), rush = new Rush(), rig = new CameraRig(track, camera, rush, () => false), f = makeFrame();
   const body = { position: new Vector3(), right: new Vector3(), up: new Vector3(), fwd: new Vector3() };
   const hero = { eye: new Vector3(-.37, 1.12, -.1), bonnet: new Vector3(0, 1.05, -1.02), body } as unknown as Hero;
   const place = () => {
@@ -32,6 +33,7 @@ function road(mode: CameraMode, s: number, lane: number, speed: number) {
   const step = (drive = true) => {
     sim.advance(FRAME, drive ? autopilot(sim, speed, controls) : makeControls());
     place();
+    rush.step(sim, FRAME, rig.calm);
     rig.update(sim, hero, FRAME);
   };
   /** The lens from the middle of the car: right, up, ahead. */

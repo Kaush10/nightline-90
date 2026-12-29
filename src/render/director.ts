@@ -81,7 +81,7 @@ export class Director {
    * unseen from its first frame. The same moment always looks the same, whichever way it is reached.
    */
   seek(seconds: number): void {
-    const { stage, copy, tape } = this, { hero, effects, movers, pipeline, rig } = stage, end = Math.max(0, Math.min(this.length, seconds));
+    const { stage, copy, tape } = this, { hero, effects, movers, pipeline, rig, rush } = stage, end = Math.max(0, Math.min(this.length, seconds));
     const from = copy.time;
     stage.knock(null);
     effects.clear();
@@ -96,6 +96,7 @@ export class Director {
       const done = this.at >= end;
       copy.recall(this.at, done);
       this.events(false);
+      rush.step(copy, dt, rig.calm);
       hero.place(copy, dt);
       effects.update(copy, hero.body, dt, done, done);
     }

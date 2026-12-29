@@ -5,6 +5,7 @@ import { pavement, tunnelAt } from '../world/fork';
 import { Fr, makeFrame, makeSection, sectionAt, type Track } from '../world/track';
 import type { Hero } from './hero';
 import { PhotoRig } from './photoRig';
+import type { Rush } from './rush';
 import { Sh, ShowRig } from './showRig';
 
 export const CAMERA_MODES = ['close', 'far', 'cockpit', 'hood'] as const;
@@ -31,8 +32,8 @@ interface Boom {
   aside: number;
 }
 const ROAD = {
-  close: { orbit: 0, radius: 5.7, height: 1.62, ahead: 9, aim: 0.98, fov: 60, aside: 0 },
-  far: { orbit: 0, radius: 8.8, height: 2.75, ahead: 13, aim: 1.15, fov: 56, aside: 0 },
+  close: { orbit: 0, radius: 5.95, height: 1.62, ahead: 9, aim: 0.98, fov: 60, aside: 0 },
+  far: { orbit: 0, radius: 9.1, height: 2.75, ahead: 13, aim: 1.15, fov: 56, aside: 0 },
   /** Where the camera slips through the roof on its way in or out of the car. */
   hatch: { orbit: 0, radius: 1.1, height: 1.62, ahead: 11, aim: .98, fov: 60, aside: 0 },
 } satisfies Record<string, Boom>;
@@ -76,22 +77,27 @@ function packBoom(b: Boom, out: Float64Array): void {
   out[B.Ahead] = b.ahead; out[B.Aim] = b.aim; out[B.Fov] = b.fov; out[B.Aside] = b.aside;
 }
 
-/** Struck, it swings and settles. */
+/** Struck, it swings and settles. The blow lands over a few hundredths of a second, and of two at once only the harder one counts. */
 class Spring {
-  private readonly f = new Float64Array(2);
+  /** Where it is, how fast it is going, and how much of the blow has yet to land. */
+  private readonly f = new Float64Array(3);
   get at(): number { return this.f[0]!; }
-  constructor(private readonly stiff: number, private readonly damping: number) {}
-  strike(speed: number): void { this.f[1] = this.f[1]! + speed; }
-  still(): void { this.f[0] = this.f[1] = 0; }
+  constructor(private readonly stiff: number, private readonly damping: number, private readonly onset: number) {}
+  strike(speed: number): void {
+    if (Math.abs(speed) > Math.abs(this.f[2]!)) this.f[2] = speed;
+  }
+  still(): void { this.f.fill(0); }
   step(dt: number): void {
-    let at = this.f[0]!, speed = this.f[1]!;
+    let at = this.f[0]!, speed = this.f[1]!, blow = this.f[2]!;
     for (let left = dt; left > 1e-6; left -= 1 / 120) {
-      const h = left < 1 / 120 ? left : 1 / 120;
-      speed -= (at * this.stiff + speed * this.damping) * h;
+      const h = left < 1 / 120 ? left : 1 / 120, landed = blow * (1 - Math.exp(-this.onset * h));
+      blow -= landed;
+      speed += landed - (at * this.stiff + speed * this.damping) * h;
       at += speed * h;
     }
     this.f[0] = at;
     this.f[1] = speed;
+    this.f[2] = blow;
   }
 }
 
@@ -129,15 +135,15 @@ export class CameraRig {
   private shot: Shot = 'hub';
   private readonly boom = new Float64Array([SHOTS.hub.orbit, SHOTS.hub.radius, SHOTS.hub.height, SHOTS.hub.ahead, SHOTS.hub.aim, SHOTS.hub.fov, SHOTS.hub.aside]);
   private readonly from = new Float64Array(this.boom);
-  /** Unboxed per-frame rig scalars: 0=swing, 1=swingTime, 2=bolt, 3=hood, 4=boltFrom, 5=hoodFrom, 6=study, 7=clock, 8=held, 9=loose, 10=sideD, 11=heading, 12=rush, 13=pull, 14=sway, 15=trauma, 16=length of the car, 17=on show, 18=wallLeft, 19=wallRight. */
-  private readonly f = new Float64Array([1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, LENGTH, 0, 0, Infinity]);
+  /** Unboxed per-frame rig scalars: 0=swing, 1=swingTime, 2=bolt, 3=hood, 4=boltFrom, 5=hoodFrom, 6=study, 7=clock, 8=held, 9=loose, 10=sideD, 11=heading, 12=wallRight, 13=pull, 14=sway, 15=trauma, 16=length of the car, 17=on show, 18=wallLeft. */
+  private readonly f = new Float64Array([1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, Infinity, 0, 0, 0, LENGTH, 0, 0]);
   /** The side of the car with more road beside it, and the side the wreck is seen from. */
   open: -1 | 1 = 1;
   /** The side with no room for a lens beside the car, where there is one: 1 right, -1 left. */
   private tight: -1 | 0 | 1 = 0;
   private side: -1 | 1 = 1;
-  private readonly punch = new Spring(210, 17);
-  private readonly jolt = new Spring(260, 15);
+  private readonly punch = new Spring(110, 20, 14);
+  private readonly jolt = new Spring(260, 19, 60);
   private readonly target = new Vector3();
   private readonly seat = new Vector3();
   private readonly gaze = new Vector3();
@@ -149,7 +155,7 @@ export class CameraRig {
   private readonly section = makeSection();
   private readonly edges = { left: 0, right: 0 };
 
-  constructor(private readonly track: Track, private readonly camera: PerspectiveCamera, covered: (s: number, d: number) => boolean) {
+  constructor(private readonly track: Track, private readonly camera: PerspectiveCamera, private readonly rush: Rush, covered: (s: number, d: number) => boolean) {
     this.photo = new PhotoRig(track, covered);
   }
 
@@ -263,16 +269,13 @@ export class CameraRig {
     this.tight = 0;
     f[16] = sim.player.tune.length;
     f[17] = Number(this.show.on);
-    f[19] = Infinity;
+    f[12] = Infinity;
     f[0] = 1;
     f[8] = f[15] = f[13] = f[14] = 0;
     f[6] = Number(shot === 'cabin');
     f[10] = sim.pose.d;
     f[11] = sim.pose.psi;
-    if (this.replay) {
-      f[9] = 1;
-      f[12] = this.rush(sim, Math.min(1.15, sim.pose.v / 94));
-    }
+    if (this.replay) f[9] = 1;
     this.punch.still();
     this.jolt.still();
     this.climb();
@@ -285,16 +288,12 @@ export class CameraRig {
 
   /** The view opens for a moment, degrees at its widest. */
   kick(degrees: number): void {
-    if (!this.calm) this.punch.strike(degrees * 24);
+    if (!this.calm) this.punch.strike(degrees * 34);
   }
 
   /** Thrown to one side, metres. */
   knock(side: number, metres: number): void {
-    if (!this.calm) this.jolt.strike(side * metres * 27);
-  }
-
-  private rush({ player }: Sim, pace: number): number {
-    return Math.pow(pace, 1.6) + player.f[Pl.Draft]! * .14 + (player.boosting ? 0.32 : 0);
+    if (!this.calm) this.jolt.strike(side * metres * 32);
   }
 
   update(sim: Sim, hero: Hero, dt: number): void {
@@ -315,9 +314,8 @@ export class CameraRig {
     this.open = verge.right - poseD > poseD - verge.left ? 1 : -1;
     // The walls are for the menus' shots. A run does without them.
     if (f[9]! < .999) this.feel(poseS, poseD, dt);
-    else f[19] = Infinity;
+    else f[12] = Infinity;
     const pace = Math.min(1.15, poseV / 94);
-    f[12] = damp(f[12]!, this.rush(sim, pace), 3.2, dt);
     f[13] = damp(f[13]!, Math.max(-12, Math.min(9, plf[Pl.Ax]!)), 6.5, dt);
     f[14] = damp(f[14]!, plf[Pl.Ay]!, 7.5, dt);
     const trauma = f[15] = Math.max(0, f[15]! - dt * 1.5);
@@ -367,9 +365,9 @@ export class CameraRig {
     const { left, right } = pavement(s, poseD, sectionAt(s, this.section), this.edges);
     s = track.wrap(poseS + 90);
     const down = pavement(s, poseD, sectionAt(s, this.section), this.edges), wallL = Math.max(left, down.left), wallR = Math.min(right, down.right);
-    const cut = f[19] === Infinity, most = 12 * dt, near = 1 - Math.exp(-3 * dt);
+    const cut = f[12] === Infinity, most = 12 * dt, near = 1 - Math.exp(-3 * dt);
     f[18] = cut ? wallL : f[18]! + Math.max(-most, Math.min(most, (wallL - f[18]!) * near));
-    f[19] = cut ? wallR : f[19]! + Math.max(-most, Math.min(most, (wallR - f[19]!) * near));
+    f[12] = cut ? wallR : f[12]! + Math.max(-most, Math.min(most, (wallR - f[12]!) * near));
     const roomL = poseD - wallL, roomR = wallR - poseD, tight = Math.min(roomL, roomR) > 3.5 || Math.abs(roomL - roomR) < 1 ? 0 : roomR < roomL ? 1 : -1;
     // Keep a change of side pending until the hand lets go.
     if (tight === this.tight || this.show.held) return;
@@ -416,7 +414,7 @@ export class CameraRig {
       this.target.lerp(gaze, bolt);
       this.up.lerp(lean, bolt);
     }
-    return this.aspectFov(mix(62 - 3 * study, 66, hood)) * hand[Sh.Near]! + f[12]! * mix(9, 15, hood) * road;
+    return this.aspectFov(mix(62 - 3 * study, 66, hood)) * hand[Sh.Near]! + this.rush.haste * mix(9, 14, hood) * road;
   }
 
   /** From the roadside, on a long lens that opens up as the car comes in, so it fills about as much of the picture all the way. */
@@ -489,9 +487,12 @@ export class CameraRig {
     // A panel takes the left of a wide screen and the bottom of a tall one. The car stands clear of it.
     const aside = boomAside * radius * wide * (1 + 1.05 * panel);
 
-    const rush = rf[12]!;
-    radius += (rf[13]! * 0.055 + rush * 0.35 + 4 * long) * loose;
-    const fov = boom[B.Fov]! + rush * 17 * loose;
+    // The lens opens and the boom comes in under it, so the road stretches away while the car keeps its place in the picture.
+    // As a boost swells the car runs out ahead of the boom, and it falls back to it as the boost dies away.
+    const { haste, rate: shove } = this.rush;
+    radius += (rf[13]! * 0.055 - haste * .5 + shove * (this.calm ? 0 : .11) + 4 * long) * loose;
+    height -= .13 * haste * loose;
+    const fov = boom[B.Fov]! + haste * 16 * loose;
 
     const sideD = rf[10] = damp(rf[10]!, poseD, 9, dt);
     const heading = rf[11] = damp(rf[11]!, sim.wrecked ? 0 : posePsi, 9, dt);
@@ -508,7 +509,7 @@ export class CameraRig {
     if (shown > .001) {
       // On show it goes round the car as far as the wall and then along the wall. The drag is shared out evenly over the whole way,
       // so none of it is lost against a wall. A lens with no room beside the car goes up over it, and slows down there.
-      const room = Math.max(.5, Math.min(radius, sine > 0 ? rf[19]! - .45 - poseD : poseD - rf[18]! - .45));
+      const room = Math.max(.5, Math.min(radius, sine > 0 ? rf[12]! - .45 - poseD : poseD - rf[18]! - .45));
       const slow = room + (radius - room) * Math.max(0, Math.min(1, room / radius * 4 - .4));
       const corner = Math.asin(room / radius), whole = corner + Math.asinh(Math.sqrt(radius * radius - room * room) / slow);
       const way = Math.atan2(Math.abs(sine), Math.abs(along) / radius) * whole / (Math.PI / 2), round = way < corner;
@@ -571,7 +572,7 @@ export class CameraRig {
   private close(edge: { left: number; right: number }): void {
     const { f } = this, still = 1 - f[9]!;
     edge.left += Math.max(0, f[18]! - edge.left) * still;
-    edge.right -= Math.max(0, edge.right - f[19]!) * still;
+    edge.right -= Math.max(0, edge.right - f[12]!) * still;
   }
 
   /** On a tall screen a fixed vertical angle would show a slit of road, so widen it. */

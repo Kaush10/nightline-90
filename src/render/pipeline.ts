@@ -13,7 +13,7 @@ const target = (w: number, h: number, samples = 0, depth = false) => new WebGLRe
 
 /** World into a linear HDR buffer, its mirror image for the wet road, rain on the windshield if inside, bloom, then film. */
 export class Pipeline {
-  readonly postData = new Float32Array([0, 0, 0, 0, 0, 1.21, 1, 1]);
+  readonly postData = new Float32Array([0, 0, 0, 0, 0, 1.21, 1, 1, 0, 0, 0, 0]);
   readonly rush = { get value(): number { return this.data[3]!; }, set value(v: number) { this.data[3] = v; }, data: this.postData };
   readonly shock = { get value(): number { return this.data[4]!; }, set value(v: number) { this.data[4] = v; }, data: this.postData };
   /** The lens splits its colours for an instant on a hit: which way it was thrown, then how hard. */

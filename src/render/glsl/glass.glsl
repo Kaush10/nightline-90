@@ -64,9 +64,9 @@ vec3 projection(vec3 ray) {
     float tick = step(fract(bar.x / 11.9), .60) * smoothstep(-aa, aa, bar.y) * (1. - smoothstep(20. - aa, 20. + aa, bar.y));
     c += (i > 27. ? vec3(1., .10, .04) : uInk) * tick * mix(.10, .85, lit);
   }
-  // Boost: a hairline that empties as it burns.
+  // Boost: a hairline that empties as it burns, in the driver's colour while it does.
   float left = step(0., bar.x) * step(bar.x, 380. * abs(uGauges.w));
-  c += uInk * left * .7 * (1. - smoothstep(2.5, 2.5 + aa * 1.5, abs(bar.y - 32.)));
+  c += (uGauges.w < 0. ? uStrip * .12 : uInk * .7) * left * (1. - smoothstep(2.5, 2.5 + aa * 1.5, abs(bar.y - 32.)));
   // The image has an edge, and a combiner lights up a little inside it.
   return c + uInk * .010 * smoothstep(260., 200., abs(q.x)) * smoothstep(190., 120., abs(q.y));
 }

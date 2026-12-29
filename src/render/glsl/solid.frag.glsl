@@ -343,7 +343,8 @@ vec3 cluster(vec2 p) {
     needle(p, vec2(740., 236.), 70., .24 + .5 * revs, c);
     needle(p, vec2(900., 236.), 70., .60 + .05 * revs, c);
   } else if (uSpeedAt.z == 1. && p.x >= 706. && p.x < 706. + 188. * abs(uGauges.w) && p.y >= 200. && p.y < 224.)
-    c = uGauges.w < 0. ? vec3(1.) : uAccent;
+    // Burning, it runs white-hot at the end that is being used up.
+    c = uGauges.w < 0. ? mix(uAccent * 1.5, vec3(1.6), smoothstep(-52., 0., p.x - 706. + 188. * uGauges.w)) : uAccent;
   return c;
 }
 
