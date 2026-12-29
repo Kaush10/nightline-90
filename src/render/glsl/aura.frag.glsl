@@ -22,6 +22,7 @@ void main() {
     float rough = mix(.30, .10, smoothstep(.45, .62, wet)), fresnel = .055 + .945 * sq(sq(1. - clamp(V.y, 0., 1.)));
     float spread = 0., glint = 0.;
     for (int i = 0; i < 2; i++) {
+      if (i == 1 && vPipes.x == vPipes.y) break;
       vec3 l = vec3(vPipes[i] - vAt.x, .32, vPipes.z + .3 - back);
       float d2 = dot(l, l);
       vec3 L = l * inversesqrt(d2), H = normalize(L + V);

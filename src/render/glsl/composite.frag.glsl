@@ -46,7 +46,7 @@ vec3 resolve(vec2 uv, vec2 pixel) {
     float strength = dot(gradient, gradient);
     if (strength >= .045 * (luma + .035) * (luma + .035)) {
       vec2 tangent = vec2(-gradient.y, gradient.x) * inversesqrt(strength) * pixel;
-      vec3 pair = texture(uScene, uv + tangent * .67).rgb + texture(uScene, uv - tangent * .67).rgb;
+      vec3 pair = textureLod(uScene, uv + tangent * .67, 0.).rgb + textureLod(uScene, uv - tangent * .67, 0.).rgb;
       c = mix(c, pair * .5, .56);
     }
   }
@@ -69,7 +69,6 @@ vec3 trail(vec2 uv, vec2 spread, float span2) {
 void main() {
   vec2 fromCentre = vUv - vec2(.5, .46);
   float edge = dot(fromCentre, fromCentre) * 4.;
-  vec3 c = vec3(0.);
   vec2 uv = vUv;
 #ifdef WINDSHIELD
   float transmission;
@@ -86,7 +85,7 @@ void main() {
   vec2 spread = fromCentre * amount, pixels = spread / uInvSize;
   float grain = hash(gl_FragCoord.xy + fract(uTime * 7.) * 97.);
   float span2 = dot(pixels, pixels), soft = smoothstep(1., 25., span2);
-  if (soft < 1.) c = resolve(uv, uInvSize);
+  vec3 c = resolve(uv, uInvSize);
   if (soft > 0.) c = mix(c, trail(uv, spread, span2), soft);
   if (uImpact.z > .004) {
     vec2 split = (uImpact.xy * .55 + fromCentre) * uImpact.z * .008;

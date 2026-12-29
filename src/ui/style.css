@@ -843,9 +843,20 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .remote .drive { right: var(--right); }
   /* The track is announced, then gets out of the way. */
   #pill { top: calc(var(--top) + 54px); animation-name: announce !important; }
-  :is(#fork, #trap-cue).on ~ #pill { visibility: hidden; }
   #trap-cue { top: calc(var(--top) + 52px); }
   #toast.on { bottom: calc(var(--bottom) + var(--hands) + 128px); }
+}
+
+@media (pointer: coarse), (max-width: 1250px) {
+  :is(#fork, #trap-cue).on ~ #pill { visibility: hidden; }
+  @media (min-width: 744px) and (min-height: 561px) {
+    /* Clear the district sign and the taller duel that takes its place. */
+    #pill { top: calc(var(--top) + 64px); }
+    #duel.on ~ #pill { top: calc(var(--top) + 76px); }
+  }
+}
+@media (max-width: 800px) {
+  .trial #pill span { display: none; }
 }
 
 /* Bigger hands-on controls where there is room for them. */
@@ -865,10 +876,6 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .remote { --dash: 21rem; }
   .drive { right: calc(var(--right) + var(--feet) + 18px); bottom: var(--bottom); width: var(--dash); }
   .drive::before { inset: -2rem; }
-  /* Clear of the sign for the district, which is wide enough here to reach it. */
-  #pill { top: calc(var(--top) + 64px); }
-  /* A duel is as wide as the sign it takes the place of, so the track goes by below it. */
-  #duel.on ~ #pill { top: calc(var(--top) + 76px); }
   #speed { font-size: calc(var(--dash) * .41); }
   #gear { font-size: calc(var(--dash) * .2); }
   #unit { font-size: calc(var(--dash) * .09); }
@@ -888,7 +895,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 }
 @media (max-width: 1120px) and (orientation: landscape) {
   /* The car stands in the other half. */
-  .ledger, #result-news { width: 28rem; }
+  .ledger, #result-news { width: clamp(320px, 38vw - var(--left), 28rem); }
 }
 @media (max-width: 1250px) and (pointer: fine) {
   .driving:not(.photograph):has(#hud.on) .corner { top: calc(var(--top) + 9rem); }
@@ -1215,6 +1222,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   /* Room for a long title on two lines, clear of the buttons above and the sign below. */
   #pill { width: 142px; font-size: 15px; }
   #pill b { white-space: normal; }
+  .trial #pill { top: calc(var(--top) + 94px); }
   #calls, .trial #calls { top: calc(max(30vh, var(--top) + 192px) + 88px); }
   #callouts { inset: max(30vh, var(--top) + 192px) 0 auto; }
   .records { grid-template-columns: 1fr; gap: 16px; padding: 14px 16px; }
@@ -1513,9 +1521,10 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #result-rep { margin-top: 0; font-size: 13px; }
   .ledger { width: 320px; padding: 6px 14px 7px; }
   #results { align-content: safe center; }
-  #result-news { grid-area: 1 / 2 / -1; align-self: start; width: 100%; min-height: 44px; margin: 0; padding: 6px 14px; }
+  #result-news { grid-area: 1 / 2 / 3; align-self: start; width: 100%; min-height: 44px; margin: 0 0 7px; padding: 6px 14px; }
   #results .row { grid-row: 1 / -1; gap: 7px; }
-  #results .row .card { min-height: 44px; padding-inline: 6px; }
+  #result-news:not([hidden]) + .row { grid-row-start: 3; }
+  #results .row .card { min-height: 44px; padding-inline: 6px; white-space: normal; }
   #results .row .slab { min-height: 54px; margin: 0 6px 4px; padding-inline: 14px; font-size: 26px; }
   #results .row #result-next.slab { font-size: 20px; }
   #callouts { inset: max(27vh, var(--top) + 92px) 0 auto; }

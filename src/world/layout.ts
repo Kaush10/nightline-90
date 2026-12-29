@@ -68,6 +68,7 @@ export interface Lamp {
 
 /** A light on its own, without a model: runway lamps, distant houses. */
 export interface Glint {
+  readonly banked?: boolean;
   readonly s: number; readonly d: number; readonly h: number; readonly size: number;
   readonly color: readonly [number, number, number]; readonly halo: number;
 }

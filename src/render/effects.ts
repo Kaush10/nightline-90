@@ -131,7 +131,7 @@ export class Effects {
     ribbons.setAttribute('iSeed', new InstancedBufferAttribute(seeds, 4));
     ribbons.instanceCount = RIBBONS;
     this.air = plainMesh(ribbons, shader({
-      vert: 'air', blend: 'add', depthWrite: false, doubleSided: true, uniforms: { uAir: { value: this.airData } },
+      vert: 'air', blend: 'add', depthWrite: false, doubleSided: true, uniforms: { uAir: { value: this.airData }, uRoad: { value: hero.wheels } },
     }), 74);
 
     const sheet = new BufferGeometry();
@@ -140,7 +140,7 @@ export class Effects {
     this.beam = plainMesh(sheet, shader({ vert: 'beam', blend: 'add', depthWrite: false, doubleSided: true }), 73);
     const pair = new InstancedBufferGeometry().copy(sheet as InstancedBufferGeometry);
     pair.instanceCount = 2;
-    this.aura = plainMesh(pair, shader({ vert: 'aura', blend: 'add', depthWrite: false, doubleSided: true, uniforms: { uRoad: { value: this.roads }, uGlow: { value: this.glow } } }), 32);
+    this.aura = plainMesh(pair, shader({ vert: 'aura', blend: 'add', depthWrite: false, uniforms: { uRoad: { value: this.roads }, uGlow: { value: this.glow } } }), 32);
     this.meshes = [this.sparks.mesh, this.smoke.mesh, this.shards.mesh, this.air, this.beam, this.aura];
   }
 

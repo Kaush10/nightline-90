@@ -84,10 +84,10 @@ bool windshield(inout vec2 uv, out float transmission, out vec3 flare, out vec3 
   flare = vec3(0.);
   bool cabin = textureLod(uDepth, uv, 0.).r <= .25;
   if (cabin || uWater.y < .002) glow = textureLod(uBloom, uv, 0.).rgb;
-  if (cabin) return false;
   vec3 n = vGlassNormal, ray = normalize(vDir);
-  vec3 ghost = textureLod(uDistrict, reflect(ray, n), 2.).rgb * (.017 + .034 * sq(1. - abs(dot(ray,n))));
-  if (uHud.w > 0.) ghost += projection(ray) * uHud.w;
+  vec3 ghost = uHud.w > 0. ? projection(ray) * uHud.w : vec3(0.);
+  if (cabin) return false;
+  ghost += textureLod(uDistrict, reflect(ray, n), 2.).rgb * (.017 + .034 * sq(1. - abs(dot(ray,n))));
   if (uWater.y < .002) {
     flare = ghost;
     return true;

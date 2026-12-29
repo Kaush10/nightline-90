@@ -39,6 +39,6 @@ void main() {
   water += (vec3(.10, .12, .13) + uFogLow * 1.3) * crest * smoothstep(.36, .74, lace);
   // In a storm the far water goes into the same murk as the foot of the sky, with no line between them.
   float horizon = 1. - exp(-dist * mix(.0014, .0022, uStorm));
-  vec3 air = (skyColor(-V) * .92 + glowBand(-V, .5)) * mix(.86, 1., uStorm);
+  vec3 air = skyColor(-V) * mix(.58, 1.52, .36) + glowBand(-V, cloudShape(-V));
   outColor = vec4(mix(water * (1. + uFlash * 3.), air, horizon), 0.);
 }

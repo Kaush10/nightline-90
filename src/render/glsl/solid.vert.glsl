@@ -79,6 +79,7 @@ void main() {
   if (iSpan.x == TRUSS_LENGTH) {
     float span = (floor(iTo.w) + t) / 14. - 1.;
     local.y += smoothstep(13.1, 14.3, position.y) * 7. * (1. - span * span);
+    vLocal.y = local.y;
   }
   vec3 rel = origin + right * local.x + up * local.y * iFrom.w;
   // Only tunnel fixtures need a local direction in the fragment stage.

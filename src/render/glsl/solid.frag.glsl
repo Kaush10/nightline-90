@@ -316,9 +316,9 @@ vec3 rearView() {
 }
 
 /* A tapered needle on a dark hub. `t` runs from the first mark to the last, three quarters of the way round. */
-void needle(vec2 p, vec2 centre, float r, float t, inout vec3 c) {
+void needle(vec2 p, vec2 centre, float r, float t, float aa, inout vec3 c) {
   vec2 d = p - centre;
-  float a = 2.356 + 4.712 * t, k = r / 150., aa = fwidth(d.x) + fwidth(d.y);
+  float a = 2.356 + 4.712 * t, k = r / 150.;
   if (dot(d, d) > r * r) return;
   vec2 way = vec2(cos(a), sin(a));
   float along = dot(d, way), across = abs(d.x * way.y - d.y * way.x);
@@ -351,13 +351,13 @@ vec3 cluster(vec2 p) {
   if (p.y > uBars.x && p.y < uBars.y && p.x > 50. + (uGauges.z + .5) * (924. / 43.))
     c = mix(vec3(.001, .0015, .002), vec3(.0075, .011, .015), smoothstep(.01, .8, max(c.r, max(c.g, c.b))));
   if (uGearAt.z == 0.) {
-    float revs = uNeedles.y;
-    needle(p, vec2(170., 160.), 150., clamp(uNeedles.x, 0., 1.02), c);
-    needle(p, vec2(500., 160.), 150., revs, c);
-    needle(p, vec2(740., 84.), 70., abs(uGauges.w), c);
-    needle(p, vec2(900., 84.), 70., .52, c);
-    needle(p, vec2(740., 236.), 70., .24 + .5 * revs, c);
-    needle(p, vec2(900., 236.), 70., .60 + .05 * revs, c);
+    float revs = uNeedles.y, aa = footprint.x + footprint.y;
+    needle(p, vec2(170., 160.), 150., clamp(uNeedles.x, 0., 1.02), aa, c);
+    needle(p, vec2(500., 160.), 150., revs, aa, c);
+    needle(p, vec2(740., 84.), 70., abs(uGauges.w), aa, c);
+    needle(p, vec2(900., 84.), 70., .52, aa, c);
+    needle(p, vec2(740., 236.), 70., .24 + .5 * revs, aa, c);
+    needle(p, vec2(900., 236.), 70., .60 + .05 * revs, aa, c);
   } else if (uSpeedAt.z == 1. && p.x >= 706. && p.x < 706. + 188. * abs(uGauges.w) && p.y >= 200. && p.y < 224.)
     // Burning, it runs white-hot at the end that is being used up.
     c = uGauges.w < 0. ? mix(uAccent * 1.5, vec3(1.6), smoothstep(-52., 0., p.x - 706. + 188. * uGauges.w)) : uAccent;
@@ -529,14 +529,18 @@ void main() {
       base *= (.62 + .7 * panel) * (.72 + .5 * stain) * (.9 + .2 * texture(uNoise, p * .6).a);
       rough = mix(rough, .28, smoothstep(.45, .7, stain));
 #ifdef STATIC
+      // Sample across the full face before selecting the strip at the foot.
+      float rubber = texture(uNoise, vec2(vUv.x * .034 + seed, vLocal.y * 1.7)).b;
+      float streak = texture(uNoise, vec2(p.x * 1.3, vLocal.y * .05)).r;
+      float joint = fwidth(vLocal.z);
       if (vLocal.y > -.05 && vLocal.y < 1.3) {
         // Barriers: splashed dirt at the foot, tyre scuffs at hub height and a sealed joint between castings.
         float splash = 1. - smoothstep(.02, .34 + .3 * panel, vLocal.y);
-        float scuff = smoothstep(.60, .82, texture(uNoise, vec2(vUv.x * .034 + seed, vLocal.y * 1.7)).b)
+        float scuff = smoothstep(.60, .82, rubber)
                     * smoothstep(.16, .30, vLocal.y) * (1. - smoothstep(.52, .70, vLocal.y));
-        float seam = 1. - smoothstep(.012, .013 + 1.4 * fwidth(vLocal.z), abs(mod(vLocal.z, 5.) - 2.5));
+        float seam = 1. - smoothstep(.012, .013 + 1.4 * joint, abs(mod(vLocal.z, 5.) - 2.5));
         // Rain runs off the coping in dark wet threads, and they shine.
-        float drip = smoothstep(.50, .66, texture(uNoise, vec2(p.x * 1.3, vLocal.y * .05)).r) * smoothstep(.10, .5, vLocal.y);
+        float drip = smoothstep(.50, .66, streak) * smoothstep(.10, .5, vLocal.y);
         base *= (1. - .55 * splash) * (1. - .62 * scuff) * (1. - .7 * seam) * (1. - .42 * drip);
         rough = mix(rough, .24, max(.6 * splash, drip));
       }
@@ -586,7 +590,7 @@ void main() {
 #ifdef STATIC
       // Faceted diffusers sit behind a dark metal rim.
       if (vEmit.r > 7.) {
-        if (vTint.x == 1. && vEmit.b < 4.) glow = vec3(9.6, 10.6, 11.4);
+        if (vTint.x == 1. && vTint.w != TRUSS_LENGTH && vEmit.b < 4.) glow = vec3(9.6, 10.6, 11.4);
         float flutes = .74 + .26 * cos(vUv.x * 82.);
         glow *= mix(.27 * flutes, .45, smoothstep(12., 55., dist)) * (.52 + .48 * abs(dot(N,V)));
       }
@@ -947,10 +951,11 @@ void main() {
 #endif
 #if !defined(STATIC) && !defined(CABIN)
   /* Beads of water stand on the bodywork, each with a bright side towards the lamps. */
+  vec2 skin = flatten(N);
+  float across = fwidth(skin.x);
   if (gloss > .9 && dist < 9.) {
-    vec2 skin = flatten(N);
     // On an upright panel the big ones sag, and the chase cameras are close enough to see them.
-    float across = fwidth(skin.x), level = smoothstep(.2, .6, N.y);
+    float level = smoothstep(.2, .6, N.y);
     vec3 water = beads(skin * vec2(47., abs(N.y) > .6 ? 47. : 31.)) * (1. - smoothstep(.10, .40, across * mix(47., 118., level)));
     water += beads(skin * 118. + 7.3) * .7 * (1. - smoothstep(.10, .40, across * 118.));
     float shown = (1. - dist / 9.) * smoothstep(-.6, .4, N.y);
