@@ -3,7 +3,7 @@ import { rng } from '../sim/rng';
 import type { AssetName, Yard } from './layout';
 
 /** The lake is on the passenger side. Beyond the toll plaza the shipping channel opens on both sides. */
-export function layShore({ track, at, put, arc, guide, lamp, cover, signals, building, edgeR, farL, glint }: Yard): void {
+export function layShore({ track, at, put, arc, guide, lamp, cover, signals, edgeR, farL, glint }: Yard): void {
   const random = rng(312), frame = makeFrame();
   guide(22900, [['lake', 1.5]]);
   guide(24400, [['oak', 1.5]]);
@@ -23,21 +23,29 @@ export function layShore({ track, at, put, arc, guide, lamp, cover, signals, bui
     put('curve_right', right, farL(at(right)) - 1, { yaw: -.25 });
     put('curve_left', left, edgeR(at(left)) + 1, { yaw: .25 });
   }
+  /** A building on the far side, with its feet at the waterline. */
+  const quay = (asset: AssetName, s: number, gap: number, turn: number, tall: number) => {
+    track.sample(s, frame);
+    put(asset, s, farL(at(s)) - gap, { h: -1.2 - frame.py + 24 * frame.ry, yaw: Math.PI + turn, tall });
+  };
   const towers: readonly AssetName[] = ['tower_facet', 'slab_curtain', 'tower_deco', 'slab_stone', 'midrise_deco', 'campus_twin'];
   for (let i = 0, s = 23000; s < 30500; i++, s += 85 + random() * 45) {
     if (Math.abs(s - 25180) < 106 || Math.abs(s - 27710) < 125) continue;
     const approach = (s > 24750 && s < 25180) || (s > 27280 && s < 27710);
     const front = approach ? (i % 2 ? 'slab_stone' : 'midrise_deco') : towers[i % towers.length]!;
-    building(front, s, 25 + random() * 50, -1, random() * .4, .65 + random() * .65);
-    building(towers[(i * 5 + 3) % towers.length]!, s + 38, 145 + random() * 75, -1, random(), 1.1 + random());
+    quay(front, s, 25 + random() * 50, random() * .4, .65 + random() * .65);
+    quay(towers[(i * 5 + 3) % towers.length]!, s + 38, 145 + random() * 75, random(), 1.1 + random());
   }
-  building('tower_braced', 25180, 51, -1, -.25, 1);
-  building('tower_monolith', 27710, 83, -1, .48, 1);
+  quay('tower_braced', 25180, 51, -.25, 1);
+  quay('tower_monolith', 27710, 83, .48, 1);
   for (let s = 23000; s < 30400; s += 24) {
-    put('revetment', s, edgeR(at(s)), { dEnd: edgeR(at(s + 24)) });
-    glint({ s, d: edgeR(at(s)) + .45, h: 1.15, color: [.18, 2.6, 4.5], halo: .9, size: .18 });
+    const d = edgeR(at(s)) + .45;
+    put('revetment', s, d - .45, { dEnd: edgeR(at(s + 24)) });
+    // On the coping, which leans with the road.
+    track.sample(s, frame);
+    glint({ s, d, h: .78 + frame.ry * d, color: [.18, 2.6, 4.5], halo: .9, size: .18 });
   }
-  for (const s of [31280, 31318]) put('toll_arch', s, 8, { stretch: .72 });
+  for (const s of [31280, 31318]) put('toll_arch', s, 8, { stretch: .67 });
   for (const start of [31800, 34168]) {
     // Rise towards the navigation span, then settle back to the approach height.
     for (let i = 0; i < 28; i++) {

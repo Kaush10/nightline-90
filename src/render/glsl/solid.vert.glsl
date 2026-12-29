@@ -86,7 +86,7 @@ void main() {
   vNormal = mat3(normalize(right), up, fwd) * vLocalNormal;
   vLight = mix(iRightFrom.w, iRightTo.w, clamp(t, 0., 1.));
   /* iTo.w packs the variant (whole part) and a random seed (fraction). */
-  vTint = vec4(floor(iTo.w), fract(iTo.w), iSpan.y, 0.);
+  vTint = vec4(floor(iTo.w), fract(iTo.w), iSpan.y, iSpan.x);
 #elif defined(VEHICLE)
   vec3 right = normalize(cross(iFwd.xyz, iUp.xyz));
   vBasis = mat3(right, iUp.xyz, iFwd.xyz);
@@ -119,7 +119,7 @@ void main() {
     // Sheet metal folds along straight creases, and each facet between them faces its own way.
     vec3 sheet = vec3(dot(position, vec3(2.1, 1.3, 1.7)), dot(position, vec3(-1.6, 2.4, .9)), dot(position, vec3(.8, -1.9, 2.6)));
     vec3 buckle = abs(fract(sheet) - .5) * 4. - 1., facet = fract(sin(floor(sheet * 2.) * 12.9898 + floor(sheet.yzx * 2.) * 78.233) * 43758.5) - .5;
-    float nose = smoothstep(-1.05, -2.3, position.z) * smoothstep(-.5, 1., uCrush.y) * (.72 + .45 * uCrush.x * position.x);
+    float nose = (1. - smoothstep(-2.3, -1.05, position.z)) * smoothstep(-.5, 1., uCrush.y) * (.72 + .45 * uCrush.x * position.x);
     float flank = smoothstep(.45, 1., position.x * uCrush.x) * exp(-sq((position.z + uCrush.y) * .8));
     local.z += uCrush.z * nose * (.40 + .13 * buckle.x);
     local.y += uCrush.z * (.11 * exp(-sq((position.z + 1.45) * 2.6)) * smoothstep(.62, .86, position.y) + nose * (.05 * buckle.y - .04));

@@ -865,6 +865,8 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .remote { --dash: 21rem; }
   .drive { right: calc(var(--right) + var(--feet) + 18px); bottom: var(--bottom); width: var(--dash); }
   .drive::before { inset: -2rem; }
+  /* Clear of the sign for the district, which is wide enough here to reach it. */
+  #pill { top: calc(var(--top) + 64px); }
   /* A duel is as wide as the sign it takes the place of, so the track goes by below it. */
   #duel.on ~ #pill { top: calc(var(--top) + 76px); }
   #speed { font-size: calc(var(--dash) * .41); }
@@ -883,6 +885,10 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 }
 @media (max-width: 1120px) {
   #replay { justify-content: center; }
+}
+@media (max-width: 1120px) and (orientation: landscape) {
+  /* The car stands in the other half. */
+  .ledger, #result-news { width: 28rem; }
 }
 @media (max-width: 1250px) and (pointer: fine) {
   .driving:not(.photograph):has(#hud.on) .corner { top: calc(var(--top) + 9rem); }
@@ -1082,7 +1088,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #result-news { grid-area: 4 / 1 / auto / -1; align-self: end; margin-bottom: 1rem; }
   :is(.ledger, #results .row) { grid-row: 5; }
   #results .row .slab { padding-inline: 1.2rem; font-size: 2.1rem; }
-  #results .row #result-next.slab { font-size: 1.9rem; }
+  #results .row #result-next.slab { padding-block: .55rem; font-size: 1.9rem; }
   #results .row .card { padding-inline: .5rem; }
   /* A sheet up from the foot of the picture, which stops short of the car. */
   .drawer { inset: auto 0 0; width: 100%; max-height: 54%; padding: 4rem var(--right) var(--bottom) var(--left); background: linear-gradient(transparent, #04060aeb 5rem, #04060af7); }
@@ -1186,7 +1192,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #results { background: linear-gradient(#04060ae0, #04060a94 60%, #04060ae0); }
   #results .row { margin-top: auto; padding-top: 14px; }
   #result-head { font-size: 32px; }
-  #result-score { font-size: 16px; }
+  #result-score { row-gap: 10px; font-size: 16px; }
   #result-score output { font-size: min(27vw, 116px); }
   #result-stars svg { width: 58px; height: 58px; }
   #result-stars:not([hidden]) + #result-score output { font-size: 62px; }
@@ -1204,6 +1210,8 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .trial :is(#district, #fork) { top: calc(var(--top) + 142px); }
   /* The figures of a challenge reach right across, so the sign goes under them. */
   .trial #trap-cue { top: calc(var(--top) + 88px); }
+  /* These would run across the light of the boost on the road. */
+  .drive::after { content: none; }
   /* Room for a long title on two lines, clear of the buttons above and the sign below. */
   #pill { width: 142px; font-size: 15px; }
   #pill b { white-space: normal; }
@@ -1332,7 +1340,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .menu .slab { min-height: 54px; font-size: 30px; }
   #result-head { font-size: 25px; }
   #result-stars svg { width: 30px; height: 30px; }
-  #result-score { margin: 4px 0 8px; font-size: 14px; }
+  #result-score { row-gap: 0; margin: 4px 0 8px; font-size: 14px; }
   #result-score output { font-size: 74px; }
   #result-stars:not([hidden]) + #result-score output { font-size: 42px; }
   #result-lines li { min-height: 27px; font-size: 17px; }
@@ -1503,7 +1511,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #result-pay { padding: 5px 0; font-size: 19px; }
   #result-pay b { font-size: 30px; }
   #result-rep { margin-top: 0; font-size: 13px; }
-  .ledger { padding: 6px 14px 7px; }
+  .ledger { width: 320px; padding: 6px 14px 7px; }
   #results { align-content: safe center; }
   #result-news { grid-area: 1 / 2 / -1; align-self: start; width: 100%; min-height: 44px; margin: 0; padding: 6px 14px; }
   #results .row { grid-row: 1 / -1; gap: 7px; }

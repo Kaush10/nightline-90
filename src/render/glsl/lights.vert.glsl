@@ -82,7 +82,8 @@ void main() {
   }
   float size = abs(iColor.w);
   float radius = max(size * (1. + dist * .0011), dist * uPixel * 2.6);
-  vec3 at = iPos.xyz + toCam / dist * min(iPos.w * 2. + .25, dist * .5);
+  // Far off, a big glow comes forward of the mast it is on, which would cut through it.
+  vec3 at = iPos.xyz + toCam / dist * min(iPos.w * 2. + .25 + size * .8 * smoothstep(60., 180., dist), dist * .5);
   vec4 clip = projectionMatrix * viewMatrix * vec4(at, 1.);
   // All pixels in a halo share the same falloff. Skip the extra strip
   // below the bulb once the camera is too close to see the rain cone.

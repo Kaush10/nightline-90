@@ -91,7 +91,7 @@ vec3 livery(vec3 base, vec3 N) {
     second *= 1. - dark;
   } else {
     /* Twin stripes from nose to tail, over a dark sill with a pinstripe. */
-    float x = abs(p.x), aa = fwidth(x), y = fwidth(p.y);
+    float x = abs(p.x), aa = max(fwidth(x), 1e-4), y = max(fwidth(p.y), 1e-4);
     second = (pulse(x - .185, .10, aa) + pulse(x - .325, .012, aa)) * (1. - smoothstep(.5, .7, side));
     dark = 1. - smoothstep(-y, y, p.y - .40);
     second = max(second * (1. - dark), pulse(p.y - .43, .010, y) * smoothstep(.5, .7, side));
@@ -106,9 +106,9 @@ vec3 studio(vec3 R) {
   vec3 up = cross(uHeadRight, uHeadDir), at = vWorld - uHeadPos;
   vec3 r = vec3(dot(R, uHeadRight), dot(R, up), dot(R, uHeadDir)), p = vec3(dot(at, uHeadRight), dot(at, up), dot(at, uHeadDir) + 2.15);
   vec2 q = p.xz + r.xz * (3.2 - p.y) / max(r.y, .02);
-  float tubes = smoothstep(.46, .30, abs(abs(q.x) - 1.55)) * smoothstep(4.6, 3.6, abs(q.y)) * step(.02, r.y);
+  float tubes = (1. - smoothstep(.30, .46, abs(abs(q.x) - 1.55))) * (1. - smoothstep(3.6, 4.6, abs(q.y))) * step(.02, r.y);
   vec2 k = vec2(p.y, p.z) + r.yz * (4.2 - abs(p.x)) / max(abs(r.x), .02);
-  float card = smoothstep(.20, .10, abs(k.x - 1.05)) * smoothstep(4.4, 1.2, abs(k.y)) * step(.02, abs(r.x));
+  float card = (1. - smoothstep(.10, .20, abs(k.x - 1.05))) * (1. - smoothstep(1.2, 4.4, abs(k.y))) * step(.02, abs(r.x));
   // The far edge of the floor: a thin bright line along the flanks, black below it.
   float skyline = exp(-abs(r.y - .07) * 26.) + .16 * exp(-abs(r.y - .16) * 7.);
   return vec3(1.02, 1.05, 1.12) * tubes * 3.4 + (r.x < 0. ? uStrip * .42 : vec3(.56, .72, .95)) * card + vec3(.62, .60, .66) * skyline;
@@ -268,7 +268,7 @@ vec3 beads(vec2 p) {
   float size = hash(cell + 9.), r = .06 + .34 * size * size;
   vec2 centre = r + (1. - 2. * r) * vec2(hash(cell), hash(cell + 5.));
   vec2 d = (p - cell - centre) / r;
-  float on = step(.34, hash(cell + 3.)) * smoothstep(1., .75, length(d));
+  float on = step(.34, hash(cell + 3.)) * (1. - smoothstep(.75, 1., length(d)));
   return vec3(d * on, on);
 }
 #endif
@@ -318,8 +318,8 @@ vec3 rearView() {
 /* A tapered needle on a dark hub. `t` runs from the first mark to the last, three quarters of the way round. */
 void needle(vec2 p, vec2 centre, float r, float t, inout vec3 c) {
   vec2 d = p - centre;
-  if (dot(d, d) > r * r) return;
   float a = 2.356 + 4.712 * t, k = r / 150., aa = fwidth(d.x) + fwidth(d.y);
+  if (dot(d, d) > r * r) return;
   vec2 way = vec2(cos(a), sin(a));
   float along = dot(d, way), across = abs(d.x * way.y - d.y * way.x);
   float half_ = mix(5.2, 1.7, clamp(along / (125. * k), 0., 1.)) * k;
@@ -327,7 +327,7 @@ void needle(vec2 p, vec2 centre, float r, float t, inout vec3 c) {
   float blade = (1. - smoothstep(half_ - aa * .4, half_ + aa * .4, across)) * smoothstep(-34. * k, -32. * k, along) * (1. - smoothstep(122. * k, 126. * k, along));
   c = mix(c, uNeedle * 1.7, blade);
   float hub = length(d) / k;
-  c = mix(c, mix(vec3(.012), vec3(.05), smoothstep(20., 13., hub)), 1. - smoothstep(20., 22., hub));
+  c = mix(c, mix(vec3(.05), vec3(.012), smoothstep(13., 20., hub)), 1. - smoothstep(20., 22., hub));
 }
 
 vec3 cluster(vec2 p) {
@@ -392,8 +392,8 @@ void main() {
   if (!gl_FrontFacing) N = -N;
 
 #ifdef GLAZING
-  float facingGlass = max(0., dot(N, V));
-  float fresnelGlass = .095 + .82 * pow(1. - facingGlass, 5.);
+  float grazing = 1. - clamp(dot(N, V), 0., 1.);
+  float fresnelGlass = .095 + .82 * sq(sq(grazing)) * grazing;
   vec3 image = environment(vWorld, reflect(-V, N), .082);
   vec2 pane = abs(dot(N, vBasis[0])) > .6 ? vLocal.zy : vLocal.xy;
   vec3 drops = beads(pane * 75.);
@@ -509,12 +509,18 @@ void main() {
       float perforation = length(vec2(fract(a * 5.73 + floor(r * 64.) * .18) - .5, fract(r * 64.) - .5));
       base *= (.81 + .17 * sin(r * 2100.)) * smoothstep(.09, .21, perforation);
       // Iron comes up through dull red to orange, hottest where the pads sweep.
-      float band = smoothstep(.112, .14, r) * smoothstep(.217, .20, r);
+      float band = smoothstep(.112, .14, r) * (1. - smoothstep(.20, .217, r));
       glow = base * .15 + vec3(3.6, .52, .05) * uHeat * uHeat * uHeat * band * (.8 + .4 * perforation);
       break;
     }
 #endif
     case FX_RETRO: retro = 1.; break;
+#ifdef STATIC
+    case FX_PYLON:
+      // The strips up either face wash the concrete beside them, and the road lights the foot.
+      near = vec3(.10, 1.05, 1.35) * exp(-abs(abs(vLocal.x) - 26.) * .8) * step(3.4, abs(vLocal.z)) * step(4., vLocal.y);
+      near += SODIUM * .6 * exp(-max(vLocal.y - 1., 0.) * .06);
+#endif
     case FX_CONCRETE: {
       /* Board marks, panel tone and rain running down the face. */
       vec2 p = vUv + seed * 13.;
@@ -523,12 +529,12 @@ void main() {
       base *= (.62 + .7 * panel) * (.72 + .5 * stain) * (.9 + .2 * texture(uNoise, p * .6).a);
       rough = mix(rough, .28, smoothstep(.45, .7, stain));
 #ifdef STATIC
-      if (vLocal.y < 1.3) {
+      if (vLocal.y > -.05 && vLocal.y < 1.3) {
         // Barriers: splashed dirt at the foot, tyre scuffs at hub height and a sealed joint between castings.
         float splash = 1. - smoothstep(.02, .34 + .3 * panel, vLocal.y);
         float scuff = smoothstep(.60, .82, texture(uNoise, vec2(vUv.x * .034 + seed, vLocal.y * 1.7)).b)
                     * smoothstep(.16, .30, vLocal.y) * (1. - smoothstep(.52, .70, vLocal.y));
-        float seam = 1. - smoothstep(.012, .012 + 1.4 * fwidth(vLocal.z), abs(mod(vLocal.z, 5.) - 2.5));
+        float seam = 1. - smoothstep(.012, .013 + 1.4 * fwidth(vLocal.z), abs(mod(vLocal.z, 5.) - 2.5));
         // Rain runs off the coping in dark wet threads, and they shine.
         float drip = smoothstep(.50, .66, texture(uNoise, vec2(p.x * 1.3, vLocal.y * .05)).r) * smoothstep(.10, .5, vLocal.y);
         base *= (1. - .55 * splash) * (1. - .62 * scuff) * (1. - .7 * seam) * (1. - .42 * drip);
@@ -546,13 +552,27 @@ void main() {
       float oxide = texture(uNoise, p * vec2(.16, .042)).g;
       float pits = texture(uNoise, p * .42).a;
       float rust = smoothstep(.56, .84, .82 * oxide + .26 * pits);
-      base = mix(base * (.72 + .5 * pits), vec3(.205, .066, .024), rust);
+      base = mix(base * (.72 + .5 * pits), vec3(.115, .050, .028), rust);
       metal *= 1. - .82 * rust;
       rough += .32 * rust;
+#ifdef STATIC
+      // Lit by its own works: the flare over a stack, the floods along a crane's boom, the lamps hung under each portal of a truss.
+      vec3 face = gl_FrontFacing ? vLocalNormal : -vLocalNormal;
+      face.z = -face.z;
       if (vFx == FX_STACK) {
-        vec3 delta = vLocal - vec3(1., 98., 0.);
-        near = vec3(3., .58, .10) * (1. + .17 * sin(uTime * 12. + seed * 70.)) / (1. + dot(delta,delta) * .0013);
+        vec3 to = vec3(1., 98., 0.) - vLocal;
+        float r2 = dot(to, to);
+        near = vec3(3., .92, .24) * (1. + .17 * sin(uTime * 12. + seed * 70.)) / (1. + r2 * .0013) * (.18 + 1.3 * max(dot(face, to), 0.) * inversesqrt(r2 + 1.));
+        // The gallery lamps, each storey brightest over its own floor.
+        near += vec3(.60, .33, .13) * step(15., vLocal.y) * (1. - smoothstep(44., 51., vLocal.y)) * exp(-3. * fract((vLocal.y - 15.) / 6.));
+      } else {
+        bool bridge = vTint.w == TRUSS_LENGTH;
+        vec3 to = bridge ? vec3((vLocal.x > 0. ? 15. : -15.) - vLocal.x, 12. - vLocal.y, 16. - mod(vLocal.z + 16., 32.))
+                         : vec3(0., 44.4 - vLocal.y, (vLocal.z > 0. ? 11. : -11.) - vLocal.z);
+        float r2 = dot(to, to);
+        near = SODIUM * (bridge ? 7. / (1. + r2 * .06) : 1.9 / (1. + r2 * .0035)) * (.28 + .72 * max(dot(face, to), 0.) * inversesqrt(r2 + .5)) * smoothstep(-5., 1.5, to.y);
       }
+#endif
       break;
     }
     case FX_FLARE: {
@@ -573,7 +593,7 @@ void main() {
 #endif
       break;
     }
-    case FX_BEACON: glow = vEmit.rgb * (.25 + 1.2 * pow(.5 + .5 * sin(uTime * 2.1 + seed * 6.28), 4.)); break;
+    case FX_BEACON: glow = vEmit.rgb * (.25 + 1.2 * sq(sq(.5 + .5 * sin(uTime * 2.1 + seed * 6.28)))); break;
     case FX_STROBE: glow = vEmit.rgb * step(.92, fract(uTime * 1.9 - vTint.x * .125)); break;
     case FX_STRIP: glow = uStrip * .053; break;
     case FX_SIGN: {
@@ -610,7 +630,7 @@ void main() {
         led = vec3(6.4, 2.7, .12);
       }
       vec2 dots = fract(vUv * 22.) - .5;
-      float matrix = mix(smoothstep(.46, .22, length(dots)) * 1.7, 1., smoothstep(12., 60., dist));
+      float matrix = mix((1. - smoothstep(.22, .46, length(dots))) * 1.7, 1., smoothstep(12., 60., dist));
       glow = led * shape * matrix * 1.25;
       break;
     }
@@ -620,14 +640,14 @@ void main() {
       float along = (x + 1.) * 1.7 + y * .9;
       float chevron = step(abs(fract(along) - .5), .2) * step(y, .78) * step(floor(along), floor(fract(uTime * .8) * 5.));
       vec2 dots = fract(vUv * vec2(24., 12.)) - .5;
-      glow = vec3(8.5, 3.6, .15) * chevron * mix(smoothstep(.45, .2, length(dots)) * 1.6, 1., smoothstep(20., 80., dist));
+      glow = vec3(8.5, 3.6, .15) * chevron * mix((1. - smoothstep(.2, .45, length(dots))) * 1.6, 1., smoothstep(20., 80., dist));
       break;
     }
     case FX_LED: {
       vec4 rect = uSignRects[int(vTint.x + .5)];
       vec3 face = texture(uSigns, rect.xy + clamp(vUv, .003, .997) * rect.zw).rgb;
       vec2 dots = fract(vUv * vec2(168., 60.)) - .5;
-      float matrix = mix(smoothstep(.5, .2, length(dots)) * 1.6, 1., smoothstep(20., 70., dist));
+      float matrix = mix((1. - smoothstep(.2, .5, length(dots))) * 1.6, 1., smoothstep(20., 70., dist));
       glow = face * face * 2.4 * matrix * (.92 + .08 * step(.5, fract(vUv.y * 3. - uTime * .7)));
       break;
     }
@@ -827,7 +847,7 @@ void main() {
   vec3 skyImage = skyColor(R);
   vec3 seen = mix(uFogLow * .18, skyImage, smoothstep(-.16, .05, R.y));
 #ifdef STATIC
-  if (vFx == FX_CONCRETE || metal > .4) {
+  if (vFx == FX_CONCRETE || vFx == FX_PYLON || metal > .4) {
     float edge = sq(1. - facing);
     film += .35 * uStorm * edge;
     seen += uLampColor * lamps * edge * (.22 + .54 * (1. - rough));
@@ -884,7 +904,7 @@ void main() {
     if (finish == 5) {
       // Pearl: white that turns cool, then rose, as the panel rolls away.
       vec3 flop = mix(vec3(.42, .62, 1.), vec3(1., .52, .74), smoothstep(.25, .75, 1. - facing + .25 * N.y));
-      color = mix(color, color * flop * 1.25, .55 * smoothstep(.95, .35, facing));
+      color = mix(color, color * flop * 1.25, .55 * (1. - smoothstep(.35, .95, facing)));
       color += flake * flop * .22;
     } else if (finish == 6) {
       // Candy: clear colour over silver. Deep where the light crosses more of it, burning where it faces you.

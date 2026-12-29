@@ -96,7 +96,7 @@ export class Effects {
   private readonly gusts: Vector4;
   /** Tail of the car being drafted, and how firmly the slipstream holds. */
   private readonly lead = new Vector4();
-  /** Light under the player's car and then a rival's, how far the boost has swelled, and the road each lies on. */
+  /** Light under the player's car and then a rival's, how far the boost has swelled and where its pipes are, and the road each lies on. */
   private readonly glow = new Float32Array(12);
   private readonly roads = new Float32Array(32);
   private readonly airData = new Float32Array(28);
@@ -200,7 +200,7 @@ export class Effects {
         data[o + 7] = .45 + .6 * r[7]!;
         data[o + 8] = .30; data[o + 9] = .36; data[o + 10] = .43; data[o + 11] = 1.1 + 1.5 * r[6]!;
       } else {
-        data[o + 7] = .012 + .036 * r[7]! * r[7]!;
+        data[o + 7] = .008 + .018 * r[7]! * r[7]!;
         data[o + 8] = f.py + .02; data[o + 9] = .9 + .5 * r[6]!; data[o + 10] = 1; data[o + 11] = 0;
       }
     }
@@ -338,7 +338,10 @@ export class Effects {
     gusts.x += dt;
     gusts.z += dt;
     glow[3] = 1 + 1.3 * rush.thrill;
-    glow[8] = rush.surge;
+    // A car without pipes boosts on its motors, and lights nothing behind it.
+    const { pipes } = this.hero, left = pipes[0], right = pipes[pipes.length - 1];
+    glow[8] = left ? rush.surge : 0;
+    if (left && right) { glow[9] = left[0]; glow[10] = right[0]; glow[11] = -left[2]; }
     if (sim.wrecked) this.smoulder(sim, body, dt);
     // Grinding along a wall sheds a steady stream.
     let scraped = player.contact.side && poseV > 8 && !sim.wrecked ? f[E.Scraped]! + dt * 90 : 0;
@@ -361,7 +364,7 @@ export class Effects {
       a[8] = right.x; a[9] = right.y; a[10] = right.z;
       a[12] = gusts.x; a[13] = gusts.y; a[14] = gusts.z; a[15] = gusts.w;
       a[16] = lead.x; a[17] = lead.y; a[18] = lead.z; a[19] = lead.w;
-      const { pipes } = this.hero, lift = pf[Po.Heave]!;
+      const lift = pf[Po.Heave]!;
       a[23] = rush.wind;
       a[27] = pipes.length ? rush.burn : 0;
       for (let i = 0; i < 2 && pipes.length; i++) {

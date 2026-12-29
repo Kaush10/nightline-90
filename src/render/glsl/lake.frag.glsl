@@ -18,19 +18,27 @@ void main() {
   vec2 slope = wave.yz + (.40 * (wind.gb - .5) + .29 * (chop.rg - .5)
              + capillary * vec2(.09, .19)) * (.56 + .55 * uStorm) * (1. - smoothstep(48., 510., dist));
   vec3 n = normalize(vec3(-slope.x, 1., -slope.y));
+  // A wave leaning away shows the back of the next one, so nothing turns past edge on or mirrors what is under water.
   vec3 R = reflect(-V, n);
-  float fresnel = .035 + .965 * pow(1. - clamp(dot(V, n), 0., 1.), 5.);
+  R.y = abs(R.y) + .02;
+  float facing = dot(V, n);
+  facing = 1. - min(.5 * (facing + sqrt(facing * facing + .02)), 1.);
+  float fresnel = .035 + .965 * sq(sq(facing)) * facing;
   vec3 body = vec3(.006, .024, .032) * (.72 + .37 * wave.x);
   // Project a broken vertical reflection onto the same skyline captured
   // by the car. Across a wave the glint spreads much further than sideways.
   vec3 mirror = reflect(-V, vec3(0., 1., 0.));
-  vec3 rayToBank = mix(mirror, R, vec3(.29, .67, .29));
+  vec3 rayToBank = mix(mirror, R, vec3(.13, .72, .13));
   vec4 bank = textureLod(uDistrict, rayToBank + (vWater - uProbe) / 610., .65 + .9 * wind.g);
   vec3 reflected = bank.rgb + skyColor(R) * smoothstep(.70, 1., bank.a);
-  vec3 water = mix(body, reflected * .81, fresnel);
+  // Squalls roughen the lake in long dark streaks with slicks between them.
+  float gust = texture(uNoise, vWater.xz * vec2(.0021, .0064) - drift * .12).r;
+  vec3 water = mix(body, reflected * (.55 + .52 * gust), fresnel);
   float lace = wind.g * .48 + chop.a * .33 + chop.g * .19;
-  float crest = smoothstep(.92, 1.26, wave.x + lace * .81);
-  water += vec3(.26, .34, .39) * crest * smoothstep(.36, .74, lace);
-  float horizon = 1. - exp(-dist * .0022);
-  outColor = vec4(mix(water * (1. + uFlash * 3.), skyColor(-V) * .72, horizon), 0.);
+  float crest = smoothstep(.92, 1.26, wave.x + lace * .81 + .22 * (gust - .5));
+  water += (vec3(.10, .12, .13) + uFogLow * 1.3) * crest * smoothstep(.36, .74, lace);
+  // In a storm the far water goes into the same murk as the foot of the sky, with no line between them.
+  float horizon = 1. - exp(-dist * mix(.0014, .0022, uStorm));
+  vec3 air = (skyColor(-V) * .92 + glowBand(-V, .5)) * mix(.86, 1., uStorm);
+  outColor = vec4(mix(water * (1. + uFlash * 3.), air, horizon), 0.);
 }
