@@ -942,9 +942,17 @@ async function play({ page, problems }, engine) {
     await page.evaluate(() => qa.step(.6));
     await shot(`${file}-ahead`);
     const beside = await page.evaluate(({ name }) => {
-      const { stage, sim } = qa, { traffic: { kind, s, count }, track, player, storm } = sim, { calls } = stage.renderer.info.render;
-      const patrol = kind.subarray(0, count).indexOf(qa.patrol);
-      const near = { 'patrol escort': () => track.delta(player.s, s[patrol]) < 26, 'lane closure': () => qa.closures.some(({ from }) => Math.abs(track.delta(player.s, from + 60)) < 6), 'lake wave': () => storm.broke > .25, 'rival duel': () => Math.abs(sim.duel.gap) < 60 }[name];
+      const { stage, sim } = qa, { traffic, track, player, storm } = sim, { calls } = stage.renderer.info.render;
+      const near = {
+        'patrol escort': () => {
+          // Recycling another vehicle can move the patrol into its slot.
+          const i = traffic.kind.indexOf(qa.patrol);
+          return i >= 0 && i < traffic.count && track.delta(player.s, traffic.s[i]) < 26;
+        },
+        'lane closure': () => qa.closures.some(({ from }) => Math.abs(track.delta(player.s, from + 60)) < 6),
+        'lake wave': () => storm.broke > .25,
+        'rival duel': () => Math.abs(sim.duel.gap) < 60,
+      }[name];
       let peak = calls;
       for (let t = 0; t < 12 && !near(); t += 1 / 60) {
         qa.step(1 / 60);
