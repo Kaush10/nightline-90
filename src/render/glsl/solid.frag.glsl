@@ -33,6 +33,15 @@ uniform vec4 uHero[7];
 #define uShow uHero[5].w
 #define uStitch uHero[6].xyz
 #define uHeat uHero[6].w
+// How squarely the car is under that lamp, and how much the light swings from lamp to lamp
+uniform vec4 uLamp[2];
+#define uPass uLamp[1].x
+#define uSwing uLamp[1].y
+#ifdef CABIN
+#define uHeader uLamp[1].zw // top edge of the windshield: up and back
+#else
+#define uGap uLamp[1].z
+#endif
 #endif
 #if !defined(STATIC) && !defined(VEHICLE) && !defined(CABIN)
 #define HERO
@@ -521,8 +530,10 @@ void main() {
         float scuff = smoothstep(.60, .82, texture(uNoise, vec2(vUv.x * .034 + seed, vLocal.y * 1.7)).b)
                     * smoothstep(.16, .30, vLocal.y) * (1. - smoothstep(.52, .70, vLocal.y));
         float seam = 1. - smoothstep(.012, .012 + 1.4 * fwidth(vLocal.z), abs(mod(vLocal.z, 5.) - 2.5));
-        base *= (1. - .55 * splash) * (1. - .62 * scuff) * (1. - .7 * seam);
-        rough = mix(rough, .24, .6 * splash);
+        // Rain runs off the coping in dark wet threads, and they shine.
+        float drip = smoothstep(.50, .66, texture(uNoise, vec2(p.x * 1.3, vLocal.y * .05)).r) * smoothstep(.10, .5, vLocal.y);
+        base *= (1. - .55 * splash) * (1. - .62 * scuff) * (1. - .7 * seam) * (1. - .42 * drip);
+        rough = mix(rough, .24, max(.6 * splash, drip));
       }
 #endif
       break;
@@ -643,7 +654,7 @@ void main() {
       }
       float fixture = 1. / (1. + sq((vLocal.z + 6.) * .42));
       vec3 localLight = tubeLight(vTint.x + seed) * .2;
-      near = localLight * sum * 3.7 * fixture;
+      near = localLight * sum * 4.5 * fixture;
       // Grazing bounce under the deck. Cross beams cast narrow bands of shade.
       float bay = abs(mod(vLocal.z, 4.) - 2.);
       float pool = 1. / (1. + sq((abs(vLocal.x - 7.4) - 3.7) * .76));
@@ -659,6 +670,24 @@ void main() {
       float rib = smoothstep(.12, .28, bay);
       base *= (.56 + .44 * rib) * (1. + .38 * smoothstep(.72, .88, grime) * seep);
       rough = mix(rough, .22, smoothstep(.5, .75, stain));
+      // Water comes through the joints overhead and runs down in threads: soot black, with lime along the edges.
+      float upright = 1. - abs(n.y);
+      float thread = texture(uNoise, vec2(p.x * .83, p.y * .021)).r;
+      float run = upright * smoothstep(0., 1.5, vLocal.y - 5.2 * smoothstep(.62, .30, thread));
+      float damp = smoothstep(.47, .60, thread) * run;
+      base *= 1. - .66 * damp;
+      base += vec3(.085, .080, .066) * smoothstep(.40, .46, thread) * (1. - smoothstep(.46, .52, thread)) * run * grime;
+      base *= 1. - .55 * upright * smoothstep(1.1, -.1, vLocal.y + .8 * (grime - .5));
+      // The wet threads mirror the tubes overhead, one for every bay.
+      if (damp > .01) {
+        vec3 ray = reflect(-V, N);
+        float climb = (TUBE_H - vLocal.y) / max(ray.y, .02);
+        vec2 hit = vLocal.xz + climb * vec2(n.x * dot(ray, N), -n.x * dot(ray, cross(vec3(0., 1., 0.), N)));
+        float line = 9.;
+        for (int i = 0; i < 4; i++) line = min(line, abs(hit.x - TUBES[i]));
+        float bright = exp(-sq(line * .9)) * smoothstep(2.6, 1., abs(mod(hit.y, 12.) - 6.)) * step(.02, ray.y);
+        glow = localLight * 5. * damp * bright * (.05 + .95 * sq(sq(1. - max(dot(N, V), 0.))));
+      }
       break;
     }
 #endif
@@ -724,8 +753,12 @@ void main() {
 #ifdef STATIC
   lit += uLampColor * lamps * (.34 + .66 * max(N.y, 0.)) + near;
 #else
-  vec3 lampDir = normalize(vBasis * vec3(vLamp.x, vLamp.y, vLamp.z));
-  lit += uLampColor * vLight * (.10 + .90 * max(dot(N, lampDir), 0.));
+  vec3 lampDir = normalize(vLamp.xyz);
+#ifndef VEHICLE
+  // Between lamps the light comes from the whole row of them, straight overhead.
+  lampDir = normalize(mix(vec3(0., 1., 0.), lampDir, uPass));
+#endif
+  lit += uLampColor * vLight * (.10 + .90 * max(dot(N, vBasis * lampDir), 0.));
 #endif
 #if !defined(STATIC) && !defined(VEHICLE)
   // How buried a point is comes baked with the mesh. Parts whose texture coordinates mean something else are never buried.
@@ -740,6 +773,13 @@ void main() {
   vec3 at = vec3(dot(from, uHeadRight), dot(from, up) + .66, -dot(from, uHeadDir) - 2.15);
   float skyward = smoothstep(-.2, .9, dot(N, up * .8 + uHeadDir * .6));
   lit *= 1.1 + 3.2 * skyward * smoothstep(.55, -.75, at.z);
+  // The lamp the car is going under shines in below the top edge of the windshield. As it climbs overhead the edge of its light runs forward along the dash and out over the hood.
+  vec3 toward = vec3(vLamp.xy, -vLamp.z) - at;
+  float lip = at.z + toward.z * (uHeader.x - at.y) / max(toward.y, .5) - uHeader.y;
+  // From the side it comes in over the sill, onto the pillars and the doors.
+  vec2 sill = at.yz + toward.yz * max(.70 - at.x * sign(toward.x), 0.) / max(abs(toward.x), .01);
+  float inside = max(smoothstep(.10, -.10, lip), smoothstep(.80, .90, sill.x) * smoothstep(1.20, 1.10, sill.x) * smoothstep(.75, .55, abs(sill.y)));
+  lit += uLampColor * vLight * uPass * inside * 2.6 * max(.24 + .76 * dot(N, vBasis * normalize(vec3(toward.xy, -toward.z))), 0.);
   // Eyes used to the dark: enough off the glass and the liner to make out every surface.
   lit += (uFogLow * 1.8 + vec3(.044, .049, .060)) * (.55 + .45 * dot(N, up * .5 - uHeadDir * .85)) * open;
   // Very little of it reaches the footwells.
@@ -816,16 +856,21 @@ void main() {
     vec3 L = vBasis * (vLamp.xyz - vLocal * vec3(1., 1., -1.));
     float lobe = 1. / (1. + 62. * (1. - dot(R, normalize(L))));
     float power = min(vLight, 1.5) / (1. + .0028 * dot(L, L));
+#ifdef VEHICLE
     seen += uLampColor * power * (7. * lobe * lobe + .86 * lobe);
-#ifndef VEHICLE
+#else
+    seen += uLampColor * power * uPass * (8. * lobe * lobe + .9 * lobe);
+    // The flake scatters it into a broad band that runs up the hood, over the roof and down the tail.
+    float band = sq(sq(max(dot(N, normalize(normalize(L) + V)), 0.)));
+    color += uLampColor * power * uPass * sq(sq(band)) * (.10 + base / (base + .5));
     // The row of lamps down the road draws one line along the body, and each lamp runs down it as it passes.
     vec3 r = R * vBasis;
     float reachAcross = length(r.xy);
     float rowOf = dot(r.xy / max(reachAcross, .001), normalize(vLamp.xy + vec2(0., .001)));
-    float run = r.z / max(reachAcross, .06) * length(vLamp.xy) - vLamp.z;
-    float bulb = abs(mod(run + 26., 52.) - 26.);
+    float reachAlong = r.z / max(reachAcross, .06) * length(vLamp.xy), run = reachAlong - vLamp.z;
+    float bulb = abs(mod(run + .5 * uGap, uGap) - .5 * uGap);
     float row = 1.5 / (1. + 700. * (1. - rowOf)) + .10 / (1. + 40. * (1. - rowOf));
-    seen += uLampColor * min(vLight + .25, 1.4) * row * (.34 + 5.2 / (1. + bulb * bulb * .11)) * exp(-abs(run) * .013);
+    seen += uLampColor * min(vLight + .25, 1.4) * row * (.34 + mix(1.4, 5.2 / (1. + bulb * bulb * .11), uSwing)) * exp(-abs(reachAlong) * .013);
 #endif
     if (uFlash > 0.) {
       float wire = abs(dot(R.xz, vec2(uCell.z, -uCell.x)));

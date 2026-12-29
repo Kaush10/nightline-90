@@ -16,6 +16,9 @@ export const LIGHT_LOOKS: Readonly<Record<string, LightLook>> = {
   led: { color: [7.7, 8.0, 8.1], halo: 4.6, cone: true, width: 0.6 },
   halogen: { color: [7.6, 6.9, 5.7], halo: 5.1, cone: true, width: 1 },
   emerald: { color: [1.2, 9, 3.6], halo: 5, cone: true, width: 0.9 },
+  /** The strip fixtures of Lower Wacker, and the ones past the bend. */
+  tube: { color: [9, 4.6, 1.4], halo: .9, width: .34 },
+  tube_emerald: { color: [1.3, 7.6, 4.2], halo: .9, width: .34 },
   head: { color: [6.2, 7.3, 9.2], halo: 1.8, width: 0.16 },
   tail: { color: [6.5, 0.14, 0.09], halo: 1.12, width: 0.26 },
   /** Hot gas in the end of a pipe. Seen only from close by, where a glow is a sixth as bright, and narrow so the road hardly shows it. */

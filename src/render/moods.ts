@@ -17,7 +17,7 @@ export const MOODS: Record<DistrictId | 'emerald', Mood> = {
   kennedy: { fogLow: [.122, .088, .072], fogHigh: [.044, .040, .051], glow: [.190, .100, .054], density: .00138, lamp: [1.42, .75, .28] },
   byrne: { fogLow: [.100, .094, .096], fogHigh: [.034, .040, .057], glow: [.190, .106, .066], density: .00110, lamp: [1.24, 1.08, .84] },
   loop: { fogLow: [.088, .080, .092], fogHigh: [.034, .037, .054], glow: [.088, .046, .048], density: .00142, lamp: [1.06, 1.05, 1.00] },
-  wacker: { fogLow: [.128, .068, .025], fogHigh: [.086, .046, .018], glow: [0, 0, 0], density: .00300, lamp: [1.50, .75, .22] },
+  wacker: { fogLow: [.072, .050, .031], fogHigh: [.031, .025, .018], glow: [0, 0, 0], density: .00300, lamp: [1.50, .75, .22] },
   emerald: { fogLow: [.026, .112, .080], fogHigh: [.018, .072, .054], glow: [0, 0, 0], density: .00290, lamp: [.24, 1.22, .72] },
   lake: { fogLow: [.050, .094, .130], fogHigh: [.016, .030, .056], glow: [.060, .086, .116], density: .00116, lamp: [1.40, .80, .33] },
   skyway: { fogLow: [.120, .078, .062], fogHigh: [.027, .034, .055], glow: [.230, .078, .036], density: .00130, lamp: [1.46, .77, .30] },

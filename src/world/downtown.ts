@@ -195,6 +195,7 @@ function wacker({ at, edgeR, farL, put, lamp, building, run, cover }: Yard): voi
     const seed = ((s - TUNNEL.from) / bay * .61803399) % 1;
     put(shaft ? 'tunnel_shaft' : 'tunnel_bay', s, 0, { dEnd: 0, variant: emerald(s) ? 1 : 0, seed });
     for (const d of TUNNEL_SHAPE.tubes) lamp(s + 6, d, 4.91, seed > .93 ? 0 : seed > .84 ? .14 : .46, true);
+    if (shaft) lamp(s + 6, 8.4, 6.4, .9, true);
   }
   // Emergency exits sit between the ribs, with a second door at each cross passage.
   for (let s = TUNNEL.from + 48, i = 0; s < TUNNEL.to - 16; s += i++ % 3 ? 96 : 132) {

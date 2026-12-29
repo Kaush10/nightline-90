@@ -377,7 +377,7 @@ function tunnelBay(open: boolean): Forge {
     // One gasketed fixture per bay and row. The lens only emits downwards.
     f.use('steel_dark').box(x - .27, low - .16, -7.65, x + .27, low, -4.35);
     for (const z of [-7.48, -4.62]) f.use('steel').box(x - .28, low - .21, z, x + .28, low, z + .1);
-    f.use('tube').box(x - .148, low - .19, -7.36, x + .148, low - .16, -4.64, 't');
+    f.use('tube').box(x - .148, low - .19, -7.36, x + .148, low - .16, -4.64, 't').lamp('tube', x, low - .2, 6);
   }
   return f;
 }
@@ -390,9 +390,9 @@ function serviceDoor(): Model {
   for (const z of [-1.18, 1.18]) {
     for (let i = 0; i < 8; i++) f.use('hazard_yellow').beam([-.18, .55 + i * .32, z - .18], [-.18, .79 + i * .32, z + .18], .06, .14);
   }
-  f.use('lamp_led').box(-.32, 3.12, -.94, -.15, 3.24, .94);
+  f.use('lamp_green').box(-.32, 3.12, -.94, -.15, 3.24, .94);
   f.use('lamp_red').box(-.48, 2.76, 1.22, -.14, 3.0, 1.47);
-  return f.lamp('red', -.52, 2.87, -1.34).lamp('cyan', -.36, 3.12, 0).model('service_door');
+  return f.lamp('red', -.52, 2.87, -1.34).lamp('green', -.36, 3.12, 0).model('service_door');
 }
 
 /** The mouth of the tunnel: a concrete headwall with the street running over it. */

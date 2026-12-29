@@ -1,9 +1,9 @@
 #include common
+uniform sampler2D uScene;
+uniform sampler2D uBloom;
 #ifdef WINDSHIELD
 #include glass
 #endif
-uniform sampler2D uScene;
-uniform sampler2D uBloom;
 uniform vec4 uPost[3];
 #define uImpact uPost[0].xyz
 #define uRush uPost[0].w
@@ -73,13 +73,15 @@ void main() {
   vec2 uv = vUv;
 #ifdef WINDSHIELD
   float transmission;
-  vec3 flare;
-  windshield(uv, transmission, flare);
+  vec3 flare, glow;
+  bool outside = windshield(uv, transmission, flare, glow);
 #endif
   float amount = uRush * smoothstep(.10, 1.3, edge) * .038 + uShock * smoothstep(0., .4, edge) * .02;
 #ifdef WINDSHIELD
   // The cabin travels with the driver. Only what is outside the glass goes by.
-  amount *= step(.25, textureLod(uDepth, vUv, 0.).r);
+  if (!outside) amount = 0.;
+#else
+  vec3 glow = texture(uBloom, uv).rgb;
 #endif
   vec2 spread = fromCentre * amount, pixels = spread / uInvSize;
   float grain = hash(gl_FragCoord.xy + fract(uTime * 7.) * 97.);
@@ -92,7 +94,7 @@ void main() {
     c.rb = max(c.rb + fringe, 0.);
   }
   // A boost opens the lamps up, and speed draws the dark in from the edges.
-  c += texture(uBloom, uv).rgb * .126 * (1. + .6 * uSurge);
+  c += glow * .126 * (1. + .6 * uSurge);
 #ifdef WINDSHIELD
   c = c * transmission + flare;
 #endif

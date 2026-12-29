@@ -14,17 +14,24 @@ uniform vec4 uGlass[5];
 uniform vec4 uHud;  // straight ahead is zero: right, up, size of one sheet unit, brightness
 uniform mat3 uAhead; // the car's right, up and forward
 
-/* Read the last pass of the blade. The unswept edges retain their own film. */
-void blade(vec2 g, vec4 w, inout float wet, inout float ridge) {
+/* Read the last pass of the blade, in metres of glass. The unswept edges retain their own film, and `smear` is what the rubber leaves close behind it. */
+void blade(vec2 g, vec4 w, inout float wet, inout float ridge, inout float smear) {
   vec2 d = g - w.xy;
-  float r2 = dot(d, d);
-  if (d.y <= 0. || d.x <= 0. || r2 > sq(w.z) || r2 < sq(.06 * w.z)) return;
+  float r = length(d);
+  if (d.y <= 0. || d.x <= 0. || r > 1.03 * w.z || r < .06 * w.z) return;
   float angle = atan(d.y, d.x) / w.w;
-  if (angle >= 1.) return;
-  int bin = int(angle * float(uFilm.length() * 4));
-  wet = min(wet, uFilm[bin / 4][bin % 4]);
-  float gap = abs(angle - uWater.x) * sqrt(r2);
-  ridge = max(ridge, 1. - smoothstep(.005, .014, gap));
+  int sectors = uFilm.length() * 4, bin = min(int(angle * float(sectors)), sectors - 1);
+  float film = uFilm[bin / 4][bin % 4], beyond = max(r - w.z, (angle - 1.) * w.w * r);
+  if (beyond > 0.) {
+    // Every stroke sheds its water in a line round the edge of the fan.
+    ridge = max(ridge, .8 * smoothstep(.05, .30, uWater.y - film) * smoothstep(0., .002, beyond) * (1. - smoothstep(.003, .010, beyond)));
+    return;
+  }
+  wet = min(wet, film);
+  // The rubber pushes a bead of water along in front of it. Behind it the film is gone.
+  float edge = abs((angle - uWater.x) * w.w * r);
+  ridge = max(ridge, smoothstep(.02, .12, film) * smoothstep(0., .25, uWater.w) * smoothstep(.004, .012, edge) * (1. - smoothstep(.030, .046, edge)));
+  smear = max(smear, (1. - smoothstep(0., .22, film)) * (.35 + .65 * hash(vec2(floor(r * 260.), w.z))));
 }
 
 vec3 beads(vec2 uv, float wet) {
@@ -71,34 +78,40 @@ vec3 projection(vec3 ray) {
   return c + uInk * .010 * smoothstep(260., 200., abs(q.x)) * smoothstep(190., 120., abs(q.y));
 }
 
-void windshield(inout vec2 uv, out float transmission, out vec3 flare) {
+/* The view through the wet glass: `uv` bends behind the water, and `glow` is the lamplight scattered there. False on the cabin itself. */
+bool windshield(inout vec2 uv, out float transmission, out vec3 flare, out vec3 glow) {
   transmission = 1.;
   flare = vec3(0.);
-  if (textureLod(uDepth, uv, 0.).r <= .25) return;
+  glow = textureLod(uBloom, uv, 0.).rgb;
+  if (textureLod(uDepth, uv, 0.).r <= .25) return false;
   vec3 n = vGlassNormal, ray = normalize(vDir);
   vec3 ghost = textureLod(uDistrict, reflect(ray, n), 2.).rgb * (.017 + .034 * sq(1. - abs(dot(ray,n))));
   if (uHud.w > 0.) ghost += projection(ray) * uHud.w;
   if (uWater.y < .002) {
     flare = ghost;
-    return;
+    return true;
   }
   vec2 g = vPane.xy / vPane.z;
-  float wet = uWater.y, ridge = 0.;
-  blade(g, uWiperA, wet, ridge);
-  blade(g, uWiperB, wet, ridge);
-  ridge *= uWater.y * uWater.w;
-  // Surface tension pins fine beads. Airflow draws the larger drops into trails.
+  float wet = uWater.y, ridge = 0., smear = 0.;
+  blade(g, uWiperA, wet, ridge, smear);
+  blade(g, uWiperB, wet, ridge, smear);
+  // Where the fans overlap, one blade clears away the other's line.
+  ridge *= uWater.y * smoothstep(.02, .20, wet);
+  // Surface tension pins fine beads. Airflow draws the larger drops into trails that fan away from the middle of the glass.
   vec3 fine = beads(g * vec2(2.13, 1.87), wet);
-  vec2 flow = vec2(g.x - .06 * g.y, g.y - uFlow);
+  vec2 flow = vec2(g.x - (g.x - .7) * g.y * .4, g.y * .58 - uFlow);
   vec3 large = beads(flow * vec2(1.26, .87), wet * (.75 + uWater.z * .36));
   vec3 lens = large + fine * (1. - large.z);
   vec2 offset = -lens.xy * vec2(.019, .028) + vec2(.001,.003) * ridge;
   vec3 soft = textureLod(uBlur, uv + offset * .6, 0.).rgb;
-  uv += offset;
   float rim = dot(lens.xy, lens.xy);
+  // Each bead burns on the side that faces a lamp, in that lamp's colour.
+  glow = textureLod(uBloom, uv + lens.xy * vec2(.045, .07), 0.).rgb;
   float glint = max(0., dot(lens.xy, vec2(.42, -.88)));
-  float haze = wet * (.04 + .18 * uWater.z);
-  transmission = (1. - haze) * (1. - .63 * rim);
-  flare = soft * haze * (1. - .63 * rim) + ghost;
-  flare += (soft + uFogLow) * (.11 * lens.z + .48 * ridge + 1.95 * glint * glint);
+  uv += offset;
+  float haze = wet * (.04 + .18 * uWater.z) + .035 * smear;
+  transmission = (1. - haze) * (1. - .55 * rim);
+  flare = soft * haze * (1. - .55 * rim) + ghost;
+  flare += (soft + uFogLow) * (.11 * lens.z + .48 * ridge + 1.3 * glint * glint) + min(glow, vec3(3.)) * (1.5 * rim + .45 * ridge);
+  return true;
 }

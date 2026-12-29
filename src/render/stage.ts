@@ -265,7 +265,7 @@ export class Stage {
     showCar.step(dt, sim.player, LOOKS[this.style.car].red, rig.calm);
     if (sim === this.sim || !dt) rush.step(sim, dt, rig.calm);
     shared.uStrip.value.fromArray(ACCENTS[this.style.accent].glow).multiplyScalar(1 + 1.5 * rush.thrill + 1.1 * rush.surge);
-    hero.place(sim, dt, showCar.beams, rush.surge);
+    hero.place(sim, dt, rig.calm, showCar.beams, rush.surge);
     rig.update(sim, hero, gap);
     hero.pose(sim, camera.position, rig.seated && !sim.wrecked);
     hero.trace(sim, camera.position);
@@ -305,6 +305,7 @@ export class Stage {
     this.spray.begin();
     const forward = !rig.photo.active && rig.settled;
     // Traffic is free to cross in front of a roadside lens. From anywhere else it is left out when it hides the car.
+    this.vehicles.rival.calm = rig.calm;
     slot = this.vehicles.update(sim, data, slot, this.decals, this.spray, this.level.reach, this.view,
       forward || trackside ? camera.position : hero.body.position, forward && !trackside, at, facing);
     slot = this.movers.update(poseS, poseV, camera.position, dt, data, slot, forward && !trackside);

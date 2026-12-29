@@ -7,7 +7,7 @@ import { Fr, makeFrame, type Track } from '../world/track';
 import type { CarData, Fittings } from './assets';
 import { headUp } from './dash';
 import { type Look, LOOKS, WHEEL_RADIUS, WHEELS } from './garage';
-import type { LampField } from './lamps';
+import { type LampField, Sweep } from './lamps';
 import { LIGHT_LOOKS, LIGHT_STRIDE, writeLight } from './lightRecord';
 import type { Rush } from './rush';
 import { materialDefines, materialUniforms, plainMesh, shader, shared } from './shaders';
@@ -72,8 +72,9 @@ export class Hero {
   get flow(): number { return this.f[1]!; }
   get beams(): number { return this.f[3]!; }
   pipes: Look['pipes'] = [];
-  private readonly lamp = new Float32Array(4);
-  private readonly cabinLamp = new Float32Array(4);
+  private readonly sweep: Sweep;
+  /** The same light from the driver's seat, with the top edge of the windshield it comes in under in the last two: up and back. */
+  private readonly cabinLamp = new Float32Array(8);
   private readonly parts: HeroPart[] = [];
   private readonly slots;
   private readonly ghostSlots;
@@ -87,7 +88,8 @@ export class Hero {
   private readonly turn = new Matrix4();
   private readonly roll = new Matrix4();
 
-  constructor(private readonly cars: CarData, private readonly track: Track, private readonly field: LampField, uniforms: Record<string, IUniform>) {
+  constructor(private readonly cars: CarData, private readonly track: Track, field: LampField, uniforms: Record<string, IUniform>) {
+    this.sweep = new Sweep(field);
     this.heroData.set([0, 0, 0, 1, 9, 0, 9, 0, 0, 0, 0, 0]);
     // Three binds matrixWorld per draw. All the parts of each finish
     // share one material, including the lamp and instrument uniforms.
@@ -96,7 +98,7 @@ export class Hero {
       doubleSided: !pane, blend: pane ? 'over' : 'opaque',
       uniforms: {
         ...materialUniforms, ...uniforms, ...this.dials, uHero: { value: this.heroData },
-        uLamp: { value: inside ? this.cabinLamp : this.lamp },
+        uLamp: { value: inside ? this.cabinLamp : this.sweep.lamp },
       },
     });
     const outside = () => ({ body: new Slot(cars.bodies, 'gt90'), rims: new Slot(cars.rims, 'split') });
@@ -223,6 +225,7 @@ export class Hero {
   }
 
   mend(): void {
+    this.sweep.cut();
     // A seek rebuilds wheel rotation, rain travel and high beams from the start of the clip.
     this.f.fill(0);
     this.f[2] = Infinity;
@@ -246,8 +249,8 @@ export class Hero {
     this.f[2] = 0;
   }
 
-  /** Place the car for this frame, with its high beams on if `high` and its lamps running brighter by `surge`. Runs before the camera, which hangs off the result. */
-  place(sim: Sim, dt: number, high = false, surge = 0): void {
+  /** Place the car for this frame, with its high beams on if `high` and its lamps running brighter by `surge`. In `calm` motion the street light on it holds steady. Runs before the camera, which hangs off the result. */
+  place(sim: Sim, dt: number, calm: boolean, high = false, surge = 0): void {
     const pf = sim.pose.f, plf = sim.player.f, { body } = this;
     const poseS = pf[Po.S]!, poseD = pf[Po.D]!, posePsi = pf[Po.Psi]!, poseV = pf[Po.V]!;
     const f = this.track.sampleAt(poseS, poseD, this.frame), fd = f.f;
@@ -270,7 +273,8 @@ export class Hero {
 
     const s = this.f;
     s[0] = (s[0]! + (poseV / this.radius) * dt) % (Math.PI * 2);
-    s[1] = s[1]! + poseV * dt * .0024;
+    // Drops run up the glass with the wind, and only creep in calm motion.
+    s[1] = s[1]! + poseV * dt * (calm ? .0010 : .0024);
     const braking = plf[Pl.Braking]!;
     const hazards = sim.wrecked && (sim.f[2]! * 1.55) % 1 < .5 ? 1 : 0;
     const h = this.heroData;
@@ -287,9 +291,12 @@ export class Hero {
     // The discs come up to a dull glow in a second or two of hard braking, and take several to fade.
     h[27] = h[27]! + (braking * Math.min(1, poseV / 45) - h[27]!) * (1 - Math.exp(-dt * (braking > .05 ? .9 : .28)));
     shared.uFrame.value[27] = sim.wrecked ? .8 * this.dying : 1.25 + FLASH * beams;
-    this.field.overhead(f, this.lamp);
-    this.cabinLamp.set(this.lamp);
-    this.cabinLamp[3]! *= 0.55;
+    const { sweep, cabinLamp, fittings: { glass } } = this;
+    sweep.step(f, poseV, dt, calm);
+    cabinLamp.set(sweep.lamp);
+    cabinLamp[3]! *= 0.55;
+    cabinLamp[6] = glass[2][1]!;
+    cabinLamp[7] = glass[2][2]!;
 
     shared.uHeadPos.value.copy(position).addScaledVector(fwd, 2.15).addScaledVector(up, 0.66);
     shared.uHeadDir.value.copy(fwd).addScaledVector(up, -0.035).normalize();

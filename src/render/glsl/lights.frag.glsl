@@ -49,7 +49,7 @@ void main() {
   float r = length(vUv);
   float core = vGeom.x;
   /* Light scattered by the mist falls off with the square of the distance from the lamp. */
-  float glow = .00068 / (r * r + .006) + .013 * exp(-r * 4.2);
+  float glow = .00068 / (r * r + .006) + (.013 + .015 * uStorm) * exp(-r * (4.2 - 1.4 * uStorm));
   /* Up close the lamp model itself glows and there is little mist in between. Far off, this is all there is. */
   glow *= vGeom.y * smoothstep(0., 1., vAbove);
   float hot = (1. - smoothstep(core * .2, core * .9 + .010, r)) * vGeom.w;
@@ -60,10 +60,10 @@ void main() {
     return;
   }
   float below = max(-vUv.y, 0.);
-  float width = .10 + below * .52;
-  float cone = vCone * exp(-sq(vUv.x / width) * 1.3 - below * 1.35) * smoothstep(-.03, .10, -vUv.y);
-  cone *= .80 + .40 * texture(uNoise, vec2(vUv.x * 1.3 + vGeom.z * 9., vUv.y * .05 + uTime * .55)).a;
-  float coneEdge = 1. - smoothstep(1.1, 1.65, r);
+  float width = .09 + below * (.46 + .22 * uStorm);
+  float cone = vCone * exp(-sq(vUv.x / width) * 1.3 - below * (1.35 - .55 * uStorm)) * smoothstep(-.03, .10, -vUv.y);
+  cone *= .74 + .52 * texture(uNoise, vec2(vUv.x * 1.3 + vGeom.z * 9., vUv.y * .05 + uTime * .55)).a;
+  float coneEdge = 1. - smoothstep(.4, 1.6, r);
   outColor = vec4(vColor * (glow * edge + hot + cone * coneEdge), 0.);
 }
 #endif

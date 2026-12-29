@@ -4,7 +4,7 @@ import { RIVALS } from '../sim/rivals';
 import type { Frame } from '../world/track';
 import type { CarData } from './assets';
 import { WHEEL_RADIUS } from './garage';
-import type { LampField } from './lamps';
+import { type LampField, swingAt } from './lamps';
 import { materialDefines, materialUniforms, plainMesh, shader } from './shaders';
 import { Slot } from './slot';
 
@@ -19,7 +19,10 @@ export class RivalCar {
   private readonly hero = new Float32Array(28);
   /** Where each wheel goes and how much taller it is than it was drawn, then how far round they all are. */
   private readonly hubs = new Float32Array(20);
-  private readonly lamp = new Float32Array(4);
+  /** Laid out as in `Sweep`. */
+  private readonly lamp = new Float32Array(8);
+  /** The street light on it holds steady in calm motion. */
+  calm = false;
   private wearing = -1;
 
   constructor(private readonly cars: CarData, private readonly field: LampField, uniforms: Record<string, IUniform>) {
@@ -47,9 +50,9 @@ export class RivalCar {
     this.cars.fittings[car].hubs.forEach((hub, i) => this.hubs.set([hub[0]!, hub[1]!, hub[2]!, hub[1]! / WHEEL_RADIUS], i * 4));
   }
 
-  /** Stand it on the road at `f`, `x`, `y`, `z`, nose along `fx`, `fy`, `fz`. `lean` and `dive` tip the body and `turned` is how far its wheels have rolled, metres. */
-  place(f: Frame, x: number, y: number, z: number, fx: number, fy: number, fz: number, lean: number, dive: number, turned: number, brake: number, turn: number, beams: number, camera: Vector3): void {
-    const { road, glow, hero, hubs } = this, { color } = GLOWS[RIVALS[this.wearing]!.id];
+  /** Stand it on the road at `f`, `x`, `y`, `z`, nose along `fx`, `fy`, `fz`, doing `v`. `lean` and `dive` tip the body and `turned` is how far its wheels have rolled, metres. */
+  place(f: Frame, x: number, y: number, z: number, fx: number, fy: number, fz: number, v: number, lean: number, dive: number, turned: number, brake: number, turn: number, beams: number, camera: Vector3): void {
+    const { road, glow, hero, hubs, lamp, field } = this, { color } = GLOWS[RIVALS[this.wearing]!.id];
     const rx = fy * f.uz - fz * f.uy, ry = fz * f.ux - fx * f.uz, rz = fx * f.uy - fy * f.ux;
     basis.set(rx, f.ux, -fx, x - camera.x, ry, f.uy, -fy, y - camera.y, rz, f.uz, -fz, z - camera.z, 0, 0, 0, 1).toArray(road);
     this.mesh.matrixWorld.copy(basis).multiply(tip.makeRotationFromEuler(euler.set(dive, 0, lean)));
@@ -60,7 +63,10 @@ export class RivalCar {
     hubs[16] = -(turned / hubs[1]!) % (Math.PI * 2);
     for (let i = 0; i < 3; i++) glow[i] = color[i]!;
     glow[3] = .9 + 1.6 * beams;
-    this.field.overhead(f, this.lamp);
+    field.overhead(f, lamp);
+    field.passing(f, lamp);
+    lamp[5] = swingAt(v, lamp[6]!, this.calm);
+    lamp[4]! *= lamp[5];
   }
 
   hide(): void {
