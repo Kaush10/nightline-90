@@ -104,6 +104,7 @@ export function savePhoto(stage: Stage, done: (message: string) => void): void {
       return done(saved);
     } catch (error) {
       if ((error as DOMException).name === 'AbortError') return;
+      if (matchMedia('(display-mode: standalone)').matches) return done('The photo could not be saved');
     }
     const a = document.createElement('a');
     a.download = name;
