@@ -9,7 +9,7 @@ out vec2 vUv;
 flat out vec3 vColor;
 #ifdef PILLAR
 out float vAlong;
-flat out vec3 vGeom;
+flat out vec4 vGeom;
 out vec3 vWorld;
 #else
 flat out vec4 vGeom;
@@ -55,15 +55,17 @@ void main() {
     return;
   }
   float mirror = camH / (camH + h);
-  float t0 = max(mirror * .46, min(.95, max(.8, camH * 1.65) / D)), t1 = mix(mirror, 1., .68);
+  // A lamp low over the road rakes the film, which draws it out long and thin even for an eye that looks down from close by.
+  float raked = (1. - smoothstep(1., 2.4, h)) * (1. - smoothstep(7., 24., D));
+  float t0 = max(mirror * .46, min(.95, max(.8, camH * mix(1.65, 1.2, raked)) / D)), t1 = mix(mirror, 1., .68 + .28 * raked);
   float t = mix(t0, t1, position.y);
   vec3 side = normalize(cross(run / D, vec3(0., 1., 0.)));
-  float halfWidth = (iPos.w * mix(t, 1., .25) + .13 + .075 * camH) * (1. + .0016 * D) * 1.24;
+  float halfWidth = (iPos.w * mix(t, 1., .25) + .13 + .075 * camH) * (1. + .0016 * D) * (1. - .52 * raked) * 1.24;
   vec3 at = uCamFoot + run * t + side * position.x * halfWidth;
   at.y += .02;
   vUv = vec2(position.x * 1.24, position.y);
   vAlong = t;
-  vGeom = vec3(camH, h, D);
+  vGeom = vec4(camH, h, D, raked);
   vWorld = at;
   vColor = iColor.rgb * gain * iPos.w / (iPos.w + .22);
   gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * (at - uCam), 1.);
