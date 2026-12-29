@@ -10,20 +10,20 @@ const seed = () => {
   localStorage.nightline90 ??= JSON.stringify({ career: { credits: 3400, rep: 9000, owned: [], stages: {}, stars: {} } });
 };
 
-/** In the page: show each car in the garage and report any corner of it that the panel covers or the screen cuts off. */
-const clearOfPanel = () => {
-  const { stage, step, cars } = qa, panel = document.querySelector('#garage .panel').getBoundingClientRect(), lost = [];
-  for (const id of cars) {
-    document.querySelector(`[data-ware=${id}]`).click();
+/** In the page: report any corner of the car, or of each car in the garage, that `by` covers or the screen cuts off. */
+const covered = (by) => {
+  const { stage, step, cars } = qa, panels = [...document.querySelectorAll(by)].map((node) => node.getBoundingClientRect()), lost = [], shelf = by.startsWith('#garage');
+  for (const id of shelf ? cars : [stage.style.car]) {
+    if (shelf) document.querySelector(`[data-ware=${id}]`).click();
     step(1.6, 1 / 30);
     const { length, width } = qa.sim.player.tune, { position, right, fwd, up } = stage.hero.body;
     for (const [side, end] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
       const point = position.clone().addScaledVector(right, side * width / 2).addScaledVector(fwd, end * length / 2).addScaledVector(up, .3).project(stage.camera);
       const x = (point.x + 1) / 2 * innerWidth, y = (1 - point.y) / 2 * innerHeight;
-      if (x < 0 || x > innerWidth || y < 0 || (x > panel.left && x < panel.right && y > panel.top && y < panel.bottom)) lost.push(`${id} at ${x.toFixed()}, ${y.toFixed()}, driving at ${qa.sim.pose.s.toFixed()} m, ${qa.sim.pose.d.toFixed(1)} m across`);
+      if (x < 0 || x > innerWidth || y < 0 || panels.some((panel) => x > panel.left && x < panel.right && y > panel.top && y < panel.bottom)) lost.push(`${id} at ${x.toFixed()}, ${y.toFixed()}, driving at ${qa.sim.pose.s.toFixed()} m, ${qa.sim.pose.d.toFixed(1)} m across`);
     }
   }
-  document.querySelector('[data-ware=halsted]').click();
+  if (shelf) document.querySelector('[data-ware=halsted]').click();
   return lost;
 };
 
@@ -158,12 +158,22 @@ async function checkUI(url, engine) {
     await housed();
     await tap('#settings .back');
   }
-  for (const [width, height] of [[390, 844], [844, 390], [390, 664], [844, 340], [375, 667], [667, 375], [820, 1180]]) {
+  for (const [width, height] of [[390, 844], [844, 390], [390, 664], [844, 340], [375, 667], [667, 375], [820, 1180], [744, 1133], [1180, 820]]) {
     await page.setViewportSize({ width, height });
+    const tablet = width > 743 && height > 560, upright = tablet && height > width;
     await fits('#hub button, #hub .wallet');
     await housed();
     await tap('#hub [data-open=settings]');
     await housed();
+    if (tablet) assert.deepEqual(await page.evaluate(covered, '#settings .bar-top, #settings .leaf'), [], `The car stands clear of the settings at ${width}×${height}`);
+    await tap('#settings [data-open=controls]');
+    await tap('#controls [value=touch]');
+    if (tablet) assert.deepEqual(await page.evaluate(covered, '#controls .bar-top, #controls .tabs, #controls .leaf'), [], `and of the controls at ${width}×${height}`);
+    assert.ok(await page.locator('#controls .leaf').evaluate((leaf) => {
+      leaf.scrollTop = leaf.scrollHeight;
+      return leaf.querySelector('.touch-help :last-child').getBoundingClientRect().bottom < leaf.getBoundingClientRect().bottom - parseFloat(getComputedStyle(leaf).paddingBottom) + 1;
+    }), `The last of the controls comes out of the fade at ${width}×${height}`);
+    await tap('#controls .back');
     await tap('#settings .back');
     for (const screen of ['career', 'garage', 'radio']) {
       await tap(`[data-go=${screen}]`);
@@ -172,7 +182,15 @@ async function checkUI(url, engine) {
       if (screen === 'garage') {
         await fits('#showcase button, #showcase label');
         await apart('#garage .bar-top, #seen-from, #rev, #beams, #shelves, #shelf, #deal');
-        assert.deepEqual(await page.evaluate(clearOfPanel), [], `The car stays in view at ${width}×${height}`);
+        assert.deepEqual(await page.evaluate(covered, '#garage .panel'), [], `The car stays in view at ${width}×${height}`);
+        if (width > 1100) assert.deepEqual(await page.locator('.cars small').evaluateAll((lines) => lines.filter((line) => line.scrollWidth > line.clientWidth).map((line) => line.textContent)), [], 'Each car has room for its own line');
+        if (upright) {
+          await tap('[data-tab=parts]');
+          assert.ok(await page.evaluate(() => {
+            const { bottom } = document.querySelector('#shelf').getBoundingClientRect(), parts = document.querySelectorAll('.parts > div');
+            return parts[3].getBoundingClientRect().bottom < bottom - 20 && parts[4].getBoundingClientRect().top < bottom - 20;
+          }), `Two rows of parts and the start of the third at ${width}×${height}`);
+        }
         for (const tab of ['paint', 'wheels']) {
           await tap(`[data-tab=${tab}]`);
           const clipped = await page.locator('#shelf button').evaluateAll(items =>
@@ -306,6 +324,7 @@ async function checkUI(url, engine) {
     await fits('#touch button, #steer-pad, .drive, .gauge');
     await apart('#touch button, .corner button, #steer-pad, .drive, .gauge, #score');
     await tap('#touch-pause');
+    if (upright) assert.deepEqual(await page.evaluate(covered, '#pause .menu'), [], `The car stands clear of the pause menu at ${width}×${height}`);
     await tap('#pause [data-open=settings]');
     await tap('#auto-gas [value=off]');
     assert.equal((await saved()).autoGas, false);
@@ -435,10 +454,12 @@ async function checkUI(url, engine) {
   // The end of the run again, by thumb, on every screen. A photograph of it comes back to the same instant.
   const reel = () => page.evaluate(() => { const { at, playing, slow, view, active } = qa.game.replay; return { at, playing, slow, view, active, phase: qa.game.phase }; });
   const width = (selector) => page.evaluate((selector) => document.querySelector(selector).getBoundingClientRect().width, selector);
-  for (const [width, height] of [[390, 844], [844, 390], [390, 664], [844, 340], [375, 667], [667, 375], [320, 568], [820, 1180], [1280, 720]]) {
+  for (const [width, height] of [[390, 844], [844, 390], [390, 664], [844, 340], [375, 667], [667, 375], [320, 568], [820, 1180], [744, 1133], [1180, 820], [1280, 720]]) {
     await page.setViewportSize({ width, height });
     await fits('#results button');
     await apart('#results button');
+    if (width > 743 && height > width) assert.deepEqual(await page.evaluate(covered, '#results .ledger, #results .row'), [], `The car stands clear of the tally at ${width}×${height}`);
+    if (width > 1000) assert.equal(await page.locator('#results .rest button').evaluateAll((nodes) => new Set(nodes.map((node) => node.getBoundingClientRect().top)).size), 1, `No button is left on a line of its own at ${width}×${height}`);
     assert.ok(await page.locator('#results .row .card').evaluateAll((nodes) => nodes.every((node) => node.scrollWidth <= node.clientWidth + 1)), `Each button holds its words at ${width}×${height}`);
     await tap('#result-replay');
     await dip();

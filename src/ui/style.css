@@ -1021,14 +1021,44 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .brief #deal { margin: 0 6px 0 0; }
   #radio .panel { justify-content: flex-end; }
   #tracks { flex: 0 1 auto; }
+  .parts ~ #offer #ware { display: none; }
+  /* The sign off the road at the top, the way back onto it under the thumbs, and the car in between. */
+  :is(#pause, #results) { width: 100%; padding-right: var(--right); padding-bottom: calc(var(--bottom) + 8px); justify-content: flex-start; }
+  #pause .menu { width: 100%; margin-top: auto; padding-top: 24px; }
+}
+/* Wide and shallow, or tall with the car to keep clear: what is read and what is pressed go two abreast. */
+@media (max-height: 560px) and (orientation: landscape), (min-width: 744px) and (max-aspect-ratio: 1) {
+  #settings form { grid-template-columns: 1fr 1fr; align-items: start; }
+  #settings form > .card:nth-child(2) { grid-area: 1 / 2 / span 3; }
+  .field:not(.fader) { grid-template-columns: 1fr; }
+  .field small { grid-column: 1; margin: 0; }
+  .bindings { grid-template-columns: repeat(3, 1fr); }
+  .bindings p:nth-child(3) { border-top: 0; }
+  .touch-help { grid-template-columns: 1fr 1fr; column-gap: 32px; }
+  .touch-help p:nth-child(2) { border-top: 0; }
+  .menu { grid-template-columns: 1fr 1fr; }
+  .menu .slab { grid-column: 1 / -1; }
+  /* The tally on the left, everything to press under the right thumb. */
+  #results.on { display: grid; grid-template: repeat(4, auto) / minmax(0, 1fr) min(34vw, 260px); column-gap: 28px; }
+  #result-stars { grid-row: 2; }
+  #result-score { grid-row: 3; }
+  .ledger { grid-row: 4; }
+  #results .row { grid-column: 2; display: grid; grid-template-columns: 1fr 1fr; align-self: end; margin: 0; }
+  #results .rest { display: contents; }
+  #results .row :is(.slab, #result-next, #result-next:not(.slab) ~ #result-replay) { grid-column: 1 / -1; }
+  #results .row .slab { white-space: normal; text-wrap: balance; }
 }
 /* Tablet upright */
 @media (min-width: 744px) and (max-aspect-ratio: 1) {
+  /* A long best run takes a second line beside the deck. */
+  .plate { max-width: calc(100% - var(--left) - var(--right) - 27rem); text-wrap: balance; }
   #radio .panel { flex: none; height: 58%; margin-top: auto; }
   .tabs button { font-size: 1.6rem; }
   /* The car fills the picture down to the panel, so the bar goes over the sky. */
   #showcase { margin: 0 0 auto; }
   #garage .panel { height: 47%; }
+  /* Two rows of parts and the top of the third. The name of the car gives up its line, with the car itself right above. */
+  #garage .panel:has(.parts) { height: 53%; }
   .parts { grid-template-columns: 1fr 1fr; }
   /* Below the chain, which reaches as far across as a gantry does. A challenge puts it lower. */
   #hud { --sign: calc(var(--top) + 148px); }
@@ -1040,6 +1070,21 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   /* The calls go by on its left, so it is as wide as they leave it. */
   #duel { --wide: min(25rem, 100vw - 470px); width: var(--wide); margin-top: 0; }
   #duel :is(b, output) { font-size: min(1.9rem, var(--wide) * .082); }
+  #pause { background: linear-gradient(#04060ae8, #04060a94 calc(var(--top) + 12rem), transparent calc(var(--top) + 19rem), transparent calc(100% - var(--bottom) - 28rem), #04060ac4 calc(100% - var(--bottom) - 19rem), #04060af2); }
+  /* With Resume as one of six, they fill three rows. */
+  .menu .slab { grid-column: auto; margin: 0 .4rem; }
+  /* The car stands between the headline and the tally. */
+  #results { background: linear-gradient(#04060ae0, #04060a94 calc(var(--top) + 14rem), transparent calc(var(--top) + 18rem), transparent calc(100% - var(--bottom) - 34rem), #04060ac4 calc(100% - var(--bottom) - 25rem), #04060af2); }
+  #results.on { grid-template: repeat(3, auto) 1fr auto / minmax(0, 1fr) 19rem; }
+  #result-score { grid-column: 1 / -1; }
+  #result-news { grid-area: 4 / 1 / auto / -1; align-self: end; margin-bottom: 1rem; }
+  :is(.ledger, #results .row) { grid-row: 5; }
+  #results .row .slab { padding-inline: 1.2rem; font-size: 2.1rem; }
+  #results .row #result-next.slab { font-size: 1.9rem; }
+  #results .row .card { padding-inline: .5rem; }
+  /* A sheet up from the foot of the picture, which stops short of the car. */
+  .drawer { inset: auto 0 0; width: 100%; max-height: 54%; padding: 4rem var(--right) var(--bottom) var(--left); background: linear-gradient(transparent, #04060aeb 5rem, #04060af7); }
+  .field:not(.fader) { gap: .5rem; padding: .9rem 0 1rem; }
 }
 /* Phone upright. Safari's bars can leave a small one less than 560px of height, so that alone does not mean it is on its side. */
 @media (max-width: 743px) and (min-height: 561px), (max-width: 743px) and (orientation: portrait) {
@@ -1116,7 +1161,6 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .parts > div { padding: 9px 13px; }
   #offer { margin-top: 6px; padding-top: 12px; }
   #ware { font-size: 32px; }
-  .parts ~ #offer #ware { display: none; }
   #ware-line { display: none; }
   #specs { gap: 8px 18px; margin: 10px 0 14px; }
   #specs div { font-size: 13px; }
@@ -1134,12 +1178,10 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .field:not(.fader) { grid-template-columns: 1fr; gap: 6px; padding: 10px 0 12px; }
   .field small { grid-column: 1; margin: 0; }
   .field.fader { grid-template-columns: 60px minmax(0, 1fr) 46px; min-height: 56px; }
-  /* The sign off the road at the top, the way back onto it under the thumbs, and the car in between. */
-  #pause { padding-bottom: calc(var(--bottom) + 8px); justify-content: flex-start; background: linear-gradient(#04060ae8, #04060a9e 30%, #04060a40 46%, #04060ac4 66%, #04060af2); }
-  #pause .menu { width: 100%; margin-top: auto; padding-top: 24px; }
+  #pause { background: linear-gradient(#04060ae8, #04060a9e 30%, #04060a40 46%, #04060ac4 66%, #04060af2); }
   .menu .card { min-height: 52px; font-size: 22px; }
   .menu .slab { min-height: 64px; margin: 0 8px 8px; font-size: 36px; }
-  #results { padding-bottom: calc(var(--bottom) + 8px); justify-content: flex-start; background: linear-gradient(#04060ae0, #04060a94 60%, #04060ae0); }
+  #results { background: linear-gradient(#04060ae0, #04060a94 60%, #04060ae0); }
   #results .row { margin-top: auto; padding-top: 14px; }
   #result-head { font-size: 32px; }
   #result-score { font-size: 16px; }
@@ -1421,25 +1463,17 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #tracks b { font-size: 18px; }
   #tracks span { font-size: 13px; }
   .drawer { padding-block: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-bottom)); }
-  #settings form { grid-template-columns: 1fr 1fr; align-items: start; }
-  #settings form > .card:nth-child(2) { grid-area: 1 / 2 / span 3; }
-  .field:not(.fader) { grid-template-columns: 1fr; gap: 3px; padding: 6px 0; }
-  .field small { grid-column: 1; margin: 0; }
+  .field:not(.fader) { gap: 3px; padding: 6px 0; }
   .field.fader { grid-template-columns: 50px minmax(0, 1fr) 44px; min-height: 58px; }
-  .bindings { grid-template-columns: repeat(3, 1fr); }
   .bindings p { min-height: 40px; }
-  .bindings p:nth-child(3) { border-top: 0; }
-  .touch-help { grid-template-columns: 1fr 1fr; column-gap: 32px; }
   .touch-help p { padding-block: 8px; font-size: 14px; }
-  .touch-help p:nth-child(2) { border-top: 0; }
   #pause h2 { font-size: 46px; }
   #pause-run { margin-top: 8px; }
   dt { font-size: 13px; }
   dd { font-size: 22px; }
-  /* The figures on the left, everything to press in two columns below. */
-  .menu { grid-template-columns: 1fr 1fr; width: 370px; margin-top: 12px; gap: 6px; }
+  .menu { width: 370px; margin-top: 12px; gap: 6px; }
   .menu .card { min-height: 46px; padding-inline: 14px; font-size: 19px; }
-  .menu .slab { grid-column: 1 / -1; min-height: 52px; margin: 0 6px 4px; font-size: 28px; }
+  .menu .slab { min-height: 52px; margin: 0 6px 4px; font-size: 28px; }
   .sheet { padding-block: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-bottom)); }
   #result-head { font-size: 26px; }
   #result-stars { margin-top: 2px; }
@@ -1453,18 +1487,12 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #result-pay { padding: 5px 0; font-size: 19px; }
   #result-pay b { font-size: 30px; }
   #result-rep { margin-top: 0; font-size: 13px; }
-  .ledger { padding: 2px 14px 7px; }
-  /* The tally on the left, everything to press under the right thumb. */
-  #results.on { display: grid; grid-template: repeat(4, auto) / minmax(0, 1fr) min(34vw, 260px); align-content: safe center; column-gap: 28px; }
-  #result-stars { grid-row: 2; }
-  #result-score { grid-row: 3; }
-  .ledger { grid-row: 4; }
+  .ledger { padding: 6px 14px 7px; }
+  #results { align-content: safe center; }
   #result-news { grid-area: 1 / 2 / -1; align-self: start; width: 100%; min-height: 44px; margin: 0; padding: 6px 14px; }
-  #results .rest { display: contents; }
-  #results .row { grid-area: 1 / 2 / -1; display: grid; grid-template-columns: 1fr 1fr; align-self: end; gap: 7px; margin: 0; }
-  #results .row :is(.slab, #result-next, #result-next:not(.slab) ~ #result-replay) { grid-column: 1 / -1; }
+  #results .row { grid-row: 1 / -1; gap: 7px; }
   #results .row .card { min-height: 44px; padding-inline: 6px; }
-  #results .row .slab { min-height: 54px; margin: 0 6px 4px; padding-inline: 14px; font-size: 26px; white-space: normal; text-wrap: balance; }
+  #results .row .slab { min-height: 54px; margin: 0 6px 4px; padding-inline: 14px; font-size: 26px; }
   #results .row #result-next.slab { font-size: 20px; }
   #callouts { inset: max(27vh, var(--top) + 92px) 0 auto; }
   #fork.on ~ #duel { top: calc(var(--top) + 86px); }
@@ -1603,6 +1631,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .sheet.on > :nth-child(n + 4) { animation-delay: .12s; }
   .drawer.on > * { animation: enter-right .3s var(--out) backwards; }
   .drawer.on { animation: appear .18s; }
+  @media (min-width: 744px) and (max-aspect-ratio: 1) { .drawer.on > * { animation-name: rise; } }
   #line { animation: rise .35s var(--out) backwards; }
   article { animation: rise .32s .06s var(--out) backwards; }
   article + article { animation-delay: .11s; }
