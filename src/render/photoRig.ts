@@ -61,6 +61,11 @@ export class PhotoRig {
     return this.at.roll * Math.PI / 180;
   }
 
+  get facing(): 1 | -1 {
+    const { look, frame } = this;
+    return look.x * frame.fx + look.z * frame.fz < 0 ? -1 : 1;
+  }
+
   /** The vertical angle of the lens on a 16:9 crop, radians. */
   private get angle(): number {
     return 2 * Math.atan(10.125 / this.at.mm);

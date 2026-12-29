@@ -78,6 +78,7 @@ export class Stage {
   private readonly view = new View();
   /** The middle of the window of road that is loaded, and which way along it most of that lies. */
   private windowS: number | null = null;
+  private windowUpper = false;
   private facing: 1 | -1 = 1;
   /** The world on screen: the live one, or a replay's copy of it. */
   shown: Sim;
@@ -248,7 +249,9 @@ export class Stage {
         return effects.wave(sim);
       case 'trap':
         return this.traps.trip(e.district, sim.time);
-      case 'thunder': case 'pass': case 'slipstream': case 'tier': case 'flyover': case 'route': case 'overtake': case 'beaten': case 'challenge': case 'duel': case 'lost': case 'clear-lane':
+      case 'beaten':
+        return this.rush.startle(1);
+      case 'thunder': case 'pass': case 'slipstream': case 'tier': case 'flyover': case 'route': case 'overtake': case 'challenge': case 'duel': case 'lost': case 'clear-lane':
         return;
     }
     const _exhaustive: never = e;
@@ -260,7 +263,7 @@ export class Stage {
     const { shown: sim, track, hero, showCar, rig, rush, camera } = this, pf = sim.pose.f, sf = sim.storm.f, frame = shared.uFrame.value;
     const poseS = pf[Po.S]!, poseD = pf[Po.D]!, poseV = pf[Po.V]!, simTime = sim.f[2]!;
     showCar.step(dt, sim.player, LOOKS[this.style.car].red, rig.calm);
-    rush.step(sim, dt, rig.calm);
+    if (sim === this.sim || !dt) rush.step(sim, dt, rig.calm);
     shared.uStrip.value.fromArray(ACCENTS[this.style.accent].glow).multiplyScalar(1 + 1.5 * rush.thrill + 1.1 * rush.surge);
     hero.place(sim, dt, showCar.beams, rush.surge);
     rig.update(sim, hero, gap);
@@ -268,14 +271,16 @@ export class Stage {
     hero.trace(sim, camera.position);
 
     // The surroundings are those of the car, or of the lens when it is watching from the roadside.
-    const { trackside } = rig, at = trackside ? rig.post : poseS, facing = trackside ? rig.facing : 1;
+    const { trackside, photo } = rig, at = trackside ? rig.post : poseS;
+    const facing = trackside ? rig.facing : photo.active ? photo.facing : 1;
     const upper = upperDeck(at, poseD);
-    this.backdrop.update(camera, shared.uGlowDir.value, at, upper, rig.photo.active ? rig.photo.tilt : 0);
+    this.backdrop.update(camera, shared.uGlowDir.value, at, upper, photo.active ? photo.tilt : 0);
     this.view.set(camera);
     this.backdrop.cull(this.view);
-    const moved = this.windowS === null || facing !== this.facing || Math.abs(track.delta(this.windowS, at)) >= WINDOW_STEP;
+    const moved = this.windowS === null || upper !== this.windowUpper || facing !== this.facing || Math.abs(track.delta(this.windowS, at)) >= WINDOW_STEP;
     if (moved) {
       this.windowS = at;
+      this.windowUpper = upper;
       this.facing = facing;
       const on = facing > 0, inside = tunnelAt(at, poseD) > 0;
       // The roof hides every lamp beyond the tunnel, and streaks on the road would show through it.
@@ -326,14 +331,17 @@ export class Stage {
     gust.z += gust.x * dt;
     gust.w += gust.y * dt;
     if (clampedG) shared.uCell.value.copy(fwd).addScaledVector(right, bearing).setY(.18).normalize();
-    const { photo } = rig;
+    const { postData, impact, shock } = this.pipeline, still = trackside || photo.active;
     frame[23] = photo.active ? photo.rainTime : simTime % 3600;
     // A long lens looks along the wet road and sees little but its shine. Stop down for that.
-    this.pipeline.postData[5] = EXPOSURE * (photo.active ? 2 ** photo.ev : trackside ? .65 : 1)
+    postData[5] = EXPOSURE * (photo.active ? 2 ** photo.ev : trackside ? .65 : 1)
       * (1 + (rig.calm ? .1 : .4) * this.traps.pop(simTime));
-    // A roadside lens stands still. Photo mode holds the picture sharp for itself.
-    if (!photo.active) this.pipeline.rush.value = trackside ? 0 : rush.haste + (rig.calm ? 0 : .5 * rush.thrill ** 2);
-    this.pipeline.postData[8] = rush.surge;
+    postData[0] = impact.value.x;
+    postData[1] = impact.value.y;
+    postData[2] = still ? 0 : impact.value.z;
+    postData[3] = still ? 0 : rush.haste + (rig.calm ? 0 : .5 * rush.thrill ** 2);
+    postData[4] = still ? 0 : shock.value;
+    postData[8] = rush.surge;
     const storm = sf[St.Intensity]!;
     this.rain.setDensity(this.level.rain * storm * (photo.active ? photo.rain : 1));
     this.rain.shelter(at, camera.position, upper);

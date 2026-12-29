@@ -15,7 +15,7 @@ const target = (w: number, h: number, samples = 0, depth = false) => new WebGLRe
 export class Pipeline {
   readonly postData = new Float32Array([0, 0, 0, 0, 0, 1.21, 1, 1, 0, 0, 0, 0]);
   readonly rush = { get value(): number { return this.data[3]!; }, set value(v: number) { this.data[3] = v; }, data: this.postData };
-  readonly shock = { get value(): number { return this.data[4]!; }, set value(v: number) { this.data[4] = v; }, data: this.postData };
+  readonly shock = { value: 0 };
   /** The lens splits its colours for an instant on a hit: which way it was thrown, then how hard. */
   readonly impact = { value: new Vector3() };
   readonly fade = { get value(): number { return this.data[6]!; }, set value(v: number) { this.data[6] = v; }, data: this.postData };
@@ -169,8 +169,6 @@ export class Pipeline {
     const invLen = 1 / (Math.sqrt(ux * ux + uy * uy + uz * uz) || 1);
     this.mirrorData[0] = ux * invLen; this.mirrorData[1] = uy * invLen; this.mirrorData[2] = uz * invLen;
     this.mirrorData[4] = tall * camera.aspect; this.mirrorData[5] = tall;
-    const imp = this.impact.value;
-    this.postData[0] = imp.x; this.postData[1] = imp.y; this.postData[2] = imp.z;
     if (inside) this.lookThroughGlass(hero, unproject);
     this.finalPass = inside ? this.glassPass : this.filmPass;
     renderer.setRenderTarget(this.mirror);

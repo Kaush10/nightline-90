@@ -197,7 +197,10 @@ export class Hud {
   show(on: boolean): void {
     this.root.classList.toggle('on', on);
     if (on) this.f[1] = this.f[2] = Infinity;
-    else this.clearSigns();
+    else {
+      this.boosting.set(false);
+      this.clearSigns();
+    }
   }
 
   private clearSigns(): void {

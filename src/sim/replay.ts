@@ -23,7 +23,7 @@ const NOTES = 512;
 /** The road stays alive after the finish, but the driver has stopped scoring. */
 export const afterFinish = (e: SimEvent): boolean =>
   e.kind === 'pass' || e.kind === 'thunder' || e.kind === 'wave' || e.kind === 'barrel' || e.kind === 'crunch';
-const enum M { Time, Ticks, Traffic, Boosting, Wrecked, Side, Count }
+const enum M { Time, Ticks, Traffic, Wrecked, Side, Count }
 const enum C { Rel, D, V, Accel, Rock, Startled, MoveT, Seed, Bits, Count }
 
 export interface Replay {
@@ -39,6 +39,8 @@ export class Recorder {
   ticks = 0;
   /** The tape: the whole scene, in rings that run over their own beginning. */
   private readonly marks = new Float64Array(FRAMES * M.Count);
+  /** Three extra seconds let the boost spring settle before the oldest visible frame. */
+  private readonly boosts = new Uint8Array(FRAMES + 3 / FRAME);
   private readonly body = new Float64Array(FRAMES * STATE);
   private readonly sky = new Float64Array(FRAMES * SKY);
   private readonly cars = new Float32Array(FRAMES * MAX_TRAFFIC * C.Count);
@@ -97,11 +99,11 @@ export class Recorder {
   /** Film the step the simulation has just taken. */
   film({ time, wrecked, player, storm, traffic, oncoming, track }: Sim): void {
     if (this.wrapped || ++this.steps % FILM_EVERY) return;
+    this.boosts[this.frames % this.boosts.length] = Number(player.boosting);
     const frame = this.frames++ % FRAMES, { marks, cars } = this, m = frame * M.Count;
     marks[m + M.Time] = time;
     marks[m + M.Ticks] = this.ticks;
     marks[m + M.Traffic] = traffic.count;
-    marks[m + M.Boosting] = player.boosting ? 1 : 0;
     marks[m + M.Wrecked] = wrecked ? 1 : 0;
     marks[m + M.Side] = player.contact.side;
     this.body.set(player.f, frame * STATE);
@@ -130,6 +132,14 @@ export class Recorder {
 
   private get held(): number {
     return Math.min(this.frames, FRAMES);
+  }
+
+  get firstBoostFrame(): number {
+    return this.held - Math.min(this.frames, this.boosts.length);
+  }
+
+  boostingAt(frame: number): boolean {
+    return this.boosts[(this.frames - this.held + frame) % this.boosts.length] !== 0;
   }
 
   /** Use the same tick clock as noteTime so a note on the last frame is reachable. */
@@ -165,7 +175,7 @@ export class Recorder {
     sim.time = marks[m + M.Time]! + (marks[n + M.Time]! - marks[m + M.Time]!) * t;
     sim.raced = marks[m + M.Ticks]! + (marks[n + M.Ticks]! - marks[m + M.Ticks]!) * t;
     sim.wrecked = marks[m + M.Wrecked]! > 0;
-    player.boosting = marks[m + M.Boosting]! > 0;
+    player.boosting = this.boostingAt(k);
     player.contact.side = marks[m + M.Side]! as -1 | 0 | 1;
     for (let i = 0, p = a * STATE, q = b * STATE; i < STATE; i++) player.f[i] = body[p + i]! + (body[q + i]! - body[p + i]!) * t;
     for (let i = 0, p = a * SKY, q = b * SKY; i < SKY; i++) storm.f[i] = sky[p + i]! + (sky[q + i]! - sky[p + i]!) * t;

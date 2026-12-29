@@ -88,18 +88,11 @@ export class Director {
     hero.mend();
     pipeline.shock.value = pipeline.impact.value.z = 0;
     copy.recall(0, end === 0);
+    for (let i = tape.firstBoostFrame; i < 0; i++) rush.boost(tape.boostingAt(i), FRAME);
     hero.place(copy, 0);
     for (this.next = tape.firstNote; this.next < tape.lastNote && tape.noteTime(this.next) < 0;) this.next++;
-    for (this.at = 0; this.at < end;) {
-      const dt = Math.min(FRAME, end - this.at);
-      this.at += dt;
-      const done = this.at >= end;
-      copy.recall(this.at, done);
-      this.events(false);
-      rush.step(copy, dt, rig.calm);
-      hero.place(copy, dt);
-      effects.update(copy, hero.body, dt, done, done);
-    }
+    this.at = 0;
+    this.runTo(end, false);
     movers.shift(copy.time - from);
     rig.cut(copy);
   }
@@ -108,12 +101,29 @@ export class Director {
   advance(gap: number): number {
     if (!this.playing) return 0;
     const dt = Math.min(Math.min(gap, .1) * (this.slow ? .5 : 1), this.length - this.at);
-    this.at += dt;
-    this.copy.recall(this.at);
-    this.events(true);
+    this.runTo(this.at + dt, true);
     // Hold on the last frame.
     if (this.at >= this.length) this.playing = false;
     return dt;
+  }
+
+  /** A display frame can span a whole burst of boost. Hold each recorded flag until the next film frame. */
+  private runTo(end: number, watched: boolean): void {
+    const { copy, tape, stage: { rush, rig, hero, effects } } = this;
+    while (this.at < end) {
+      const frame = (Math.floor(this.at / FRAME + 1e-10) + 1) * FRAME;
+      const note = this.next < tape.lastNote ? tape.noteTime(this.next) : end;
+      const next = Math.min(end, frame, note), dt = next - this.at;
+      rush.step(copy, dt, rig.calm);
+      this.at = next;
+      const done = next === end;
+      copy.recall(next, done);
+      this.events(watched);
+      if (!watched) {
+        hero.place(copy, dt);
+        effects.update(copy, hero.body, dt, done, done);
+      }
+    }
   }
 
   /** Draw everything the clip has got to, and pass it on if anybody is watching. */
