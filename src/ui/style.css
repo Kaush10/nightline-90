@@ -1,9 +1,10 @@
 /* Two faces, both from the road into Chicago. Big Shoulders, the city's own lettering, sets everything that is a name, a
    figure or a button, always in capitals and always leaning 13 degrees with the wordmark. Overpass, the lettering of the
-   interstate signs, stands upright and does the reading. Both are cut for this by assets/fonts/build.py. */
+   interstate signs, stands upright and does the reading. Both are cut for this by assets/fonts/build.py.
+   Overpass gives its middle dot no width, which puts it on top of what follows, so the next face in line draws that one. */
 @font-face { font-family: Shoulders; src: url('./fonts/shoulders-900.woff2') format('woff2'); font-weight: 900; font-display: block; }
 @font-face { font-family: Shoulders; src: url('./fonts/shoulders-700.woff2') format('woff2'); font-weight: 700; font-display: block; }
-@font-face { font-family: Overpass; src: url('./fonts/overpass.woff2') format('woff2'); font-weight: 400 900; font-display: block; }
+@font-face { font-family: Overpass; src: url('./fonts/overpass.woff2') format('woff2'); font-weight: 400 900; font-display: block; unicode-range: U+0-B6, U+B8-FFFF; }
 :root {
   color-scheme: dark;
   --ink: #f4f6f7;
@@ -301,7 +302,7 @@ article .gate { display: flex; align-items: center; gap: .6em; min-height: 3.5re
 #shelf .locked:not([aria-pressed=true]) b { color: var(--soft); }
 #shelf .locked .tag { color: #c1c8d0; }
 .cars { display: grid; grid-template-columns: minmax(0, 1fr); gap: .4rem; }
-.cars button { display: grid; grid-template-columns: 6.4rem 1fr auto; justify-items: start; align-content: center; gap: .2rem .8rem; min-height: 4.2rem; padding: .2rem 1rem .2rem .5rem; }
+.cars button { display: grid; grid-template-columns: 5.7rem 1fr auto; justify-items: start; align-content: center; gap: .2rem .6rem; min-height: 4.2rem; padding: .2rem .8rem .2rem .5rem; }
 .cars img { grid-row: span 2; width: 100%; }
 .cars .locked:not([aria-pressed=true]) img { filter: brightness(.55) saturate(.6); }
 .cars b { align-self: end; white-space: normal; text-align: left; font-size: 1.5rem; }
@@ -1035,7 +1036,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 }
 /* Phone upright. Safari's bars can leave a small one less than 560px of height, so that alone does not mean it is on its side. */
 @media (max-width: 743px) and (min-height: 561px), (max-width: 743px) and (orientation: portrait) {
-  #hub { background: linear-gradient(#04060ae0, #04060a94 128px, transparent 210px, transparent 46%, #04060ad1 68%, #04060af0); }
+  #hub { background: linear-gradient(#04060ae0, #04060aa6 calc(var(--top) + 134px), transparent calc(var(--top) + 196px), transparent 46%, #04060ad1 68%, #04060af0); }
   .deck { width: 100%; }
   #play { min-height: 88px; padding: 0 28px; margin-inline: 10px; }
   #play span { font-size: 70px; }
@@ -1058,7 +1059,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #career-legs i { width: 6px; height: 26px; }
   /* The bar is full, so the account goes on the next line with the car. */
   #account { position: absolute; top: calc(var(--top) + 54px); right: var(--right); }
-  .plate { inset: calc(var(--top) + 58px) auto auto var(--left); justify-items: start; margin-right: calc(var(--right) + 52px); text-align: left; gap: 1px; }
+  .plate { inset: calc(var(--top) + 58px) auto auto var(--left); justify-items: start; margin-right: calc(var(--right) + 52px); text-align: left; gap: 1px; text-shadow: 0 0 12px #000, 0 0 5px #000; }
   .plate b { font-size: 34px; }
   .plate span { font-size: 15px; }
   .plate button { display: none; }
@@ -1317,6 +1318,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .deck { width: var(--deck); }
   .deck nav { position: absolute; right: var(--right); bottom: var(--bottom); width: min(290px, 100% - var(--deck) - 12px - var(--left) - var(--right)); }
   .plate { top: calc(var(--top) + 52px); bottom: auto; text-shadow: 0 0 12px #000, 0 0 5px #000; }
+  .plate::before { content: ''; position: absolute; z-index: -1; inset: -2.5rem -7rem -1rem; background: radial-gradient(closest-side, #04060ad9 40%, #04060a99 66%, transparent); }
   #play { min-height: 70px; padding: 0 22px; margin-left: 8px; }
   #play span { font-size: 54px; }
   #play small { font-size: 19px; }
@@ -1348,7 +1350,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #cards > .sign { display: none; }
   .radar { grid-column: 1 / -1; justify-self: start; margin-bottom: -10px; padding: 1px 12px; font-size: 13px; border-radius: 6px 6px 0 0; box-shadow: none; }
   /* Up beside the title, where nothing else is, so the challenges keep their height. */
-  .rival { position: fixed; top: var(--top); left: 50%; translate: -50%; gap: 0 12px; padding: 0 0 0 14px; white-space: nowrap; }
+  .rival { position: fixed; top: var(--top); left: 50%; translate: -50%; gap: 0 12px; padding: 0 9px 0 14px; white-space: nowrap; }
   .rival p { display: none; }
   .rival h3 { grid-area: 1 / 2 / span 2; align-self: center; font-size: 21px; }
   .rival .swatch { width: 28px; height: 28px; }
