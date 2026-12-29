@@ -819,11 +819,14 @@ async function checkViews(url, engine) {
     assert.deepEqual(clash, [], `The camera switch has its own space at ${width}×${height}`);
   }
   // Look up at the dining hall on approach, then at the two rows of slots directly overhead.
-  const [hall, slots] = await page.evaluate(() => {
+  const [hall, slots, arrows] = await page.evaluate(() => {
     const { stage: { scenery: { probe }, renderer, camera, hero }, sim } = qa, gl = renderer.getContext();
-    const column = (s, face) => {
+    const look = (s) => {
       const f = sim.track.sample(s, hero.frame), origin = camera.position.clone().set(f.px + 5.55 * f.rx, f.py + 1.15 + 5.55 * f.ry, f.pz + 5.55 * f.rz);
       probe.capture(renderer, s, origin, hero.body.fwd, 0);
+    };
+    const column = (s, face) => {
+      look(s);
       const pixels = new Float32Array(128 * 8);
       renderer.setRenderTarget(probe.current, face);
       gl.readPixels(63, 0, 2, 128, gl.RGBA, gl.FLOAT, pixels);
@@ -831,13 +834,27 @@ async function checkViews(url, engine) {
       return Array.from({ length: 128 }, (_, i) => Math.max(pixels[8 * i], pixels[8 * i + 4]));
     };
     const glass = column(4340, 5), keel = column(4390, 2);
-    return [Math.min(...glass.slice(48, 54)), [Math.max(...keel.slice(15, 40)), keel[64], Math.max(...keel.slice(88, 113))]];
+    /** Pixels of the whole reflection in the green of an open lane. */
+    const open = (s) => {
+      look(s);
+      const pixels = new Float32Array(128 * 128 * 4);
+      let green = 0;
+      for (let face = 0; face < 6; face++) {
+        renderer.setRenderTarget(probe.current, face);
+        gl.readPixels(0, 0, 128, 128, gl.RGBA, gl.FLOAT, pixels);
+        for (let i = 0; i < pixels.length; i += 4) if (pixels[i + 1] > 1 && pixels[i] + pixels[i + 2] < .5 * pixels[i + 1]) green++;
+      }
+      renderer.setRenderTarget(null);
+      return green;
+    };
+    return [Math.min(...glass.slice(48, 54)), [Math.max(...keel.slice(15, 40)), keel[64], Math.max(...keel.slice(88, 113))], [open(1220), open(1250)]];
   });
   assert.ok(hall > .3, `Unbroken light behind the Oasis glass (${hall})`);
   assert.ok(slots[0] > slots[1] + 1 && slots[2] > slots[1] + 1, `Both rows reflected over the car (${slots})`);
+  assert.ok(arrows[0] > 0 && arrows[1] === 0, `Lane arrows are reflected on the way up to them, and their backs are dark (${arrows})`);
   assert.deepEqual(problems, []);
   await browser.close();
-  console.log(engine, 'passed the camera switch and Oasis reflections');
+  console.log(engine, 'passed the camera switch, and the Oasis and the lane arrows in reflections');
 }
 
 /** The car in the garage under a mouse and under fingers: turned, brought nearer, sat in, looked round, and left to turn by itself. */
@@ -1413,6 +1430,77 @@ async function checkWeather(url, engine) {
         return [parked, contrast()];
       });
       assert.deepEqual(fan, [false, true], 'On leaving shelter the first wipe leaves a trace only after the motor starts');
+      // Beacons, an arrow board, a trap's flash and lightning light the water on the glass, and the first three the rain in the air.
+      const lit = await page.evaluate(() => {
+        const { stage, sim } = qa, { rig, pipeline, renderer, rain: { mesh } } = stage, gl = renderer.getContext();
+        const frame = stage.lights.halos.material.uniforms.uFrame.value, data = new Uint8Array(960 * 640 * 4);
+        const grab = () => { gl.readPixels(0, 0, 960, 640, gl.RGBA, gl.UNSIGNED_BYTE, data); return data.slice(); };
+        // A blue beacon `ahead` metres up the road, over the bonnet.
+        const beacon = (ahead) => {
+          const { position: p, fwd: f } = stage.hero.body;
+          frame.set([p.x + f.x * ahead, p.y + 2.5, p.z + f.z * ahead, .045, .12, .44, 3.39, 1], 76);
+        };
+        const dark = () => frame.fill(0, 76);
+        const glass = () => { renderer.render(pipeline.postScene, pipeline.lens); return grab(); };
+        /** Share of the picture that got bluer. */
+        const bluer = (a, b) => {
+          let count = 0;
+          for (let i = 2; i < a.length; i += 4) if (b[i] - a[i] > 2) count++;
+          return count / (a.length / 4);
+        };
+        /** How many pixels stand out from all four of their neighbours. */
+        const specks = (a) => {
+          let count = 0;
+          for (let y = 300; y < 639; y++) for (let x = 1; x < 959; x++) {
+            const i = (y * 960 + x) * 4 + 1;
+            const over = [i - 4, i + 4, i - 3840, i + 3840].map((j) => a[i] - a[j]);
+            if (Math.min(...over) > 24 || Math.max(...over) < -24) count++;
+          }
+          return count;
+        };
+        stage.update(0);
+        stage.render();
+        dark();
+        frame[19] = 0;
+        const calm = glass();
+        beacon(9);
+        const blue = bluer(calm, glass());
+        dark();
+        frame[19] = .66;
+        const bolt = bluer(calm, glass());
+        frame[19] = 0;
+        const after = bluer(calm, glass());
+        // The same glass with no water on it.
+        frame[69] = 0;
+        const clear = glass();
+        beacon(9);
+        const dry = bluer(clear, glass());
+
+        rig.mode = 'far';
+        rig.cut(sim, 'drive');
+        stage.update(0);
+        // The rain alone, over the sky, where nothing else is near enough to be lit.
+        const drops = (on) => {
+          if (on) beacon(4); else dark();
+          const sum = [true, false].map((shown) => {
+            mesh.visible = shown;
+            stage.render();
+            stage.render();
+            let blue = 0;
+            for (let i = 2 + 960 * 480 * 4, a = grab(); i < a.length; i += 4) blue += a[i];
+            return blue;
+          });
+          return (sum[0] - sum[1]) / (960 * 160);
+        };
+        const air = [drops(false), drops(true)];
+        mesh.visible = true;
+        return { blue, bolt, after, dry, air, specks: [specks(clear), specks(calm)] };
+      });
+      assert.ok(lit.blue > .01 && lit.blue < .2, `The beads catch a beacon, and the glass between them does not: ${lit.blue}`);
+      assert.ok(lit.bolt > .01, `The glass catches a bolt: ${lit.bolt}`);
+      assert.deepEqual([lit.after, lit.dry], [0, 0], 'Nothing is left behind, and dry glass shows nothing');
+      assert.ok(lit.specks[1] < lit.specks[0] + 400, `Signs and paint stay in one piece behind the fine beads: ${lit.specks}`);
+      assert.ok(lit.air[0] > 0 && lit.air[1] > lit.air[0] * 1.15, `Rain falls through the light of a beacon: ${lit.air}`);
     }
     assert.deepEqual(problems, []);
     await browser.close();

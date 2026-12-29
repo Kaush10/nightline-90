@@ -87,7 +87,7 @@ bool windshield(inout vec2 uv, out float transmission, out vec3 flare, out vec3 
   vec3 n = vGlassNormal, ray = normalize(vDir);
   vec3 ghost = uHud.w > 0. ? projection(ray) * uHud.w : vec3(0.);
   if (cabin) return false;
-  ghost += textureLod(uDistrict, reflect(ray, n), 2.).rgb * (.017 + .034 * sq(1. - abs(dot(ray,n))));
+  ghost += (textureLod(uDistrict, reflect(ray, n), 2.).rgb + uFlash * vec3(.44, .62, 1.)) * (.017 + .034 * sq(1. - abs(dot(ray,n))));
   if (uWater.y < .002) {
     flare = ghost;
     return true;
@@ -103,7 +103,8 @@ bool windshield(inout vec2 uv, out float transmission, out vec3 flare, out vec3 
   vec2 flow = vec2(g.x - (g.x - .7) * g.y * .4, g.y * .58 - uFlow);
   vec3 large = beads(flow * vec2(1.26, .87), wet * (.75 + uWater.z * .36));
   vec3 lens = large + fine * (1. - large.z);
-  vec2 offset = -lens.xy * vec2(.019, .028) + vec2(.001,.003) * ridge;
+  // A fine bead is a few pixels wide. Bent as far as by a large drop, the picture in it is shreds of signs and paint from far off.
+  vec2 offset = -mix(large.xy, lens.xy, .35) * vec2(.019, .028) + vec2(.001,.003) * ridge;
   vec3 soft = textureLod(uBlur, uv + offset * .6, 0.).rgb;
   float rim = dot(lens.xy, lens.xy);
   // Each bead burns on the side that faces a lamp, in that lamp's colour.
@@ -114,5 +115,14 @@ bool windshield(inout vec2 uv, out float transmission, out vec3 flare, out vec3 
   transmission = (1. - haze) * (1. - .55 * rim);
   flare = soft * haze * (1. - .55 * rim) + ghost;
   flare += (soft + uFogLow) * (.11 * lens.z + .48 * ridge + 1.3 * glint * glint) + min(glow, vec3(3.)) * (1.5 * rim + .45 * ridge);
+  // Lightning catches the water like the sky it comes from, and beacons, an arrow board or a trap's flash like a lamp.
+  flare += uFlash * vec3(.44, .62, 1.) * (.05 * rim + .25 * ridge + .30 * glint * glint);
+  if (uSpill.w > 0.) {
+    vec3 at = uGlass[0].xyz + uGlass[1].xyz * g.x + uGlass[2].xyz * g.y, to = normalize(uSpillAt.xyz - at);
+    float side = max(0., dot(lens.xy, vec2(dot(to, uGlass[1].xyz), dot(to, uGlass[2].xyz))));
+    vec3 event = spillLight(at, -n);
+    // A beacon ten metres off is as plain on the glass as a flash right above it.
+    flare += event / (.2 + .5 * max(event.r, max(event.g, event.b))) * (.05 * rim + .25 * ridge + .40 * side * side);
+  }
   return true;
 }
