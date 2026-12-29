@@ -33,6 +33,14 @@ function holdZoom(signal: AbortSignal): void {
 
 /** Furthest a thumb slides from where it lands to full lock, the least of the pad that must lie beyond that, and how far the rail may overhang, px. */
 const SLIDE = 74, MARGIN = 24, OVERHANG = 8;
+/**
+ * Where the rail settles for a thumb landing at `x`, and how far from there full lock is. Towards the edge of the glass it follows
+ * the thumb as far off the pad as leaves full lock on the screen, so a thumb that lands wide does not start at full lock.
+ */
+export function layRail(x: number, left: number, width: number): { origin: number; reach: number } {
+  const reach = Math.min(SLIDE, width / 2 - MARGIN);
+  return { reach, origin: Math.max(Math.min(reach, left + reach - OVERHANG), Math.min(left + width - reach + OVERHANG, x)) };
+}
 type Pedal = 'boost' | 'gas' | 'brake';
 
 /** Thumb steering on the left. Under the right thumb, Gas with Brake beside it and Boost straight above. */
@@ -59,9 +67,8 @@ export function bindTouch(input: Input, act: (action: Action) => void, signal: A
     if (wheel !== null) return;
     const { left, width } = pad.getBoundingClientRect();
     wheel = e.pointerId;
-    reach = Math.min(SLIDE, width / 2 - MARGIN);
     // The rail comes to the thumb, so nobody has to look for it.
-    origin = Math.max(left + reach - OVERHANG, Math.min(left + width - reach + OVERHANG, e.clientX));
+    ({ origin, reach } = layRail(e.clientX, left, width));
     rail.style.transform = `translateX(${origin - left - width / 2}px)`;
     pad.classList.add('held');
     touch.used = true;
