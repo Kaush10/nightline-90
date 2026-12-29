@@ -121,10 +121,13 @@ async function boot(): Promise<void> {
   bindTouch(input, (action) => game?.act(action), signal);
   bindViews((mode) => game?.setCamera(mode));
   applySettings();
-  stage.warm();
   const still = matchMedia('(prefers-reduced-motion: reduce)');
-  const settleDown = () => { stage!.rig.calm = still.matches; };
+  const settleDown = () => {
+    stage!.rig.calm = still.matches;
+    if (game?.paused) stage!.update(0);
+  };
   settleDown();
+  stage.warm();
   still.addEventListener('change', settleDown, { signal });
   const unlock = () => {
     if (!mixer.running || mixer.radio.held) void mixer.unlock();

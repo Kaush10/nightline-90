@@ -224,12 +224,11 @@ export class Vehicles {
       }
 
       const racing = kind === RIVAL, beams = racing ? traffic.beams : 0, distant = rel > SILHOUETTE;
-      if (racing) this.rival.dress(traffic.rival);
       const b = racing && !distant ? undefined : distant ? this.distant[heavy]! : (Math.abs(rel) < LOD_FAR ? this.near : this.far)[kind]!;
       const out = b ? b.buffer.array as Float32Array : alone, o = b ? b.count++ * b.buffer.stride : 0;
       if (!b) {
         const a = traffic.accel[car]!;
-        this.rival.place(f, x, y, z, fx, fy, fz, v, drift * -.32 + rock * .085, a * (a < 0 ? .0035 : .002), s, brake, turn, beams, this.view.eye);
+        this.rival.place(f, x, y, z, fx, fy, fz, drift * -.32 + rock * .085, a * (a < 0 ? .0035 : .002), s, brake, turn, beams, this.view.eye);
       } else if (distant) {
         out[o + STRIDE] = width;
         out[o + STRIDE + 1] = height;

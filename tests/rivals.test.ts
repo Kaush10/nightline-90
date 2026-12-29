@@ -141,7 +141,8 @@ describe('a duel', () => {
     const still = new Sim(track, 90, sim.recording);
     let flashes = 0, frames = 0;
     for (const [time, s, d, beams] of seen.filter((_, i) => i % 6 === 0)) {
-      still.recall(sim.recording.length - (sim.time - time));
+      const at = sim.recording.length - (sim.time - time);
+      still.recall(at);
       const { traffic } = still, i = traffic.rivalAt();
       expect(traffic.kind[i]).toBe(RIVAL);
       expect(RIVALS[traffic.rival]!.id).toBe('thirdrail');
@@ -149,6 +150,10 @@ describe('a duel', () => {
       expect(traffic.d[i]).toBeCloseTo(d, 0);
       frames++;
       if (beams && traffic.beams) flashes++;
+      const pose = [traffic.s[i], traffic.d[i], traffic.v[i]];
+      still.recall(at, false);
+      expect(traffic.count).toBe(1);
+      expect([traffic.s[0], traffic.d[0], traffic.v[0]]).toEqual(pose);
     }
     expect(frames).toBeGreaterThan(10);
     expect(flashes).toBeGreaterThan(2);

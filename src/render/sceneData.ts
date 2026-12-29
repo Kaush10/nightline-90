@@ -18,6 +18,7 @@ export interface ProbeData {
 export interface SceneryData {
   layers: (RibbonData & { asset: AssetName; scale: number })[];
   lights: RibbonData;
+  tunnel: RibbonData;
   origins: Float32Array;
   barrels: number[];
   street: StreetLights;

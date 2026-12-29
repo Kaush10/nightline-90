@@ -63,7 +63,7 @@ export interface Cover {
 export interface Lamp {
   readonly s: number; readonly d: number; readonly h: number; readonly power: number;
   /** Hangs below the roof of the tunnel, so the roof does not shade it. */
-  readonly under: boolean;
+  readonly mount: 'road' | 'under' | 'upper';
 }
 
 /** A light on its own, without a model: runway lamps, distant houses. */
@@ -119,7 +119,7 @@ export interface Yard {
   readonly farL: Across;
   readonly put: (asset: AssetName, s: number, d: number, more?: Partial<Placement>) => void;
   readonly run: (asset: AssetName, from: number, to: number, d: Across, more?: Partial<Placement>, when?: (c: Section) => boolean) => void;
-  readonly lamp: (s: number, d: number, h: number, power: number, under?: boolean) => void;
+  readonly lamp: (s: number, d: number, h: number, power: number, mount?: Lamp['mount']) => void;
   readonly building: (asset: AssetName, s: number, gap: number, side: 1 | -1, turn?: number, tall?: number) => void;
   /** Sign bridges: a straight truss, or an arch for the interchange. */
   readonly guide: (s: number, ids: readonly (readonly [SignId, number])[]) => void;
@@ -154,7 +154,7 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
       put(asset, s, d(a), { dEnd: d(b), stretch: len / BEND[asset]!, ...more });
     }
   };
-  const lamp = (s: number, d: number, h: number, power: number, under = false) => void lamps.push({ s: track.wrap(s), d, h, power, under });
+  const lamp = (s: number, d: number, h: number, power: number, mount: Lamp['mount'] = 'road') => void lamps.push({ s: track.wrap(s), d, h, power, mount });
 
   /* Edges of the road. */
   run('barrier_glare', 0, END, (c) => edgeL(c) - 0.42, {}, (c) => c.median < 6);
@@ -222,7 +222,7 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
   const signals = (s: number) => {
     const c = at(s);
     put('gantry_smart', s, middle(c), { stretch: span(c) });
-    for (const side of [-1, 1]) lamp(s, middle(c) + side * 13 * span(c), 5.6, .32, true);
+    for (const side of [-1, 1]) lamp(s, middle(c) + side * 13 * span(c), 5.6, .32, 'under');
     for (let l = 0; l < Math.round(c.lanes); l++) {
       const shut = SHUT.some((k) => k.lane === l && k.from - s < 760 && k.to - s > 40);
       const ending = !shut && lanes.openAhead(l, s) < 420;
@@ -236,7 +236,7 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
     put(frame, s, middle(c), { stretch: span(c) });
     for (const [id, lane] of ids) {
       put('sign_large', s - 1.35, laneCentre(lane), { h: 5.3, stretch: size, tall: size, variant: signVariant(id) });
-      lamp(s - 1.6, laneCentre(lane), 5.3, .5, true);
+      lamp(s - 1.6, laneCentre(lane), 5.3, .5, 'under');
     }
   };
   const arc: Yard['arc'] = (s, ids) => guide(s, ids, 'gantry_arc', 1.4);
@@ -409,7 +409,7 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
     const d = middle(at(s));
     if (district === 'wacker') signals(s);
     put('sign_large', s - 1.35, d, { h: 6.9, variant: signVariant('trap') });
-    lamp(s - 1.6, d, 6.9, .5, true);
+    lamp(s - 1.6, d, 6.9, .5, 'under');
   }
   return {
     placements,

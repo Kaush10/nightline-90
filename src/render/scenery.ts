@@ -6,7 +6,6 @@ import type { Track } from '../world/track';
 import { need, type Model } from './assets';
 import { farBarrier, farHardware, farTrench } from './cityKit';
 import { INSTANCE_STRIDE } from './instance';
-import { LIGHT_STRIDE } from './lightRecord';
 import { DistrictProbe } from './probe';
 import type { SceneryData } from './sceneData';
 import { materialDefines, materialUniforms, plainMesh, shader } from './shaders';
@@ -52,7 +51,6 @@ interface Layer {
 export class Scenery {
   readonly meshes: ReturnType<typeof plainMesh>[] = [];
   readonly material: ReturnType<typeof shader>;
-  readonly lights: Ribbon;
   readonly probe: DistrictProbe;
   private readonly layers: Layer[] = [];
   private readonly smoke: ReturnType<typeof plainMesh>;
@@ -103,7 +101,6 @@ export class Scenery {
     }
 
     this.probe = new DistrictProbe(track, scene.probe, uniforms);
-    this.lights = new Ribbon(track, LIGHT_STRIDE, scene.lights);
     const stacks = new InstancedBufferGeometry();
     // One bounded volume per flare or steaming chimney. Only the entry faces are rasterized.
     const box = new BoxGeometry();

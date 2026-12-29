@@ -97,7 +97,7 @@ def gt90(car):
         c.stitch([c.at(k * .112, y, -.5155) for y in np.linspace(.40, -.1, 12)])
     c.door(inlay="wood")
     c.mirror(c.at(.005, .52, .085))
-    c.wipers((-.62, .72), (.10, .60))
+    c.wipers((-.54, .64), (.13, .41))
     return c.finish()
 
 
@@ -158,7 +158,7 @@ def halsted(car):
     c.handbrake(.035, .20)
     c.door("bolster", "steel_dark", "dash", "strap")
     c.mirror(c.at(.005, .52, .105), (.108, .026), "square", case="dash")
-    c.wipers((-.62, .72), (.04, .60))
+    c.wipers((-.62, .67), (.08, .60))
     return c.finish()
 
 
@@ -216,7 +216,7 @@ def kspec(car):
     c.add(block((.040, .080, .030), m @ Vector((0, -.012, 0)), "steel_dark", .005))
     c.door("dash_soft", "carbon", "dash", "handle")
     c.mirror(c.at(.005, .53, .095), (.116, .026), "oval")
-    c.wipers((-.62, .72), (.06, .60))
+    c.wipers((-.62, .67), (.08, .60))
     return c.finish()
 
 
@@ -358,7 +358,7 @@ def interceptor(car):
     c.handbrake(-.062, .22)
     c.door("dash_soft", "piano", "dash", "handle")
     c.mirror(c.at(.005, .50, .080), (.118, .025), "oval")
-    c.wipers((-.60, .68), (.08, .58))
+    c.wipers((-.60, .65), (.08, .58))
     return c.finish()
 
 
@@ -420,7 +420,7 @@ def meridian(car):
     c.add(outward(nl.loft([[b + Vector((.021 * math.cos(t) * math.cos(q), .021 * math.cos(t) * math.sin(q), .021 * math.sin(t))) for q in np.arange(22) * 2 * math.pi / 22] for t in np.radians(np.linspace(-80, 88, 12))], "rim")))
     c.door("leather", "carbon", "leather", "strap", low=.34)
     c.mirror(c.at(.005, .47, .075), (.108, .020), "oval")
-    c.wipers((-.10, .92))
+    c.wipers((-.55, .92))
     return c.finish()
 
 
@@ -493,7 +493,7 @@ def zephyr(car):
     f = c.bent(.075, -.060, -.140)
     c.add(nl.tube([f, f + Vector((0, -.045, .004))], .004, "chrome", 8), nl.tube([f + Vector((-.026, -.046, .004)), f + Vector((.026, -.046, .004))], .0075, "caliper", 12))
     c.mirror(c.at(.110, .50, .062), (.086, .024), "screen", yaw=-14, stem=False)
-    c.wipers((.02, .62))
+    c.wipers((-.32, .74))
     return c.finish()
 
 
@@ -542,7 +542,7 @@ def cybertruck(car):
     c.light([c.at(q, .640, -.507) for q in (-.12, 0, .12)])
     c.door("dash_soft", "brushed", "dash", None, vent=False, low=.50)
     c.mirror(c.at(.005, .55, .105), (.122, .027), "screen")
-    c.wipers((.02, 1.20))
+    c.wipers((-.70, 1.20))
     return c.finish()
 
 
@@ -692,7 +692,7 @@ def cicero(car):
         c.stitch([c.at(k * .128, y, -.4445) for y in np.linspace(.52, -.1, 14)])
     c.door("dash_soft", "leather", "dash_soft", "strap", low=.34)
     c.mirror(c.at(.005, .47, .070), (.100, .020), "square", case="trim")
-    c.wipers((-.08, .90))
+    c.wipers((-.56, .90))
     return c.finish()
 
 
@@ -759,7 +759,7 @@ def kinzie(car):
     c.handbrake(.060, .24)
     c.door("dash_soft", "carbon", "dash", "handle")
     c.mirror(c.at(.005, .50, .082), (.112, .025), "oval")
-    c.wipers((-.56, .66), (.08, .55))
+    c.wipers((-.56, .61), (.08, .55))
     return c.finish()
 
 
@@ -823,7 +823,7 @@ def sheridan(car):
             c.rocker(c.on_console(k * .062, .55 - .05 * j, .006), .026, .017, "piano", "ambient_strip" if j else None)
     c.door("grip", "carbon", "grip", "strap", vent=False)
     c.mirror(c.at(.005, .50, .080), (.110, .023), "oval")
-    c.wipers((-.56, .70), (.10, .56))
+    c.wipers((-.56, .60), (.07, .56))
     return c.finish()
 
 

@@ -70,11 +70,11 @@ export class Ribbon {
   }
 
   /** Copy every record between `from` and `to` metres (unwrapped, to - from below one loop). Returns how many. */
-  copy(from: number, to: number, out: Float32Array): number {
+  copy(from: number, to: number, out: Float32Array, offset = 0): number {
     const L = this.track.length;
     const a = this.track.wrap(from), b = a + (to - from);
-    let written = this.span(a, Math.min(b, L), out, 0);
-    if (b > L) written += this.span(0, b - L, out, written);
+    let written = this.span(a, Math.min(b, L), out, offset);
+    if (b > L) written += this.span(0, b - L, out, offset + written);
     return written;
   }
 

@@ -31,7 +31,7 @@ void blade(vec2 g, vec4 w, inout float wet, inout float ridge, inout float smear
   // The rubber pushes a bead of water along in front of it. Behind it the film is gone.
   float edge = abs((angle - uWater.x) * w.w * r);
   ridge = max(ridge, smoothstep(.02, .12, film) * smoothstep(0., .25, uWater.w) * smoothstep(.004, .012, edge) * (1. - smoothstep(.030, .046, edge)));
-  smear = max(smear, (1. - smoothstep(0., .22, film)) * (.35 + .65 * hash(vec2(floor(r * 260.), w.z))));
+  smear = max(smear, smoothstep(.02, .12, uWater.y - film) * (1. - smoothstep(0., .22, film)) * (.35 + .65 * hash(vec2(floor(r * 260.), w.z))));
 }
 
 vec3 beads(vec2 uv, float wet) {
@@ -75,15 +75,16 @@ vec3 projection(vec3 ray) {
   float left = step(0., bar.x) * step(bar.x, 380. * abs(uGauges.w));
   c += (uGauges.w < 0. ? uStrip * .12 : uInk * .7) * left * (1. - smoothstep(2.5, 2.5 + aa * 1.5, abs(bar.y - 32.)));
   // The image has an edge, and a combiner lights up a little inside it.
-  return c + uInk * .010 * smoothstep(260., 200., abs(q.x)) * smoothstep(190., 120., abs(q.y));
+  return c + uInk * .010 * (1. - smoothstep(200., 260., abs(q.x))) * (1. - smoothstep(120., 190., abs(q.y)));
 }
 
 /* The view through the wet glass: `uv` bends behind the water, and `glow` is the lamplight scattered there. False on the cabin itself. */
 bool windshield(inout vec2 uv, out float transmission, out vec3 flare, out vec3 glow) {
   transmission = 1.;
   flare = vec3(0.);
-  glow = textureLod(uBloom, uv, 0.).rgb;
-  if (textureLod(uDepth, uv, 0.).r <= .25) return false;
+  bool cabin = textureLod(uDepth, uv, 0.).r <= .25;
+  if (cabin || uWater.y < .002) glow = textureLod(uBloom, uv, 0.).rgb;
+  if (cabin) return false;
   vec3 n = vGlassNormal, ray = normalize(vDir);
   vec3 ghost = textureLod(uDistrict, reflect(ray, n), 2.).rgb * (.017 + .034 * sq(1. - abs(dot(ray,n))));
   if (uHud.w > 0.) ghost += projection(ray) * uHud.w;

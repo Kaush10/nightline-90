@@ -29,7 +29,7 @@ void main() {
   } else if (vFx == FX_SIGNAL) {
     c = vVariant < 1. ? vec3(.07, 2., .46) : vVariant < 2. ? vec3(3., .04, .02) : vec3(2., .8, .04);
   } else if (vFx == FX_TUBE) {
-    c = tubeLight(vVariant);
+    c = tubeLight(floor(vVariant));
   }
   float d = length(vRay);
   outColor = vec4(mix(c, skyColor(normalize(vRay)), smoothstep(85., 158., d)), min(d / 200., .95));
