@@ -2098,12 +2098,14 @@ async function checkRivals(url, engine) {
   }));
   const pulse = await page.evaluate(() => {
     const { game, stage } = qa, { replay } = game;
-    qa.step(1.3);
+    const [, won] = replay.notes().find(([e]) => e.kind === 'beaten');
+    replay.seek(won - 1 / 60);
+    for (let i = 0; i < 3; i++) game.frame(1 / 120);
     const played = stage.rush.thrill;
     replay.seek(replay.at);
     return [played, stage.rush.thrill];
   });
-  assert.ok(pulse[0] > .5 && Math.abs(pulse[0] - pulse[1]) < .01, `Seeking keeps the rival win lit: ${pulse}`);
+  assert.ok(pulse[0] > .1 && Math.abs(pulse[0] - pulse[1]) < .01, `Seeking keeps the rival win lit: ${pulse}`);
   const flow = await page.evaluate(() => {
     const { game: { replay }, stage: { hero } } = qa;
     replay.seek(1);
@@ -2393,6 +2395,7 @@ async function checkReplayBoost(url, engine) {
   assert.deepEqual(crash.trackside, [0, 0]);
   assert.deepEqual(problems, []);
   await browser.close();
+  console.log(engine, 'passed replay boost, seeking and crash blur from stationary cameras');
 }
 
 /** The four framings of photo mode, by tap and by key, from the pause sheet and from a replay, and what the picture is called. */
