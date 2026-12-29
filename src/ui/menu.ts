@@ -149,11 +149,12 @@ export class Menu {
     if (this.current === 'hub') this.actions.leaveHub();
     if (this.current === 'garage' && screen !== 'settings') this.garage.close();
     this.current = screen;
+    // Hiding the page pauses from inside a drawer, and what that one was opened over is then behind nobody.
+    if (!this.inSettings) this.under.length = 0;
     this.toastNode.classList.remove('on');
     for (const [name, node] of this.screens) node.classList.toggle('on', name === screen);
     document.body.classList.toggle('driving', screen === null);
     if (screen === null) {
-      this.under.length = 0;
       (document.activeElement as HTMLElement | null)?.blur();
       return;
     }

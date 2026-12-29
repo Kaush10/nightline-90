@@ -304,6 +304,17 @@ async function checkUI(url, engine) {
     assert.equal(await eye(), stood, 'Settings over a paused drive leave the view alone');
     await key('Escape');
     await shown('#pause');
+    // Leaving the app from in there comes back to the pause sheet, and one step from that is the road.
+    await tap('#pause [data-open=settings]');
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      delete document.hidden;
+    });
+    await shown('#pause');
+    await key('Escape');
+    assert.equal(await page.evaluate(() => qa.game.paused), false, 'Nothing is left behind the pause sheet');
+    await tap('#touch-pause');
     // The keyboard that opened this has its ring. A finger does not need one.
     assert.deepEqual(await page.evaluate(() => [false, true].map((remote) => {
       document.body.classList.toggle('remote', remote);
@@ -2676,7 +2687,7 @@ async function checkPhoto(url, engine) {
   assert.deepEqual(problems, []);
   await browser.close();
 
-  // By thumb the picture goes to the share sheet. Put away, that is the end of it, and refused, the picture is downloaded.
+  // By thumb the picture goes to the share sheet. Put away, that is the end of it. Refused, the picture is downloaded, but never from the Home Screen.
   const hand = await openGame(url, { engine, width: 820, height: 1180, touch: true, held: true, prepare: (page) => page.addInitScript(() => {
     window.saves = [];
     Object.assign(navigator, {
@@ -2693,11 +2704,12 @@ async function checkPhoto(url, engine) {
   await hand.page.evaluate(() => qa.step(1));
   await hand.page.tap('#touch-photo');
   const name = 'nightline-90-gt90-addams.png', shared = `shared ${name} image/png`;
-  for (const [refusal, saves, toast] of [['', [shared], /^Saved \d+ × \d+ PNG$/], ['AbortError', [shared], /^$/], ['NotAllowedError', [shared, `downloaded ${name}`], /^Saved \d+ × \d+ PNG$/]]) {
-    await hand.page.evaluate((refusal) => {
+  for (const [refusal, saves, toast, home] of [['', [shared], /^Saved \d+ × \d+ PNG$/], ['AbortError', [shared], /^$/], ['NotAllowedError', [shared, `downloaded ${name}`], /^Saved \d+ × \d+ PNG$/], ['NotAllowedError', [shared], /could not be saved/, true]]) {
+    await hand.page.evaluate(([refusal, home]) => {
       Object.assign(window, { refusal, saves: [] });
       document.querySelector('#toast').textContent = '';
-    }, refusal);
+      if (home) window.matchMedia = () => ({ matches: true });
+    }, [refusal, home]);
     await hand.page.tap('#photo-save');
     await hand.page.waitForFunction((count) => saves.length === count, saves.length);
     await hand.page.waitForTimeout(100);
