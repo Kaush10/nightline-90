@@ -832,7 +832,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 }
 
 /* Bigger hands-on controls where there is room for them. */
-@media (pointer: coarse) and (min-width: 761px) and (min-height: 561px) {
+@media (pointer: coarse) and (min-width: 744px) and (min-height: 561px) {
   :root { --gas: 132px; --brake: 104px; --tall: 158px; --boost: 124px; --gap: 12px; --rail: 236px; --cut: 18px; }
   .pedals :is(#touch-flash, #touch-camera) { font-size: 15px; }
   .pedals :is(#touch-gas, #touch-boost) { font-size: 34px; }
@@ -891,7 +891,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .trial :is(#district, #fork) { top: calc(var(--top) + 128px); }
 }
 /* Career scrolls under its line of stops when the window is short, and keeps a district's Start buttons in sight. */
-@media (min-width: 761px) and (min-height: 561px) {
+@media (min-width: 744px) and (min-height: 561px) {
   #cards { min-height: 0; overflow: auto; scrollbar-width: none; overscroll-behavior: contain; margin: auto -1.4rem -1.4rem; padding: 0 1.4rem 1.4rem; mask: linear-gradient(#000 calc(100% - 1.4rem), transparent); }
 }
 @media (min-width: 1051px) and (min-height: 561px) and (max-height: 920px) {
@@ -902,7 +902,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   article ul { margin-block: .5rem .9rem; }
 }
 /* Phones */
-@media (max-width: 760px), (max-height: 560px) {
+@media (max-width: 743px), (max-height: 560px) {
   :root { --pad: 16px; --top: max(12px, env(safe-area-inset-top)); --bottom: max(14px, env(safe-area-inset-bottom)); }
   h1 .wordmark { width: 138px; }
   h2 { font-size: 34px; }
@@ -980,7 +980,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .records li b { font-size: min(4.9vw, 20px); }
 }
 /* Held upright, the car takes the top of the picture and the shelf the foot of it. */
-@media (max-width: 760px) and (min-height: 561px), (orientation: portrait) {
+@media (max-width: 743px) and (min-height: 561px), (orientation: portrait) {
   :is(#garage, #radio) { background: linear-gradient(#04060ab3, transparent 14%, transparent 34%, #04060ae0 48%, #04060af5); }
   :is(#garage, #radio) .panel { width: 100%; }
   #garage .panel { flex: none; height: 44%; }
@@ -999,7 +999,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #tracks { flex: 0 1 auto; }
 }
 /* Tablet upright */
-@media (min-width: 761px) and (max-aspect-ratio: 1) {
+@media (min-width: 744px) and (max-aspect-ratio: 1) {
   #radio .panel { flex: none; height: 58%; margin-top: auto; }
   .tabs button { font-size: 1.6rem; }
   /* The car fills the picture down to the panel, so the bar goes over the sky. */
@@ -1008,7 +1008,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .parts { grid-template-columns: 1fr 1fr; }
 }
 /* Phone upright. Safari's bars can leave a small one less than 560px of height, so that alone does not mean it is on its side. */
-@media (max-width: 760px) and (min-height: 561px), (max-width: 760px) and (orientation: portrait) {
+@media (max-width: 743px) and (min-height: 561px), (max-width: 743px) and (orientation: portrait) {
   #hub { background: linear-gradient(#04060ae0, #04060a94 128px, transparent 210px, transparent 46%, #04060ad1 68%, #04060af0); }
   .deck { width: 100%; }
   #play { min-height: 88px; padding: 0 28px; margin-inline: 10px; }
@@ -1196,7 +1196,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #speed { font-size: 48px; }
   #unit { font-size: 14px; }
 }
-@media (max-width: 760px) and (min-height: 561px) and (max-height: 709px), (max-width: 760px) and (max-height: 709px) and (orientation: portrait) {
+@media (max-width: 743px) and (min-height: 561px) and (max-height: 709px), (max-width: 743px) and (max-height: 709px) and (orientation: portrait) {
   /* No room under the car, so the bar goes over the sky. */
   #showcase { margin: 0 0 auto; }
   #radio .panel { flex: none; height: 62%; margin-top: auto; }
@@ -1251,7 +1251,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #results .row .card { min-height: 44px; }
 }
 /* Upright and short: a small phone with the browser's bars showing. */
-@media (max-width: 760px) and (max-height: 600px) and (orientation: portrait) {
+@media (max-width: 743px) and (max-height: 600px) and (orientation: portrait) {
   #play { min-height: 62px; }
   #play span { font-size: 50px; }
   #from { margin-top: 8px; }
@@ -1273,7 +1273,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #garage .panel { height: 67%; }
   .cars ~ #offer #ware { display: none; }
 }
-@media (max-width: 760px) and (max-height: 500px) and (orientation: portrait) {
+@media (max-width: 743px) and (max-height: 500px) and (orientation: portrait) {
   :root { --tall: 86px; --boost: 84px; }
   #touch-boost > svg { width: 22px; height: 22px; }
   .cars ~ #offer #specs, .parts ~ #offer { display: none; }
@@ -1485,7 +1485,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #line button > b { font-size: 13px; }
 }
 /* A short phone, either way up, has no line to spare for the presets below the car, so they go over the sky. */
-@media (max-height: 560px), (max-width: 760px) and (max-height: 709px) {
+@media (max-height: 560px), (max-width: 743px) and (max-height: 709px) {
   #photo-presets { position: fixed; top: var(--top); left: 50%; translate: -50%; }
   .photograph #toast { top: calc(var(--top) + 60px); }
 }
@@ -1501,7 +1501,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #callouts { top: calc(var(--top) + 76px); }
 }
 /* A short tablet has the readouts right under the controls, so the sign is small and the tells go side by side. */
-@media (pointer: coarse) and (min-width: 761px) and (min-height: 561px) and (max-height: 660px) {
+@media (pointer: coarse) and (min-width: 744px) and (min-height: 561px) and (max-height: 660px) {
   /* Below 600px, take the missing height out of Gas and Brake to keep both warnings below the sign. */
   :root { --tall: min(158px, 100dvh - 442px); }
   #trap-cue { font-size: 11px; }
