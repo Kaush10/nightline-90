@@ -2410,14 +2410,15 @@ async function checkTraps(url, engine) {
         document.querySelector('#combo').classList.add('on');
         document.querySelector('#multiplier').textContent = '×7.5';
         document.querySelector('#chain').textContent = '17 in a row';
-        for (let i = 0; i < 3; i++) qa.game.hud.event({ kind: 'overtake', points: 1500 });
-        qa.game.hud.event({ kind: 'needle', points: 1800 });
       }, [s, before]);
       assert.equal(await page.isVisible('#fork'), name !== 'skyway');
       for (const [width, height] of sizes) {
         await page.setViewportSize({ width, height });
         const clash = await page.evaluate(() => {
           const { game: { hud }, sim } = qa, node = document.querySelector('#trap-cue'), box = (node) => node.getBoundingClientRect(), found = new Set();
+          // These leave by the clock on the wall, however long the sizes before this one took.
+          for (let i = 0; i < 3; i++) hud.event({ kind: 'overtake', points: 1500 });
+          hud.event({ kind: 'needle', points: 1800 });
           // Nobody pulls up to race in a challenge, and it counts points or, at its widest, speed.
           for (const metric of [false, true]) for (const trial of [null, ['In a slipstream', '19,400', '1:08.2', '24,000'], ['Top speed', '286 km/h', '0:31.1', '298 km/h']]) {
             hud.metric = metric;
