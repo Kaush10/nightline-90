@@ -2,7 +2,7 @@ import { BufferAttribute, BufferGeometry } from 'three';
 import { FORK, lampsAt, LANE, TUNNEL } from '../world/corridor';
 import { CANYON } from '../world/downtown';
 import { DECK, GORE_D, inFork } from '../world/fork';
-import { groundBeside } from '../world/layout';
+import { AIRFIELD, groundBeside } from '../world/layout';
 import { type Frame, makeFrame, makeSection, sectionAt, type Track } from '../world/track';
 import { MOODS } from './moods';
 import type { LampField } from './lamps';
@@ -154,6 +154,7 @@ export class RoadMesh {
       const ground = groundBeside(c), wild = (1 - c.trench) * (1 - Math.min(1, c.raised));
       // Pavement instead of grass, and level, where buildings stand along the street.
       const town = Math.max(0, Math.min(1, (s - CANYON.from + 90) / 60, (TUNNEL.to + 60 - s) / 60));
+      const field = Math.max(0, Math.min(1, (s - AIRFIELD.from + 200) / 200, (AIRFIELD.to + 200 - s) / 200));
       const kind: Rgb = town > 0.5 ? [0.6, 0, 0] : VERGE;
       const verge = (edge: number, side: 1 | -1, k: number) => {
         // The walls of the tunnel and the trench stand between the road and the bank.
@@ -166,7 +167,7 @@ export class RoadMesh {
           sheet.vertex(edge, -f.py - f.ry * edge - 4, side * .75, 0, 0, 0, VERGE, 0);
           return;
         }
-        const h = k === 0 ? 0 : k === 1 ? -0.02 - 1.7 * c.raised : ground + (k === 2 ? 0 : (roll + ditch) * (1 - town));
+        const h = k === 0 ? 0 : k === 1 ? -0.02 - 1.7 * c.raised : ground + (k === 2 ? 0 : (roll * (1 - field) + ditch) * (1 - town));
         const lit = lamps.at(s, edge + side * out, Math.max(0, h)) * (k > 1 ? 0.8 : 1);
         sheet.vertex(edge, h, side * out, town > 0.5 ? out : 0, 0, 0, k > 1 ? kind : VERGE, lit);
       };

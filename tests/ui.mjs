@@ -183,7 +183,7 @@ async function checkUI(url, engine) {
         await fits('#showcase button, #showcase label');
         await apart('#garage .bar-top, #seen-from, #rev, #beams, #shelves, #shelf, #deal');
         assert.deepEqual(await page.evaluate(covered, '#garage .panel'), [], `The car stays in view at ${width}×${height}`);
-        if (width > 1100) assert.deepEqual(await page.locator('.cars small').evaluateAll((lines) => lines.filter((line) => line.scrollWidth > line.clientWidth).map((line) => line.textContent)), [], 'Each car has room for its own line');
+        assert.deepEqual(await page.locator('.cars small').evaluateAll((lines) => lines.filter((line) => line.scrollWidth > line.clientWidth).map((line) => line.textContent)), [], 'Each car has room for its own line');
         if (upright) {
           await tap('[data-tab=parts]');
           assert.ok(await page.evaluate(() => {
@@ -2368,6 +2368,18 @@ async function checkRivals(url, engine) {
     });
     assert.deepEqual(clash, [], `The duel has its own space at ${width}×${height}`);
     await shot(`${width}x${height}`);
+  }
+  // The longest shout, at rest between its slam and its fade.
+  for (const [width, height] of [[320, 568], [390, 844], [430, 932]]) {
+    await page.setViewportSize({ width, height });
+    const [left, right] = await page.evaluate(() => {
+      qa.game.hud.event({ kind: 'needle', points: 1800 });
+      const shout = document.querySelector('#callouts .needle');
+      shout.getAnimations()[0].currentTime = 700;
+      const plate = shout.querySelector('b').getBoundingClientRect();
+      return [plate.left, innerWidth - plate.right];
+    });
+    assert.ok(left >= 0 && right >= 0, `The shout stands ${left} and ${right} px inside a ${width} px screen`);
   }
   await page.setViewportSize({ width: 390, height: 844 });
 

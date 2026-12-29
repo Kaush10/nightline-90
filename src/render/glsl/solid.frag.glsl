@@ -218,6 +218,68 @@ vec3 suites(vec2 uv, vec2 bay, vec4 pane, vec3 eye, float seed, float lit, float
   return tone * room * average * open * lights * (1. - service * .87);
 }
 
+#ifdef STATIC
+/* What a model's own lamps throw on it, in its own frame. `n` runs right, up and forward, like vLocalNormal. */
+vec3 ownLight(int model, vec3 n) {
+  vec3 p = vLocal, light = vec3(0.);
+  float h = max(p.y, 0.);
+  switch (model) {
+    case LIT_TERMINAL:
+      // Uplights at the foot of each arch, twelve bays of 13.3 m, and a cool wash along the crown.
+      light = vec3(2.6, 1.75, .92) * exp(-h * .085) * (.35 + .65 * abs(n.x)) * (.45 + .55 * sq(cos(p.z * .2356)))
+           + vec3(.9, 1.25, 1.6) * smoothstep(14., 20., h) * (.25 + .75 * max(n.y, 0.));
+      break;
+    case LIT_TOWER:
+      // Floods on the roof of the base climb the shaft, and the cab spills down its neck.
+      light = vec3(2.5, 3.2, 3.85) * smoothstep(9., 13., h) * exp(-max(h - 10., 0.) * .035) * (1. - smoothstep(56., 58., h))
+             * (.30 + .70 * max(dot(n.xz, normalize(p.xz * vec2(1., -1.) + .01)), 0.))
+           + vec3(4., 2.4, 1.1) * exp(-abs(h - 58.) * .22);
+      break;
+    case LIT_HANGAR:
+      // Four floods under the eave wash the doors and the frames beside them.
+      light = vec3(3.2, 3.4, 3.5) * smoothstep(27., 31., -p.x) * exp(-abs(17.5 - h) * .13) * (.5 + .5 * max(-n.x, 0.));
+      break;
+    case LIT_JET:
+      // Logo lamps on the tailplane light the fin, and the wet field throws the landing lights back at the belly.
+      light = vec3(8.3, 8.6, 9.3) * smoothstep(8.6, 9.6, h) * step(16., p.z) / (1. + .02 * sq(h - 9.)) + vec3(.8, .9, 1.) * max(-n.y, 0.);
+      break;
+    case LIT_TRAIN:
+      // Light from the windows on the sill under them and round the shoulder of the roof.
+      light = vec3(1.54, 1.24, .84) * (.9 * exp(-sq((h - 1.55) * 1.3)) + .3 * smoothstep(2.9, 3.4, h));
+      break;
+    case LIT_FLYOVER:
+      // What the wet lanes far below throw back up at the hull and the piers, in pools.
+      light = SODIUM * .26 * (.35 + 1.3 * smoothstep(.35, .65, textureLod(uNoise, vWorld.xz * .009, 2.).r)) * smoothstep(-.6, .9, -n.y) * step(p.y, -.02);
+      break;
+    case LIT_DECO: {
+      // Floods on every setback climb the limestone above it, and the lantern lights the last one.
+      float up = h - (h > 168. ? 168. : h > 142. ? 142. : h > 104. ? 104. : h > 58. ? 58. : -99.);
+      light = vec3(2.5, 1.75, .95) * exp(-up * .085) * (1. - max(n.y, 0.));
+      break;
+    }
+    case LIT_CORN: {
+      float turn = atan(p.z, p.x - 20.);
+      // Under each turn of the parking ramp a ring of lamps lights the deck, the columns and the core.
+      float rise = fract((h - .47746 * turn) / 3.);
+      vec3 ramp = vec3(2.1, 1.42, .72) * (.3 + .7 * sq(cos(turn * 6.))) * smoothstep(.15, .95, rise) * (1. - .86 * smoothstep(16.6, 16.7, length(p.xz - vec2(20., 0.))));
+      // Further up, a balcony in three is lit from the room behind it.
+      float room = step(.64, hash(vec2(floor(turn * 2.5465), floor((h - 59.6) / 2.9)) + 3.));
+      light = h < 54. ? ramp : vec3(1.5, 1., .55) * room * (.25 + .75 * max(-n.y, 0.));
+      break;
+    }
+    case LIT_OVERPASS: {
+      // Wall packs on the pier caps rake the soffit and the piers. The lamps along the trench only reach the parapets.
+      vec3 to = vec3((p.x < -9.5 ? -16. : -3.) - p.x, 4.6 - p.y, 5. - abs(p.z));
+      float r2 = dot(to, to), outward = n.z * -sign(p.z);
+      light = SODIUM * ((1. - smoothstep(6.8, 7.9, h)) * 1.6 / (1. + r2 * .045) * (.30 + .70 * max(dot(vec3(n.xy, outward), to), 0.) * inversesqrt(r2 + .5))
+                     + .16 * smoothstep(6.5, 6.9, abs(p.z)) * smoothstep(5.6, 7.4, h) * (.35 + .65 * exp(-abs(p.x - 19.7) * .10)));
+      break;
+    }
+  }
+  return light;
+}
+#endif
+
 vec3 facade(int kind, vec3 N, vec3 V, float dist, inout vec3 base, inout float rough, float seed) {
   vec3 up = vec3(0., 1., 0.);
   vec3 side = normalize(cross(up, N) + 1e-4);
@@ -533,7 +595,29 @@ void main() {
       float rubber = texture(uNoise, vec2(vUv.x * .034 + seed, vLocal.y * 1.7)).b;
       float streak = texture(uNoise, vec2(p.x * 1.3, vLocal.y * .05)).r;
       float joint = fwidth(vLocal.z);
-      if (vLocal.y > -.05 && vLocal.y < 1.3) {
+      if (vTint.x >= float(LIT_TRENCH)) {
+        /* The trench wall, raked by the lamps that lean out over the road from it. Where the next one stands comes in the variant. */
+        vec3 n = gl_FrontFacing ? vLocalNormal : -vLocalNormal;
+        vec3 to = vec3(-2.55 - vLocal.x, 8.88 - vLocal.y, 18. - mod(18. - vLocal.z - 6. * (vTint.x - float(LIT_TRENCH)), 36.));
+        // Far off the ribs are finer than a pixel, so the wall goes back to being flat.
+        vec2 face = mix(n.xz, vec2(-1., 0.), smoothstep(30., 90., dist));
+        float r2 = dot(to, to);
+        near = SODIUM * 48. * (.25 * length(to.xz) + .75 * max(dot(face, to.xz), 0.)) * max(to.y, 0.) / (r2 * r2 + 30.) * smoothstep(.02, .22, vLight);
+        lamps *= .45;
+        // Rain comes over the coping and runs down in dark threads.
+        float damp = smoothstep(.50, .66, streak) * smoothstep(.1, .5, vLocal.y);
+        base *= 1. - .42 * damp;
+        rough = mix(rough, .24, damp);
+        if (n.x < -.5) {
+          // The threads mirror the row of lamps, drawn out down the wall by the ripples in them.
+          vec3 along = cross(N, vec3(0., 1., 0.));
+          float path = 2.5 / max(dot(N, V), .02);
+          float past = to.z + path * dot(along, V);
+          past -= 36. * floor(past / 36. + .5);
+          float mirrored = exp(-sq(past / (.5 + .05 * path)) - sq((to.y + path * V.y) / (1.2 + .12 * path)));
+          glow = SODIUM * mirrored * damp * (.12 + .88 * sq(sq(1. - max(dot(N, V), 0.)))) * smoothstep(.02, .22, vLight) * 1.6;
+        }
+      } else if (vLocal.y > -.05 && vLocal.y < 1.3) {
         // Barriers: splashed dirt at the foot, tyre scuffs at hub height and a sealed joint between castings.
         float splash = 1. - smoothstep(.02, .34 + .3 * panel, vLocal.y);
         float scuff = smoothstep(.60, .82, rubber)
@@ -598,7 +682,7 @@ void main() {
       break;
     }
     case FX_BEACON: glow = vEmit.rgb * (.25 + 1.2 * sq(sq(.5 + .5 * sin(uTime * 2.1 + seed * 6.28)))); break;
-    case FX_STROBE: glow = vEmit.rgb * step(.92, fract(uTime * 1.9 - vTint.x * .125)); break;
+    case FX_STROBE: glow = vEmit.rgb * flasher(vTint.x / 19.); break;
     case FX_STRIP: glow = uStrip * .053; break;
     case FX_SIGN: {
       vec4 rect = uSignRects[int(vTint.x + .5)];
@@ -648,7 +732,9 @@ void main() {
       break;
     }
     case FX_LED: {
-      vec4 rect = uSignRects[int(vTint.x + .5)];
+      // A train's variant is no sign. Its board shows the first one, for Chicago.
+      int board = int(vTint.x + .5);
+      vec4 rect = uSignRects[board < SIGNS ? board : 0];
       vec3 face = texture(uSigns, rect.xy + clamp(vUv, .003, .997) * rect.zw).rgb;
       vec2 dots = fract(vUv * vec2(168., 60.)) - .5;
       float matrix = mix((1. - smoothstep(.2, .5, length(dots))) * 1.6, 1., smoothstep(20., 70., dist));
@@ -728,7 +814,20 @@ void main() {
     case FX_WINDOW_CABIN: {
       float bay = fract(vUv.x / 1.9);
       float people = step(.45, hash(vec2(floor(vUv.x / .62), seed * 9.))) * step(length(vec2(fract(vUv.x / .62) - .5, (vUv.y - .32) * .9)), .30);
-      glow = mix(vec3(1.54, 1.24, .84), vec3(.73, 1.25, 1.56), step(.5, seed)) * step(.06, bay) * (1. - .82 * people) * (.75 + .5 * smoothstep(.2, 1., vUv.y));
+      float shine = .75 + .5 * smoothstep(.2, 1., vUv.y);
+#ifdef STATIC
+      if (int(vTint.x) == LIT_TRAIN) {
+        // Close enough to the road to make out heads and shoulders, one to a seat and a different crowd in every car.
+        float seat = vLocal.z / .62 + sign(vLocal.x) * 7., who = hash(vec2(floor(seat), floor(seed * 100.)));
+        float aa = .02 + dist * .0006, stood = step(.86, who);
+        vec2 p = vec2((fract(seat) - .5 + .3 * fract(who * 31.) - .15) * .62, vLocal.y - 2.12 - .14 * fract(who * 17.) - .30 * stood);
+        float head = length(p * vec2(1.2, .95)) - .10, shoulders = length(vec2(p.x, max(abs(p.y + .54) - .26, 0.) * 1.1)) - .22;
+        people = step(.40, who) * (1. - smoothstep(-aa, aa, min(head, shoulders)));
+        // The light is in the ceiling.
+        shine = .5 + .7 * smoothstep(1.95, 2.65, vLocal.y);
+      }
+#endif
+      glow = mix(vec3(1.54, 1.24, .84), vec3(.73, 1.25, 1.56), step(.5, seed)) * step(.06, bay) * (1. - .82 * people) * shine;
       gloss = .6;
       break;
     }
@@ -772,6 +871,9 @@ void main() {
     base = mix(base, vec3(.084, .074, .062), soil);
     gloss -= .62 * soil;
   }
+#endif
+#ifdef STATIC
+  if (vTint.x >= float(LIT_TERMINAL)) near += ownLight(int(vTint.x), gl_FrontFacing ? vLocalNormal : -vLocalNormal);
 #endif
   /* Diffuse light: street lamps from above, storm sky, the player's beams. */
   vec3 diffuse = base * (1. - metal * .85);

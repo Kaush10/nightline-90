@@ -1,5 +1,5 @@
 import { type InstancedBufferGeometry, MathUtils, type Mesh, type RawShaderMaterial, Vector3 } from 'three';
-import { AIRFIELD, RAIL_LINES } from '../world/layout';
+import { AIRFIELD, LIT, RAIL_LINES } from '../world/layout';
 import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
 import { need, type Model } from './assets';
 import { LIGHT_LOOKS, LIGHT_STRIDE, OMNI } from './lightRecord';
@@ -139,7 +139,7 @@ export class Movers {
             // Written straight into the batch. Fractions handed to a call are boxed on the heap, and this runs for every car.
             const out = train.buffer.array as Float32Array, o = train.count++ * INSTANCE_STRIDE;
             out[o] = x; out[o + 1] = y; out[o + 2] = z; out[o + 3] = 1;
-            out[o + 4] = x + f.fx * way; out[o + 5] = y + f.fy * way; out[o + 6] = z + f.fz * way; out[o + 7] = 0.13 * c + 0.05;
+            out[o + 4] = x + f.fx * way; out[o + 5] = y + f.fy * way; out[o + 6] = z + f.fz * way; out[o + 7] = LIT.train + 0.13 * c + 0.05;
             out[o + 8] = out[o + 12] = cos; out[o + 9] = out[o + 13] = 0;
             out[o + 10] = out[o + 14] = sin; out[o + 11] = out[o + 15] = 0.5;
             // A third-rail joint throws a brief arc just behind the pickup shoe.
@@ -185,10 +185,11 @@ export class Movers {
     let crossing = this.f[0]! + JET_SPEED * dt, alongside = this.f[1]! + JET_SPEED * dt;
     if (before < 1500 && before > -300 && crossing > 900) {
       // Time the pass so the jet roars over just ahead of the windshield.
-      crossing = before > 260 ? Math.max(-1700, (-JET_SPEED * (before - 170)) / Math.max(playerV, 42)) : -1700;
+      crossing = before > 260 ? Math.max(-1700, (-JET_SPEED * (before - 115)) / Math.max(playerV, 42)) : -1700;
     }
     const beside = this.track.delta(playerS, AIRFIELD.alongside);
-    if (beside < 260 && beside > -900 && alongside > 1500) alongside = -620;
+    // The other comes head on out of the mist, and passes over the right-hand verge.
+    if (beside < 1050 && beside > 300 && alongside > 1500) alongside = (-JET_SPEED * (beside + 20)) / Math.max(playerV, 42);
     this.f[0] = crossing;
     this.f[1] = alongside;
 
@@ -200,11 +201,10 @@ export class Movers {
       slot = this.drawJet(x, f.py + Math.max(height, 4), z, Math.atan2(-rx, rz), camera, lights, slot);
     }
     if (alongside < 1500 && Math.abs(beside) < 2470) {
-      const g = this.track.sample(this.track.wrap(AIRFIELD.alongside + 500), this.ahead);
-      const flat = Math.sqrt(g.fx * g.fx + g.fz * g.fz), hx = g.fx / flat, hz = g.fz / flat, u = alongside - 500;
-      // Straight final onto the runway beyond the left-hand verge.
-      const x = g.px + hx * u + hz * 175, z = g.pz + hz * u - hx * 175;
-      slot = this.drawJet(x, Math.max(g.py + 2, g.py + 62 - u * 0.055), z, Math.atan2(hx, -hz), camera, lights, slot);
+      const g = this.track.sample(AIRFIELD.alongside, this.ahead);
+      const flat = Math.sqrt(g.fx * g.fx + g.fz * g.fz), hx = g.fx / flat, hz = g.fz / flat;
+      const x = g.px - hx * alongside - hz * 75, z = g.pz - hz * alongside + hx * 75;
+      slot = this.drawJet(x, g.py + Math.max(46 - alongside * 0.045, 2), z, Math.atan2(-hx, hz), camera, lights, slot);
     }
     return slot;
   }
@@ -213,7 +213,7 @@ export class Movers {
     const sin = Math.sin(heading), cos = Math.cos(heading), time = this.f[2]!;
     const out = this.jets.buffer.array as Float32Array, o = this.jets.count++ * INSTANCE_STRIDE;
     out[o] = x; out[o + 1] = y; out[o + 2] = z; out[o + 3] = 1;
-    out[o + 4] = x + sin; out[o + 5] = y + 0.045; out[o + 6] = z - cos; out[o + 7] = 0.05;
+    out[o + 4] = x + sin; out[o + 5] = y + 0.045; out[o + 6] = z - cos; out[o + 7] = LIT.jet + 0.05;
     out[o + 8] = out[o + 12] = cos; out[o + 9] = out[o + 13] = 0;
     out[o + 10] = out[o + 14] = sin; out[o + 11] = out[o + 15] = 0.4;
     this.jet.offer(x, y, z, camera);
@@ -229,7 +229,8 @@ export class Movers {
       lights[j] = lights[j + 8] = lx; lights[j + 1] = y + e.up; lights[j + 2] = lights[j + 10] = lz;
       lights[j + 3] = look.width * 1.6;
       lights[j + 4] = look.color[0] * gain; lights[j + 5] = look.color[1] * gain; lights[j + 6] = look.color[2] * gain;
-      lights[j + 7] = look.halo * (landing ? 2.4 : 1.6);
+      // The rain below them catches the landing lights.
+      lights[j + 7] = look.halo * (landing ? -2.4 : 1.6);
       lights[j + 9] = footY; lights[j + 11] = landing ? heading : OMNI;
     }
     return slot;

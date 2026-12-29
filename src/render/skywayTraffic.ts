@@ -51,18 +51,18 @@ export class SkywayTraffic {
           const ry = data[a + W.Ry]! + (data[b + W.Ry]! - data[a + W.Ry]!) * t;
           const rz = data[a + W.Rz]! + (data[b + W.Rz]! - data[a + W.Rz]!) * t;
           const x = data[a + W.X]! + (data[b + W.X]! - data[a + W.X]!) * t + rx * LANE_MID * side;
-          const y = data[a + W.Y]! + (data[b + W.Y]! - data[a + W.Y]!) * t + ry * LANE_MID * side + 1.05;
+          const y = data[a + W.Y]! + (data[b + W.Y]! - data[a + W.Y]!) * t + ry * LANE_MID * side + 1.35;
           const z = data[a + W.Z]! + (data[b + W.Z]! - data[a + W.Z]!) * t + rz * LANE_MID * side;
           // Forward along the skyway is (rz, -rx). Cars on the left side come the other way.
           const fx = rz * side, fz = -rx * side, tx = cx - x, tz = cz - z, coming = tx * fx + tz * fz > 0;
-          const look = coming ? headLook : tailLook, heading = Math.atan2(fx, -fz) + (coming ? 0 : Math.PI), power = coming ? 1 : 1.5;
+          const look = coming ? headLook : tailLook, heading = Math.atan2(fx, -fz) + (coming ? 0 : Math.PI), power = coming ? 1.8 : 2.6;
           const pair = tx * tx + tz * tz < PAIR * PAIR;
           for (let k = pair ? -1 : 0; k <= 1; k += 2) {
             const o = pair ? k * LAMPS : 0;
             const i = slot++ * LIGHT_STRIDE;
             lights[i] = x + rx * o; lights[i + 1] = y; lights[i + 2] = z + rz * o; lights[i + 3] = 0;
             lights[i + 4] = look.color[0] * power; lights[i + 5] = look.color[1] * power; lights[i + 6] = look.color[2] * power;
-            lights[i + 7] = look.halo * (pair ? 1 : 1.35);
+            lights[i + 7] = look.halo * (pair ? 1.35 : 2);
             lights[i + 8] = x; lights[i + 9] = y - 1; lights[i + 10] = z; lights[i + 11] = heading;
           }
         }

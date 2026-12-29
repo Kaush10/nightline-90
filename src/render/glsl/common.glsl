@@ -40,6 +40,9 @@ const vec3 SODIUM = vec3(1.45, .74, .24), EMERALD = vec3(.24, 1.22, .72);
 
 float sq(float x) { return x * x; }
 
+/* One flash after another down a run of strobes. `place` is where in the run a lamp stands, 0 to 1. */
+float flasher(float place) { return step(.86, fract(uTime * 1.9 + place)); }
+
 float hash(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973));
   q += dot(q, q.yzx + 33.33);

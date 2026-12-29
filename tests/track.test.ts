@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import architecture from '../public/models/architecture.glb?raw';
 import { cityKit } from '../src/render/cityKit';
 import { CLOSURES, districtAt, FORK, indoors, LANE, SECTIONS, TUNNEL, TUNNEL_SHAPE } from '../src/world/corridor';
+import { CANYON } from '../src/world/downtown';
 import { pavement, splitAt } from '../src/world/fork';
 import { LaneSchedule } from '../src/world/lanes';
 import { BEND, buildLayout } from '../src/world/layout';
@@ -159,6 +161,26 @@ describe('scenery', () => {
     const ramps = buildLayout(track, new LaneSchedule(track)).placements.filter((p) => p.asset === 'ramp_girder');
     expect(new Set(ramps.map(({ s }) => splitAt(s)))).toHaveLength(2);
     for (const { s, d } of ramps) expect(d + lod0.boundingBox!.min.x, `at ${s.toFixed()} m`).toBeGreaterThan(pavement(s, 0, sectionAt(s, makeSection()), { left: 0, right: 0 }).right);
+  });
+
+  it('stands the street walls of the Loop back from the kerb', () => {
+    const kit = cityKit(), { nodes, meshes, accessors } = JSON.parse(architecture.slice(architecture.indexOf('{'), architecture.lastIndexOf('}', architecture.indexOf('BIN\0')) + 1));
+    /** The nearest a model comes to the road, measured from its origin. */
+    const front = (asset: string): number => {
+      const drawn = kit.get(asset)?.lod0;
+      if (drawn) {
+        drawn.computeBoundingBox();
+        return drawn.boundingBox!.min.x;
+      }
+      const { mesh } = nodes.find(({ name }: { name: string }) => name === `${asset}_LOD0`);
+      return Math.min(...meshes[mesh].primitives.map((p: { attributes: { POSITION: number } }) => accessors[p.attributes.POSITION].min[0]));
+    };
+    const walls = buildLayout(track, new LaneSchedule(track)).placements.filter((p) => /^(slab|tower|podium|midrise|loft)_/.test(p.asset) && p.s > CANYON.from && p.s < CANYON.to);
+    expect(walls.length).toBeGreaterThan(80);
+    for (const { s, d, asset } of walls) {
+      const road = pavement(s, 0, sectionAt(s, makeSection()), { left: 0, right: 0 });
+      expect(d > 0 ? d + front(asset) - road.right : road.left - (d - front(asset)), `${asset} at ${s.toFixed()} m`).toBeGreaterThan(3);
+    }
   });
 
   it('stands the buildings over Lower Wacker clear of the tunnel, growing away from it', () => {

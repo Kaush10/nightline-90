@@ -2,7 +2,7 @@ import { Vector3 } from 'three';
 import { need, type Emitter, type Model } from './assets';
 import { INSTANCE_STRIDE, writeRigid } from './instance';
 import { LampField, streetLights } from './lamps';
-import { LIGHT_LOOKS, LIGHT_STRIDE, writeLight } from './lightRecord';
+import { FLASHER, LIGHT_LOOKS, LIGHT_STRIDE, writeLight } from './lightRecord';
 import { materialIndex } from './materials';
 import type { SceneryData } from './sceneData';
 import { TUNNEL } from '../world/corridor';
@@ -14,6 +14,8 @@ import { type Frame, makeFrame, type Track } from '../world/track';
 import { ProbeGeometry } from './reflectors';
 
 const headingOf = (f: Frame) => Math.atan2(f.fx, -f.fz);
+/** How much of an offset the bank of the road carries. Open ground runs level from there. */
+const onRoad = (d: number) => Math.max(-24, Math.min(24, d));
 
 interface BakedLight { s: number; values: Float32Array; plume?: 'flare' | 'steam'; bulb?: number }
 
@@ -55,7 +57,7 @@ export function scenery(track: Track, kits: ReadonlyMap<string, Model>) {
     track.sample(g.s, f);
     const flat = Math.hypot(f.fx, f.fz);
     const x = f.px + (g.banked ? f.rx * g.d + f.ux * g.h : -f.fz / flat * g.d);
-    const y = f.py + (g.banked ? f.ry * g.d + f.uy * g.h : g.h);
+    const y = f.py + (g.banked ? f.ry * g.d + f.uy * g.h : f.ry * onRoad(g.d) + g.h);
     const z = f.pz + (g.banked ? f.rz * g.d + f.uz * g.h : f.fx / flat * g.d);
     const values = new Float32Array(LIGHT_STRIDE);
     writeLight(values, 0, x, y, z, x, y - 4, z, 0, ...g.color, g.halo, null);
@@ -95,20 +97,20 @@ function bake(p: Placement, model: Model, track: Track, field: LampField, lights
       out[o + 11] = field.at(f.s, d - sign * 1.5, 1, p.upper);
     }
   } else {
-    // Anything standing on open ground is level; the offset beyond the road edge runs level too.
-    const flat = Math.hypot(a.fx, a.fz), beside = Math.sign(p.d) * Math.max(0, Math.abs(p.d) - 24), onRoad = p.d - beside;
-    const x = a.px + a.rx * onRoad - (a.fz / flat) * beside, z = a.pz + a.rz * onRoad + (a.fx / flat) * beside;
-    const y = a.py + a.ry * onRoad + p.h;
+    // Anything standing on open ground is level.
+    const flat = Math.hypot(a.fx, a.fz), banked = onRoad(p.d), beside = p.d - banked;
+    const x = a.px + a.rx * banked - (a.fz / flat) * beside, z = a.pz + a.rz * banked + (a.fx / flat) * beside;
+    const y = a.py + a.ry * banked + p.h;
     writeRigid(out, 0, x, y, z, headingOf(a) + p.yaw, 0, p.stretch, p.tall, variant, field.at(p.s, p.d, Math.max(0, p.h) + 2, p.upper));
   }
-  for (const e of model.emitters) bakeLight(p, e, out, model.length, a, lights);
+  for (const e of model.emitters) bakeLight(p, e, out, model.length, lights);
   return out;
 }
 
 const foot = new Vector3(), right = new Vector3(), forward = new Vector3(), bulbAt = new Vector3();
 
 /** Turn a model's lamp marker into a light record at its world position, with its foot on the road below. */
-function bakeLight(p: Placement, e: Emitter, o: Float32Array, length: number, road: Frame, lights: BakedLight[]): void {
+function bakeLight(p: Placement, e: Emitter, o: Float32Array, length: number, lights: BakedLight[]): void {
   // Match the bent mesh in solid.vert, including the bank at the lamp and at the foot of its reflection.
   const t = e.fwd / length;
   foot.fromArray(o);
@@ -116,7 +118,7 @@ function bakeLight(p: Placement, e: Emitter, o: Float32Array, length: number, ro
   right.fromArray(o, 8).lerp(bulbAt.fromArray(o, 12), Math.min(1, Math.max(0, t)));
   foot.addScaledVector(forward, t).addScaledVector(right, e.right);
   const { x, y, z } = bulbAt.crossVectors(right, forward).normalize().multiplyScalar(e.up * p.tall).add(foot);
-  if (length <= 1) foot.y = road.py + road.ry * p.d;
+  if (length <= 1) foot.y = o[1]! - p.h;
   const heading = Math.atan2(forward.x, -forward.z);
   const kind = e.kind === 'sodium' && p.variant === 1 && p.asset !== 'sky_truss' ? 'led' : e.kind === 'tube' && p.s >= TUNNEL.emerald ? 'tube_emerald' : e.kind;
   let look = LIGHT_LOOKS[kind];
@@ -128,9 +130,11 @@ function bakeLight(p: Placement, e: Emitter, o: Float32Array, length: number, ro
     const art = SIGN_ART[p.variant]!;
     look = { ...LIGHT_LOOKS['palette' in art ? art.palette : 'warm']!, halo: 0, width: 1.5 };
   } else if (e.kind === 'arrow') look = { color: [6, 2.5, 0.12], halo: 2.2, width: 0.9 };
+  const flasher = p.asset === 'approach_lights' && e.kind === 'strobe';
+  if (flasher) look = { color: [30, 32, 37], halo: 9, width: .5 };
   if (!look) throw new Error(`Asset ${p.asset} has an unknown light "${e.kind}"`);
   // Anything hung over a road glows all round.
-  const facing = e.facing && !look.cone ? heading + Math.atan2(e.facing.right, e.facing.fwd) : null;
+  const facing = flasher ? FLASHER - p.variant / 19 : e.facing && !look.cone ? heading + Math.atan2(e.facing.right, e.facing.fwd) : null;
   const halo = look.halo * (look.cone ? -1 : 1) * (e.count > 3 ? 1.9 : 1);
   // One tube in fourteen is dead and one in eleven is failing.
   const worn = e.kind !== 'tube' ? 1 : p.seed > .93 ? 0 : p.seed > .84 ? .3 : 1;
