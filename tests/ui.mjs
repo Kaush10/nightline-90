@@ -283,6 +283,14 @@ async function checkUI(url, engine) {
     await fits('#settings [data-back]');
     await key('Escape');
     await shown('#pause');
+    // The keyboard that opened this has its ring. A finger does not need one.
+    assert.deepEqual(await page.evaluate(() => [false, true].map((remote) => {
+      document.body.classList.toggle('remote', remote);
+      document.querySelector('#resume').focus();
+      const { outlineStyle } = getComputedStyle(document.querySelector('#resume'), '::before');
+      document.body.classList.remove('remote');
+      return outlineStyle;
+    })), ['none', 'solid']);
     // The car holds its own gas for anyone who asks, and the brake takes the room the pedal leaves.
     await tap('#pause [data-open=settings]');
     assert.equal(await page.isChecked('#auto-gas [value=off]'), true, 'The gas pedal is the way it comes');

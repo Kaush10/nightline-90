@@ -83,6 +83,8 @@ kbd {
 .slab.small { min-height: 3.5rem; padding: 0 2rem; font-size: 1.7rem; }
 .slab:focus-visible { outline: 0; }
 .slab:focus-visible::before { outline: 2px solid #fff; outline-offset: 4px; }
+/* A finger needs no ring to find the lit button. It comes with a keyboard or a controller. */
+@media (pointer: coarse) { body:not(.remote) .slab:focus-visible::before { outline: 0; } }
 .slab:disabled { color: var(--soft); }
 .slab:disabled::before { background: #1d232b; box-shadow: inset 0 0 0 1px var(--hair); }
 .slab:disabled::after { content: none; }
