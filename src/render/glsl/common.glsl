@@ -59,10 +59,19 @@ vec3 skyColor(vec3 dir) {
   return c;
 }
 
+/* The sky and the far water see the same low cloud and sheet lightning. */
+float cloudShape(vec3 dir) {
+  vec2 p = dir.xz / (max(dir.y, 0.) + .22);
+  vec2 drift = uTime * vec2(.0040, .0016);
+  float cloud = texture(uNoise, p * .11 + drift).r * .62 + texture(uNoise, p * .31 - drift * 1.7).g * .38;
+  return smoothstep(.30, .74, cloud);
+}
+
 /* The lit cloud along the horizon, strongest towards the city. `shape` is how much cloud hangs there. */
 vec3 glowBand(vec3 dir, float shape) {
   float toward = max(dot(normalize(dir.xz), uGlowDir.xz), 0.);
-  return uGlowColor * (.25 + .65 * shape) * (.62 + 1.1 * toward * toward) * exp(-sq((dir.y - .045) * 12.));
+  vec3 sheet = vec3(.5,.66,1.) * uFlash * (1. - uBolt) * shape * smoothstep(.35,.95,dot(dir,uCell)) * (1. - smoothstep(.12,.5,dir.y));
+  return sheet + uGlowColor * (.25 + .65 * shape) * (.62 + 1.1 * toward * toward) * exp(-sq((dir.y - .045) * 12.));
 }
 
 /* Light from the weather alone: grey-blue cloud above, the glow of the horizon from the sides, little from below. */

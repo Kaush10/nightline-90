@@ -3,6 +3,7 @@
  * 3 is the rain and lamplight a boost drives through, and 4 is the fire in the pipes. */
 in vec4 iSeed;
 uniform vec4 uAir[7];
+uniform mat4 uRoad;
 #define uCar uAir[0].xyz
 #define uPace uAir[0].w
 #define uCarFwd uAir[1].xyz
@@ -16,9 +17,9 @@ centroid out vec2 vUv;
 centroid out vec3 vColor;
 
 /* Dead straight, front to back, in the slot between the two cars. The closer the pass, the narrower the slot. */
-vec3 torn(float z, float side, float close, vec3 up) {
+vec3 torn(float z, float side, float close) {
   float lane = floor(iSeed.x * 11.), slot = mix(1.05, .34, close);
-  return uCarFwd * z + uCarRight * side * (1.08 + slot * iSeed.y) + up * (.20 + .115 * lane + .03 * iSeed.z);
+  return mat3(uRoad) * vec3(side * (1.08 + slot * iSeed.y), .20 + .115 * lane + .03 * iSeed.z, -z);
 }
 
 /* Straight off the corners of the car ahead and back down the flanks of this one. */
@@ -47,8 +48,8 @@ void main() {
     float z = 9. + 5. * iSeed.z - late * pace, reach = mix(1.8, 4.2, close) * (.55 + .9 * iSeed.y);
     // A wide pass draws a few. A hair's breadth fills the slot with them.
     gain = step(order, .20 + .80 * close * close) * smoothstep(0., .035, late) * (1. - smoothstep(.4, .5, age)) * smoothstep(-15., -7., z);
-    a = torn(z - y * reach, side, close, up);
-    b = torn(z - (y + .05) * reach, side, close, up);
+    a = torn(z - y * reach, side, close);
+    b = torn(z - (y + .05) * reach, side, close);
     // Headlit rain for the most part, a smear of the other car's tail lamps, and white heat when paint all but touches.
     float kind = fract(iSeed.x * 91.7 + iSeed.y * 13.), blade = step(.95, kind) * smoothstep(.7, 1., close);
     tint = kind < .22 ? vec3(2.3, .16, .07) : mix(vec3(.62, .86, 1.16), vec3(1.2, 1.32, 1.45), close);
@@ -93,7 +94,12 @@ void main() {
   vec3 at = uCar + a - uCam, to = uCar + b - uCam;
   if (iSeed.w < 1.5 && fract(iSeed.z * 41.3) < .34) {
     // One in three is seen in the wet road instead, where the eye finds its image: wider and fainter.
+    up = uRoad[1].xyz;
     float lens = dot(uCam - uCar, up), ha = dot(a, up), hb = dot(b, up);
+    if (lens <= 0.) {
+      gl_Position = vec4(2., 2., 2., 1.);
+      return;
+    }
     at = (at - 2. * ha * up) * (lens / (lens + ha)) + up * .02;
     to = (to - 2. * hb * up) * (lens / (lens + hb)) + up * .02;
     gain *= .35;
@@ -105,5 +111,5 @@ void main() {
   gain *= iSeed.w < 1.5 ? smoothstep(.5, 2.4, far) : smoothstep(.6, 3.6, far);
   vUv = vec2(position.x, y);
   vColor = tint * gain * fade;
-  gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * (at + side * position.x * clamp(width, far * uPixel * .8, far * most)), 1.);
+  gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * (at + side * position.x * min(max(width, far * uPixel * .8), far * most)), 1.);
 }

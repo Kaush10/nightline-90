@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { lake } from '../src/render/weather';
 import { LampField, Sweep } from '../src/render/lamps';
 import { TUNNEL, TUNNEL_SHAPE } from '../src/world/corridor';
 import { LaneSchedule } from '../src/world/lanes';
@@ -8,6 +9,17 @@ import { makeFrame, Track } from '../src/world/track';
 const track = new Track();
 const layout = buildLayout(track, new LaneSchedule(track));
 const field = new LampField(track, layout);
+
+it('puts the far quay foundations at lake level through the banks', () => {
+  const water = lake().geometry.getAttribute('position').getY(0);
+  const frame = makeFrame();
+  const quay = layout.placements.filter(p => p.asset === 'tower_facet' && p.s >= 23000 && p.s < 30500 && p.d < -24);
+  expect(quay.length).toBeGreaterThan(0);
+  for (const { s, h } of quay) {
+    track.sample(s, frame);
+    expect(frame.py - 24 * frame.ry + h).toBeCloseTo(water);
+  }
+});
 
 describe('light on the carriageway', () => {
   it('follows the diagonal Jane Byrne deck from the right lanes to the left lanes', () => {

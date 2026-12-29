@@ -54,7 +54,9 @@ export function scenery(track: Track, kits: ReadonlyMap<string, Model>) {
   for (const g of layout.glints) {
     track.sample(g.s, f);
     const flat = Math.hypot(f.fx, f.fz);
-    const x = f.px - (f.fz / flat) * g.d, z = f.pz + (f.fx / flat) * g.d, y = f.py + g.h;
+    const x = f.px + (g.banked ? f.rx * g.d + f.ux * g.h : -f.fz / flat * g.d);
+    const y = f.py + (g.banked ? f.ry * g.d + f.uy * g.h : g.h);
+    const z = f.pz + (g.banked ? f.rz * g.d + f.uz * g.h : f.fx / flat * g.d);
     const values = new Float32Array(LIGHT_STRIDE);
     writeLight(values, 0, x, y, z, x, y - 4, z, 0, ...g.color, g.halo, null);
     lights.push({ s: g.s, values });
@@ -116,7 +118,7 @@ function bakeLight(p: Placement, e: Emitter, o: Float32Array, length: number, ro
   const { x, y, z } = bulbAt.crossVectors(right, forward).normalize().multiplyScalar(e.up * p.tall).add(foot);
   if (length <= 1) foot.y = road.py + road.ry * p.d;
   const heading = Math.atan2(forward.x, -forward.z);
-  const kind = e.kind === 'sodium' && p.variant === 1 ? 'led' : e.kind === 'tube' && p.s >= TUNNEL.emerald ? 'tube_emerald' : e.kind;
+  const kind = e.kind === 'sodium' && p.variant === 1 && p.asset !== 'sky_truss' ? 'led' : e.kind === 'tube' && p.s >= TUNNEL.emerald ? 'tube_emerald' : e.kind;
   let look = LIGHT_LOOKS[kind];
   if (e.kind === 'signal') {
     const colors = [[0.06, 7.6, 1.9], [10, 0.09, 0.18], [5.4, 2.2, 0.1]] as const;

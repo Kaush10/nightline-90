@@ -1,3 +1,4 @@
+import { LAKE_LEVEL } from './corridor';
 import { makeFrame } from './track';
 import { rng } from '../sim/rng';
 import type { AssetName, Yard } from './layout';
@@ -26,7 +27,7 @@ export function layShore({ track, at, put, arc, guide, lamp, cover, signals, edg
   /** A building on the far side, with its feet at the waterline. */
   const quay = (asset: AssetName, s: number, gap: number, turn: number, tall: number) => {
     track.sample(s, frame);
-    put(asset, s, farL(at(s)) - gap, { h: -1.2 - frame.py + 24 * frame.ry, yaw: Math.PI + turn, tall });
+    put(asset, s, farL(at(s)) - gap, { h: LAKE_LEVEL - frame.py + 24 * frame.ry, yaw: Math.PI + turn, tall });
   };
   const towers: readonly AssetName[] = ['tower_facet', 'slab_curtain', 'tower_deco', 'slab_stone', 'midrise_deco', 'campus_twin'];
   for (let i = 0, s = 23000; s < 30500; i++, s += 85 + random() * 45) {
@@ -39,11 +40,10 @@ export function layShore({ track, at, put, arc, guide, lamp, cover, signals, edg
   quay('tower_braced', 25180, 51, -.25, 1);
   quay('tower_monolith', 27710, 83, .48, 1);
   for (let s = 23000; s < 30400; s += 24) {
-    const d = edgeR(at(s)) + .45;
-    put('revetment', s, d - .45, { dEnd: edgeR(at(s + 24)) });
+    const edge = edgeR(at(s));
+    put('revetment', s, edge, { dEnd: edgeR(at(s + 24)) });
     // On the coping, which leans with the road.
-    track.sample(s, frame);
-    glint({ s, d, h: .78 + frame.ry * d, color: [.18, 2.6, 4.5], halo: .9, size: .18 });
+    glint({ s, d: edge + .35, h: .78, banked: true, color: [.18, 2.6, 4.5], halo: .9, size: .18 });
   }
   for (const s of [31280, 31318]) put('toll_arch', s, 8, { stretch: .67 });
   for (const start of [31800, 34168]) {

@@ -107,6 +107,7 @@ void main() {
   tone = mix(tone, vec3(.082, .074, .066), salt * .65);
   tone *= (1. - .84 * wet) * (1. - .45 * oil);
 
+  vec2 dx = dFdx(vWorld.xz), dy = dFdy(vWorld.xz);
   float grit = 0.;
   bool plaza = !paved && vShape.x > .4 && vShape.x < .8 && vShape.y < .5;
   if (plaza) {
@@ -121,7 +122,8 @@ void main() {
     vec3 ballast = vec3(.040, .038, .037) * (.45 + 1.1 * fine.a);
     tone = mix(grass, ballast, step(.5, vShape.y));
     // Low ground floods first, and lies there reflecting the sky.
-    water = smoothstep(.57, .62, .7 * texture(uNoise, vWorld.xz / 190.).r + .3 * texture(uNoise, vWorld.xz / 37.).b) * (1. - vShape.y) * openSky;
+    water = smoothstep(.57, .62, .7 * textureGrad(uNoise, vWorld.xz / 190., dx / 190., dy / 190.).r
+         + .3 * textureGrad(uNoise, vWorld.xz / 37., dx / 37., dy / 37.).b) * (1. - vShape.y) * openSky;
     wet = mix(.05, .24, water);
     grit = 1. - water;
   }

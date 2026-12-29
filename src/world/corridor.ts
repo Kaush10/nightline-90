@@ -40,6 +40,7 @@ const LOOP_START = BYRNE_START + total(BYRNE);
 const WACKER_START = LOOP_START + total(LOOP);
 /** The last 220 metres of the approach are still under the city. */
 export const LAKE_START = WACKER_START + total(WACKER) + 220;
+export const LAKE_LEVEL = -1.5;
 
 export type DistrictId = 'addams' | 'ohare' | 'kennedy' | 'byrne' | 'loop' | 'wacker' | 'lake' | 'skyway';
 export interface District {

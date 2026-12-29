@@ -418,8 +418,24 @@ async function checkUI(url, engine) {
   await tap('#results [data-restart]');
   await dip();
   assert.equal(await page.evaluate(() => qa.game.phase), 'drive', 'One tap drives again');
-  await key('Escape');
-  await tap('#pause [data-title]');
+  // A short run can still open the next level, with little tally to separate the news from Drive again.
+  await page.evaluate(() => {
+    qa.game.saved.career.rep = 10799;
+    qa.step(.4);
+    qa.sim.player.damage = 1;
+    qa.step(2.5);
+  });
+  await shown('#result-news');
+  const held = page.viewportSize();
+  const landscape = [[844, 390], [932, 430], [1024, 768], [1112, 834]];
+  for (const [width, height] of landscape) {
+    await page.setViewportSize({ width, height });
+    await apart('.ledger, #results button');
+    await fits('.ledger, #results button');
+    assert.deepEqual(await page.evaluate(covered, '.ledger, #result-news'), [], `The wreck clears the tally at ${width}×${height}`);
+  }
+  await page.setViewportSize(held);
+  await tap('#result-back');
   await dip();
 
   // A challenge from its card to its stars.
@@ -453,8 +469,7 @@ async function checkUI(url, engine) {
   // With every star won, the lit button goes straight into the next challenge.
   assert.equal(await text('#result-next'), 'Next: Free Ride');
   assert.equal(await page.evaluate(() => document.activeElement.id), 'result-next');
-  const held = page.viewportSize();
-  for (const { width, height } of [{ width: 1280, height: 720 }, { width: 390, height: 844 }, held]) {
+  for (const [width, height] of [[568, 320], [1280, 720], [390, 844], ...landscape, [held.width, held.height]]) {
     await page.setViewportSize({ width, height });
     assert.ok(await page.evaluate(() => {
       const sheet = document.querySelector('#results');
@@ -1007,6 +1022,25 @@ async function checkWeather(url, engine) {
     };
     await step(1);
     await page.evaluate(watchShaders);
+    if (!touch) {
+      const shore = await page.evaluate(() => {
+        const { sim, stage } = qa, { street } = stage.lights;
+        const lamps = new Float32Array(4 * street.stride), warm = [];
+        for (const s of [31832, 34200]) {
+          const count = street.copy(s, s + 1, lamps);
+          for (let i = 0; i < count * street.stride; i += street.stride) {
+            if (lamps[i + 7] < 0) warm.push(lamps[i + 4] > lamps[i + 6]);
+          }
+        }
+        // The coping leans with the road. Measure across it in the same frame as the barrier.
+        const f = sim.track.sample(23504, stage.hero.frame);
+        street.copy(f.s, f.s + 1, lamps);
+        const d = (lamps[0] - f.px) * f.rx + (lamps[1] - f.py) * f.ry + (lamps[2] - f.pz) * f.rz;
+        return { warm, d };
+      });
+      assert.deepEqual(shore.warm, [true, true, true, true], 'Both lamps on the second panel of each span are sodium');
+      assert.ok(Math.abs(shore.d - 18.35) < .085, `Glint on the banked coping at ${shore.d}`);
+    }
     assert.deepEqual(await page.locator('#weather label').allTextContents(), ['Fronts', 'Drizzle', 'Downpour', 'Squall']);
     assert.deepEqual([await checked(), await sky()], ['Fronts', ['title', null]], 'Weather the game does not know falls back to the fronts');
 
@@ -2468,8 +2502,8 @@ async function checkRivals(url, engine) {
 /** The sign for the next speed trap: what it says on the way in, when it lights and goes, and that it never lands on anything else. */
 async function checkTraps(url, engine) {
   for (const [touch, sizes] of [
-    [false, [[1440, 900], [1280, 720], [1024, 768], [768, 600]]],
-    [true, [[390, 844], [390, 664], [375, 667], [360, 640], [320, 568], [844, 390], [844, 340], [740, 360], [740, 304], [667, 375], [640, 360], [568, 320], [1024, 580], [761, 561], [768, 600], [1024, 600], [841, 701], [884, 690], [820, 1180], [744, 1133], [768, 1024], [1180, 820]]],
+    [false, [[1440, 900], [1280, 720], [1112, 834], [1024, 768], [768, 600]]],
+    [true, [[390, 844], [390, 664], [375, 667], [360, 640], [320, 568], [844, 390], [844, 340], [740, 360], [740, 304], [667, 375], [640, 360], [568, 320], [1024, 580], [761, 561], [768, 600], [1024, 600], [841, 701], [884, 690], [820, 1180], [744, 1133], [768, 1024], [1024, 768], [1112, 834], [1180, 820]]],
   ]) {
     const { browser, page, problems } = await openGame(url, { engine, width: 1440, height: 900, touch, prepare: (page) => page.addInitScript(seed) });
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -2591,6 +2625,15 @@ async function checkTraps(url, engine) {
             // wherever there is height or width enough to give it a place of its own.
             const roomy = innerHeight > innerWidth || innerWidth >= 1024;
             const chain = document.querySelector('#combo'), meets = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+            // Between trap cues the track announcement returns beside the sign or challenge clock.
+            node.classList.remove('on');
+            const pill = document.querySelector('#pill');
+            if (pill.checkVisibility({ visibilityProperty: true })) {
+              for (const other of document.querySelectorAll('#goal > *, #district, #duel, #fork')) {
+                if (box(other).width && meets(box(pill), box(other))) found.add(`track on ${other.id || other.className}`);
+              }
+            }
+            node.classList.add('on');
             for (const [factor, links] of [['×7.5', 17], ['×13.125', 18]]) {
               document.querySelector('#multiplier').textContent = factor;
               document.querySelector('#chain').textContent = `${links} in a row`;
@@ -3208,8 +3251,8 @@ async function checkLifecycle(url, engine) {
     const loading = page.waitForEvent('worker', worker => worker.url().includes('prepare.worker'));
     const loaded = page.waitForEvent('requestfinished', request => request.url().includes('prepare.worker'));
     await page.click('#failure button');
-    const finished = (await loading).waitForEvent('close', { timeout: 5000 });
-    await loaded;
+    const [worker] = await Promise.all([loading, loaded]);
+    const finished = worker.waitForEvent('close', { timeout: 5000 });
     await page.evaluate(() => document.querySelector('#view').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext());
     await finished;
     await page.waitForSelector('#failure.on');

@@ -4,28 +4,50 @@ const shaders = import.meta.glob<string>('../src/render/glsl/*.glsl', { eager: t
 
 /** The first two arguments of every smoothstep in a shader, as they are written. */
 function edges(source: string): { line: number; low: string; high: string }[] {
-  return [...source.matchAll(/\bsmoothstep\(/g)].map(({ index }) => {
+  source = source.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, comment => comment.replace(/[^\n]/g, ' '));
+  return [...source.matchAll(/\bsmoothstep\s*\(/g)].map(({ 0: call, index }) => {
     const parts = [''];
-    for (let i = index + 'smoothstep('.length, depth = 0; depth >= 0; i++) {
+    for (let i = index + call.length, depth = 0; i < source.length && parts.length < 3; i++) {
       const c = source[i]!;
       depth += +(c === '(') - +(c === ')');
       if (c === ',' && depth === 0) parts.push('');
       else parts[parts.length - 1] += c;
     }
-    return { line: source.slice(0, index).split('\n').length, low: parts[0]!, high: parts[1]! };
+    return { line: source.slice(0, index).split('\n').length, low: parts[0]!.trim(), high: parts[1]!.trim() };
   });
 }
 
-/** What an edge comes to when everything the shader measures is 1. A vector goes by its first number. */
-const at1 = (edge: string): number => Number(new Function(`return ${edge
-  .replace(/\bfwidth\([^()]*\)/g, '1')
-  .replace(/\bvec\d\(([^,()]*)[^()]*\)/g, '($1)')
-  .replace(/[a-z_]\w*(\.[a-z]+)?/gi, '1')}`)());
+/** Probe both lanes of vec2 edges at zero and one. Filter widths and dial radii stay positive. */
+function ordered({ low, high }: { low: string; high: string }): boolean {
+  const evaluate = (edge: string) => {
+    const expression = edge.replace(/\b[a-z_]\w*(?:\.[a-z]+)?/gi, name => {
+      if (['min', 'max', 'abs'].includes(name)) return 'Math.' + name;
+      if (name === 'vec2' || name === 'fwidth') return name;
+      return ['aa', 'fine', 'footprint.x', 'k', 'penumbra', 'w', 'y'].includes(name) ? '1' : 'x';
+    });
+    return new Function('x', 'vec2', 'fwidth', `return (${expression})`);
+  };
+  const a = evaluate(low), b = evaluate(high);
+  for (const x of [0, 1]) for (const lane of [0, 1]) {
+    const vec2 = (u: number, v = u) => lane ? v : u;
+    if (!(a(x, vec2, Math.abs) < b(x, vec2, Math.abs))) return false;
+  }
+  return true;
+}
+
+it('checks spaced and multiline calls with signed and nested edges', () => {
+  const source = 'smoothstep (\n  min(-.5, max(a, b)),\n  -.75, x)';
+  const calls = edges(source);
+  expect(calls).toHaveLength(1);
+  expect(ordered(calls[0]!)).toBe(false);
+  expect(ordered({ low: '0.', high: 'gain' })).toBe(false);
+  expect(ordered({ low: 'vec2(0.)', high: 'vec2(.07, -.1)' })).toBe(false);
+});
 
 // GLSL ES 3.00 leaves smoothstep undefined unless the first edge is below the second. To fall instead of rise, take it from 1.
 it('every smoothstep in every shader runs from its low edge to its high one', () => {
   const wrong = Object.entries(shaders).flatMap(([file, source]) => edges(source)
-    .filter(({ low, high }) => !(at1(low) < at1(high)))
+    .filter(call => !ordered(call))
     .map(({ line, low, high }) => `${file}:${line} smoothstep(${low},${high}, …)`));
   expect(wrong).toEqual([]);
 });

@@ -8,7 +8,7 @@ import { CONTACTS } from './fleetKit';
 import type { Hero } from './hero';
 import type { Windshield } from '../sim/storm';
 import { rng } from '../sim/rng';
-import { LANE, TUNNEL } from '../world/corridor';
+import { LAKE_LEVEL, LANE, TUNNEL } from '../world/corridor';
 import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
 import { plainMesh, shader, shared } from './shaders';
 import { InstanceStream } from './stream';
@@ -213,7 +213,7 @@ export function lake(): Mesh {
     for (let x = -edge; x <= edge; x++) {
       const i = p / 3;
       points[p++] = x === edge || x === -edge ? x * 84 : x;
-      points[p++] = -1.5;
+      points[p++] = LAKE_LEVEL;
       points[p++] = dy;
       if (x > -edge && y > -edge) {
         indices[k++] = i - span - 1; indices[k++] = i - 1; indices[k++] = i;
