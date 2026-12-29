@@ -26,9 +26,15 @@ void main() {
   } else if (vFx == FX_FACADE_OFFICE || vFx == FX_FACADE_GLASS) {
     vec2 window = vUv / vec2(2.4, 3.9);
     c += vec3(.48, .34, .21) * step(.68, hash(floor(window) + seed * 37.)) * step(.24, fract(window.y));
-  } else if (vFx == FX_FACADE_HALL && int(vVariant) == LIT_OASIS) {
-    // The dining hall. Halls on the ground are behind the barriers.
-    c += vec3(.50, .34, .18) * step(.3, fract(vUv.y / 4.6));
+  } else if (int(vVariant) == LIT_OASIS) {
+    if (vFx == FX_FACADE_HALL) {
+      // One uninterrupted dining room above the road, separate landings in the towers.
+      float lit = vUv.y > 8. && vUv.y < 13. ? 1. : step(.3, fract((vUv.y + 1.2) / 4.6));
+      c += vec3(.50, .34, .18) * lit;
+    } else if (vFx == FX_CONCRETE) {
+      float gap = abs(abs(vUv.y) - OASIS_SLOT), lane = abs(mod(vUv.x, 3.7) - 1.85);
+      c += vec3(7.2, 6.4, 5.) * step(gap, .08) * step(lane, 1.33);
+    }
   } else if (vFx == FX_SIGNAL) {
     c = vVariant < 1. ? vec3(.07, 2., .46) : vVariant < 2. ? vec3(3., .04, .02) : vec3(2., .8, .04);
   } else if (vFx == FX_TUBE) {

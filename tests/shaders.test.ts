@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import highway from '../public/models/highway.glb?raw';
 import { LIT } from '../src/world/layout';
 
 const shaders = import.meta.glob<string>('../src/render/glsl/*.glsl', { eager: true, query: '?raw', import: 'default' });
@@ -22,6 +23,23 @@ it('has a light for every model that carries its own, and leaves the codes above
   expect(new Set(codes).size).toBe(codes.length);
   expect(Math.max(...codes)).toBeLessThan(wall);
   for (const name of Object.keys(models)) expect(solid, name).toContain(`case LIT_${name.toUpperCase()}:`);
+});
+
+it('centres the cyan wash on the ribs all the way up each toll arch', () => {
+  const { nodes } = JSON.parse(highway.slice(highway.indexOf('{'), highway.lastIndexOf('}', highway.indexOf('BIN\0')) + 1));
+  const arch = nodes.find(({ name }: { name: string }) => name === 'toll_arch');
+  const bulbs = arch.children.map((i: number) => nodes[i]).filter(({ name }: { name: string }) => name.startsWith('emit_cyan'));
+  expect(bulbs).toHaveLength(10);
+  const curve = shaders['../src/render/glsl/solid.frag.glsl']!.match(/float arch = ([^;]+);/)![1];
+  const sample = new Function('p', 'h', `const { pow, abs, max, sqrt } = Math; return ${curve}`);
+  for (const { translation: [x, h] } of bulbs) expect(sample({ x }, h)).toBeCloseTo(1, 2);
+});
+
+it('keeps the Oasis ceiling above the full height of the leaning glass', () => {
+  const roof = shaders['../src/render/glsl/solid.frag.glsl']!.match(/float roof = (.+?), back =/)![1];
+  const hit = new Function('uv', 'ray', `const max = Math.max; return ${roof}`);
+  // The window rises from 8.05 to 12.8 m and leans out by 90 cm. UVs measure distance along it.
+  expect(hit({ y: Math.hypot(12.8 - 8.05, .9) }, { y: .08 })).toBeGreaterThanOrEqual(0);
 });
 
 /** The first two arguments of every smoothstep in a shader, as they are written. */

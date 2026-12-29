@@ -194,9 +194,10 @@ describe('scenery', () => {
     const across: number[] = arch.children.map((k: number) => nodes[k]).filter(({ name }: { name: string }) => name.startsWith('emit_white')).map(({ translation }: { translation: number[] }) => translation[0]).sort((a: number, b: number) => a - b);
     expect(across).toHaveLength(8);
     const { placements, lamps } = buildLayout(track, new LaneSchedule(track));
-    const arches = placements.filter((p) => p.variant === LIT.toll);
-    expect(arches.map((p) => p.s)).toEqual([2660, 2690]);
-    for (const { s, d, stretch } of arches) {
+    const arches = placements.filter((p) => p.asset === 'toll_arch');
+    expect(arches.map((p) => p.s)).toEqual([2660, 2690, 31280, 31318]);
+    for (const { s, d, stretch, variant } of arches) {
+      expect(variant, `arch at ${s}`).toBe(LIT.toll);
       const pools = lamps.filter((l) => l.mount === 'under' && Math.abs(l.s - s) < 3).map((l) => l.d).sort((a, b) => a - b);
       expect(pools).toHaveLength(4);
       pools.forEach((pool, i) => expect(pool).toBeCloseTo(d + stretch * (across[2 * i]! + across[2 * i + 1]!) / 2, 1));
@@ -204,10 +205,41 @@ describe('scenery', () => {
   });
 
   it('stands the street lamps clear of the bridges', () => {
-    const { placements } = buildLayout(track, new LaneSchedule(track)), half = { overpass_steel: 7, overpass_concrete: 7, bridge_ped: 2, oasis: 12 };
+    const { placements } = buildLayout(track, new LaneSchedule(track)), half = { overpass_steel: 7, overpass_concrete: 7, bridge_ped: 2, oasis: 12, lake_arch: 2.45, lake_bow: 2.45 };
     const posts = placements.filter((p) => p.asset === 'lamp_twin' || p.asset === 'lamp_arm');
     for (const [asset, reach] of Object.entries(half)) for (const { s } of placements.filter((p) => p.asset === asset)) {
-      expect(posts.filter((p) => Math.abs(p.s - s) < reach), `${asset} at ${s}`).toEqual([]);
+      expect.soft(posts.filter((p) => Math.abs(p.s - s) < reach), `${asset} at ${s}`).toEqual([]);
+    }
+  });
+
+  it('keeps the shoulder posts and their pools beside the road as it widens', () => {
+    const { placements, lamps } = buildLayout(track, new LaneSchedule(track));
+    for (const { s, d, yaw, asset } of placements.filter(p => (p.asset === 'lamp_arm' || p.asset === 'lamp_trench') && !p.upper)) {
+      const c = sectionAt(s, makeSection()), side = yaw ? -1 : 1;
+      const edge = (yaw ? c.oncoming * LANE + c.median + 2 * c.shoulderL : c.lanes * LANE) + c.shoulderR;
+      const trench = asset === 'lamp_trench';
+      expect(side * d - edge, `post at ${s}`).toBeCloseTo(trench ? .7 : 1.7);
+      const pool = lamps.find(l => l.s === s && l.mount === 'road' && l.d * side > 0);
+      expect(pool?.d, `pool at ${s}`).toBeCloseTo(side * (edge - (trench ? 1.8 : 2.2)));
+    }
+  });
+
+  it('keeps the posts out of sign faces and gantry footings', () => {
+    const { placements } = buildLayout(track, new LaneSchedule(track));
+    const posts = placements.filter(p => p.asset === 'lamp_arm');
+    for (const { asset, s, d, stretch } of placements) {
+      if (asset !== 'gantry_truss' && asset !== 'sign_post' && asset !== 'curve_right' && asset !== 'curve_left') continue;
+      const truss = asset === 'gantry_truss';
+      const hits = posts.filter(p => Math.abs(p.s - s) < (truss ? 1.6 : .2) && Math.abs(p.d - d - (truss ? 15 * stretch : 0)) < 1);
+      expect.soft(hits, `${asset} at ${s}`).toEqual([]);
+    }
+  });
+
+  it('grounds the twin lamp pedestals in the median', () => {
+    const { placements } = buildLayout(track, new LaneSchedule(track));
+    for (const { h, tall } of placements.filter(p => p.asset === 'lamp_twin')) {
+      expect(h).toBeCloseTo(-.12);
+      expect(h + 13.73 * tall).toBeCloseTo(14.63, 1);
     }
   });
 

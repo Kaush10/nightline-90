@@ -38,6 +38,7 @@ export class ProbeGeometry {
     used.forEach((j, i) => local[j] = i);
     const indices = faces.map(j => local[j]!);
     const p = model.lod0.getAttribute('position'), mat = model.lod0.getAttribute('aMat'), uv = model.lod0.getAttribute('uv');
+    const normal = model.lod0.getAttribute('normal');
     const a = new Vector3(), b = new Vector3(), forward = new Vector3(), right = new Vector3(), end = new Vector3(), up = new Vector3(), point = new Vector3();
     for (const { s, values } of records) {
       const vertices = new Float32Array(used.length * STRIDE);
@@ -60,7 +61,9 @@ export class ProbeGeometry {
         vertices[i + 3] = uv.getX(j);
         vertices[i + 4] = uv.getY(j);
         vertices[i + 5] = mat.getX(j);
-        vertices[i + 6] = values[7]!;
+        // Only the underside of the Oasis carries slots. Elsewhere on the concrete the same UVs run up the piers.
+        const plain = model.name === 'oasis' && registry[mat.getX(j)]!.fx === 'concrete' && normal.getY(j) >= -.9;
+        vertices[i + 6] = plain ? 0 : values[7]!;
         i += STRIDE;
       }
       this.slices.push({ s, vertices, indices });

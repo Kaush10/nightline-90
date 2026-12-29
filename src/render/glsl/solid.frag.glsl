@@ -279,7 +279,8 @@ vec3 ownLight(int model, vec3 n, inout vec3 glow) {
     }
     case LIT_TOLL: {
       // The strips wash the ribs they run round, brightest on the side they are let into, and fade down the hangers.
-      float arch = pow(abs(p.x) / 16.35, 1.613) + pow(max(h - .9, 0.) / 9.2, 1.389);
+      // The ribs follow cos(t)^.62 and sin(t)^.72. Undo both powers to recover the unit circle.
+      float arch = sqrt(pow(abs(p.x) / 16.35, 2. / .62) + pow(max(h - .9, 0.) / 9.2, 2. / .72));
       light = vec3(.16, 1.9, 2.4) * exp(-9. * abs(arch - 1.)) * (.3 + .7 * max(n.z * -sign(p.z), 0.));
       // An illuminator over every lane catches the frame, the antennas and the catwalk.
       float lane = mod(p.x + 13.88, 3.7) - 1.85;
@@ -334,7 +335,8 @@ vec3 ownLight(int model, vec3 n, inout vec3 glow) {
  * more of the ceiling, behind whoever sits at the glass. `uv` is metres along it and up from its floor. */
 vec3 dining(vec2 uv, vec3 eye, float dist) {
   vec3 ray = vec3(eye.xy, max(eye.z, .05));
-  float roof = (4.6 - uv.y) / max(ray.y, .001), back = 7. / ray.z, ground = uv.y / max(-ray.y, .001), hit = min(roof, min(back, ground));
+  // The glass measures 4.835 m along its slope (4.75 m up and .9 m out).
+  float roof = (4.835 - uv.y) / max(ray.y, .001), back = 7. / ray.z, ground = uv.y / max(-ray.y, .001), hit = min(roof, min(back, ground));
   vec3 q = vec3(uv, 0.) + ray * hit, room = vec3(.34, .20, .10);
   float close = 1. - smoothstep(90., 220., dist);
   if (hit == roof) {

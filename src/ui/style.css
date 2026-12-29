@@ -1286,6 +1286,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #trap-unit { display: none; }
 }
 @media (max-width: 340px) and (orientation: portrait) {
+  .cars button { flex-basis: 48vw; }
   #line button { flex-basis: 98px; }
   #line button > b { font-size: 16px; }
   :root { --gas: 80px; --brake: 54px; --boost: 96px; --tall: 104px; --gap: 8px; --rail: 136px; }
@@ -1308,14 +1309,23 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #speed { font-size: 48px; }
   #unit { font-size: 14px; }
 }
-@media (max-width: 743px) and (min-height: 561px) and (max-height: 709px), (max-width: 743px) and (max-height: 709px) and (orientation: portrait) {
-  /* No room under the car, so the bar goes over the sky. */
+/* Give the longest car name one line without moving the shelf up over the car. */
+@media (max-width: 743px) and (min-height: 561px) and (max-height: 799px), (max-width: 743px) and (max-height: 799px) and (orientation: portrait) {
   #showcase { margin: 0 0 auto; }
-  #radio .panel { flex: none; height: 62%; margin-top: auto; }
-  #garage .panel { height: 62%; }
   .cars button { min-height: 92px; padding: 3px 12px 10px; }
   .cars img { width: 104px; margin: 0 -4px -6px; }
   .cars b { white-space: nowrap; font-size: 18px; }
+  .cars ~ #offer { padding-top: 6px; }
+  .cars ~ #offer #ware { font-size: min(32px, 7vw); }
+  .cars ~ #offer #specs { gap: 6px 12px; margin-block: 6px 10px; }
+}
+@media (max-width: 743px) and (max-height: 650px) and (orientation: portrait) {
+  .cars ~ #offer #ware { display: none; }
+  .cars ~ #offer #specs b { font-size: 22px; }
+}
+@media (max-width: 743px) and (min-height: 561px) and (max-height: 709px), (max-width: 743px) and (max-height: 709px) and (orientation: portrait) {
+  #radio .panel { flex: none; height: 62%; margin-top: auto; }
+  #garage .panel { height: 62%; }
   #ware-make { display: none; }
   #calls, .trial #calls { top: calc(max(30vh, var(--top) + 192px) + 52px); }
   #fork.on ~ #calls { top: calc(var(--top) + 306px); }
@@ -1404,7 +1414,6 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #calls, .trial #calls { top: calc(var(--top) + 178px); }
   .call, .call.tier { font-size: 17px; }
   #garage .panel { height: 67%; }
-  .cars ~ #offer #ware { display: none; }
 }
 @media (max-width: 743px) and (max-height: 500px) and (orientation: portrait) {
   :root { --tall: 86px; --boost: 84px; }
@@ -1415,10 +1424,10 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 @media (max-height: 560px) and (orientation: landscape) {
   #hub, #career, #garage, #radio { gap: 6px; }
   /* Setting up a quick run fills the left. The rest of the hub goes across from it, and the car's name up out of the way. */
-  #hub { --deck: 340px; }
+  #hub { --deck: 340px; --beside: calc(100vw - var(--deck) - 12px - var(--left) - var(--right)); }
   .deck { width: var(--deck); }
-  .deck nav { position: absolute; right: var(--right); bottom: var(--bottom); width: min(290px, 100% - var(--deck) - 12px - var(--left) - var(--right)); }
-  .plate { top: calc(var(--top) + 52px); bottom: auto; text-shadow: 0 0 12px #000, 0 0 5px #000; }
+  .deck nav { position: absolute; right: var(--right); bottom: var(--bottom); width: min(290px, var(--beside)); }
+  .plate { top: calc(var(--top) + 52px); bottom: auto; max-width: var(--beside); text-shadow: 0 0 12px #000, 0 0 5px #000; }
   .plate::before { content: ''; position: absolute; z-index: -1; inset: -2.5rem -7rem -1rem; background: radial-gradient(closest-side, #04060ad9 40%, #04060a99 66%, transparent); }
   #play { min-height: 70px; padding: 0 22px; margin-left: 8px; }
   #play span { font-size: 54px; }
@@ -1429,12 +1438,12 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #from output { font-size: 18px; }
   #showcase { top: calc(var(--top) + 56px); right: var(--right); bottom: auto; justify-content: flex-end; gap: 6px; }
   #seen-from { flex: 0 1 190px; }
-  nav { grid-template-columns: repeat(3, 1fr); gap: 7px; }
-  nav button { grid-template-columns: 1fr; justify-items: center; align-content: end; row-gap: 5px; min-height: 68px; padding: 4px 4px 9px; }
+  nav { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+  nav button { grid-template-columns: minmax(0, 1fr); justify-items: center; align-content: end; row-gap: 5px; min-height: 68px; padding: 4px 4px 9px; }
   nav button > :last-child { grid-area: 1 / 1; place-self: center; }
   nav svg, nav span { display: none; }
   nav b { font-size: 18px; }
-  nav img { width: 82px; margin: -7px 0 -6px; }
+  nav img { width: 82px; max-width: 100%; margin: -7px 0 -6px; }
   nav .eq { font-size: 20px; }
   #career-legs i { width: 5px; height: 20px; }
   .plate b { font-size: 27px; }
@@ -1510,7 +1519,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #playing .eq { font-size: 30px; }
   #tracks { margin-top: 4px; }
   #tracks button { min-height: 44px; }
-  #tracks b { font-size: 18px; }
+  #tracks b { font-size: 18px; white-space: normal; text-align: left; }
   #tracks span { font-size: 13px; }
   .drawer { padding-block: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-bottom)); }
   .field:not(.fader) { gap: 3px; padding: 6px 0; }
@@ -1582,6 +1591,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #callouts :is(.razor, .needle) b::before, #callouts .needle b::after { width: 3vw; }
 }
 @media (max-height: 360px) and (orientation: landscape) {
+  .cars button { min-height: 66px; }
   #line button { min-height: 56px; }
   article { padding: 7px 14px 9px; }
   .meter { margin-top: 6px; }
@@ -1599,7 +1609,15 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #hud:has(#fork.on) #combo { padding-inline: 6px; column-gap: 4px; }
   #hud:has(#fork.on) #multiplier { font-size: 20px; }
   #hud:has(#fork.on) #chain { font-size: 13px; }
-  #hub { --deck: 290px; }
+  #hub { --deck: min(290px, 100vw - var(--left) - var(--right) - 220px); }
+  .plate { gap: 0; }
+  .plate b { font-size: 22px; }
+  .plate span { font-size: 13px; }
+  .plate button { margin-top: 2px; }
+  #play { min-height: 58px; padding-inline: 16px; }
+  #play span { font-size: 48px; }
+  #seen-from label { font-size: 13px; }
+  #garage #showcase .card { padding-inline: 4px; font-size: 16px; }
   :is(#weather, #traffic) { grid-template-columns: 1fr; }
   :is(#weather-label, #traffic-label) { display: none; }
   #career-legs { gap: 2px; }
@@ -1608,7 +1626,8 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #replay-moments .card { padding-inline: 8px; font-size: 17px; }
 }
 @media (max-height: 560px) and (orientation: landscape) and (max-width: 700px) {
-  :root { --gas: 92px; --brake: 70px; --tall: 104px; --rail: 190px; }
+  /* Keep the 134px speedometer between the pad and pedals, with 12px and 18px to spare. */
+  :root { --gas: 92px; --brake: 70px; --tall: 104px; --rail: clamp(112px, 100vw - var(--left) - var(--right) - var(--feet) - 164px, 190px); }
   .segments label { padding-inline: 2px; font-size: min(16px, 2.6vw); }
   #showcase .card { padding-inline: 10px; }
   .drive { width: 134px; }
@@ -1620,7 +1639,14 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #gear { font-size: 28px; }
   .sign { font-size: 10px; }
   .tabs button { padding-inline: 2px; font-size: min(14.5px, 2.4vw); }
-  #line button > b { font-size: 13px; }
+  #line button { padding-inline: 2px; }
+  #line button > b { font-size: 13px; white-space: normal; }
+}
+/* In a narrow window the speedometer goes above the damage bar to leave room for full lock. */
+@media (max-width: 565px) and (orientation: landscape) and (pointer: coarse) {
+  :root { --rail: clamp(112px, 100vw - var(--left) - var(--right) - var(--feet) - 12px, 190px); }
+  .gauges { width: min(150px, var(--rail)); }
+  body:not(.remote) .drive { left: var(--left); right: auto; bottom: calc(var(--palm) + var(--pad-tall) + 46px); }
 }
 /* A short phone, either way up, has no line to spare for the presets below the car, so they go over the sky. */
 @media (max-height: 560px), (max-width: 743px) and (max-height: 709px) {

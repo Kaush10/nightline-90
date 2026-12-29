@@ -2,7 +2,7 @@ import { BufferAttribute, BufferGeometry } from 'three';
 import { FORK, lampsAt, LANE, TUNNEL } from '../world/corridor';
 import { CANYON } from '../world/downtown';
 import { DECK, GORE_D, inFork } from '../world/fork';
-import { AIRFIELD, groundBeside } from '../world/layout';
+import { AIRFIELD, groundBeside, MEDIAN_HEIGHT } from '../world/layout';
 import { type Frame, makeFrame, makeSection, sectionAt, type Track } from '../world/track';
 import { MOODS } from './moods';
 import type { LampField } from './lamps';
@@ -178,7 +178,7 @@ export class RoadMesh {
       }
       for (let k = 0; k < MEDIAN; k++) {
         const t = [0, 0.02, 0.98, 1][k]!, d = farInner + c.median * t;
-        sheet.vertex(d, k === 0 || k === 3 ? 0 : -0.12, 0, 0, 0, 0, BALLAST, lamps.at(s, d));
+        sheet.vertex(d, k === 0 || k === 3 ? 0 : MEDIAN_HEIGHT, 0, 0, 0, 0, BALLAST, lamps.at(s, d));
       }
       for (let k = 0; k < MAIN; k++) {
         const d = inner + ((right - inner) * k) / (MAIN - 1);

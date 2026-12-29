@@ -12,10 +12,11 @@ const seed = () => {
 
 /** In the page: report any corner of the car, or of each car in the garage, that `by` covers or the screen cuts off. */
 const covered = (by) => {
-  const { stage, step, cars } = qa, panels = [...document.querySelectorAll(by)].map((node) => node.getBoundingClientRect()), lost = [], shelf = by.startsWith('#garage');
+  const { stage, step, cars } = qa, lost = [], shelf = by.startsWith('#garage');
   for (const id of shelf ? cars : [stage.style.car]) {
     if (shelf) document.querySelector(`[data-ware=${id}]`).click();
     step(1.6, 1 / 30);
+    const panels = [...document.querySelectorAll(by)].map((node) => node.getBoundingClientRect());
     const { length, width } = qa.sim.player.tune, { position, right, fwd, up } = stage.hero.body;
     for (const [side, end] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
       const point = position.clone().addScaledVector(right, side * width / 2).addScaledVector(fwd, end * length / 2).addScaledVector(up, .3).project(stage.camera);
@@ -158,15 +159,18 @@ async function checkUI(url, engine) {
     await housed();
     await tap('#settings .back');
   }
-  // On its side, the list of cars ends part way down one, so it is plain that there are more.
+  // In either direction, the shelf ends part way through a car, so it is plain there are more.
+  await page.setViewportSize({ width: 390, height: 664 });
   await tap('[data-go=garage]');
-  for (const [width, height] of [[844, 390], [932, 430], [667, 375], [1024, 768], [1112, 834], [1180, 820]]) {
+  for (const [width, height] of [[844, 390], [844, 340], [932, 430], [667, 375], [568, 320], [1024, 768], [1112, 834], [1180, 820], [390, 664], [320, 568], [820, 1180]]) {
     await page.setViewportSize({ width, height });
     assert.ok(await page.evaluate(() => {
-      const shelf = document.querySelector('#shelf'), { bottom } = shelf.getBoundingClientRect();
-      shelf.scrollTop = 0;
-      return [...document.querySelectorAll('.cars button')].some((car) => { const box = car.getBoundingClientRect(); return box.top < bottom - 14 && box.bottom > bottom + 2; });
-    }), `A car is cut off by the foot of the list at ${width}×${height}`);
+      const shelf = document.querySelector('#shelf'), [start, end] = innerWidth > innerHeight ? ['top', 'bottom'] : ['left', 'right'];
+      shelf.scrollTop = shelf.scrollLeft = 0;
+      const edge = shelf.getBoundingClientRect()[end];
+      if (shelf.scrollTop || shelf.scrollLeft) return false;
+      return [...shelf.children].some((car) => { const box = car.getBoundingClientRect(); return box[start] < edge - 14 && box[end] > edge + 2; });
+    }), `A car is cut off by the edge of the list at ${width}×${height}`);
   }
   await tap('#garage .back');
   for (const [width, height] of [[390, 844], [844, 390], [390, 664], [844, 340], [375, 667], [667, 375], [820, 1180], [744, 1133], [1180, 820]]) {
@@ -250,14 +254,19 @@ async function checkUI(url, engine) {
       views.push(`${await text('#touch-camera span')} ${await page.evaluate(() => qa.stage.rig.mode)}`);
     }
     assert.deepEqual(views, ['Far far', 'Cockpit cockpit', 'Hood hood', 'Chase close']);
-    const song = await text('#pill b');
-    await tap('#touch-skip');
-    assert.notEqual(await text('#pill b'), song);
-    assert.equal(await page.evaluate(() => {
-      const pill = document.querySelector('#pill');
-      for (const announcement of pill.getAnimations()) announcement.finish();
-      return getComputedStyle(pill).opacity;
-    }), '0', 'The track is announced and then leaves the road clear, with motion reduced as well');
+    for (let skip = 0; skip < 2; skip++) {
+      const song = await text('#pill b');
+      await tap('#touch-skip');
+      assert.notEqual(await text('#pill b'), song);
+      assert.deepEqual(await page.evaluate(() => {
+        const pill = document.querySelector('#pill'), [announcement] = pill.getAnimations();
+        const restarted = announcement.currentTime < announcement.effect.getTiming().duration;
+        announcement.currentTime = 1000;
+        const visible = getComputedStyle(pill).opacity;
+        announcement.finish();
+        return [restarted, visible, getComputedStyle(pill).opacity];
+      }), [true, '1', '0'], 'Each track is announced and leaves the road clear with motion reduced');
+    }
     const roll = await page.evaluate(() => {
       qa.stage.rig.mode = 'close';
       qa.sim.reset(25500, 2, 49);
@@ -676,25 +685,81 @@ async function checkUI(url, engine) {
   assert.deepEqual(await resolution(), [1920, 1080, 1920, 1080, 0]);
   if (engine === 'chromium') {
     // A phone on its side, with its camera at one end and the home bar below.
-    await page.setViewportSize({ width: 844, height: 390 });
-    await (await page.context().newCDPSession(page)).send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, right: 47, bottom: 21, left: 47 } });
-    const inside = async (selector) => assert.deepEqual(await page.locator(selector).evaluateAll((nodes) => nodes.filter((node) => node.getClientRects().length).flatMap((node) => {
-      const { left, right } = node.getBoundingClientRect();
-      return left < 47 || right > innerWidth - 47 ? [`${node.id || node.className} ${left}–${right}`] : [];
-    })), [], 'Clear of the camera and the round corners');
+    const session = await page.context().newCDPSession(page);
+    const inside = async (selector, separate = '') => {
+      for (const [width, height, side] of [[568, 320, 47], [667, 375, 47], [932, 430, 59], [844, 390, 47]]) {
+        await page.setViewportSize({ width, height });
+        await session.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, right: side, bottom: 21, left: side } });
+        assert.deepEqual(await page.locator(selector).evaluateAll((nodes, side) => nodes.filter(node => node.getClientRects().length).flatMap(node => {
+          const { left, right, bottom } = node.getBoundingClientRect();
+          return left < side || right > innerWidth - side || (!node.closest('.sheet') && bottom > innerHeight - 21)
+            ? [node.id || node.className || node.textContent] : [];
+        }), side), [], `Clear of the camera and home bar at ${width}×${height}`);
+        if (separate) await apart(separate);
+      }
+    };
     await inside('#settings .back');
     await key('Escape');
+    await inside('#pause button');
     await tap('#resume');
     await dip();
-    await inside('.corner button');
+    const controls = '#touch button, .corner button, #steer-pad, .drive, .gauge, #score';
+    await inside(controls, controls);
+    await session.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, right: 0, bottom: 0, left: 0 } });
+    for (const width of [400, 416]) {
+      await page.setViewportSize({ width, height: 320 });
+      await apart(controls);
+      assert.ok(await page.locator('#steer-rail').evaluate(rail => rail.clientWidth >= 64), 'Room for the steering knob');
+    }
+    await page.setViewportSize({ width: 844, height: 390 });
+    await tap('#touch-photo');
+    await inside('#photo button, #photo label');
+    await tap('#photo-exit');
     await tap('#touch-pause');
+    await page.evaluate(() => {
+      const { saved } = qa.game;
+      saved.car = 'interceptor';
+      saved.best.replay.path[0] = 0;
+    });
     await tap('#pause [data-title]');
     await dip();
+    await shown('#race');
+    await inside('#hub button, #traffic label', '#play, #from, #weather, #traffic, #hub nav, .plate');
+    await page.evaluate(() => { qa.game.saved.car = 'halsted'; });
     for (const screen of ['career', 'garage', 'radio']) {
       await tap(`[data-go=${screen}]`);
-      await inside(`#${screen} .bar-top :is(button, .wallet)`);
+      await inside(`#${screen} .bar-top :is(button, .wallet), #line button, #showcase button, #deal, .transport button`, '#seen-from, #rev, #beams, #shelves');
+      if (screen === 'radio') {
+        await page.setViewportSize({ width: 568, height: 320 });
+        assert.ok(await page.locator('#tracks').evaluate(list => {
+          const box = list.getBoundingClientRect();
+          return [...list.querySelectorAll('b, span')].every(node => {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            const { left, right } = range.getBoundingClientRect();
+            return left >= box.left && right <= box.right;
+          });
+        }), 'Track names and artists fit the radio list');
+      }
       await tap(`#${screen} .back`);
     }
+    await tap('#play');
+    await page.evaluate(() => { qa.step(.5); qa.sim.player.damage = 1; qa.step(2.5); });
+    await shown('#results');
+    await inside('#results button');
+    await session.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, right: 0, bottom: 0, left: 0 } });
+  }
+  // The longest name used to push the tabs up over the car at the tunnel exit.
+  await page.setViewportSize({ width: 390, height: 664 });
+  await page.evaluate(() => qa.game.title(22338));
+  await tap('[data-go=garage]');
+  await tap('[data-ware=interceptor]');
+  assert.deepEqual(await page.evaluate(covered, '#shelves'), [], 'Room for the Interceptor at the tunnel exit');
+  for (const [width, height] of [[320, 568], [390, 640], [390, 710], [430, 740]]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => qa.game.title(22404));
+    await tap('[data-go=garage]');
+    assert.deepEqual(await page.evaluate(covered, '#garage .panel, #showcase'), [], `Room for each car at ${width}×${height}`);
   }
   assert.deepEqual(problems, []);
   await browser.close();
@@ -735,9 +800,26 @@ async function checkViews(url, engine) {
     });
     assert.deepEqual(clash, [], `The camera switch has its own space at ${width}×${height}`);
   }
+  // Look up at the dining hall on approach, then at the two rows of slots directly overhead.
+  const [hall, slots] = await page.evaluate(() => {
+    const { stage: { scenery: { probe }, renderer, camera, hero }, sim } = qa, gl = renderer.getContext();
+    const column = (s, face) => {
+      const f = sim.track.sample(s, hero.frame), origin = camera.position.clone().set(f.px + 5.55 * f.rx, f.py + 1.15 + 5.55 * f.ry, f.pz + 5.55 * f.rz);
+      probe.capture(renderer, s, origin, hero.body.fwd, 0);
+      const pixels = new Float32Array(128 * 8);
+      renderer.setRenderTarget(probe.current, face);
+      gl.readPixels(63, 0, 2, 128, gl.RGBA, gl.FLOAT, pixels);
+      renderer.setRenderTarget(null);
+      return Array.from({ length: 128 }, (_, i) => Math.max(pixels[8 * i], pixels[8 * i + 4]));
+    };
+    const glass = column(4340, 5), keel = column(4390, 2);
+    return [Math.min(...glass.slice(48, 54)), [Math.max(...keel.slice(15, 40)), keel[64], Math.max(...keel.slice(88, 113))]];
+  });
+  assert.ok(hall > .3, `Unbroken light behind the Oasis glass (${hall})`);
+  assert.ok(slots[0] > slots[1] + 1 && slots[2] > slots[1] + 1, `Both rows reflected over the car (${slots})`);
   assert.deepEqual(problems, []);
   await browser.close();
-  console.log(engine, 'passed the camera switch');
+  console.log(engine, 'passed the camera switch and Oasis reflections');
 }
 
 /** The car in the garage under a mouse and under fingers: turned, brought nearer, sat in, looked round, and left to turn by itself. */
