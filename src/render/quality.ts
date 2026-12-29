@@ -59,15 +59,15 @@ export class AutoQuality {
     this.sorted.set(this.gaps);
     this.sorted.sort();
     this.refresh = Math.max(FASTEST, Math.min(this.refresh, this.sorted[Math.floor(WINDOW * 0.2)]!));
-    const typical = this.sorted[Math.floor(WINDOW * 0.8)]!;
-    if (typical > this.refresh * 1.3 && this.level < LEVELS.length - 1) {
+    const p95 = this.sorted[Math.floor(WINDOW * 0.95)]!;
+    if (p95 > this.refresh * 1.3 && this.level < LEVELS.length - 1) {
       if (this.climbed) this.patience *= 2;
       this.climbed = false;
       this.calm = 0;
       this.level++;
       return true;
     }
-    this.calm = typical < this.refresh * 1.12 ? this.calm + 1 : 0;
+    this.calm = p95 < this.refresh * 1.12 ? this.calm + 1 : 0;
     if (this.calm >= this.patience && this.level > 0) {
       this.calm = 0;
       this.climbed = true;
