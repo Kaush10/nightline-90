@@ -9,7 +9,8 @@ type Rgb = readonly [number, number, number];
 const KEYS = [
   ...DISTRICTS.map(({ id, start }) => (id === 'wacker' ? { at: TUNNEL.from - 40, over: 130, mood: MOODS.wacker } : { at: start, over: id === 'lake' ? 130 : 420, mood: MOODS[id] })),
   { at: TUNNEL.emerald - 30, over: 90, mood: MOODS.emerald },
-  { at: RETURN_LIGHTS, over: 420, mood: MOODS.addams },
+  { at: RETURN_LIGHTS, over: 420, mood: MOODS.mills },
+  { at: 39200, over: 700, mood: MOODS.addams },
 ].sort((a, b) => a.at - b.at);
 
 function mix(a: Rgb, b: Rgb, t: number, out: { set(x: number, y: number, z: number): unknown }): void {

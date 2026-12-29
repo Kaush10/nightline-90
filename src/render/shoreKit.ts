@@ -52,7 +52,7 @@ function truss(): Model {
     f.beam([x, 7.5, 0], [x, 7.5, -32], .38);
     // Rolled flanges, splice plates and fasteners on the inside face.
     const inside = x - Math.sign(x) * .62;
-    for (const z of [-.56, .56]) f.use('steel').beam([x, 0, z], [x, 15, z], 1.4, .105);
+    for (const z of [-.56, .56]) f.use('truss_steel').beam([x, 0, z], [x, 15, z], 1.4, .105);
     for (const y of [14.3, 15.72]) f.beam([x, y, 0], [x, y, -32], 1.48, .12);
     for (const z of [0, -16]) {
       const y = z ? 15 : 1.62;
@@ -62,7 +62,8 @@ function truss(): Model {
     }
     // Flanges, stiffeners and a suspended maintenance walk inside the chord.
     for (const y of [7.3, 7.7]) f.use('truss_steel').beam([x, y, 0], [x, y, -32], .82, .085);
-    f.use('accent_warm').beam([inside, 1.45, 0], [inside, 1.45, -32], .085);
+    // Marker lamps along the walk, far enough apart to pass one by one.
+    for (let z = -4; z > -32; z -= 8) f.use('accent_warm').box(inside - .05, 1.36, z - .5, inside + .05, 1.5, z + .5);
     for (let z = 0; z > -32; z -= 4) {
       f.use('truss_steel').beam([inside, -.6, z], [inside, 1.45, z], .11);
       f.box(x - 1.09, -3.45, z - .07, x + 1.09, -.54, z + .07, 'tb');
@@ -92,8 +93,7 @@ function pylon(): Model {
   const f = new Forge();
   for (const side of [-1, 1]) {
     const x = side * 26;
-    f.use('concrete').beam([x, -64, 0], [x, 122, 0], 5.5, 7);
-    f.use('steel_dark').beam([x, 22, 0], [0, 65, 0], 3);
+    f.use('pylon_concrete').beam([x, -64, 0], [x, 122, 0], 5.5, 7).beam([x, 22, 0], [0, 65, 0], 3);
     for (const face of [-1, 1]) {
       f.use('accent_cyan').beam([x, 4, face * 3.6], [x, 122, face * 3.6], .55);
       for (let i = 1; i <= 12; i++) {
@@ -102,35 +102,35 @@ function pylon(): Model {
         f.lamp('warm', x, 2, -z);
       }
     }
-    f.use('lamp_red').box(x - 1, 122, -1, x + 1, 124, 1).lamp('red', x, 124, 0);
+    f.use('lamp_red').box(x - 1, 122, -1, x + 1, 124, 1).lamp('beacon', x, 124, 0);
   }
-  return f.use('concrete').beam([-26, 86, 0], [26, 86, 0], 5).model('sky_pylon');
+  return f.use('pylon_concrete').beam([-26, 86, 0], [26, 86, 0], 5).model('sky_pylon');
 }
 
 function crane(): Model {
   const f = new Forge();
   for (const z of [-11, 11]) {
-    f.use('steel_rust').beam([-13, 0, z], [-6, 48, z], 3).beam([13, 0, z], [6, 48, z], 3);
+    f.use('crane_steel').beam([-13, 0, z], [-6, 48, z], 3).beam([13, 0, z], [6, 48, z], 3);
     f.beam([-11, 9, z], [9, 38, z], 1.5).beam([11, 9, z], [-9, 38, z], 1.5);
     f.beam([-64, 46, z], [33, 46, z], 2.4).beam([0, 46, z], [0, 78, z], 2.5);
     for (const x of [-63, -36, 31]) f.use('steel').beam([x, 47, z], [0, 77, z], .65);
     // Lattice boom with a machinery house and a suspended spreader.
-    f.use('steel_rust').beam([-64, 50, z], [33, 50, z], .65);
+    f.use('crane_steel').beam([-64, 50, z], [33, 50, z], .65);
     for (let x = -64; x < 32; x += 6) {
       const y = (x + 64) % 12 === 0 ? 46 : 50;
       f.beam([x, y, z], [x + 6, 96 - y, z], .55);
     }
     f.use('lamp_red').box(-64, 50, z - .4, -63, 51, z + .4);
-    f.use('accent_warm').beam([-64, 45, z], [33, 45, z], .42);
+    f.use('accent_warm').beam([-64, 44.5, z], [33, 44.5, z], .3);
     for (const x of [-63, -40, -17, 6, 30]) f.lamp('sodium', x, 45, -z);
-    f.lamp('red', 0, 78, -z);
+    f.lamp('beacon', 0, 78, -z);
   }
   f.use('steel_dark').box(14, 50, -9, 31, 57, 9);
   f.use('window_cabin').box(13.8, 52, -9.1, 22, 53.5, 9.1);
   f.use('steel_dark');
   for (let x = -62; x < 32; x += 8) f.use('steel_dark').beam([x, 46, -11], [x, 46, 11], 1.4);
   for (const z of [-8, 8]) f.beam([-38, 46, z], [-38, 19, z], .34);
-  return f.use('steel_rust').box(-40, 15, -9, -36, 19, 9).use('window_cabin').box(-17, 42, -3, -10, 45, 3).model('cargo_crane');
+  return f.use('crane_steel').box(-40, 15, -9, -36, 19, 9).use('window_cabin').box(-17, 42, -3, -10, 45, 3).model('cargo_crane');
 }
 
 function refinery(): Model {
@@ -139,7 +139,10 @@ function refinery(): Model {
     f.use('steel_dark').box(-13, 0, z - 12, 14, 15, z + 12);
     for (let y = 15; y < 46; y += 6) {
       f.use('steel').box(-12, y, z - 11, 12, y + 1, z + 11);
-      for (const x of [-10, 0, 10]) f.use('accent_warm').box(x, y, z - 11.2, x + 2.2, y + .75, z + 11.2).lamp('warm', x, y, -z);
+      for (const x of [-10, 0, 10]) {
+        for (const end of [-11.3, 10.8]) f.use('accent_warm').box(x + .6, y + .1, z + end, x + 1.5, y + .6, z + end + .5);
+        f.lamp('warm', x, y, -z);
+      }
     }
     for (const x of [-9, 0, 9]) {
       const top = 59 + x + z * .35;
@@ -158,7 +161,7 @@ function refinery(): Model {
     f.use('stack_steel').beam([x, 12, -2], [x * .64, 89, -2], .53);
     for (let y = 34; y < 86; y += 9) f.beam([x, y, -2], [-x, y + 9, -2], .25);
   }
-  for (let y = 50; y < 90; y += 10) f.use('hazard_white').box(-2, y, -2, 2, y + 4, 2);
+  for (let y = 50; y < 90; y += 10) f.use('hazard_white').prism(round(2.1, 12), y, y + 4);
   for (const y of [39, 66, 85]) {
     f.use('steel_dark').prism(round(4.4, 16), y, y + .32);
     f.use('steel').loft(round(4.35, 16), y + 1.2, round(4.35, 16), y + 1.35);
@@ -183,7 +186,7 @@ function revetment(): Model {
     const x = .52 + row * .97, y = -.09 - row * .98;
     for (let i = 0; i < 8; i++) {
       const z = -3 * i, shift = .16 * Math.sin(i * 85 + row * 23);
-      f.use((i + row) % 3 ? 'concrete' : 'concrete_dark').box(x, y - 1.32, z - 2.96, x + 1.36 + shift, y + shift, z, 'lb');
+      f.box(x, y - 1.32, z - 2.96, x + 1.36 + shift, y + shift, z, 'lb');
     }
   }
   return f.model('revetment', 24);

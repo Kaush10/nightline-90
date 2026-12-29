@@ -33,7 +33,7 @@ void main() {
   vec3 base = iKind.z < .5 ? vec3(.02) : iKind.z < 1.5 ? uTint.rgb * .8 + .01 : vec3(.05, .07, .08);
   vec3 light = ambient(abs(N.y)) + uLampColor * .5 * abs(N.y);
   vec3 shine = skyColor(vec3(R.x, abs(R.y), R.z)) * .35 + uLampColor * glint * (iKind.z > 1.5 ? 9. : 2.);
-  float gone = smoothstep(1., .82, life);
+  float gone = 1. - smoothstep(.82, 1., life);
   vColor = vec4((base * light + shine * (iKind.z > .5 ? 1. : .3)) * gone, gone * (iKind.z > 1.5 ? .45 : 1.));
   vUv = position.xy;
   gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * (at - uCam), 1.);

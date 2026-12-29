@@ -44,21 +44,21 @@ void main() {
     float side = left ? -1. : 1., age = left ? uGusts.x : uGusts.z, close = left ? uGusts.y : uGusts.w;
     // Each line stands still on the road while the car goes by, so it leaves at the speed the car is doing.
     float order = fract(iSeed.z * 7.13), late = age - order * mix(.07, .13, close), pace = 16. + .92 * uPace;
-    float z = 9. + 5. * iSeed.z - late * pace, reach = mix(2.2, 5.6, close) * (.55 + .9 * iSeed.y);
+    float z = 9. + 5. * iSeed.z - late * pace, reach = mix(1.8, 4.2, close) * (.55 + .9 * iSeed.y);
     // A wide pass draws a few. A hair's breadth fills the slot with them.
-    gain = step(order, .20 + .80 * close * close) * smoothstep(0., .035, late) * smoothstep(.5, .4, age) * smoothstep(-15., -7., z);
+    gain = step(order, .20 + .80 * close * close) * smoothstep(0., .035, late) * (1. - smoothstep(.4, .5, age)) * smoothstep(-15., -7., z);
     a = torn(z - y * reach, side, close, up);
     b = torn(z - (y + .05) * reach, side, close, up);
     // Headlit rain for the most part, a smear of the other car's tail lamps, and white heat when paint all but touches.
-    float kind = fract(iSeed.x * 91.7 + iSeed.y * 13.), blade = step(.86, kind) * smoothstep(.7, 1., close);
+    float kind = fract(iSeed.x * 91.7 + iSeed.y * 13.), blade = step(.95, kind) * smoothstep(.7, 1., close);
     tint = kind < .22 ? vec3(2.3, .16, .07) : mix(vec3(.62, .86, 1.16), vec3(1.2, 1.32, 1.45), close);
     tint = mix(tint, vec3(5.2, 4.1, 2.6), blade);
-    gain *= mix(.62, 1.35, close);
+    gain *= mix(.62, 1.1, close);
     width = mix(.0065, .0095, iSeed.y) * (1. + 1.1 * blade);
   } else if (iSeed.w < 2.5) {
     float t = fract(uTime * (1.1 + .6 * iSeed.y) + iSeed.z) * 1.3 - y * .22;
     gain = uLead.w * 1.1;
-    fade = smoothstep(0., .2, t) * smoothstep(1., .8, t);
+    fade = smoothstep(0., .2, t) * (1. - smoothstep(.8, 1., t));
     a = drawn(t, up);
     b = drawn(t + .012, up);
     width = .007 + .008 * iSeed.y;
@@ -66,7 +66,7 @@ void main() {
   } else if (iSeed.w < 3.5) {
     // They hang in the air while the car drives on into them, and draw out as the boost swells.
     float z = 30. - 48. * fract(uTime * (1.35 + .55 * iSeed.z) + iSeed.y * 9.1), reach = mix(1.6, 5.2, iSeed.z) * (.35 + .65 * uWind);
-    gain = uWind * smoothstep(30., 18., z) * smoothstep(-18., -7., z) * mix(.35, .9, iSeed.z);
+    gain = uWind * (1. - smoothstep(18., 30., z)) * smoothstep(-18., -7., z) * mix(.35, .9, iSeed.z);
     a = blown(z - y * reach, up);
     b = blown(z - (y + .05) * reach, up);
     width = .006 + .006 * iSeed.z;
@@ -90,7 +90,16 @@ void main() {
     gl_Position = vec4(2., 2., 2., 1.);
     return;
   }
-  vec3 at = uCar + a - uCam, side = normalize(cross(b - a, at) + vec3(1e-5));
+  vec3 at = uCar + a - uCam, to = uCar + b - uCam;
+  if (iSeed.w < 1.5 && fract(iSeed.z * 41.3) < .34) {
+    // One in three is seen in the wet road instead, where the eye finds its image: wider and fainter.
+    float lens = dot(uCam - uCar, up), ha = dot(a, up), hb = dot(b, up);
+    at = (at - 2. * ha * up) * (lens / (lens + ha)) + up * .02;
+    to = (to - 2. * hb * up) * (lens / (lens + hb)) + up * .02;
+    gain *= .35;
+    width *= 2.2;
+  }
+  vec3 side = normalize(cross(to - at, at) + vec3(1e-5));
   float far = length(at);
   // Fade what would cross the lens itself.
   gain *= iSeed.w < 1.5 ? smoothstep(.5, 2.4, far) : smoothstep(.6, 3.6, far);

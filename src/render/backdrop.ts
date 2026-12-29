@@ -7,6 +7,8 @@ import type { View } from './stream';
 /** Metres of tunnel at each end from which some sky still shows. */
 const GLIMPSE = 80, SHAFTS = 320;
 const RANGE_INDICES = 512 * 3;
+/** The furnaces the Skyway runs towards. */
+const MILLS = new Vector3(600, 0, -1700);
 
 /** The horizon stays at fixed route coordinates. */
 export class Backdrop {
@@ -14,10 +16,12 @@ export class Backdrop {
   readonly skyline: Mesh;
   readonly unproject = { value: new Matrix4() };
   private readonly centre = new Vector3();
+  private readonly toward = new Vector3();
+  private readonly frame = makeFrame();
   private readonly view = new Matrix4();
   private readonly ranges: Sphere[] = [];
 
-  constructor(track: Track, skyline: BufferGeometry) {
+  constructor(private readonly track: Track, skyline: BufferGeometry) {
     const triangle = new BufferGeometry();
     triangle.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
     this.sky = plainMesh(triangle, shader({ vert: 'sky', uniforms: { uUnproject: this.unproject }, depthWrite: false }), 25);
@@ -44,6 +48,16 @@ export class Backdrop {
       camera.updateMatrixWorld();
     }
     glow.subVectors(this.centre, camera.position).setY(0).normalize();
+    // Along the lake the city lights the cloud from the left of the road, and over the Skyway the mills do from ahead.
+    // The blend is left short on the way between two of them: one fades as the other comes up, and nothing swings round the sky.
+    const { toward, frame: f } = this;
+    const city = MathUtils.smoothstep(s, 22700, 23200) * (1 - MathUtils.smoothstep(s, 30000, 30700));
+    if (city) {
+      this.track.sample(s, f);
+      glow.lerp(toward.set(.82 * f.fx + .57 * f.fz, 0, .82 * f.fz - .57 * f.fx).normalize(), city);
+    }
+    const mills = MathUtils.smoothstep(s, 30300, 31300) * (1 - MathUtils.smoothstep(s, 35000, 36100));
+    if (mills) glow.lerp(toward.subVectors(MILLS, camera.position).setY(0).normalize(), mills);
     this.skyline.visible = upper || indoors(s) < 1;
     this.sky.visible = upper || s < TUNNEL.from + GLIMPSE || s > TUNNEL.emerald - SHAFTS;
     this.view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);

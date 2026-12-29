@@ -146,12 +146,12 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
     placements.push({ asset, s: track.wrap(s), d, h: 0, yaw: 0, stretch: 1, tall: 1, variant: 0, seed: random() * 0.98, flip: false, ...more });
   };
   /** Repeat a bend segment over [from, to) with the offset evaluated at both ends. */
-  const run = (asset: AssetName, from: number, to: number, d: (c: Section) => number, more: Partial<Placement> = {}, when?: (c: Section) => boolean) => {
+  const run = (asset: AssetName, from: number, to: number, d: (c: Section) => number, more: Partial<Placement> | ((s: number) => Partial<Placement>) = {}, when?: (c: Section) => boolean) => {
     const n = Math.max(1, Math.round((to - from) / BEND[asset]!)), len = (to - from) / n;
     for (let i = 0; i < n; i++) {
       const s = from + i * len, a = at(s), b = at(s + len);
       if (when && !when(a)) continue;
-      put(asset, s, d(a), { dEnd: d(b), stretch: len / BEND[asset]!, ...more });
+      put(asset, s, d(a), { dEnd: d(b), stretch: len / BEND[asset]!, ...(typeof more === 'function' ? more(s) : more) });
     }
   };
   const lamp = (s: number, d: number, h: number, power: number, mount: Lamp['mount'] = 'road') => void lamps.push({ s: track.wrap(s), d, h, power, mount });
@@ -161,7 +161,9 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
   run('barrier_jersey', 0, END, (c) => edgeL(c) - 0.42, {}, (c) => c.median >= 6);
   run('barrier_jersey', 0, END, (c) => edgeL(c) - c.median + 0.42, {}, (c) => c.median >= 6);
   run('guardrail', 0, END, (c) => edgeR(c) + 0.25, {}, (c) => c.trench < 0.5 && c.raised < 0.5);
-  run('barrier_jersey', 0, END, (c) => edgeR(c) + 0.35, {}, (c) => c.trench >= 0.5 || c.raised >= 0.5);
+  // Along the lake the wall comes down, so there is water to see over it.
+  const shore = (s: number) => Math.max(0, Math.min(1, (s - 22960) / 60, (30440 - s) / 60));
+  run('barrier_jersey', 0, END, (c) => edgeR(c) + 0.35, (s) => ({ tall: 1 - .34 * shore(s) }), (c) => c.trench >= 0.5 || c.raised >= 0.5);
   run('barrier_jersey', 0, END, (c) => farL(c) - 0.35);
   run('wall_trench', 9900, 13344, (c) => edgeR(c) + 0.75, {}, (c) => c.trench > 0.9);
   run('wall_trench', 9900, 13344, (c) => farL(c) - 0.75, { flip: true }, (c) => c.trench > 0.9);
@@ -187,7 +189,8 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
         lamp(s + 26, edgeR(c) - 2.2, 13, 1.1);
       }
     } else {
-      put('lamp_arm', s, edgeR(c) + 1.7, { h: c.raised > 0.3 ? 0.6 : 0, variant: led(s) });
+      // On the parapet, or on the rock beside the lake.
+      put('lamp_arm', s, edgeR(c) + 1.7, { h: c.raised > 0.3 && !shore(s) ? 0.6 : 0, variant: led(s) });
       lamp(s, edgeR(c) - 2.2, 13, 1.25);
       put('lamp_arm', s + 26, farL(c) - 1.7, { yaw: HALF_TURN, h: c.raised > 0.3 ? 0.6 : 0, variant: led(s) });
       lamp(s + 26, farL(c) + 2.2, 13, 1.1);

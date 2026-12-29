@@ -25,10 +25,10 @@ void main() {
     float curl = textureLod(uNoise, q.xz + q.y * .37, 0.).r
                + .52 * textureLod(uNoise, q.yz * 1.57 - q.x * .31, 0.).g;
     float density = smoothstep(.36, .96, curl) * core * smoothstep(-2., 6., p.y) * sq(1. - t);
-    float a = (1. - exp(-density * stride * mix(.30, .14, vPlume.z))) * (1. - haze);
+    float a = (1. - exp(-density * stride * mix(.20, .14, vPlume.z))) * (1. - haze);
     // Lit by the flare inside, the works below and the cloud above.
     vec3 fire = vec3(3.85, .82, .16) * exp(-t * 6.7) * curl * vPlume.z;
-    color += a * (uFogLow * (.75 + 1.3 * t) + vec3(.21, .11, .045) * (1. - t) * (.4 + curl) + fire);
+    color += a * (uFogLow * (.62 + .55 * t) + vec3(.30, .115, .032) * sq(1. - t) * (.3 + curl) + fire);
     haze += a;
   }
   outColor = vec4(color, haze) * vPlume.y;

@@ -12,6 +12,8 @@ export const LIGHT_LOOKS: Readonly<Record<string, LightLook>> = {
   fusee: { color: [24, 3.2, .8], halo: 5.2, width: .3 },
   /** The red beacon on a chimney that steams. */
   steam: { color: [5.2, .28, .16], halo: 2.6, width: 0 },
+  /** On a mast high over the road, to be seen from a long way off. */
+  beacon: { color: [9, .3, .2], halo: 8, width: 0 },
   sodium: { color: [13, 6.2, 1.55], halo: 6.4, cone: true, width: 0.75 },
   led: { color: [7.7, 8.0, 8.1], halo: 4.6, cone: true, width: 0.6 },
   halogen: { color: [7.6, 6.9, 5.7], halo: 5.1, cone: true, width: 1 },

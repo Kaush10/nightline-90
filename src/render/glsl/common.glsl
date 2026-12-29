@@ -59,6 +59,12 @@ vec3 skyColor(vec3 dir) {
   return c;
 }
 
+/* The lit cloud along the horizon, strongest towards the city. `shape` is how much cloud hangs there. */
+vec3 glowBand(vec3 dir, float shape) {
+  float toward = max(dot(normalize(dir.xz), uGlowDir.xz), 0.);
+  return uGlowColor * (.25 + .65 * shape) * (.62 + 1.1 * toward * toward) * exp(-sq((dir.y - .045) * 12.));
+}
+
 /* Light from the weather alone: grey-blue cloud above, the glow of the horizon from the sides, little from below. */
 vec3 ambient(float up) {
   return mix(uFogLow * .50, uFogHigh * 2.3 + uFogLow * .72, .5 + .5 * up);

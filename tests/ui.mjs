@@ -470,6 +470,7 @@ async function checkUI(url, engine) {
     await fits('#results button');
     await apart('#results button');
     if (width > 743 && height > width) assert.deepEqual(await page.evaluate(covered, '#results .ledger, #results .row'), [], `The car stands clear of the tally at ${width}×${height}`);
+    if (width === 844) assert.deepEqual(await page.evaluate(covered, '#results .ledger'), [], `The tally leaves the car in sight at ${width}×${height}`);
     if (width > 1000) assert.equal(await page.locator('#results .rest button').evaluateAll((nodes) => new Set(nodes.map((node) => node.getBoundingClientRect().top)).size), 1, `No button is left on a line of its own at ${width}×${height}`);
     assert.ok(await page.locator('#results .row .card').evaluateAll((nodes) => nodes.every((node) => node.scrollWidth <= node.clientWidth + 1)), `Each button holds its words at ${width}×${height}`);
     await tap('#result-replay');
@@ -3205,8 +3206,10 @@ async function checkLifecycle(url, engine) {
       Worker.prototype.postMessage = () => {};
     });
     const loading = page.waitForEvent('worker', worker => worker.url().includes('prepare.worker'));
+    const loaded = page.waitForEvent('requestfinished', request => request.url().includes('prepare.worker'));
     await page.click('#failure button');
     const finished = (await loading).waitForEvent('close', { timeout: 5000 });
+    await loaded;
     await page.evaluate(() => document.querySelector('#view').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext());
     await finished;
     await page.waitForSelector('#failure.on');

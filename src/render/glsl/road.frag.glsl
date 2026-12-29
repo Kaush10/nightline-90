@@ -224,7 +224,7 @@ void main() {
     vec2 g = q * vec2(3.1, 5.);
     float drop = step(.985, hash(floor(g) + floor(uTime * 14.) * 1.7));
     vec2 f = fract(g) - .5;
-    color += uStorm * drop * exp(-dot(f, f) * 120.) * 1.5 * (head * .9 + dot(vLight, vec3(.12))) * (1. - dist / 60.) * vec3(.75, .8, .9);
+    color += uStorm * drop * exp(-dot(f, f) * 120.) * 1.5 * (head * .9 + dot(vLight, vec3(.12))) * smoothstep(3., 9., dist) * (1. - dist / 60.) * vec3(.75, .8, .9);
   }
 
   float fog = fogAmount(dist);

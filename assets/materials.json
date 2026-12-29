@@ -77,7 +77,7 @@
   { "name": "rotor",           "color": [0.29, 0.28, 0.27], "rough": 0.36, "metal": 0.65, "fx": "rotor" },
   { "name": "caliper",         "color": [0.62, 0.043, 0.016], "rough": 0.27, "metal": 0.16, "fx": "gloss" },
   { "name": "bolster",         "color": [0.096, 0.088, 0.081], "rough": 0.56, "metal": 0.0, "fx": "upholstery" },
-  { "name": "truss_steel",     "color": [0.083, 0.152, 0.135], "rough": 0.5, "metal": 0.48, "fx": "weathered" },
+  { "name": "truss_steel",     "color": [0.098, 0.132, 0.120], "rough": 0.5, "metal": 0.48, "fx": "weathered" },
   { "name": "stack_steel",     "color": [0.20, 0.16, 0.124], "rough": 0.58, "metal": 0.33, "fx": "stack" },
   { "name": "hazard_red",       "color": [0.75, 0.025, 0.012], "rough": 0.5, "metal": 0.0, "fx": "retro" },
   { "name": "mirror",          "color": [0.006, 0.008, 0.010], "rough": 0.05, "metal": 0.0, "fx": "mirror" },
@@ -89,5 +89,7 @@
   { "name": "carbon",          "color": [0.040, 0.042, 0.047], "rough": 0.20, "metal": 0.3, "fx": "carbon" },
   { "name": "brushed",         "color": [0.40, 0.41, 0.43], "rough": 0.34, "metal": 0.45, "fx": "brushed" },
   { "name": "beacon_red",      "color": [0.34, 0.012, 0.012], "rough": 0.12, "metal": 0.0, "emit": [15.0, 0.3, 0.2], "fx": "turn_l" },
-  { "name": "beacon_blue",     "color": [0.012, 0.04, 0.36], "rough": 0.12, "metal": 0.0, "emit": [0.4, 1.8, 16.0], "fx": "turn_r" }
+  { "name": "beacon_blue",     "color": [0.012, 0.04, 0.36], "rough": 0.12, "metal": 0.0, "emit": [0.4, 1.8, 16.0], "fx": "turn_r" },
+  { "name": "crane_steel",     "color": [0.110, 0.050, 0.028], "rough": 0.7, "metal": 0.3, "fx": "weathered" },
+  { "name": "pylon_concrete",  "color": [0.185, 0.175, 0.165], "rough": 0.72, "metal": 0.0, "fx": "pylon" }
 ]

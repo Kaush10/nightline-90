@@ -18,7 +18,7 @@ void main() {
   float curtain = smoothstep(.24, .78, texture(uNoise, normalize(dir.xz) * 1.6 + vec2(dir.y * .42 + uTime * .0011, 0.)).r);
   float hung = uStorm * smoothstep(.0, .05, dir.y) * exp(-sq(dir.y * 3.6));
   c = c * mix(1., .56 + .72 * curtain, hung) + uLampColor * hung * curtain * .030 * exp(-dir.y * 7.);
-  c += uGlowColor * (.25 + .65 * shape) * exp(-sq((dir.y - .045) * 12.));
+  c += glowBand(dir, shape);
   if (uFlash > 0.) {
     // A stepped channel below the cloud base, with a fainter side leader.
     float y = dir.y;
