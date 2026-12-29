@@ -175,7 +175,7 @@ function wacker({ at, edgeR, farL, put, lamp, building, run, cover }: Yard): voi
   run('ramp_girder', DECK.from + 12, DECK.to - 12, () => DECK.divider + RAMP_MID - GORE_D, { upper: true, h: -.08 });
   for (let s = DECK.from + 40; s < DECK.to - 28; s += 43) {
     put('lamp_arm', s, edgeR(at(s)) + 1.5, { upper: true, variant: 1 });
-    lamp(s, edgeR(at(s)) - 2.4, 13, 1);
+    lamp(s, edgeR(at(s)) - 2.4, 13, 1, 'upper');
   }
   // Frontages face the upper street, so the left row turns round and its floors stay off the tunnel roof.
   for (let s = TUNNEL.from + 144, i = 0; s < TUNNEL.to - 60; s += 56, i++) {
@@ -189,13 +189,14 @@ function wacker({ at, edgeR, farL, put, lamp, building, run, cover }: Yard): voi
   put('slab_stone', TUNNEL.from + 46, -34, { h: 7, tall: 1.2, yaw: -HALF_TURN / 2 });
   put('tower_deco', TUNNEL.from + 50, 46, { h: 7, tall: 1, yaw: -HALF_TURN / 2 });
 
-  const bay = 12, emerald = (s: number) => s >= TUNNEL.emerald;
+  const { bay } = TUNNEL;
   for (let s: number = TUNNEL.from; s < TUNNEL.to; s += bay) {
-    const shaft = emerald(s) && ((s - TUNNEL.emerald) / bay) % 6 === 3;
-    const seed = ((s - TUNNEL.from) / bay * .61803399) % 1;
-    put(shaft ? 'tunnel_shaft' : 'tunnel_bay', s, 0, { dEnd: 0, variant: emerald(s) ? 1 : 0, seed });
-    for (const d of TUNNEL_SHAPE.tubes) lamp(s + 6, d, 4.91, seed > .93 ? 0 : seed > .84 ? .14 : .46, true);
-    if (shaft) lamp(s + 6, 8.4, 6.4, .9, true);
+    const shaft = s >= TUNNEL.emerald && ((s - TUNNEL.emerald) / bay) % 6 === 3;
+    // The wall reflection can land in another bay, so carry the fixture index through to the shader.
+    const variant = (s - TUNNEL.from) / bay, seed = (variant * TUNNEL.wearStep) % 1;
+    put(shaft ? 'tunnel_shaft' : 'tunnel_bay', s, 0, { dEnd: 0, variant, seed });
+    for (const d of TUNNEL_SHAPE.tubes) lamp(s + 6, d, 4.91, seed > .93 ? 0 : seed > .84 ? .14 : .46, 'under');
+    if (shaft) lamp(s + 6, 8.4, 6.4, .9, 'under');
   }
   // Emergency exits sit between the ribs, with a second door at each cross passage.
   for (let s = TUNNEL.from + 48, i = 0; s < TUNNEL.to - 16; s += i++ % 3 ? 96 : 132) {

@@ -48,6 +48,7 @@ export class Director {
   close(): void {
     this.seek(this.length);
     this.show(this.stage.sim);
+    this.stage.cutLights();
     this.stage.rig.replay = null;
     this.active = this.playing = false;
   }
@@ -81,15 +82,12 @@ export class Director {
    * unseen from its first frame. The same moment always looks the same, whichever way it is reached.
    */
   seek(seconds: number): void {
-    const { stage, copy, tape } = this, { hero, effects, movers, pipeline, rig, rush } = stage, end = Math.max(0, Math.min(this.length, seconds));
+    const { stage, copy, tape } = this, { movers, rig, rush } = stage, end = Math.max(0, Math.min(this.length, seconds));
     const from = copy.time;
-    stage.knock(null);
-    effects.clear();
-    hero.mend();
-    pipeline.shock.value = pipeline.impact.value.z = 0;
+    stage.resetPicture();
     copy.recall(0, end === 0);
     for (let i = tape.firstBoostFrame; i < 0; i++) rush.boost(tape.boostingAt(i), FRAME);
-    hero.place(copy, 0, rig.calm);
+    stage.placeCars(0);
     for (this.next = tape.firstNote; this.next < tape.lastNote && tape.noteTime(this.next) < 0;) this.next++;
     this.at = 0;
     this.runTo(end, false);
@@ -119,10 +117,9 @@ export class Director {
       const done = next === end;
       copy.recall(next, done);
       this.events(watched);
-      if (!watched) {
-        hero.place(copy, dt, rig.calm);
-        effects.update(copy, hero.body, dt, done, done);
-      }
+      // A display or event can split a film frame. Only its end advances the light and rain history.
+      this.stage.placeCars(dt, frame - next < 1e-10 ? 0 : next - (frame - FRAME));
+      if (!watched) effects.update(copy, hero.body, dt, done, done);
     }
   }
 

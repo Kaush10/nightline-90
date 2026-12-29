@@ -1,6 +1,6 @@
 import { MathUtils } from 'three';
-import { FORK, TUNNEL } from '../world/corridor';
-import { DECK, GORE_D, peeled } from '../world/fork';
+import { FORK } from '../world/corridor';
+import { DECK, deckHeight, GORE_D, peeled, upperDeck } from '../world/fork';
 import type { Layout } from '../world/layout';
 import type { Frame, Track } from '../world/track';
 
@@ -26,7 +26,10 @@ export function streetLights({ lamps, placements, covers }: Layout) {
   return {
     along: Float64Array.from(lamps, l => l.s), offset: Float64Array.from(lamps, l => l.d),
     height: Float64Array.from(lamps, l => l.h), power: Float64Array.from(lamps, l => l.power),
-    under: Uint8Array.from(lamps, l => +l.under), covers, crossings: Float32Array.from(crossings).sort(),
+    under: Uint8Array.from(lamps, l => +(l.mount === 'under')),
+    // At the forks the two roads still share a pool of light. Once apart, each has its own fixtures.
+    deck: Int8Array.from(lamps, l => deckHeight(l.s) < 2 ? 0 : l.mount === 'upper' ? 1 : -1),
+    covers, crossings: Float32Array.from(crossings).sort(),
   };
 }
 
@@ -38,6 +41,7 @@ export class LampField {
   private readonly height: Float64Array;
   private readonly power: Float64Array;
   private readonly under: Uint8Array;
+  private readonly deck: Int8Array;
   private readonly coverFrom: Float64Array;
   private readonly coverTo: Float64Array;
   private readonly coverSpan: Uint8Array;
@@ -54,13 +58,14 @@ export class LampField {
   private readonly lower: Posts;
   private readonly upper: Posts;
 
-  constructor(private readonly track: Track, layout: Layout | StreetLights) {
+  constructor(readonly track: Track, layout: Layout | StreetLights) {
     const data = 'lamps' in layout ? streetLights(layout) : layout;
     this.along = data.along;
     this.offset = data.offset;
     this.height = data.height;
     this.power = data.power;
     this.under = data.under;
+    this.deck = data.deck;
     const covers = data.covers, m = covers.length;
     this.coverFrom = new Float64Array(m);
     this.coverTo = new Float64Array(m);
@@ -108,6 +113,7 @@ export class LampField {
           const i = (next + (step < 0 ? -1 - k : k) + n) % n;
           const ds = Math.abs(track.delta(s, this.along[i]!));
           if (ds > distance) break;
+          if (this.deck[i] === 1) continue;
           const gap = ds + (this.height[i]! > 20 ? 200 : 0) + Math.abs(this.offset[i]! - 9) * .3;
           if (gap < distance || (gap === distance && i < best)) {
             distance = gap;
@@ -123,12 +129,12 @@ export class LampField {
 
   /** The lamps a driver goes under above the tunnel or in it. Everywhere else the two are the same. */
   private posts(upper: boolean): Posts {
-    const at: number[] = [], from: number[] = [], lamps: number[] = [], { from: mouth, to: exit } = upper ? DECK : TUNNEL;
+    const at: number[] = [], from: number[] = [], lamps: number[] = [];
     for (let i = 0, start = -Infinity; i < this.along.length; i++) {
       const s = this.along[i]!;
       // High masts, dead tubes and the far carriageway's lamps throw nothing on a car that a driver would see go by.
       if (this.height[i]! > 20 || !this.power[i] || this.offset[i]! < -12) continue;
-      if (s > mouth && s < exit && !!this.under[i] === upper) continue;
+      if (this.deck[i] === (upper ? -1 : 1)) continue;
       if (s - start > CLUSTER) {
         start = s;
         at.push(s);
@@ -155,7 +161,7 @@ export class LampField {
   /** Nearest lamp in road coordinates as `way` faces it, plus irradiance at vehicle height, written to `out` from `o`. */
   overhead(frame: Frame, out: Float32Array, o = 0, way = 1): void {
     const s = frame.s, d = frame.d;
-    const upper = s > DECK.from && s < DECK.to && d > DECK.divider && d < 21;
+    const upper = upperDeck(s, d);
     let aside = 0;
     if (!upper && s > FORK.from && s < FORK.to && d > GORE_D && d < RAMP_MAX_D) {
       const u = s - FORK.from, raw = (u < FORK_HALF ? u : FORK_LEN - u) / FORK_OVER, t = raw < 1 ? raw : 1;
@@ -201,7 +207,7 @@ export class LampField {
       else if (ds < -half) ds += L;
       if (ds < -REACH) continue;
       if (ds > REACH) break;
-      if (upper && under[i]!) continue;
+      if (this.deck[i] === (upper ? -1 : 1)) continue;
       const hi = height[i]!, dd = offset[i]! - ld, up = hi - lh > 1 ? hi - lh : 1, r2 = ds * ds + dd * dd + up * up;
       const light = (power[i]! * up * hi * 9) / (r2 * Math.sqrt(r2) * 0.55 + 260);
       if (under[i]!) roof += light * 2.1 / (1 + ds * ds / 30);
@@ -225,7 +231,7 @@ export class LampField {
    * where that one takes over. Returns which post it is on.
    */
   passing({ s, d }: Frame, out: Float32Array): number {
-    const { track, offset, height } = this, { at, from, lamps } = d > DECK.divider ? this.upper : this.lower, aside = peeled(s, d), ld = d + aside * FORK.spread;
+    const { track, offset, height } = this, { at, from, lamps } = upperDeck(s, d) ? this.upper : this.lower, aside = peeled(s, d), ld = d + aside * FORK.spread;
     const next = this.lowerBound(s, at), last = (next || at.length) - 1;
     const ahead = track.wrap(at[next]! - s), behind = track.wrap(s - at[last]!), gap = Math.min(60, ahead + behind);
     const post = ahead < behind ? next : last;
@@ -235,7 +241,8 @@ export class LampField {
     // The ramp climbs past the heads of the lamps beside the road below.
     out[4] = (1 - MathUtils.smoothstep(Math.min(ahead, behind), .35 * gap, .5 * gap)) * MathUtils.clamp(out[1]! / 2 - 1, 0, 1);
     out[6] = gap;
-    return post;
+    // The two routes number their posts differently after the tunnel.
+    return lamps[from[post]!]!;
   }
 
   /** Sky-side occlusion: 1 in the open, falling to 0 under a bridge deck. */
@@ -305,7 +312,7 @@ export class LampField {
       else if (ds < -half) ds += L;
       if (ds < -REACH) continue;
       if (ds > REACH) break;
-      if (upper && under[i]!) continue;
+      if (this.deck[i] === (upper ? -1 : 1)) continue;
       const hi = height[i]!, dd = offset[i]! - d, up = hi - h > 1 ? hi - h : 1, r2 = ds * ds + dd * dd + up * up;
       // Luminaires throw sideways along the road, so falloff is gentler than a bare bulb.
       const light = (power[i]! * up * hi * 9) / (r2 * Math.sqrt(r2) * 0.55 + 260);
@@ -318,40 +325,49 @@ export class LampField {
 }
 
 /** How much of the light on a car swings from lamp to lamp. Lamps that go by faster than the eye can follow run together into one steady light from overhead, and in calm motion all of them do. */
-export const swingAt = (v: number, gap: number, calm: boolean) => calm ? 0 : 1 - .8 * MathUtils.smoothstep(v / gap, 2, 5);
+const swingAt = (v: number, gap: number) => 1 - .8 * MathUtils.smoothstep(v / gap, 2, 5);
 
 /**
  * The street light that washes over a car as it goes under each lamp, packed for its shader: where the lamp is (right, up,
  * forward) and the light on the car, then how squarely the car is under it, how much the light swings from one lamp to the
- * next, and the gap between them.
+ * next, the spacing of the reflected bulbs and the slope of their reflection across the paint.
  */
 export class Sweep {
   readonly lamp = new Float32Array(8);
   private readonly now = new Float32Array(8);
+  private readonly previous = new Float32Array(8);
   private post = 0;
-  private placed = false;
+  private lastS: number | null = null;
 
   constructor(private readonly field: LampField) {}
 
   /** The car has been set down somewhere else. */
   cut(): void {
-    this.placed = false;
+    this.lastS = null;
   }
 
-  step(f: Frame, v: number, dt: number, calm: boolean): void {
-    const { lamp, now, field } = this;
+  step(f: Frame, v: number, dt: number, calm: boolean, commit = true): void {
+    const { lamp, now, field, previous } = this;
     field.overhead(f, now);
-    const light = now[3]!, post = field.passing(f, now), gone = this.placed ? dt : Infinity;
+    const light = now[3]!, post = field.passing(f, now);
+    // Even a frame spanning a tenth of a second cannot carry a car 20 m. A respawn can.
+    const gone = this.lastS === null || Math.abs(field.track.delta(this.lastS, f.s)) > 20 ? Infinity : dt;
     // One post can carry a street lamp beside a low one under a bridge. Glide from one to the other in a change of lanes.
     const follow = post === this.post ? 1 - Math.exp(-5 * gone) : 1;
-    lamp[5] = lamp[5]! + (swingAt(v, now[6]!, calm) - lamp[5]!) * (1 - Math.exp(-4 * gone));
-    lamp[3] = lamp[3]! + (light - lamp[3]!) * (1 - Math.exp(-(3 + 27 * lamp[5]!) * gone));
-    lamp[0] = lamp[0]! + (now[0]! - lamp[0]!) * follow;
-    lamp[1] = lamp[1]! + (now[1]! - lamp[1]!) * follow;
+    lamp[5] = calm ? 0 : previous[5]! + (swingAt(v, now[6]!) - previous[5]!) * (1 - Math.exp(-4 * gone));
+    lamp[3] = previous[3]! + (light - previous[3]!) * (1 - Math.exp(-(3 + 27 * lamp[5]!) * gone));
+    lamp[0] = previous[0]! + (now[0]! - previous[0]!) * follow;
+    lamp[1] = previous[1]! + (now[1]! - previous[1]!) * follow;
     lamp[2] = now[2]!;
     lamp[4] = now[4]! * lamp[5]!;
-    lamp[6] = now[6]!;
-    this.post = post;
-    this.placed = true;
+    // The continuous stripe outlives the individual pass, even at a dead bulb or a change of side.
+    const row = 1 - Math.exp(-8 * gone);
+    lamp[6] = previous[6]! + (now[6]! - previous[6]!) * row;
+    lamp[7] = calm ? 0 : previous[7]! + (now[0]! / Math.max(1, now[1]!) - previous[7]!) * row;
+    if (commit) {
+      previous.set(lamp);
+      this.post = post;
+      this.lastS = f.s;
+    }
   }
 }

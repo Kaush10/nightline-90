@@ -185,13 +185,16 @@ export class Recorder {
     // The first number in the state is the way along the loop, which starts again at its end.
     const from = body[a * STATE]!, moved = track.delta(from, body[b * STATE]!);
     player.s = track.wrap(from + moved * t);
-    if (!full) return;
 
-    const count = traffic.count = marks[m + M.Traffic]!, after = marks[n + M.Traffic]!;
-    for (let i = 0, p = a * MAX_TRAFFIC * C.Count, q = b * MAX_TRAFFIC * C.Count; i < count; i++, p += C.Count, q += C.Count) {
-      const bits = cars[p + C.Bits]!, v = cars[p + C.V]!, kind = bits & 15;
+    // Between displayed frames only the rival needs a pose, for the light moving across its paint.
+    const count = marks[m + M.Traffic]!, after = marks[n + M.Traffic]!;
+    traffic.count = 0;
+    for (let car = 0, p = a * MAX_TRAFFIC * C.Count, q = b * MAX_TRAFFIC * C.Count; car < count; car++, p += C.Count, q += C.Count) {
+      const bits = cars[p + C.Bits]!, kind = bits & 15;
+      if (!full && kind !== RIVAL) continue;
+      const i = traffic.count++, v = cars[p + C.V]!;
       // When a vehicle leaves, another takes its place in the list. Let this one roll on for the rest of the frame.
-      const same = i < after && cars[q + C.Seed] === cars[p + C.Seed];
+      const same = car < after && cars[q + C.Seed] === cars[p + C.Seed];
       const along = same ? moved + cars[q + C.Rel]! - cars[p + C.Rel]! : v * FRAME, aside = same ? cars[q + C.D]! - cars[p + C.D]! : 0;
       traffic.s[i] = traffic.prevS[i] = track.wrap(from + cars[p + C.Rel]! + along * t);
       traffic.d[i] = cars[p + C.D]! + aside * t;
@@ -215,6 +218,7 @@ export class Recorder {
       traffic.yielding[i] = bits >> 12 & 1;
       traffic.struck[i] = bits >> 13 & 1;
     }
+    if (!full) return;
     for (let i = 0, p = a * MAX_ONCOMING, q = b * MAX_ONCOMING; i < MAX_ONCOMING; i++) {
       const rel = oncoming[p + i]!, step = moved + oncoming[q + i]! - rel;
       // One that has gone by comes round again far up the road.

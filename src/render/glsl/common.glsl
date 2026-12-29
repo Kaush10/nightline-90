@@ -85,9 +85,12 @@ vec3 shopBand(vec2 uv, float seed) {
   return tint * step(4.65, uv.y) * step(uv.y, 5.2) * step(.25, texture(uNoise, vec2(uv.x * .23, shop)).g);
 }
 
-vec3 tubeLight(float variant) {
-  return (variant >= 1. ? EMERALD : SODIUM) * (fract(variant) > .93 ? .03 : fract(variant) > .84 ? 1.6 : 5.);
+#ifdef EMERALD_BAY
+vec3 tubeLight(float bay) {
+  float wear = fract(bay * WEAR_STEP);
+  return (bay >= EMERALD_BAY ? EMERALD : SODIUM) * (wear > .93 ? .03 : wear > .84 ? 1.6 : 5.);
 }
+#endif
 
 /* A tenant can occupy several adjacent bays. Both the eye and the probe
  * must see the same lights on the same floor. */

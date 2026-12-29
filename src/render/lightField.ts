@@ -1,10 +1,13 @@
 import { InstancedBufferGeometry, InterleavedBufferAttribute, BufferAttribute, type Mesh } from 'three';
 import { plainMesh, shader } from './shaders';
-import { InstanceStream, type Ribbon } from './stream';
+import type { Track } from '../world/track';
+import type { SceneryData } from './sceneData';
+import { InstanceStream, Ribbon } from './stream';
 import { LIGHT_STRIDE } from './lightRecord';
 
 /** Room for everything that moves: vehicles, trains, jets, the skyways' traffic and the player. */
 const MOVING = 2400;
+export const TUNNEL_RANGE = 520;
 
 /** Every light in view in one buffer, drawn twice: once as glows, once as streaks on the wet road. */
 export class LightField {
@@ -15,8 +18,14 @@ export class LightField {
   private fixed = 0;
   private stale = true;
 
-  constructor(private readonly ribbon: Ribbon, window: number) {
-    this.buffer = new InstanceStream(new Float32Array((ribbon.capacity(window) + MOVING) * LIGHT_STRIDE), LIGHT_STRIDE);
+  private readonly street: Ribbon;
+  private readonly tunnel: Ribbon;
+
+  constructor(track: Track, scene: SceneryData, window: number) {
+    this.street = new Ribbon(track, LIGHT_STRIDE, scene.lights);
+    this.tunnel = new Ribbon(track, LIGHT_STRIDE, scene.tunnel);
+    const capacity = this.street.capacity(window) + this.tunnel.capacity(2 * TUNNEL_RANGE) + MOVING;
+    this.buffer = new InstanceStream(new Float32Array(capacity * LIGHT_STRIDE), LIGHT_STRIDE);
     const quad = [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0];
     // The footprint is a trapezoid. Perspective interpolation supplies the distance along it.
     const strip = [-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0];
@@ -34,8 +43,10 @@ export class LightField {
   }
 
   /** Swap in the fixed lights for a new window of road. */
-  setWindow(from: number, to: number): void {
-    this.fixed = this.ribbon.copy(from, to, this.data);
+  setWindow(from: number, to: number, at: number, upper: boolean): void {
+    this.fixed = this.street.copy(from, to, this.data);
+    // The streak target has no depth test. Never project underground lights through the upper road.
+    if (!upper) this.fixed += this.tunnel.copy(Math.max(from, at - TUNNEL_RANGE), Math.min(to, at + TUNNEL_RANGE), this.data, this.fixed);
     this.stale = true;
   }
 

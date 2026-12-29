@@ -442,11 +442,8 @@ export class Game {
     sim.traffic.crowd = quick ? saved.crowd : challenge?.crowd ?? 1;
     sim.reset(s, lane, v, quick ? saved.rain : challenge?.storm);
     this.mixer.resetThrottle();
-    stage.knock(null);
-    stage.effects.clear();
-    stage.hero.mend();
+    stage.resetPicture();
     stage.pipeline.fade.value = 0;
-    stage.pipeline.shock.value = stage.pipeline.impact.value.z = 0;
     this.f[5] = 1;
     this.f[2] = 0;
   }

@@ -3,7 +3,7 @@ import {
   AddEquation, OneFactor, OneMinusSrcAlphaFactor, ZeroFactor, Vector3, Vector4,
 } from 'three';
 import registry from '../../assets/materials.json';
-import { FORK, TUNNEL_SHAPE } from '../world/corridor';
+import { FORK, TUNNEL, TUNNEL_SHAPE } from '../world/corridor';
 import { DECK, KENNEDY_SPLIT } from '../world/fork';
 import { BEND } from '../world/layout';
 import { SIGN_ART, signVariant } from '../world/signs';
@@ -81,6 +81,9 @@ export function packFrame(): void {
 const float = (x: number) => x.toFixed(2);
 export const routeDefines: Record<string, string> = {
   TRUSS_LENGTH: float(BEND.sky_truss!),
+  BAYS: float((TUNNEL.to - TUNNEL.from) / TUNNEL.bay),
+  EMERALD_BAY: float((TUNNEL.emerald - TUNNEL.from) / TUNNEL.bay),
+  BAY_LENGTH: float(TUNNEL.bay), WEAR_STEP: String(TUNNEL.wearStep),
   TUBE_LIST: TUNNEL_SHAPE.tubes.map(float).join(', '),
   TUBE_H: float(TUNNEL_SHAPE.ceiling - TUNNEL_SHAPE.beam - 0.19),
   FORK_FROM: float(FORK.from), KENNEDY_FROM: float(KENNEDY_SPLIT.from), DECK_FROM: float(DECK.from),

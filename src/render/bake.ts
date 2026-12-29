@@ -1,9 +1,11 @@
+import { Vector3 } from 'three';
 import { need, type Emitter, type Model } from './assets';
 import { INSTANCE_STRIDE, writeRigid } from './instance';
 import { LampField, streetLights } from './lamps';
 import { LIGHT_LOOKS, LIGHT_STRIDE, writeLight } from './lightRecord';
 import { materialIndex } from './materials';
 import type { SceneryData } from './sceneData';
+import { TUNNEL } from '../world/corridor';
 import { DECK } from '../world/fork';
 import { LaneSchedule } from '../world/lanes';
 import { buildLayout, type AssetName, type Placement } from '../world/layout';
@@ -35,12 +37,13 @@ export function scenery(track: Track, kits: ReadonlyMap<string, Model>) {
     if (group) group.push(p);
     else groups.set(p.asset, [p]);
   }
-  const lights: BakedLight[] = [];
+  const lights: BakedLight[] = [], tunnel: BakedLight[] = [];
   const start = makeFrame(), end = makeFrame();
 
   for (const [asset, placements] of groups) {
     const kit = need(kits, asset);
-    const records = placements.map((p) => ({ s: p.s, hazard: p.hazard, values: bake(p, kit, track, field, lights, start, end) }));
+    const emitters = asset === 'tunnel_bay' || asset === 'tunnel_shaft' || asset === 'service_door' ? tunnel : lights;
+    const records = placements.map((p) => ({ s: p.s, hazard: p.hazard, values: bake(p, kit, track, field, emitters, start, end) }));
     reflectors.add(kit, records);
     const scale = placements.reduce((max, p) => Math.max(max, p.tall, p.stretch), 1);
     layers.push({ asset, scale, ...ribbon(records, INSTANCE_STRIDE) });
@@ -58,7 +61,7 @@ export function scenery(track: Track, kits: ReadonlyMap<string, Model>) {
   }
   const origins = new Float32Array(lights.filter(l => l.plume).flatMap(({ plume, values }) => [values[0]!, values[1]!, values[2]!, plume === 'flare' ? 1 : 0]));
   const probe = reflectors.build(track, lights);
-  const scene: SceneryData = { layers, barrels, origins, street, probe, lights: ribbon(lights, LIGHT_STRIDE) };
+  const scene: SceneryData = { layers, barrels, origins, street, probe, lights: ribbon(lights, LIGHT_STRIDE), tunnel: ribbon(tunnel, LIGHT_STRIDE) };
   return { scene, field };
 }
 
@@ -71,7 +74,7 @@ function bake(p: Placement, model: Model, track: Track, field: LampField, lights
   if (p.span) {
     p.span.forEach(({ s, d, h, x, y, z, rx, ry, rz }, k) => {
       out.set([x, y, z, k ? variant : p.tall], k * 4);
-      out.set([rx, ry, rz, field.at(track.wrap(s), d, h)], k * 4 + 8);
+      out.set([rx, ry, rz, field.at(track.wrap(s), d, h, p.upper)], k * 4 + 8);
     });
   } else if (bent) {
     const end = p.s + model.length * p.stretch;
@@ -87,28 +90,33 @@ function bake(p: Placement, model: Model, track: Track, field: LampField, lights
       out[o + 8] = f.rx * sign;
       out[o + 9] = f.ry * sign;
       out[o + 10] = f.rz * sign;
-      out[o + 11] = field.at(f.s, d - sign * 1.5, 1);
+      out[o + 11] = field.at(f.s, d - sign * 1.5, 1, p.upper);
     }
   } else {
     // Anything standing on open ground is level; the offset beyond the road edge runs level too.
     const flat = Math.hypot(a.fx, a.fz), beside = Math.sign(p.d) * Math.max(0, Math.abs(p.d) - 24), onRoad = p.d - beside;
     const x = a.px + a.rx * onRoad - (a.fz / flat) * beside, z = a.pz + a.rz * onRoad + (a.fx / flat) * beside;
     const y = a.py + a.ry * onRoad + p.h;
-    writeRigid(out, 0, x, y, z, headingOf(a) + p.yaw, 0, p.stretch, p.tall, variant, field.at(p.s, p.d, Math.max(0, p.h) + 2));
+    writeRigid(out, 0, x, y, z, headingOf(a) + p.yaw, 0, p.stretch, p.tall, variant, field.at(p.s, p.d, Math.max(0, p.h) + 2, p.upper));
   }
   for (const e of model.emitters) bakeLight(p, e, out, model.length, a, lights);
   return out;
 }
 
+const foot = new Vector3(), right = new Vector3(), forward = new Vector3(), bulbAt = new Vector3();
+
 /** Turn a model's lamp marker into a light record at its world position, with its foot on the road below. */
 function bakeLight(p: Placement, e: Emitter, o: Float32Array, length: number, road: Frame, lights: BakedLight[]): void {
-  const t = e.fwd / length, v = (k: number) => o[k]!;
-  const x = v(0) + (v(4) - v(0)) * t + v(8) * e.right, z = v(2) + (v(6) - v(2)) * t + v(10) * e.right;
-  const y = v(1) + (v(5) - v(1)) * t + v(9) * e.right + e.up * p.tall;
-  const footY = road.py + road.ry * p.d - 0.02;
-  const heading = Math.atan2(v(4) - v(0), v(2) - v(6));
-  // Street lamps share one casting, and so do the tunnel's tubes. Variant 1 has been refitted.
-  const kind = p.variant !== 1 ? e.kind : e.kind === 'sodium' ? 'led' : e.kind === 'tube' ? 'tube_emerald' : e.kind;
+  // Match the bent mesh in solid.vert, including the bank at the lamp and at the foot of its reflection.
+  const t = e.fwd / length;
+  foot.fromArray(o);
+  forward.fromArray(o, 4).sub(foot);
+  right.fromArray(o, 8).lerp(bulbAt.fromArray(o, 12), Math.min(1, Math.max(0, t)));
+  foot.addScaledVector(forward, t).addScaledVector(right, e.right);
+  const { x, y, z } = bulbAt.crossVectors(right, forward).normalize().multiplyScalar(e.up * p.tall).add(foot);
+  if (length <= 1) foot.y = road.py + road.ry * p.d;
+  const heading = Math.atan2(forward.x, -forward.z);
+  const kind = e.kind === 'sodium' && p.variant === 1 ? 'led' : e.kind === 'tube' && p.s >= TUNNEL.emerald ? 'tube_emerald' : e.kind;
   let look = LIGHT_LOOKS[kind];
   if (e.kind === 'signal') {
     const colors = [[0.06, 7.6, 1.9], [10, 0.09, 0.18], [5.4, 2.2, 0.1]] as const;
@@ -127,7 +135,7 @@ function bakeLight(p: Placement, e: Emitter, o: Float32Array, length: number, ro
   if (!worn) return;
   const boost = Math.min(2.6, Math.sqrt(e.count)) * worn;
   const values = new Float32Array(LIGHT_STRIDE);
-  writeLight(values, 0, x, y, z, x, footY, z, look.width * (e.count > 3 ? 1.7 : 1), look.color[0] * boost, look.color[1] * boost, look.color[2] * boost, halo, facing);
+  writeLight(values, 0, x, y, z, foot.x, foot.y - .02, foot.z, look.width * (e.count > 3 ? 1.7 : 1), look.color[0] * boost, look.color[1] * boost, look.color[2] * boost, halo, facing);
   const bulb = kind === 'led' || kind === 'sodium' ? materialIndex.get(`lamp_${kind}`) : undefined;
   lights.push({ s: p.s, values, plume: e.kind === 'flare' || e.kind === 'steam' ? e.kind : undefined, bulb });
 }

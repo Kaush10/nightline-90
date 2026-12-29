@@ -133,7 +133,7 @@ export const SECTIONS: readonly SectionKey[] = [
 ];
 
 /** Lower Wacker: the stretch under the city, and where its lights turn from sodium to emerald. */
-export const TUNNEL = { from: 19728, to: 22404, emerald: 22044 } as const;
+export const TUNNEL = { from: 19728, to: 22404, emerald: 22044, bay: 12, wearStep: .61803399 } as const;
 /** Its cross-section: walls and light tubes by offset d, column rows down the median, ceiling height and depth of the beams. */
 export const TUNNEL_SHAPE = { left: -19.95, right: 17.05, ceiling: 6.1, beam: 1, tubes: [3.7, 11.1, -10.3, -14], columns: [-2.75, -4.35] } as const;
 /** 0 in the storm, 1 once the tunnel's roof is `over` metres behind the car. */

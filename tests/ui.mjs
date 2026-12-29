@@ -882,11 +882,44 @@ async function checkStarts(url, engine) {
   assert.match(await page.textContent('#plate-best'), /from Upper Wacker Drive$/);
   await page.evaluate(() => { qa.game.title(20400); qa.game.frame(1 / 60); });
   assert.equal(await page.evaluate(() => qa.stage.upper.visible), false);
+  const tubes = () => page.evaluate(() => {
+    const { lights: { data, start } } = qa.stage;
+    let count = 0;
+    for (let i = 0; i < start * 12; i += 12) if (data[i + 7] === Math.fround(.9) && data[i + 3] === Math.fround(.34)) count++;
+    return count;
+  });
+  const below = await tubes();
+  assert.ok(below > 150 && below <= 212, `Nearby tubes only, including the view behind the car (${below})`);
+  const bank = await page.evaluate(() => {
+    const { stage: { lights: { tunnel }, hero }, sim } = qa;
+    let error = 0, live = 0, dim = 0, green = 0;
+    for (let i = 0; i < tunnel.count; i++) {
+      const d = tunnel.data, j = i * tunnel.stride, s = tunnel.keys[i];
+      if (d[j + 7] !== Math.fround(.9)) continue;
+      const f = sim.track.sampleAt(s + 6, 0, hero.frame);
+      error = Math.max(error, Math.hypot(d[j] - d[j + 8] - 4.9 * f.ux, d[j + 1] - d[j + 9] - .02 - 4.9 * f.uy, d[j + 2] - d[j + 10] - 4.9 * f.uz));
+      live++;
+      if (Math.max(d[j + 4], d[j + 5]) < 3) dim++;
+      if (d[j + 5] > d[j + 4]) green++;
+    }
+    return { error, live, dim, green };
+  });
+  assert.ok(bank.error < .06, `The glows stand above their reflections along the banked road normal (${bank.error} m)`);
+  assert.deepEqual([bank.live, bank.dim, bank.green], [828, 80, 108]);
   await page.click('#race');
   await page.evaluate(() => qa.step(.3));
   assert.equal(await page.textContent('#district-name'), 'Upper Wacker Drive');
   assert.equal(await page.evaluate(() => qa.stage.upper.visible), true, 'The ghost starts above the tunnel at the same distance');
   assert.equal(await page.evaluate(() => qa.game.runFrom), 20400);
+  assert.equal(await tubes(), 0, 'No Lower Wacker reflections on the upper road');
+  assert.ok(await page.evaluate(() => {
+    const { field, scenery } = qa.stage;
+    const atPost = Math.fround(field.at(20420, 18.1, 2, true));
+    return scenery.layers.some(({ ribbon }) => {
+      const i = ribbon.keys.indexOf(20420);
+      return i >= 0 && ribbon.data[i * ribbon.stride + 11] === atPost;
+    });
+  }), 'The post on Upper Wacker is lit by its own deck');
   await home();
 
   await page.click('#from-stops label:nth-child(6)');
@@ -1117,6 +1150,34 @@ async function checkWeather(url, engine) {
         return [before, flash, road()];
       });
       assert.ok(strike - dark > (next - dark) / 2, `Lightning on the wet road: ${dark} → ${strike} → ${next}`);
+      // Re-composite the same scene with the swept sectors enabled and disabled.
+      const fan = await page.evaluate(() => {
+        const { stage, sim } = qa, { rig, pipeline, renderer } = stage, gl = renderer.getContext();
+        sim.reset(22404, 1, 52, 1);
+        rig.mode = 'cockpit';
+        rig.cut(sim, 'drive');
+        const { windshield: glass } = sim;
+        glass.reset(0);
+        const pixels = () => {
+          const data = new Uint8Array(960 * 640 * 4);
+          gl.readPixels(0, 0, 960, 640, gl.RGBA, gl.UNSIGNED_BYTE, data);
+          return data;
+        };
+        const contrast = () => {
+          stage.update(0);
+          stage.render();
+          const withFan = pixels();
+          pipeline.glassData[14] = pipeline.glassData[18] = 0;
+          renderer.render(pipeline.postScene, pipeline.lens);
+          const without = pixels();
+          return withFan.some((value, i) => Math.abs(value - without[i]) > 1);
+        };
+        for (let i = 0; i < 6; i++) glass.step(1 / 120, 1, 52, 0);
+        const parked = contrast();
+        for (let i = 0; i < 42; i++) glass.step(1 / 120, 1, 52, 0);
+        return [parked, contrast()];
+      });
+      assert.deepEqual(fan, [false, true], 'On leaving shelter the first wipe leaves a trace only after the motor starts');
     }
     assert.deepEqual(problems, []);
     await browser.close();
@@ -1881,6 +1942,22 @@ async function checkFleet(url, engine) {
       return Math.max(Math.abs(long - tune.length / 2), Math.abs(wide - tune.width / 2));
     };
 
+    const fitsGlass = () => {
+      const { eye, fittings: { glass: [bl, br, tl] }, windshield: { wipers, y } } = stage.hero;
+      const height = (tl[1] - bl[1]) / y.y, sight = (eye.y - bl[1]) / y.y;
+      if (wipers[1].z > .001 && wipers[0].x + wipers[0].z > wipers[1].x - .017) return false;
+      let clear = false;
+      for (const w of wipers) {
+        if (w.z < .001) continue;
+        const x = w.x + bl[0], dx = eye.x - x, dy = sight - w.y;
+        if (Math.atan2(dy, dx) < w.w && Math.hypot(dx, dy) < w.z) clear = true;
+        for (let i = 0; i <= 60; i++) {
+          const a = w.w * i / 60, h = w.y + Math.sin(a) * w.z;
+          if (h > height || Math.abs(x + Math.cos(a) * w.z) > br[0] - (br[0] + tl[0]) * h / height) return false;
+        }
+      }
+      return clear;
+    };
     const stepClear = (seconds) => {
       for (let t = 0; t < seconds; t += 1 / 60) { sim.traffic.count = 0; game.frame(1 / 60); }
     };
@@ -1948,7 +2025,7 @@ async function checkFleet(url, engine) {
       out.push({
         car,
         resident: renderer.info.programs.length === basePrograms && renderer.info.memory.geometries === baseGeometries,
-        misfit: misfitOf(),
+        misfit: misfitOf(), glass: fitsGlass(),
         accelerated: accelV > 44,
         boosted,
         steered: leftD < midD - .25 && rightD > midD + .25,
@@ -1963,6 +2040,7 @@ async function checkFleet(url, engine) {
 
   assert.equal(results.length, 12, 'All 12 cars exercised');
   for (const r of results) {
+    assert.ok(r.glass, `${r.car} sweeps the driver's sightline and keeps both blade tips on the glass`);
     assert.ok(r.resident, `${r.car} stayed resident`);
     assert.ok(r.misfit < .06, `${r.car} body/box misfit ${(r.misfit * 100).toFixed(1)} cm`);
     assert.ok(r.accelerated, `${r.car} accelerated`);
@@ -2160,6 +2238,35 @@ async function checkRivals(url, engine) {
     const along = (id) => new DOMMatrix(getComputedStyle(document.querySelector(id)).transform).a, { gap, raced } = qa.sim.duel;
     return { gap, raced, says: document.querySelector('#duel-gap').textContent, lead: along('#duel-lead'), trail: along('#duel-trail'), road: along('#duel-road') };
   });
+
+  // Crossing between two lamps must follow the same curve on the rival as on the player's car.
+  const lights = await page.evaluate(() => {
+    const { stage, sim } = qa, { traffic } = sim, { hero, vehicles: { rival }, rig } = stage;
+    sim.reset(1960, 2, 40);
+    traffic.count = 0;
+    traffic.send(0, sim.player, 20, 40);
+    const move = (d, dt) => {
+      traffic.d[0] = traffic.prevD[0] = d;
+      stage.placeCars(dt);
+      return rival.mesh.material.uniforms.uLamp.value[0];
+    };
+    rig.calm = false;
+    const left = move(11.65, 0), crossing = move(11.73, 1 / 60);
+    const lamps = [hero.exterior[0], hero.interior[0], rival.mesh].map(m => m.material.uniforms.uLamp.value);
+    const moving = lamps.every(l => l[5] > 0);
+    rig.calm = true;
+    stage.placeCars(0);
+    const calm = lamps.every(l => !l[4] && !l[5]);
+    traffic.count = 0;
+    stage.placeCars(0);
+    traffic.send(0, sim.player, 20, 40);
+    const back = move(11.73, 0);
+    traffic.rival = 1;
+    const replacement = move(11.65, 0);
+    return { left, crossing, moving, calm, back, replacement };
+  });
+  assert.ok(lights.moving && lights.calm && Math.abs(lights.crossing - lights.left) < 3, JSON.stringify(lights));
+  assert.ok(lights.back > 13 && lights.replacement === lights.left, JSON.stringify(lights));
 
   // Not for sale until it is won.
   await page.tap('[data-go=garage]');
@@ -2533,6 +2640,7 @@ async function checkReplayBoost(url, engine) {
   const boost = await page.evaluate(() => {
     const { game, sim, stage, autopilot } = qa, { replay } = game;
     sim.reset(250, 2, 44, 0);
+    sim.storm.phase = 40;
     const controls = {};
     for (let i = 0; i < 720; i++) {
       autopilot(sim, 44, controls);
@@ -2546,10 +2654,17 @@ async function checkReplayBoost(url, engine) {
     const opening = [stage.shown.player.boosting, stage.rush.surge];
     replay.seek(4.5);
     game.frame(.1);
+    const light = () => [...stage.hero.sweep.lamp, ...stage.hero.exterior[0].material.uniforms.uGust.value.toArray().map(Math.fround)];
     const played = stage.rush.surge;
     replay.seek(replay.at);
-    return { opening, played, sought: stage.rush.surge };
+    const sought = stage.rush.surge;
+    game.frame(1 / 120);
+    game.frame(1 / 120);
+    const before = light();
+    replay.seek(replay.at);
+    return { opening, played, sought, before, after: light() };
   });
+  assert.deepEqual(boost.before, boost.after, 'Playback and a seek put the same light on the car and the same rain in the air');
   assert.ok(boost.sought > .05 && Math.abs(boost.played - boost.sought) < .001, JSON.stringify(boost));
   assert.ok(boost.opening[0] && boost.opening[1] > .95, JSON.stringify(boost));
   const crash = await page.evaluate(() => {

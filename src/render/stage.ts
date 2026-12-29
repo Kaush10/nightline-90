@@ -15,7 +15,7 @@ import { CLOSE, Effects } from './effects';
 import { LOOKS } from './garage';
 import { Hero } from './hero';
 import { LampField } from './lamps';
-import { LightField } from './lightField';
+import { LightField, TUNNEL_RANGE } from './lightField';
 import { Movers } from './movers';
 import { Pipeline } from './pipeline';
 import { AutoQuality, displayInterval, largeOutput, LEVELS } from './quality';
@@ -79,6 +79,8 @@ export class Stage {
   /** The middle of the window of road that is loaded, and which way along it most of that lies. */
   private windowS: number | null = null;
   private windowUpper = false;
+  private readonly drift = new Vector2();
+  private partial = 0;
   private facing: 1 | -1 = 1;
   /** The world on screen: the live one, or a replay's copy of it. */
   shown: Sim;
@@ -118,7 +120,7 @@ export class Stage {
     const field = this.field = new LampField(track, kits.scene.street);
     this.road = kits.road;
     this.scenery = new Scenery(track, kits.scene, kits.models, uniforms);
-    this.lights = new LightField(this.scenery.lights, MAX_RANGE + BACK);
+    this.lights = new LightField(track, kits.scene, MAX_RANGE + BACK);
     this.vehicles = new Vehicles(kits.models, kits.cars, field, uniforms);
     this.hero = new Hero(kits.cars, track, field, uniforms);
     this.movers = new Movers(track, kits.models, this.scenery.material);
@@ -258,6 +260,39 @@ export class Stage {
     return _exhaustive;
   }
 
+  cutLights(): void {
+    this.partial = 0;
+    this.hero.sweep.cut();
+    this.vehicles.rival.sweep.cut();
+  }
+
+  /** A fresh start or a seek rebuilds the same picture from scratch. */
+  resetPicture(): void {
+    this.knock(null);
+    this.effects.clear();
+    this.hero.mend();
+    this.cutLights();
+    this.drift.set(0, 0);
+    this.pipeline.shock.value = this.pipeline.impact.value.z = 0;
+  }
+
+  /** Advance the cars and the rain they drive through, even when winding the replay forward unseen. */
+  placeCars(dt: number, partial = 0): void {
+    const { shown: sim, hero, rig } = this;
+    hero.place(sim, dt, rig.calm, this.showCar.beams, this.rush.surge);
+    // Sample fractional frames from the last whole one, however many times the display refreshes.
+    const elapsed = this.partial + dt;
+    this.partial = partial;
+    hero.light(sim.pose.v, elapsed, rig.calm, !partial);
+    this.vehicles.rival.light(sim, elapsed, rig.calm, !partial);
+    const { right } = hero.body, wind = sim.storm.wind, gust = shared.uGust.value;
+    gust.x = right.x * wind;
+    gust.y = right.z * wind;
+    gust.z = this.drift.x + gust.x * elapsed;
+    gust.w = this.drift.y + gust.y * elapsed;
+    if (!partial) this.drift.set(gust.z, gust.w);
+  }
+
   /** Bring the picture up to date with the simulation. `dt` is game time, and `gap` the time on the clock when the two part company. */
   update(dt: number, gap = dt): void {
     const { shown: sim, track, hero, showCar, rig, rush, camera } = this, pf = sim.pose.f, sf = sim.storm.f, frame = shared.uFrame.value;
@@ -265,7 +300,7 @@ export class Stage {
     showCar.step(dt, sim.player, LOOKS[this.style.car].red, rig.calm);
     if (sim === this.sim || !dt) rush.step(sim, dt, rig.calm);
     shared.uStrip.value.fromArray(ACCENTS[this.style.accent].glow).multiplyScalar(1 + 1.5 * rush.thrill + 1.1 * rush.surge);
-    hero.place(sim, dt, rig.calm, showCar.beams, rush.surge);
+    if (sim === this.sim || !dt) this.placeCars(dt, this.partial);
     rig.update(sim, hero, gap);
     hero.pose(sim, camera.position, rig.seated && !sim.wrecked);
     hero.trace(sim, camera.position);
@@ -285,9 +320,9 @@ export class Stage {
       const on = facing > 0, inside = tunnelAt(at, poseD) > 0;
       // The roof hides every lamp beyond the tunnel, and streaks on the road would show through it.
       const lit = inside ? Math.min(MAX_RANGE, (on ? TUNNEL.to - at : at - TUNNEL.from) + 220) : MAX_RANGE;
-      const paved = inside && (on ? TUNNEL.to - at : at - TUNNEL.from) > 440 ? 520 : 1450;
+      const paved = inside && (on ? TUNNEL.to - at : at - TUNNEL.from) > 440 ? TUNNEL_RANGE : 1450;
       const before = on ? 1900 : 140, after = on ? 140 : 1900;
-      this.lights.setWindow(at - (on ? BACK : lit), at + (on ? lit : BACK));
+      this.lights.setWindow(at - (on ? BACK : lit), at + (on ? lit : BACK), at, upper);
       this.upper.visible = at > DECK.from - before && at < DECK.to + after && (upper || at < TUNNEL.from + 60 || at > TUNNEL.to - 60);
       this.ramp.visible = at > FORK.from - before && at < FORK.to + after;
       const first = Math.max(0, Math.floor((at - (on ? BACK : 800) - SURF.start) / SURF.step));
@@ -305,7 +340,6 @@ export class Stage {
     this.spray.begin();
     const forward = !rig.photo.active && rig.settled;
     // Traffic is free to cross in front of a roadside lens. From anywhere else it is left out when it hides the car.
-    this.vehicles.rival.calm = rig.calm;
     slot = this.vehicles.update(sim, data, slot, this.decals, this.spray, this.level.reach, this.view,
       forward || trackside ? camera.position : hero.body.position, forward && !trackside, at, facing);
     slot = this.movers.update(poseS, poseV, camera.position, dt, data, slot, forward && !trackside);
@@ -326,12 +360,7 @@ export class Stage {
     const clampedG = g < .002 ? 0 : g;
     frame[19] = clampedG;
     frame[75] = sf[St.Power]! < 1 ? 0 : 1;
-    const wind = sf[St.Wind]!, bearing = sf[St.Bearing]!, gust = shared.uGust.value;
-    gust.x = right.x * wind;
-    gust.y = right.z * wind;
-    gust.z += gust.x * dt;
-    gust.w += gust.y * dt;
-    if (clampedG) shared.uCell.value.copy(fwd).addScaledVector(right, bearing).setY(.18).normalize();
+    if (clampedG) shared.uCell.value.copy(fwd).addScaledVector(right, sf[St.Bearing]!).setY(.18).normalize();
     const { postData, impact, shock } = this.pipeline, still = trackside || photo.active;
     frame[23] = photo.active ? photo.rainTime : simTime % 3600;
     // A long lens looks along the wet road and sees little but its shine. Stop down for that.

@@ -72,7 +72,7 @@ export class Hero {
   get flow(): number { return this.f[1]!; }
   get beams(): number { return this.f[3]!; }
   pipes: Look['pipes'] = [];
-  private readonly sweep: Sweep;
+  readonly sweep: Sweep;
   /** The same light from the driver's seat, with the top edge of the windshield it comes in under in the last two: up and back. */
   private readonly cabinLamp = new Float32Array(8);
   private readonly parts: HeroPart[] = [];
@@ -225,7 +225,6 @@ export class Hero {
   }
 
   mend(): void {
-    this.sweep.cut();
     // A seek rebuilds wheel rotation, rain travel and high beams from the start of the clip.
     this.f.fill(0);
     this.f[2] = Infinity;
@@ -291,16 +290,19 @@ export class Hero {
     // The discs come up to a dull glow in a second or two of hard braking, and take several to fade.
     h[27] = h[27]! + (braking * Math.min(1, poseV / 45) - h[27]!) * (1 - Math.exp(-dt * (braking > .05 ? .9 : .28)));
     shared.uFrame.value[27] = sim.wrecked ? .8 * this.dying : 1.25 + FLASH * beams;
-    const { sweep, cabinLamp, fittings: { glass } } = this;
-    sweep.step(f, poseV, dt, calm);
-    cabinLamp.set(sweep.lamp);
-    cabinLamp[3]! *= 0.55;
-    cabinLamp[6] = glass[2][1]!;
-    cabinLamp[7] = glass[2][2]!;
 
     shared.uHeadPos.value.copy(position).addScaledVector(fwd, 2.15).addScaledVector(up, 0.66);
     shared.uHeadDir.value.copy(fwd).addScaledVector(up, -0.035).normalize();
     shared.uHeadRight.value.copy(right);
+  }
+
+  light(v: number, dt: number, calm: boolean, commit: boolean): void {
+    const { sweep, cabinLamp, fittings: { glass } } = this;
+    sweep.step(this.frame, v, dt, calm, commit);
+    cabinLamp.set(sweep.lamp);
+    cabinLamp[3]! *= 0.55;
+    cabinLamp[6] = glass[2][1]!;
+    cabinLamp[7] = glass[2][2]!;
   }
 
   /** Part matrices relative to the camera. Runs after the camera has moved. */
@@ -308,6 +310,7 @@ export class Hero {
     const { position, right, up, fwd } = this.body, pf = sim.pose.f;
     const x = position.x - camera.x, y = position.y - camera.y, z = position.z - camera.z;
     const lift = pf[Po.Heave]!, steer = pf[Po.Steer]!, pv = pf[Po.V]!;
+    if (inside) this.windshield.origin.y = this.fittings.glass[0][1]! + lift;
     const ce = this.chassis.makeBasis(right, up, this.scratch.copy(fwd).negate()).elements;
     ce[12] = x + up.x * lift; ce[13] = y + up.y * lift; ce[14] = z + up.z * lift;
     const we = this.wheels.elements;
