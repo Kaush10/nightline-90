@@ -2144,6 +2144,20 @@ async function checkLayout(url, engine) {
       }));
       assert.ok(last.every((part) => part > .2), `No word of the rival's is left on a line of its own at stop ${stop + 1} ${at}`);
     }
+    // A fade over the list would take the button with it where that is pinned beside the title, and leave its box and its taps as they were.
+    await page.evaluate(() => document.querySelector('#line button').click());
+    const race = (await page.locator('.rival .slab').screenshot({ animations: 'disabled' })).toString('base64');
+    const pink = await page.evaluate(async (race) => {
+      const image = Object.assign(new Image(), { src: `data:image/png;base64,${race}` });
+      await image.decode();
+      const pen = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }).getContext('2d');
+      pen.drawImage(image, 0, 0);
+      const { data } = pen.getImageData(0, 0, image.width, image.height);
+      let count = 0;
+      for (let i = 0; i < data.length; i += 4) count += data[i] > 200 && data[i + 1] < 120 ? 1 : 0;
+      return count / (image.width * image.height);
+    }, race);
+    assert.ok(pink > .5, `The race with the rival can be seen ${at}: ${(pink * 100).toFixed()}% of the button is there`);
     await page.tap('#career .back');
     await page.tap('[data-go=radio]');
     await goesOn('#tracks', 'b');

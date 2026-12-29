@@ -1466,9 +1466,11 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #line [aria-selected=true] > i { transform: none; box-shadow: 0 0 0 2px #fff, 0 0 0 5px var(--accent); }
   #line button > b { margin-top: 7px; font-size: 15px; white-space: nowrap; }
   #line button > span { font-size: 12.5px; }
-  #cards { min-height: 0; overflow: auto; overscroll-behavior: contain; gap: 6px 10px; padding-bottom: 14px; mask: linear-gradient(#000 calc(100% - 14px), transparent); }
+  #cards { min-height: 0; overflow: auto; overscroll-behavior: contain; gap: 6px 10px; padding-bottom: 14px; }
+  /* The cards go under a shade at the foot of the screen. A mask on the list would hide the rival, who is pinned above it. */
+  #career::after { content: ''; position: absolute; inset: auto 0 0; height: calc(var(--bottom) + 16px); background: linear-gradient(transparent, #05070c 16px); pointer-events: none; }
   #cards > .sign { display: none; }
-  .radar { grid-column: 1 / -1; justify-self: start; margin-bottom: -10px; padding: 1px 12px; font-size: 13px; border-radius: 6px 6px 0 0; box-shadow: none; }
+  .radar { grid-column: 1 / -1; justify-self: start; margin-bottom: -6px; padding: 1px 12px; font-size: 13px; border-radius: 6px 6px 0 0; box-shadow: none; }
   /* Up beside the title, where nothing else is, so the challenges keep their height. */
   .rival { position: fixed; top: var(--top); left: 50%; translate: -50%; gap: 0 12px; padding: 0 9px 0 14px; white-space: nowrap; }
   .rival p { display: none; }
