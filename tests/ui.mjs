@@ -154,6 +154,8 @@ async function checkUI(url, engine) {
     await housed();
     await tap('[data-go=garage]');
     await housed();
+    // The narrowest phone on its side is too short of room beside the car's own buttons. Its tabs are only as tall as a thumb.
+    if (width !== 568) assert.deepEqual(await page.locator('#shelves button, #seen-from label').evaluateAll((choices) => choices.filter((choice) => choice.getBoundingClientRect().width < 44).map((choice) => choice.textContent)), [], `Room for a thumb on every tab at ${width}×${height}`);
     await tap('#garage .back');
     await tap('#hub [data-open=settings]');
     await housed();
@@ -396,6 +398,15 @@ async function checkUI(url, engine) {
   await shown('#results');
   await fits('#result-score, #result-pay, #results button');
   assert.match(await text('#result-lines'), / km/);
+  // Six lines with a trap among them, which is a good run, leave every button on the glass of the smallest phone.
+  await page.evaluate(() => {
+    const list = document.querySelector('#result-lines');
+    while (list.children.length < 6) list.prepend(list.firstElementChild.cloneNode(true));
+  });
+  const phone = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 568 });
+  await fits('.ledger, #results button');
+  await page.setViewportSize(phone);
   await tap('#result-replay');
   await dip();
   assert.equal(await text('#replay-moments .trap'), 'Trap 233 km/h');
@@ -635,6 +646,20 @@ async function checkUI(url, engine) {
   assert.match(await text('#goal-value'), /^−1[01]\.\d$/);
   await shown('#goal-value.ahead');
   assert.deepEqual([await text('#goal-next'), await page.locator('#goal-stars .held').count()], ['62 s', 3]);
+  // Units picked over the pause sheet are on it when the settings close, in the length of the sprint and in the run so far.
+  await key('Escape');
+  const sheet = () => page.locator('#pause-note, #pause-run dd').allTextContents();
+  const run = await sheet();
+  assert.match(run.join(' | '), /Sprint 3\.0 km.* \| 1\.5 km \| \d+ km\/h$/);
+  await tap('#pause [data-open=settings]');
+  await tap('#units [value=mph]');
+  await tap('#settings .back');
+  assert.match((await sheet()).join(' | '), /Sprint 1\.9 mi.* \| 0\.9 mi \| \d+ mph$/, 'The pause sheet follows the units');
+  await tap('#pause [data-open=settings]');
+  await tap('#units [value=kmh]');
+  await tap('#settings .back');
+  assert.deepEqual(await sheet(), run);
+  await key('Escape');
   await page.evaluate(() => {
     qa.sim.recording.ticks = 46 * 120 - 1;
     qa.sim.scoring.distance = 2999.9;
@@ -2259,6 +2284,27 @@ async function checkLayout(url, engine) {
         return bad;
       }, stop), [], `Targets and rival have their own space at stop ${stop + 1} ${at}`);
       await goesOn('#cards', ':scope > *');
+      // The next district opens at its own top, and the last button in the list can take the keyboard without going under the fade.
+      assert.deepEqual(await page.evaluate(async (stop) => {
+        const cards = document.querySelector('#cards'), bad = [], stops = document.querySelectorAll('#line button');
+        cards.scrollTop = cards.scrollHeight;
+        const { bottom } = cards.lastElementChild.getBoundingClientRect(), shade = parseFloat(getComputedStyle(document.querySelector('#career'), '::after').height) || 0;
+        const clear = Math.min(cards.getBoundingClientRect().bottom - parseFloat(getComputedStyle(cards).paddingBottom), shade ? innerHeight - shade : Infinity) + 1;
+        if (bottom > clear) bad.push(`the last card is ${(bottom - clear).toFixed(1)} px into the fade`);
+        const from = cards.scrollTop;
+        stops[(stop + 1) % 8].click();
+        if (cards.scrollTop) bad.push(`opened ${cards.scrollTop} px down`);
+        stops[stop].click();
+        // Coming up on it from above is the case the browser has to make room for.
+        cards.scrollTop = 0;
+        const low = [...cards.querySelectorAll('article button')].at(-1);
+        low?.focus();
+        // WebKit scrolls to it on the next frame.
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        if (low && from && low.getBoundingClientRect().bottom > clear) bad.push('focus goes under the fade');
+        cards.scrollTop = 0;
+        return bad;
+      }, stop), [], `Stop ${stop + 1} of the career opens at the top and scrolls clear ${at}`);
       const last = await page.locator('.rival p').evaluateAll((lines) => lines.filter((line) => line.getClientRects().length).map((line) => {
         const words = document.createRange();
         words.selectNodeContents(line);

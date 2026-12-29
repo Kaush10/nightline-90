@@ -24,6 +24,9 @@ export type Screen = (typeof SCREENS)[number];
 const FRAMES: Partial<Record<Screen, Shot>> = { hub: 'hub', career: 'career', garage: 'garage', radio: 'radio' };
 const DRAWN: Partial<Record<Screen, Shot>> = { hub: 'drawer' };
 
+/** Where a paused run stands: what is being driven, then its figures by name. */
+export interface Standing { readonly note: string; readonly run: readonly (readonly [name: string, figure: string])[] }
+
 export interface MenuActions {
   /** Drive from the district at `startS`. */
   play(startS: number): void;
@@ -32,6 +35,7 @@ export interface MenuActions {
   duel(rival: (typeof RIVALS)[number]): void;
   raceBest(): void;
   resume(): void;
+  standing(): Standing;
   restart(): void;
   /** Watch the end of the run again. */
   replay(): void;
@@ -179,6 +183,7 @@ export class Menu {
     if (this.current === 'hub') this.showHub();
     if (this.current === 'career') this.career.open();
     if (this.current === 'garage') this.garage.open();
+    if (this.current === 'pause') this.showStanding();
     if (this.current === 'results') this.resultButtons();
   }
 
@@ -256,10 +261,10 @@ export class Menu {
     if (moveFocus) lead.focus({ preventScroll: true });
   }
 
-  pause(note: string, run: readonly (readonly [name: string, figure: string])[]): void {
+  private showStanding(): void {
+    const { note, run } = this.actions.standing();
     element('#pause-note').textContent = note;
     element('#pause-run').replaceChildren(...run.map(([name, figure]) => h('div', {}, h('dt', { text: name }), h('dd', { text: figure }))));
-    this.show('pause');
   }
 
   fail(head: string, text: string): void {

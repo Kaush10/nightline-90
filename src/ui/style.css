@@ -237,7 +237,12 @@ nav .eq { font-size: 1.9rem; }
 #line .shut > i { background: #59636e; box-shadow: 0 0 0 .2rem #59636e; }
 #line [aria-selected=true] > i { transform: scale(1.22); box-shadow: 0 0 0 .2rem #fff, 0 0 0 .5rem var(--accent); }
 #line [aria-selected=true] > b { color: #fff; font-weight: 900; }
-#cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.1rem 1.4rem; margin-top: auto; }
+/* Career scrolls under its line of stops when the window is short. Like the radio's list it stops clear of the fade at its foot. */
+#cards {
+  --fade: 1.4rem; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.1rem 1.4rem;
+  margin: auto -1.4rem -1.4rem; padding: 0 1.4rem var(--fade); scroll-padding-bottom: var(--fade);
+  min-height: 0; overflow: auto; scrollbar-width: none; overscroll-behavior: contain; mask: linear-gradient(#000 calc(100% - var(--fade)), transparent);
+}
 #cards > .sign { justify-self: start; column-gap: 1em; font-size: 1.15rem; }
 .radar, #trap-cue { align-items: center; gap: .55em; padding: .5em .95em; font: 600 1.15rem/1.2 Overpass, sans-serif; letter-spacing: 0; text-transform: none; white-space: nowrap;
   color: #dbe7fb; background: #0e3f8a; border-radius: .5em; box-shadow: inset 0 0 0 .1em #0e3f8a, inset 0 0 0 .2em #dbe7fbb0; }
@@ -936,10 +941,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 @media (max-width: 820px) {
   .records { grid-template-columns: 1fr; }
 }
-/* Career scrolls under its line of stops when the window is short, and keeps a district's Start buttons in sight. */
-@media (min-width: 744px) and (min-height: 561px) {
-  #cards { min-height: 0; overflow: auto; scrollbar-width: none; overscroll-behavior: contain; margin: auto -1.4rem -1.4rem; padding: 0 1.4rem 1.4rem; mask: linear-gradient(#000 calc(100% - 1.4rem), transparent); }
-}
+/* A short, wide window keeps a district's Start buttons in sight. */
 @media (min-width: 1051px) and (min-height: 561px) and (max-height: 920px) {
   #career { gap: .6rem; }
   #cards { row-gap: .8rem; }
@@ -969,6 +971,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   form.leaf { gap: 8px; }
   .field > :first-child, .field output, .bindings p { font-size: 15px; }
   .segments label { font-size: 18px; }
+  .tabs button { min-width: 44px; }
   .onward, #results .row .card { min-height: 48px; }
   .sheet, #results { padding-right: var(--right); }
   #pause h2, #failure h2 { font-size: 68px; }
@@ -1106,7 +1109,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .menu .slab { grid-column: auto; min-height: 3.6rem; margin: 0 .4rem; }
   /* The car stands between the headline and the tally. */
   #results { background: linear-gradient(#04060ae0, #04060a94 calc(var(--top) + 14rem), transparent calc(var(--top) + 18rem), transparent calc(100% - var(--bottom) - 34rem), #04060ac4 calc(100% - var(--bottom) - 25rem), #04060af2); }
-  #results.on { grid-template: repeat(3, auto) 1fr auto / minmax(0, 1fr) 19rem; }
+  #results.on { grid-template: repeat(3, auto) 1fr auto / minmax(24rem, 1fr) minmax(19rem, 1fr); }
   #result-score { grid-column: 1 / -1; }
   #result-news { grid-area: 4 / 1 / auto / -1; align-self: end; margin-bottom: 1rem; }
   :is(.ledger, #results .row) { grid-row: 5; }
@@ -1158,7 +1161,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #line button > i { width: 26px; height: 26px; }
   #line button > b { font-size: 18px; white-space: nowrap; }
   #line button > span { font-size: 14px; }
-  #cards { grid-template-columns: minmax(0, 1fr); align-content: start; margin: 0; overflow: auto; scrollbar-width: none; overscroll-behavior: contain; gap: 12px; min-height: 0; padding-bottom: 24px; mask: linear-gradient(#000 calc(100% - 24px), transparent); }
+  #cards { --fade: 24px; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 12px; margin: 0; padding-inline: 0; }
   /* The stop is named on the line above, so the sign makes way for the rival. */
   #cards > .sign, .rival p { display: none; }
   /* A tab on top of the card below, which leaves both challenges on the screen. */
@@ -1274,6 +1277,8 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   :is(#weather, #traffic) { grid-template-columns: 66px 1fr; }
   nav b { font-size: 20px; }
   nav img { width: 88px; }
+  /* Six tabs, each wide enough for a thumb, reach out into the margin. */
+  #shelves { margin-inline: -14px; }
   #deal { padding-inline: 14px; font-size: 21px; }
   #specs { gap: 6px 12px; margin-block: 6px 10px; }
   #specs div { font-size: 12px; }
@@ -1300,7 +1305,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #line button > b { font-size: 16px; }
   :root { --gas: 80px; --brake: 54px; --boost: 96px; --tall: 104px; --gap: 8px; --rail: 136px; }
   .tabs button { font-size: 15px; }
-  .segments label { font-size: 16px; }
+  .segments label { min-width: 44px; font-size: 16px; }
   #quality { margin-inline: -14px; }
   #quality label { padding-inline: 4px; }
   :is(.swatches, .chips) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -1363,7 +1368,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #career { gap: 4px; }
   #line { margin-top: 0; }
   .radar { margin-bottom: -9px; }
-  #cards { gap: 9px; padding-bottom: 14px; mask-image: linear-gradient(#000 calc(100% - 14px), transparent); }
+  #cards { --fade: 14px; gap: 9px; }
   .rival { padding-block: 4px; }
   .rival h3 { font-size: 22px; }
   .rival .swatch { width: 34px; height: 34px; }
@@ -1399,6 +1404,11 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 /* Upright and short: a small phone with the browser's bars showing. */
 @media (max-width: 743px) and (max-height: 600px) and (orientation: portrait) {
   :root { --tall: min(104px, 100dvh - 456px); }
+  /* A good run's tally, with every button still on the screen under it. */
+  #result-score output { font-size: 58px; }
+  #result-lines li { min-height: 25px; }
+  #result-pay { padding-block: 3px; }
+  #results .row .card { padding-inline: 6px; }
   #play { min-height: 62px; }
   #play span { font-size: 50px; }
   #from { margin-top: 8px; }
@@ -1435,7 +1445,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 /* Phone on its side */
 @media (max-height: 560px) and (orientation: landscape) {
   #hub, #garage, #radio { gap: 6px; }
-  #career { gap: 4px; }
+  #career { --fade: 16px; gap: 4px; }
   /* Setting up a quick run fills the left. The rest of the hub goes across from it, and the car's name up out of the way. */
   #hub { --deck: 340px; --beside: calc(100vw - var(--deck) - 12px - var(--left) - var(--right)); }
   .deck { width: var(--deck); }
@@ -1470,9 +1480,9 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #line [aria-selected=true] > i { transform: none; box-shadow: 0 0 0 2px #fff, 0 0 0 5px var(--accent); }
   #line button > b { margin-top: 7px; font-size: 15px; white-space: nowrap; }
   #line button > span { font-size: 12.5px; }
-  #cards { min-height: 0; overflow: auto; overscroll-behavior: contain; gap: 6px 10px; padding-bottom: 14px; }
   /* The cards go under a shade at the foot of the screen. A mask on the list would hide the rival, who is pinned above it. */
-  #career::after { content: ''; position: absolute; inset: auto 0 0; height: calc(var(--bottom) + 16px); background: linear-gradient(transparent, #05070c 16px); pointer-events: none; }
+  #cards { --fade: inherit; gap: 6px 10px; margin: auto 0 0; padding-inline: 0; mask: none; }
+  #career::after { content: ''; position: absolute; inset: auto 0 0; height: calc(var(--bottom) + var(--fade)); background: linear-gradient(transparent, #05070c var(--fade)); pointer-events: none; }
   #cards > .sign { display: none; }
   .radar { grid-column: 1 / -1; justify-self: start; margin-bottom: -6px; padding: 1px 12px; font-size: 13px; border-radius: 6px 6px 0 0; box-shadow: none; }
   /* Up beside the title, where nothing else is, so the challenges keep their height. */
@@ -1496,8 +1506,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   article footer { font-size: 14px; }
   .slab.small { min-height: 44px; font-size: 21px; }
   article .slab { min-width: 9rem; margin-left: 5px; }
-  :is(#garage, #radio) { background: linear-gradient(90deg, #04060af5, #04060ad4 min(350px, 45vw), transparent min(466px, 65vw)); }
-  .panel { width: min(350px, 45vw); }
+  :is(#garage, #radio) { --panel: clamp(304px, 45vw, 350px); background: linear-gradient(90deg, #04060af5, #04060ad4 var(--panel), transparent calc(var(--panel) + 116px)); }
   .cars { gap: 6px; }
   .cars button { grid-template-columns: 70px 1fr auto; min-height: 52px; padding: 0 12px 0 5px; }
   .cars img { grid-row: auto; }
@@ -1640,6 +1649,9 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #play span { font-size: 48px; }
   #seen-from label { font-size: 13px; }
   #garage #showcase .card { padding-inline: 4px; font-size: 16px; }
+  /* The view switch and its two buttons leave the tabs less than a thumb's width each. They stay as tall as one. */
+  :is(#garage, #radio) { --panel: 45vw; }
+  .tabs button { min-width: 0; }
   :is(#weather, #traffic) { grid-template-columns: 1fr; }
   :is(#weather-label, #traffic-label) { display: none; }
   #career-legs { gap: 2px; }
