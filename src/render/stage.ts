@@ -272,6 +272,7 @@ export class Stage {
     const upper = upperDeck(at, poseD);
     this.backdrop.update(camera, shared.uGlowDir.value, at, upper, rig.photo.active ? rig.photo.tilt : 0);
     this.view.set(camera);
+    this.backdrop.cull(this.view);
     const moved = this.windowS === null || facing !== this.facing || Math.abs(track.delta(this.windowS, at)) >= WINDOW_STEP;
     if (moved) {
       this.windowS = at;
