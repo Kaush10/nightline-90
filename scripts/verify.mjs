@@ -1246,7 +1246,8 @@ async function phone({ page, problems }) {
   // The moving title can hand over in the middle of a lane change or behind a truck.
   // Use the normal restart gap to measure steering from a straight heading.
   const ran = await page.evaluate(() => qa.sim.recording.ticks);
-  await page.keyboard.press('KeyR');
+  await page.tap('#touch-pause');
+  await page.tap('#pause [data-restart]');
   await page.waitForFunction((ran) => qa.sim.recording.ticks < ran, ran);
   const pad = await page.locator('#steer-pad').boundingBox(), from = await page.evaluate(() => qa.sim.player.d);
   const x = pad.x + pad.width / 2, y = pad.y + pad.height / 2;
