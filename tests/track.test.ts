@@ -163,24 +163,44 @@ describe('scenery', () => {
     for (const { s, d } of ramps) expect(d + lod0.boundingBox!.min.x, `at ${s.toFixed()} m`).toBeGreaterThan(pavement(s, 0, sectionAt(s, makeSection()), { left: 0, right: 0 }).right);
   });
 
-  it('stands the street walls of the Loop back from the kerb', () => {
+  it('keeps buildings behind both edges of the Kennedy trench and the Loop sidewalks', () => {
     const kit = cityKit(), { nodes, meshes, accessors } = JSON.parse(architecture.slice(architecture.indexOf('{'), architecture.lastIndexOf('}', architecture.indexOf('BIN\0')) + 1));
-    /** The nearest a model comes to the road, measured from its origin. */
-    const front = (asset: string): number => {
+    const bounds = (asset: string): { min: number[]; max: number[] }[] => {
       const drawn = kit.get(asset)?.lod0;
       if (drawn) {
         drawn.computeBoundingBox();
-        return drawn.boundingBox!.min.x;
+        return [{ min: drawn.boundingBox!.min.toArray(), max: drawn.boundingBox!.max.toArray() }];
       }
       const { mesh } = nodes.find(({ name }: { name: string }) => name === `${asset}_LOD0`);
-      return Math.min(...meshes[mesh].primitives.map((p: { attributes: { POSITION: number } }) => accessors[p.attributes.POSITION].min[0]));
+      return meshes[mesh].primitives.map((p: { attributes: { POSITION: number } }) => accessors[p.attributes.POSITION]);
     };
-    const walls = buildLayout(track, new LaneSchedule(track)).placements.filter((p) => /^(slab|tower|podium|midrise|loft)_/.test(p.asset) && p.s > CANYON.from && p.s < CANYON.to);
-    expect(walls.length).toBeGreaterThan(80);
-    for (const { s, d, asset } of walls) {
-      const road = pavement(s, 0, sectionAt(s, makeSection()), { left: 0, right: 0 });
-      expect(d > 0 ? d + front(asset) - road.right : road.left - (d - front(asset)), `${asset} at ${s.toFixed()} m`).toBeGreaterThan(3);
+    const walls = buildLayout(track, new LaneSchedule(track)).placements.filter(p => /^(slab|tower|podium|midrise|loft)_/.test(p.asset)
+      && (districtAt(p.s).id === 'kennedy' || p.s > CANYON.from && p.s < CANYON.to));
+    expect(walls.length).toBeGreaterThan(200);
+    for (const { s, d, asset, yaw } of walls) {
+      const c = sectionAt(s, makeSection()), side = Math.sign(d);
+      const edge = (d > 0 ? c.lanes : c.oncoming) * LANE + c.shoulderR + (d > 0 ? 0 : 2 * c.shoulderL + c.median);
+      const x = side * Math.cos(yaw), z = -side * Math.sin(yaw);
+      const front = Math.min(...bounds(asset).map(({ min, max }) => x * (x < 0 ? max : min)[0]! + z * (z < 0 ? max : min)[2]!));
+      expect(Math.abs(d) + front - edge, `${asset} at ${s.toFixed()} m`).toBeGreaterThan(s > CANYON.from ? 3 : 0);
     }
+  });
+
+  it('keeps the neon brackets on the brick facades when the blocks move back', () => {
+    const { placements } = buildLayout(track, new LaneSchedule(track));
+    const brick = placements.filter(p => (p.asset === 'loft_corner' || p.asset === 'midrise_deco') && p.s > CANYON.from && p.s < CANYON.to && Math.abs(p.d) < 60);
+    const sign = cityKit().get('blade_sign')!.lod0;
+    sign.computeBoundingBox();
+    let mounted = 0;
+    for (const { s, d, asset } of brick) {
+      const blade = placements.find(p => p.asset === 'blade_sign' && Math.sign(p.d) === Math.sign(d) && Math.abs(p.s - s) <= 24);
+      if (!blade) continue;
+      const wall = Math.abs(d) - (asset === 'loft_corner' ? 14 : 14.75);
+      expect(Math.abs(blade.d) + sign.boundingBox!.max.x, `bracket at ${blade.s} m`).toBeGreaterThan(wall);
+      expect(Math.abs(blade.d) - .5).toBeLessThan(wall);
+      mounted++;
+    }
+    expect(mounted).toBe(6);
   });
 
   it('stands the buildings over Lower Wacker clear of the tunnel, growing away from it', () => {

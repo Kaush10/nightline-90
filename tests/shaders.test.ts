@@ -1,6 +1,20 @@
 import { expect, it } from 'vitest';
+import { LIT } from '../src/world/layout';
 
 const shaders = import.meta.glob<string>('../src/render/glsl/*.glsl', { eager: true, query: '?raw', import: 'default' });
+
+it('keeps the runway chase off the two arrow trucks and the jet', () => {
+  const solid = shaders['../src/render/glsl/solid.frag.glsl']!, common = shaders['../src/render/glsl/common.glsl']!;
+  const flash = common.match(/float flasher\(float place\)\s*({[^}]+})/)![1];
+  const gain = solid.match(/case FX_STROBE:\s*glow = vEmit.rgb \* ([^;]+)/)![1];
+  const sample = new Function('vTint', 'uTime', 'step', 'fract', `function flasher(place) ${flash} return ${gain}`);
+  const lit = (x: number, tick: number) => sample({ x }, tick / 120, (a: number, b: number) => +(b >= a), (v: number) => v - Math.floor(v));
+  expect(lit(0, 55)).toBe(0);
+  expect(lit(1, 5)).toBe(1);
+  expect(lit(LIT.jet, 55)).toBe(0);
+  expect(lit(-1, 55)).toBe(1);
+  expect(lit(-19, 0)).toBe(1);
+});
 
 /** The first two arguments of every smoothstep in a shader, as they are written. */
 function edges(source: string): { line: number; low: string; high: string }[] {

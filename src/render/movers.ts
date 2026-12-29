@@ -14,7 +14,8 @@ const RACING = 47, AGAINST = 33;
 const LEAD = 105;
 const TRAIN_CAPACITY = 40;
 
-const JET_SPEED = 74;
+const JET_SPEED = 74, PITCH = .045, UP = 1 / Math.hypot(1, PITCH);
+const UNSCHEDULED = -9e9;
 
 type Kit = Parameters<typeof need>[0];
 
@@ -57,8 +58,8 @@ export class Movers {
   private readonly frame = makeFrame();
   private readonly ahead = makeFrame();
   private readonly crossingLanes: number;
-  /** Unboxed scalars: 0=crossing, 1=alongside, 2=time. */
-  private readonly f = new Float64Array([9e9, 9e9, 0]);
+  /** Times in seconds: crossing, head-on pass, current clock. */
+  private readonly f = new Float64Array([UNSCHEDULED, UNSCHEDULED, 0]);
   private readonly near = new Uint8Array(RAIL_LINES.length);
   private readonly departure = new Float64Array(RAIL_LINES.length);
 
@@ -83,7 +84,7 @@ export class Movers {
     this.train.clear();
     this.jet.clear();
     slot = this.runTrains(playerS, playerV, camera, lights, slot, forward);
-    slot = this.flyJets(playerS, playerV, camera, dt, lights, slot);
+    slot = this.flyJets(playerS, playerV, camera, lights, slot);
     for (let i = 0; i < this.movers.length; i++) {
       const m = this.movers[i]!, count = m.count;
       m.geometry.instanceCount = count;
@@ -96,8 +97,11 @@ export class Movers {
   /** Put the trains and the jets where they were, or will be, this many seconds from now. */
   shift(seconds: number): void {
     this.f[2] = this.f[2]! + seconds;
-    this.f[0] = this.f[0]! + JET_SPEED * seconds;
-    this.f[1] = this.f[1]! + JET_SPEED * seconds;
+  }
+
+  /** A fresh start schedules both approaches from the new car position. */
+  resetFlights(): void {
+    this.f[0] = this.f[1] = UNSCHEDULED;
   }
 
   private runTrains(playerS: number, playerV: number, camera: Vector3, lights: Float32Array, slot: number, forward: boolean): number {
@@ -180,18 +184,19 @@ export class Movers {
     return slot;
   }
 
-  private flyJets(playerS: number, playerV: number, camera: Vector3, dt: number, lights: Float32Array, slot: number): number {
+  private flyJets(playerS: number, playerV: number, camera: Vector3, lights: Float32Array, slot: number): number {
     const before = this.track.delta(playerS, AIRFIELD.crossing);
-    let crossing = this.f[0]! + JET_SPEED * dt, alongside = this.f[1]! + JET_SPEED * dt;
-    if (before < 1500 && before > -300 && crossing > 900) {
+    // One pass per approach. Rewinding the clock must recover the same flight even if the car stopped.
+    if (before < -this.track.length / 4) this.resetFlights();
+    const time = this.f[2]!, speed = Math.max(playerV, 42);
+    if (before < 1500 && before > -300 && this.f[0] === UNSCHEDULED) {
       // Time the pass so the jet roars over just ahead of the windshield.
-      crossing = before > 260 ? Math.max(-1700, (-JET_SPEED * (before - 115)) / Math.max(playerV, 42)) : -1700;
+      this.f[0] = time + (before > 260 ? Math.min(1700 / JET_SPEED, (before - 115) / speed) : 1700 / JET_SPEED);
     }
     const beside = this.track.delta(playerS, AIRFIELD.alongside);
     // The other comes head on out of the mist, and passes over the right-hand verge.
-    if (beside < 1050 && beside > 300 && alongside > 1500) alongside = (-JET_SPEED * (beside + 20)) / Math.max(playerV, 42);
-    this.f[0] = crossing;
-    this.f[1] = alongside;
+    if (beside < 1050 && beside > 300 && this.f[1] === UNSCHEDULED) this.f[1] = time + (beside + 20) / speed;
+    const crossing = (time - this.f[0]!) * JET_SPEED, alongside = (time - this.f[1]!) * JET_SPEED;
 
     if (crossing < 900 && Math.abs(before) < 2600) {
       const f = this.track.sample(AIRFIELD.crossing, this.frame), flat = Math.sqrt(f.fx * f.fx + f.fz * f.fz);
@@ -213,7 +218,7 @@ export class Movers {
     const sin = Math.sin(heading), cos = Math.cos(heading), time = this.f[2]!;
     const out = this.jets.buffer.array as Float32Array, o = this.jets.count++ * INSTANCE_STRIDE;
     out[o] = x; out[o + 1] = y; out[o + 2] = z; out[o + 3] = 1;
-    out[o + 4] = x + sin; out[o + 5] = y + 0.045; out[o + 6] = z - cos; out[o + 7] = LIT.jet + 0.05;
+    out[o + 4] = x + sin; out[o + 5] = y + PITCH; out[o + 6] = z - cos; out[o + 7] = LIT.jet + 0.05;
     out[o + 8] = out[o + 12] = cos; out[o + 9] = out[o + 13] = 0;
     out[o + 10] = out[o + 14] = sin; out[o + 11] = out[o + 15] = 0.4;
     this.jet.offer(x, y, z, camera);
@@ -223,15 +228,17 @@ export class Movers {
       if (!look) continue;
       const beacon = e.kind === 'red' || e.kind === 'strobe';
       if (beacon && (time * 1.05 + (e.kind === 'red' ? 0 : 0.5)) % 1 >= 0.14) continue;
-      const landing = e.kind === 'white' || e.kind === 'head', gain = landing ? 2.6 : 1.4;
-      const lx = x + cos * e.right + sin * e.fwd, lz = z + sin * e.right - cos * e.fwd;
+      const landing = e.facing?.fwd === 1, gain = landing ? 2.6 : 1.4;
+      // Match the pitched forward axis and perpendicular up vector in the vertex shader.
+      const up = e.up * UP, fwd = e.fwd - PITCH * up;
+      const lx = x + cos * e.right + sin * fwd, lz = z + sin * e.right - cos * fwd;
       const j = slot++ * LIGHT_STRIDE;
-      lights[j] = lights[j + 8] = lx; lights[j + 1] = y + e.up; lights[j + 2] = lights[j + 10] = lz;
+      lights[j] = lights[j + 8] = lx; lights[j + 1] = y + PITCH * e.fwd + up; lights[j + 2] = lights[j + 10] = lz;
       lights[j + 3] = look.width * 1.6;
       lights[j + 4] = look.color[0] * gain; lights[j + 5] = look.color[1] * gain; lights[j + 6] = look.color[2] * gain;
       // The rain below them catches the landing lights.
       lights[j + 7] = look.halo * (landing ? -2.4 : 1.6);
-      lights[j + 9] = footY; lights[j + 11] = landing ? heading : OMNI;
+      lights[j + 9] = footY; lights[j + 11] = e.facing ? heading + (landing ? 0 : Math.PI) : OMNI;
     }
     return slot;
   }

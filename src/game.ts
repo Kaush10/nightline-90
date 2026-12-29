@@ -245,7 +245,9 @@ export class Game {
     if (this.phase !== 'wrecked' && this.phase !== 'finish') return;
     const { sim, stage, replay } = this;
     // The wreck may still be sliding. Let it come to rest behind the curtain, so there is an ending to show.
+    const shown = sim.time;
     while (!sim.recording.wrapped) sim.advance(STEP * 2, autopilot(sim, CRUISE, this.auto));
+    stage.movers.shift(sim.time - shown);
     sim.events.length = 0;
     stage.hero.show.value = 0;
     replay.open('close');
@@ -441,6 +443,7 @@ export class Game {
     // The weather and traffic picked on the hub are for quick runs. A challenge brings its own, and a rival or a ghost is raced through the fronts in regular traffic.
     sim.traffic.crowd = quick ? saved.crowd : challenge?.crowd ?? 1;
     sim.reset(s, lane, v, quick ? saved.rain : challenge?.storm);
+    stage.movers.resetFlights();
     this.mixer.resetThrottle();
     stage.resetPicture();
     stage.pipeline.fade.value = 0;

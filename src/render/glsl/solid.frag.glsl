@@ -682,7 +682,10 @@ void main() {
       break;
     }
     case FX_BEACON: glow = vEmit.rgb * (.25 + 1.2 * sq(sq(.5 + .5 * sin(uTime * 2.1 + seed * 6.28)))); break;
-    case FX_STROBE: glow = vEmit.rgb * flasher(vTint.x / 19.); break;
+    case FX_STROBE:
+      glow = vEmit.rgb * (vTint.x < 0. ? flasher((-1. - vTint.x) / 19.)
+                         : step(.92, fract(uTime * 1.9 - (vTint.x == 1. ? .125 : 0.))));
+      break;
     case FX_STRIP: glow = uStrip * .053; break;
     case FX_SIGN: {
       vec4 rect = uSignRects[int(vTint.x + .5)];

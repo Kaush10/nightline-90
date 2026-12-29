@@ -309,8 +309,9 @@ article .gate { display: flex; align-items: center; gap: .6em; min-height: 3.5re
 .cars img { grid-row: span 2; width: 100%; }
 .cars .locked:not([aria-pressed=true]) img { filter: brightness(.55) saturate(.6); }
 .cars b { align-self: end; white-space: normal; text-align: left; font-size: 1.5rem; }
-.cars small { grid-column: 2; align-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; font: 500 .92rem/1.2 Overpass, sans-serif; letter-spacing: 0; text-transform: none; color: var(--soft); }
-.cars button > :last-child { grid-area: 1 / 3 / span 2; align-self: center; }
+/* What a car is made of runs on under its price. */
+.cars small { grid-column: 2 / -1; align-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; font: 500 .92rem/1.2 Overpass, sans-serif; letter-spacing: 0; text-transform: none; color: var(--soft); }
+.cars button > :last-child { grid-area: 1 / 3; align-self: center; }
 #shelf .price { font-size: 1.3rem; }
 :is(.swatches, .chips) { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; }
 :is(.swatches, .chips) button { display: grid; justify-items: center; align-content: start; gap: .4rem; padding: .9rem .3rem .8rem; }
@@ -896,9 +897,6 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #replay { justify-content: center; }
 }
 @media (max-width: 1120px) and (orientation: landscape) {
-  /* What a car is made of runs on under its price. */
-  .cars small { grid-column: 2 / -1; }
-  .cars button > :last-child { grid-row: 1; }
   /* The car stands in the other half. */
   .ledger, #result-news { width: clamp(320px, 38vw - var(--left), 28rem); }
 }
@@ -929,6 +927,9 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .records div + div ol { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .records li:nth-child(4n + 1) { padding-left: 0; border: 0; }
   #trap-cue { padding-inline: .7em; font-size: 1rem; }
+}
+@media (max-width: 820px) {
+  .records { grid-template-columns: 1fr; }
 }
 /* Career scrolls under its line of stops when the window is short, and keeps a district's Start buttons in sight. */
 @media (min-width: 744px) and (min-height: 561px) {
@@ -1019,7 +1020,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .touch-help b { margin-bottom: 3px; font-size: 19px; }
   #photo .card { padding-inline: 13px; }
   .records li { padding-left: 8px; }
-  .records li b { font-size: min(4.9vw, 20px); }
+  .records li b { font-size: min(3.9vw, 20px); }
 }
 /* Held upright, the car takes the top of the picture and the shelf the foot of it. */
 @media (max-width: 743px) and (min-height: 561px), (orientation: portrait) {
@@ -1216,6 +1217,8 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #results .row #result-next.card { flex: 1 0 100%; }
   .bindings { column-gap: 18px; font-size: 14px; }
   #district, #fork, #duel { top: calc(var(--top) + 118px); }
+  #fork.on ~ #callouts { top: max(30vh, var(--top) + 218px); }
+  .trial #fork.on ~ #callouts { top: max(30vh, var(--top) + 242px); }
   #fork.on ~ #duel { top: calc(var(--top) + 212px); }
   #fork.on ~ #duel.on ~ #callouts { top: max(30vh, var(--top) + 274px); }
   #fork.on ~ #duel.on ~ #calls { top: max(30vh + 88px, var(--top) + 362px); }
@@ -1230,7 +1233,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .trial #pill { top: calc(var(--top) + 94px); }
   #calls, .trial #calls { top: calc(max(30vh, var(--top) + 192px) + 88px); }
   #callouts { inset: max(30vh, var(--top) + 192px) 0 auto; }
-  .records { grid-template-columns: 1fr; gap: 16px; padding: 14px 16px; }
+  .records { gap: 16px; padding: 14px 16px; }
   .lens-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 0 20px; }
   #photo-presets { grid-column: 1 / -1; margin-bottom: 6px; }
   #photo .row { flex-wrap: wrap; width: 100%; gap: 6px; }
@@ -1312,13 +1315,15 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .cars b { white-space: nowrap; font-size: 18px; }
   #ware-make { display: none; }
   #calls, .trial #calls { top: calc(max(30vh, var(--top) + 192px) + 52px); }
+  #fork.on ~ #calls { top: calc(var(--top) + 306px); }
+  .trial #fork.on ~ #calls { top: calc(var(--top) + 330px); }
   /* With a fork and a race together the points share the strip above the chassis. */
   #fork:has(~ #duel.on) { top: calc(var(--top) + 90px); padding-top: 13px; }
   #fork:has(~ #duel.on) #fork-distance { margin-top: 2px; }
   #fork.on ~ #duel { top: calc(var(--top) + 176px); }
   #fork.on ~ #duel.on ~ #calls { top: calc(var(--top) + 288px); }
   /* Let older points finish their animation off the grid so they expire on time. */
-  #fork.on ~ #duel.on ~ #calls .call:first-child { position: absolute; visibility: hidden; }
+  #fork.on ~ #calls .call:first-child { position: absolute; visibility: hidden; }
   #fork.on ~ #duel.on ~ #callouts { top: calc(var(--top) + 234px); right: calc(var(--right) + var(--feet, 0px)); }
   #fork.on ~ #duel.on ~ #callouts b { font-size: 4.6vw; }
   #fork.on ~ #duel.on ~ #callouts span { font-size: 20px; }
@@ -1381,10 +1386,16 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #fork.on ~ #duel { top: calc(var(--top) + 172px); }
   #fork.on ~ #duel.on ~ #callouts { top: calc(var(--top) + 224px); }
   #fork.on ~ #duel.on ~ #calls { top: calc(var(--top) + 270px); }
-  #fork.on ~ #duel.on ~ #calls .call:not(:last-child) { position: absolute; visibility: hidden; }
+  #fork.on ~ #duel.on ~ #calls .call:not(:last-child), .trial #fork.on ~ #calls .call:not(:last-child) { position: absolute; visibility: hidden; }
   .trial :is(#district, #fork) { top: calc(var(--top) + 134px); }
   #callouts { inset: calc(var(--top) + 136px) 0 auto; }
   .trial #callouts { inset: calc(var(--top) + 180px) 0 auto; }
+  #fork.on ~ #callouts { top: calc(var(--top) + 182px); }
+  .trial #fork.on ~ #callouts { top: calc(var(--top) + 232px); }
+  .trial #fork.on ~ #callouts b { font-size: 24px; }
+  .trial #fork.on ~ #callouts span { font-size: 20px; }
+  #fork.on ~ #calls { top: calc(var(--top) + 250px); }
+  .trial #fork.on ~ #calls { top: calc(var(--top) + 286px); }
   #callouts > div { row-gap: 2px; }
   #callouts .on b { font-size: min(32px, 9vw); }
   #calls, .trial #calls { top: calc(var(--top) + 178px); }
@@ -1464,7 +1475,6 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .cars img { grid-row: auto; }
   .cars small { display: none; }
   .cars b { align-self: center; font-size: 18px; }
-  .cars button > :last-child { grid-row: 1; }
   .cars ~ #offer #ware-make, :is(.cars, .parts) ~ #offer #ware { display: none; }
   .tag, #shelf .price { font-size: 16px; }
   .tabs { margin-bottom: 4px; }
@@ -1553,6 +1563,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   /* Between the chain above and the chassis below there is room for the newest two. */
   .call:nth-last-child(n + 3) { position: absolute; visibility: hidden; }
   #fork .sign { font-size: clamp(9px, (100vw - 2 * var(--left) - 408px) / 29, 12px); }
+  #callouts .needle b { font-size: clamp(16px, (100vw - 2 * (var(--right) + var(--feet) + 14px)) / 8.6, 40px); }
   #fork.on ~ #duel.on ~ #callouts b { font-size: min(40px, (100vw - 2 * (var(--left) + var(--rail) + 12px)) / 8.6); }
   /* Beside the pedals, clear of the car. */
   .drive { right: calc(var(--right) + var(--feet) + 18px); bottom: var(--bottom); width: 150px; }
@@ -1564,7 +1575,6 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 @media (min-width: 701px) and (max-height: 560px) and (orientation: landscape) and (pointer: coarse) {
   #callouts { top: calc(var(--top) + 54px); }
   :is(#fork, #duel, #trap-cue).on ~ #callouts { top: max(27vh, var(--top) + 92px); }
-  #callouts .needle b { font-size: 40px; }
   /* Its streaks stop short of the chain and of the track. */
   #callouts :is(.razor, .needle) b::before, #callouts .needle b::after { width: 3vw; }
 }
