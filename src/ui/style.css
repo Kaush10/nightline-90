@@ -389,8 +389,8 @@ article .gate { display: flex; align-items: center; gap: .6em; min-height: 3.5re
   background: linear-gradient(270deg, #04060af7, #04060aeb 62%, transparent);
 }
 .drawer .bar-top { margin-bottom: .6rem; }
-/* What scrolls, under a heading that stays. */
-.leaf { display: grid; align-content: start; gap: 1.2rem; min-height: 0; margin: 0 -.5rem; padding: 0 .5rem 1.8rem; overflow: auto; scrollbar-width: none; overscroll-behavior: contain; mask: linear-gradient(#000 calc(100% - 1.8rem), transparent); }
+/* What scrolls, under a heading that stays. It fades out over the margin at the foot. */
+.leaf { display: grid; align-content: start; gap: 1.2rem; min-height: 0; margin: 0 -.5rem calc(-1 * min(1.8rem, var(--bottom))); padding: 0 .5rem 1.8rem; overflow: auto; scrollbar-width: none; overscroll-behavior: contain; mask: linear-gradient(#000 calc(100% - 1.8rem), transparent); }
 form.leaf { gap: .7rem; }
 .drawer .card:not(button) { padding: .5rem 1.3rem; }
 .field { display: grid; grid-template-columns: 5.9rem minmax(0, 1fr); align-items: center; min-height: 4.2rem; }
