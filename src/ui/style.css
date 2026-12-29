@@ -281,7 +281,7 @@ article li { display: grid; justify-items: start; align-content: start; gap: .35
 article li:first-child { padding-left: 0; border: 0; }
 article li .stars { font-size: .95rem; color: #7d8893; }
 article li .stars svg { stroke-width: 2.2; }
-article li b { font-size: 2.3rem; font-weight: 900; white-space: nowrap; }
+article li b { font-size: 2.3rem; font-weight: 900; }
 article .won .stars { color: var(--amber); }
 article .won b { color: var(--soft); }
 article .won .tag { color: var(--mint); }
@@ -380,8 +380,8 @@ article .gate { display: flex; align-items: center; gap: .6em; min-height: 3.5re
 #track-prev svg { transform: scaleX(-1); }
 .transport .fader { display: flex; align-items: center; gap: 1rem; flex: 1; margin-left: 1.2rem; font: 600 1rem/1 Overpass, sans-serif; letter-spacing: 0; text-transform: none; color: var(--soft); }
 /* The fade is as tall as a row, so there is always a name on its way out. */
-#tracks { --fade: max(3.4rem, 50px); margin-top: 1rem; padding-bottom: var(--fade); min-height: 0; overflow: auto; scrollbar-width: none; overscroll-behavior: contain; mask: linear-gradient(#000 calc(100% - var(--fade)), transparent); }
-#tracks button { display: grid; grid-template-columns: 1fr auto; justify-items: start; width: 100%; min-height: max(2.95rem, 44px); padding: 0 1.1rem 0 .9rem; border-radius: 4px; }
+#tracks { --fade: max(3.4rem, 50px); margin-top: 1rem; padding-bottom: var(--fade); scroll-padding-bottom: var(--fade); min-height: 0; overflow: auto; scrollbar-width: none; overscroll-behavior: contain; mask: linear-gradient(#000 calc(100% - var(--fade)), transparent); }
+#tracks button { display: grid; grid-template-columns: 1fr auto; column-gap: max(10px, .55em); justify-items: start; width: 100%; min-height: max(2.95rem, 44px); padding: 0 1.1rem 0 .9rem; border-radius: 4px; }
 #tracks li + li { border-top: 1px solid var(--hair); }
 #tracks b { font-size: 1.5rem; }
 #tracks span { color: var(--soft); }
@@ -1091,6 +1091,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   /* Below the chain, which reaches as far across as a gantry does. A challenge puts it lower. */
   #hud { --sign: calc(var(--top) + 148px); }
   #hud.trial { --sign: calc(var(--top) + 200px); }
+  @media (pointer: fine) { #hud { --sign: calc(var(--top) + 200px); } }
   #district, #fork, #duel { top: var(--sign); }
   #duel.on ~ #callouts { top: max(26vh, var(--sign) + 5.2rem); }
   #fork.on ~ #calls .call { font-size: min(1.6rem, 2.3vw); }
@@ -1300,7 +1301,8 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   :root { --gas: 80px; --brake: 54px; --boost: 96px; --tall: 104px; --gap: 8px; --rail: 136px; }
   .tabs button { font-size: 15px; }
   .segments label { font-size: 16px; }
-  #quality label { min-width: 0; }
+  #quality { margin-inline: -14px; }
+  #quality label { padding-inline: 4px; }
   :is(.swatches, .chips) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   article .slab { min-width: 0; }
   article footer { white-space: nowrap; }
@@ -1311,7 +1313,8 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #play small { font-size: 19px; }
   #from output { font-size: 18px; }
   :is(#weather, #traffic) { grid-template-columns: 1fr; }
-  :is(#weather, #traffic) label { font-size: 18px; }
+  #weather label { font-size: 17px; }
+  #traffic label { font-size: 18px; }
   :is(#weather-label, #traffic-label) { display: none; }
   #pill { width: 130px; }
   #photo .card { padding-inline: 8px; font-size: 17px; }
@@ -1431,7 +1434,8 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 }
 /* Phone on its side */
 @media (max-height: 560px) and (orientation: landscape) {
-  #hub, #career, #garage, #radio { gap: 6px; }
+  #hub, #garage, #radio { gap: 6px; }
+  #career { gap: 4px; }
   /* Setting up a quick run fills the left. The rest of the hub goes across from it, and the car's name up out of the way. */
   #hub { --deck: 340px; --beside: calc(100vw - var(--deck) - 12px - var(--left) - var(--right)); }
   .deck { width: var(--deck); }
@@ -1535,6 +1539,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #tracks span { font-size: 13px; }
   .drawer { padding-block: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-bottom)); }
   .field:not(.fader) { gap: 3px; padding: 6px 0; }
+  #settings .segments label { min-width: 44px; padding-inline: 4px; }
   .field.fader { grid-template-columns: 50px minmax(0, 1fr) 44px; min-height: 58px; }
   .bindings p { min-height: 40px; }
   .touch-help p { padding-block: 8px; font-size: 14px; }
@@ -1605,6 +1610,9 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #callouts :is(.razor, .needle) b::before, #callouts .needle b::after { width: 3vw; }
 }
 @media (max-height: 360px) and (orientation: landscape) {
+  #pause .menu { margin-top: 6px; gap: 4px; }
+  #tracks { --fade: 32px; }
+  #playing h3 { font-size: 22px; }
   .cars button { min-height: 66px; }
   #line button { min-height: 56px; }
   article { padding: 7px 14px 9px; }
@@ -1637,12 +1645,17 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #career-legs { gap: 2px; }
   nav b { font-size: 16px; }
   nav img { width: 66px; }
-  #replay-moments .card { padding-inline: 8px; font-size: 17px; }
+  #replay-moments { gap: 4px; }
+  #replay-moments .card { padding-inline: 8px; font-size: 15px; }
+  .rival { position: static; translate: none; }
 }
 @media (max-height: 560px) and (orientation: landscape) and (max-width: 700px) {
   /* Keep the 134px speedometer between the pad and pedals, with 12px and 18px to spare. */
   :root { --gas: 92px; --brake: 70px; --tall: 104px; --rail: clamp(112px, 100vw - var(--left) - var(--right) - var(--feet) - 164px, 190px); }
   .segments label { padding-inline: 2px; font-size: min(16px, 2.6vw); }
+  /* Give the six graphics choices both columns below the other switches. */
+  #settings form > .card:nth-child(2) { grid-row: 1 / span 2; }
+  #settings form > .card:nth-child(3) { grid-area: 3 / 1 / auto / -1; }
   #showcase .card { padding-inline: 10px; }
   .drive { width: 134px; }
   #combo { padding-inline: 9px; column-gap: 7px; }

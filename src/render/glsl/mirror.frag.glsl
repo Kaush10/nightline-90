@@ -19,7 +19,7 @@ float depthAt(vec2 uv) {
 /* Coloured lamps are eased down for the eye. The water gets back what `lens` took. */
 vec3 lamplight(vec3 c) {
   float most = max(c.r, max(c.g, c.b)), pure = smoothstep(.6, .9, 1. - min(c.r, min(c.g, c.b)) / max(most, .001));
-  return min(c * (1. + 3. * pure * smoothstep(.85, 1.35, most)), vec3(5.));
+  return c * min(1. + 3. * pure * smoothstep(.85, 1.35, most), 5. / max(most, .001));
 }
 vec2 project(vec3 p) { return .5 + .5 * p.xy / (-p.z * uLens); }
 

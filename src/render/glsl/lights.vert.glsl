@@ -98,7 +98,10 @@ void main() {
   clip.xy += corner * radius * vec2(projectionMatrix[0][0], projectionMatrix[1][1]);
   vUv = corner;
   // A glow is flat and stands upright. Let it thin out towards the road, which would cut it off in a line.
-  vAbove = h > 3. ? 1. : (at.y - iFoot.y + radius * (corner.x * viewMatrix[1][0] + corner.y * viewMatrix[1][1])) / clamp(laid > 0. ? at.y - iFoot.y : h, .05, .6);
+  // Bringing a flare downhill towards the camera must not put its centre under its own road.
+  float above = at.y - iFoot.y;
+  if (laid > 0.) above = max(above, h);
+  vAbove = h > 3. ? 1. : (above + radius * (corner.x * viewMatrix[1][0] + corner.y * viewMatrix[1][1])) / clamp(laid > 0. ? above : h, .05, .6);
   vGeom = vec4(iPos.w / radius, .16 + .84 * smoothstep(4., 60., dist), hash(iPos.xz), .72 * smoothstep(60., 180., dist));
   float tiny = min(1., size / (dist * uPixel * 2.6));
   vColor = iColor.rgb * facing * exp(-pow(dist * uFogDensity * .72, 1.35)) * mix(tiny, 1., .35);

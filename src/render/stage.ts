@@ -269,6 +269,7 @@ export class Stage {
   /** A fresh start or a seek rebuilds the same picture from scratch. */
   resetPicture(): void {
     this.knock(null);
+    if (this.shown === this.sim) this.traps.reset();
     this.effects.clear();
     this.hero.mend();
     this.cutLights();
@@ -336,7 +337,7 @@ export class Stage {
     if (moved || this.scenery.moved(this.view)) this.scenery.setWindow(at, this.view, facing);
     const { data } = this.lights;
     let slot = this.lights.start;
-    resetSpill();
+    resetSpill(hero.body.position);
     this.decals.begin();
     this.spray.begin();
     const forward = !rig.photo.active && rig.settled;

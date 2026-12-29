@@ -56,12 +56,14 @@ it('keeps a red lamp red however bright it is, and leaves a white one alone', ()
 it('gives the wet road back what the lens took from a coloured lamp, and nothing to the rest', () => {
   const [, body] = shaders['../src/render/glsl/mirror.frag.glsl']!.match(/vec3 lamplight\(vec3 c\) \{([^}]+)\}/)!;
   const smoothstep = (low: number, high: number, x: number) => { const t = Math.min(1, Math.max(0, (x - low) / (high - low))); return t * t * (3 - 2 * t); };
-  const lamplight = new Function('r', 'g', 'b', 'smoothstep', `const { min, max } = Math, c = { r, g, b }; ${body!.replaceAll('float ', 'const ').replace(/return min\(c \* (.+), vec3\(5\.\)\);/, 'return min(max(r, g, b) * $1, 5);')}`);
+  const lamplight = new Function('r', 'g', 'b', 'smoothstep', 'channel = r', `const { min, max } = Math, c = { r, g, b }; ${body!.replaceAll('float ', 'const ').replace('c * ', 'channel * ').replace('vec3(5.)', '5.')}`);
   // A tail lamp on the screen, the thin light bar of our own car, a street lamp and one far too bright.
   expect(lamplight(1.6, .03, .02, smoothstep)).toBe(5);
   expect(lamplight(.6, .02, .02, smoothstep)).toBeCloseTo(.6, 5);
   expect(lamplight(3, 2.9, 2.6, smoothstep)).toBeCloseTo(3, 5);
   expect(lamplight(40, 38, 30, smoothstep)).toBe(5);
+  // At the cap a reflected arrow board is still amber.
+  expect(lamplight(4.25, 1.8, .075, smoothstep, 1.8)).toBeCloseTo(5 * 1.8 / 4.25, 5);
 });
 
 it('lights the lens on each barrel of the taper in time with the lamp over it', () => {
@@ -74,9 +76,19 @@ it('lights the lens on each barrel of the taper in time with the lamp over it', 
     for (let time = 0; time < 2; time += .07) {
       expect(works.write(barrel.s, 1, time, out, 0)).toBe(1);
       const power = out[4]! / LIGHT_LOOKS.turn_l!.color[0];
-      expect(power).toBeCloseTo(.3 + 6 * lens(time, { y: barrel.lamp }, WAVE, BLINK), 4);
+      const phase = Math.fround(LIT.taper + Number(barrel.lamp)) - LIT.taper;
+      expect(power).toBeCloseTo(.3 + 6 * lens(time, { y: phase }, WAVE, BLINK), 4);
     }
   }
+});
+
+it.each([[2104, 6000], [2122, 800]] as const)('starts the taper flash at %i m on tick %i with its packed lens', (s, ticks) => {
+  const works = new Works(new Track()), out = new Float32Array(LIGHT_STRIDE);
+  HAZARDS.forEach((barrel, i) => { if (barrel.s !== s) works.knock(i); });
+  let time = 0;
+  for (let i = 0; i < ticks; i++) time += 1 / 120;
+  expect(works.write(s, 1, time, out, 0)).toBe(1);
+  expect(out[4]! / LIGHT_LOOKS.turn_l!.color[0]).toBeCloseTo(6.3, 3);
 });
 
 it('brings the glow of a flare forward of the road and the wall without changing its size on the screen, and leaves the exhausts where they are', () => {
@@ -86,6 +98,48 @@ it('brings the glow of a flare forward of the road and the wall without changing
     expect(glow(.22, dist)).toEqual({ laid: Math.min(10, dist / 2), size: expect.closeTo(1, 10) });
     for (const h of [.7, ...Object.values(LOOKS).flatMap(({ pipes }) => pipes.map((pipe) => pipe[1]))]) expect(glow(h, dist)).toEqual({ laid: 0, size: 1 });
   }
+});
+
+it('keeps the centre of a flare lit when the bumper camera is downhill from it', () => {
+  const [, fade] = shaders['../src/render/glsl/lights.vert.glsl']!.match(/vUv = corner;([\s\S]+?vAbove = [^;]+;)/)!;
+  const centre = new Function('at', 'iFoot', 'h', 'laid', `
+    const { min, max } = Math, clamp = (x, a, b) => min(b, max(a, x));
+    const corner = { x: 0, y: 0 }, viewMatrix = [[], [0, 1]], radius = 1;
+    let vAbove; ${fade!.replaceAll('float ', 'let ')} return vAbove;
+  `);
+  // At 5828 m in the outside lane, the flare 39 m ahead comes 10 m towards the camera and drops 35 cm.
+  expect(centre({ y: .22 - .35 }, { y: 0 }, .22, 10)).toBeGreaterThanOrEqual(1);
+});
+
+it('keeps the red clearance lenses steady when a truck brakes', () => {
+  const [, gain] = shaders['../src/render/glsl/solid.frag.glsl']!.match(/case FX_TAIL: glow = vEmit.rgb \* ([^;]+);/)!;
+  const tail = new Function('y', 'brake', `const vState = { x: brake, w: 1 }, vLocal = { y }; return ${gain}`);
+  expect(tail(3.45, 1)).toBe(tail(3.45, 0));
+  expect(tail(.65, 1)).toBeGreaterThan(tail(.65, 0));
+});
+
+it('puts our own flank on the inboard edge of both door mirrors', () => {
+  const source = shaders['../src/render/glsl/solid.frag.glsl']!;
+  const [, start] = source.match(/vec3 rearView\(\) \{([\s\S]*?)vec2 q =/)!;
+  const [, mask] = source.match(/float flank = (.+? \+ \.425 .+?);/)!;
+  const flank = new Function('x', 'u', `const vLocal = { x }, vUv = { x: u, y: 0 }, { abs, sign } = Math;
+    ${start!.replace('float ', 'const ').replace('vec2 ', 'const ')} return ${mask}`);
+  // Both lenses use the same UVs on mirrored geometry. U increases outwards.
+  for (const x of [-1, 1]) {
+    expect(flank(x, -.5)).toBeLessThan(0);
+    expect(flank(x, .5)).toBeGreaterThan(0);
+  }
+});
+
+it('meets the same curved wall that cuts off the road in the mirror', () => {
+  const source = shaders['../src/render/glsl/solid.frag.glsl']!;
+  const [, wall] = source.match(/float wall = (.+?);/)!;
+  const [, hit] = source.match(/float wallHit\(.+?\) (\{[^}]+\})/)!;
+  const distance = new Function('look', 'uEdges', `const { min, sign, sqrt, abs } = Math, side = 0;
+    function wallHit(edge, slope) ${hit!.replaceAll('float ', 'const ')} return ${wall};`);
+  // Upper Wacker, 20923 m. A straight ray reaches the inside of the bend first.
+  expect(distance({ x: 0 }, { x: -1.3, y: 7.35, z: .002816 })).toBeCloseTo(30.39, 1);
+  expect(distance({ x: .2 }, { x: -1.3, y: 7.35, z: 0 })).toBeCloseTo(36.75, 2);
 });
 
 it('lights each sign over the road from the three lamps on its rail', () => {

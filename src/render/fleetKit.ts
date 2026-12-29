@@ -59,7 +59,8 @@ const lamps = (f: Forge, front: readonly [x: number, y: number, z: number], back
 };
 
 /** Lamps along the roof line, amber in front and red behind. */
-const markers = (f: Forge, half: number, y: number, z0: number, z1: number) => {
+const markers = (f: Forge, half: number, y: number, z0: number, rear: number) => {
+  const z1 = rear + 0.02;
   for (const x of [-half + 0.12, -0.3, 0, 0.3, half - 0.12]) {
     f.use('lamp_marker').box(x - 0.05, y, z0, x + 0.05, y + 0.06, z0 + 0.08).use('lamp_tail').box(x - 0.05, y, z1 - 0.08, x + 0.05, y + 0.06, z1);
   }

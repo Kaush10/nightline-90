@@ -1,4 +1,7 @@
+import { DoubleSide, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
+import { fleetKit } from '../src/render/fleetKit';
+import { materialIndex } from '../src/render/materials';
 import { lake } from '../src/render/weather';
 import { LampField, Sweep } from '../src/render/lamps';
 import { LIGHT_LOOKS, LIGHT_STRIDE } from '../src/render/lightRecord';
@@ -15,6 +18,21 @@ import { TRAPS } from '../src/world/traps';
 const track = new Track();
 const layout = buildLayout(track, new LaneSchedule(track));
 const field = new LampField(track, layout);
+
+it('keeps the rear roof lenses in front of the panel behind them', () => {
+  for (const { name, lod0, emitters } of fleetKit().values()) {
+    const mesh = new Mesh(lod0, new MeshBasicMaterial({ side: DoubleSide }));
+    const lamps = emitters.filter(({ kind, up }) => kind === 'tail' && up > 3);
+    expect(lamps).toHaveLength(2);
+    for (const { right, up } of lamps) {
+      const ray = new Raycaster(new Vector3(right, up - .02, 12), new Vector3(0, 0, -1));
+      const hits = ray.intersectObject(mesh);
+      const tail = (i: number) => lod0.getAttribute('aMat').getX(i) === materialIndex.get('lamp_tail');
+      const lens = hits.find(hit => tail(hit.face!.a))!, panel = hits.find(hit => !tail(hit.face!.a))!;
+      expect.soft(lens.distance, name).toBeLessThan(panel.distance);
+    }
+  }
+});
 
 it('puts the far quay foundations at lake level through the banks', () => {
   const water = lake().geometry.getAttribute('position').getY(0);
@@ -176,24 +194,25 @@ describe('light that events throw around them', () => {
   const truck = HAZARDS.find(({ kind }) => kind === 'truck')!, { s, district } = TRAPS[0]!;
 
   it('comes from the lamp that throws the most on the car, and is gone with it on the next frame', () => {
-    resetSpill();
+    resetSpill(new Vector3(1, 2, 1));
     expect(spill()).toEqual(new Float32Array(8));
     lights.set([1, 2, 3, 0, 10, 20, 30]);
-    spillLight(lights, 0, 2, .1, .5);
+    spillLight(lights, 0, .1, .5);
     expect([...spill()]).toEqual([1, 2, 3, .5, 1, 2, 3, 1]);
     // Three times as bright, and too far off to show.
-    lights.set([4, 5, 6, 0, 90, 90, 90]);
-    spillLight(lights, 0, 12, .1, .5);
+    lights.set([1, 14, 1, 0, 90, 90, 90]);
+    spillLight(lights, 0, .1, .5);
     expect(spill()[0]).toBe(1);
     // Dimmer, and right beside the car.
-    lights.set([7, 8, 9, 0, 20, 20, 20]);
-    spillLight(lights, 0, -1, .1, .5);
-    expect([...spill()]).toEqual([7, 8, 9, .5, 2, 2, 2, expect.closeTo(4 / 3, 5)]);
+    lights.set([2, 2, 1, 0, 20, 20, 20]);
+    spillLight(lights, 0, .1, .5);
+    expect([...spill()]).toEqual([2, 2, 1, .5, 2, 2, 2, expect.closeTo(4 / 3, 5)]);
   });
 
   it('is amber from the arrow board, and stronger as the car comes up to it', () => {
     const works = new Works(track), near = (gap: number) => {
-      resetSpill();
+      const f = track.sample(truck.s - gap, makeFrame());
+      resetSpill(new Vector3(f.px, f.py, f.pz));
       works.write(track.wrap(truck.s - gap), 1, .7, lights, 0);
       return spill();
     };
@@ -205,7 +224,8 @@ describe('light that events throw around them', () => {
 
   it('is the flash of a speed trap over everything else, from the middle of the road, softer in calm motion and with no lamp of its own to see', () => {
     const traps = new TrapLights(track), flash = (calm: boolean, time: number) => {
-      resetSpill();
+      const f = track.sample(s, makeFrame());
+      resetSpill(new Vector3(f.px, f.py, f.pz));
       return traps.write(s, time, calm, lights, 0);
     };
     expect(flash(false, 1)).toBe(4);
@@ -217,7 +237,8 @@ describe('light that events throw around them', () => {
     expect(across > 0 && across < road.lanes * 3.7).toBe(true);
     // A patrol car two lanes over with its beacon at its brightest.
     lights.set(LIGHT_LOOKS.blue!.color.map((c) => c * 12.1), 4);
-    spillLight(lights, 0, 7, .04, .045);
+    lights.set([f.px + 7, f.py, f.pz]);
+    spillLight(lights, 0, .04, .045);
     expect(spill()[4]).toBe(bright);
     flash(true, 1);
     expect(spill()[4]! / bright!).toBeCloseTo(.25, 3);
