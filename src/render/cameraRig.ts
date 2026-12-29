@@ -275,6 +275,7 @@ export class CameraRig {
     }
     this.punch.still();
     this.jolt.still();
+    this.climb();
     packBoom(this.goal, this.boom);
   }
 
@@ -301,7 +302,7 @@ export class CameraRig {
     const poseS = pf[Po.S]!, poseD = pf[Po.D]!, poseV = pf[Po.V]!, posePsi = pf[Po.Psi]!;
     f[0] = Math.min(1, f[0]! + dt / f[1]!);
     f[8] = f[8]! + dt;
-    const t = f[7] = (f[7]! + dt) % 3600;
+    const t = this.replay ? sim.time : (f[7] = (f[7]! + dt) % 3600);
     this.climb();
     f[9] = damp(f[9]!, Number(this.shot === 'drive'), 3, dt);
     f[16] = damp(f[16]!, player.tune.length, 7, dt);

@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { type Challenge, CHALLENGES } from '../src/career/challenges';
+import { FLEET } from '../src/sim/fleet';
 import { CHANGE_ROWS, ROWS, scanGaps, SLICE } from '../src/sim/gaps';
 import { makeControls } from '../src/sim/player';
 import { autopilot, Sim, STEP } from '../src/sim/sim';
 import { CROWDS, MAX_TRAFFIC, Move } from '../src/sim/traffic';
-import { CLOSURES } from '../src/world/corridor';
+import { CLOSURES, FORK } from '../src/world/corridor';
+import { DECK, GORE_HALF, onRamp } from '../src/world/fork';
 import { laneCentre } from '../src/world/lanes';
 import { Track } from '../src/world/track';
 
@@ -62,6 +64,53 @@ function soak(seed: number, start: number, speed: number, seconds: number, sampl
 }
 
 describe('traffic', () => {
+  it('keeps the passing lane open while a long signal is still waiting for a gap', () => {
+    const sim = new Sim(track), { traffic } = sim;
+    sim.reset(20000, 3, 64);
+    traffic.count = 1;
+    traffic.lane[0] = 2;
+    traffic.d[0] = laneCentre(2);
+    traffic.s[0] = 20010;
+    traffic.v[0] = 26;
+    traffic.kind[0] = 6;
+    traffic.length[0] = FLEET[6].length;
+    traffic.move[0] = Move.Signal;
+    traffic.target[0] = 3;
+    traffic.moveT[0] = 4.9;
+    sim.advance(STEP, makeControls());
+    expect(traffic.move[0]).toBe(Move.Signal);
+    expect(traffic.clearRows).toBe(ROWS);
+  });
+
+  it('keeps a flashed truck off the cars-only flyover', () => {
+    const sim = new Sim(track, 8), controls = makeControls(), { traffic } = sim;
+    sim.reset(14200, 2, 30, 0);
+    const truck = traffic.flash(sim.player);
+    expect(FLEET[traffic.kind[truck]!]!.heavy).toBe(true);
+    for (let i = 0; i < 5000; i++) sim.advance(STEP, autopilot(sim, 32, controls));
+    expect(traffic.s[truck]).toBeGreaterThan(FORK.from);
+    expect(onRamp(traffic.s[truck]!, traffic.d[truck]!)).toBe(false);
+  });
+
+  it('keeps the full width of drifting trucks clear of the Wacker divider', () => {
+    const sim = new Sim(track, 1), controls = makeControls(), { traffic } = sim;
+    sim.reset(20000, 0, 55, 0);
+    for (let i = 0; i < 230; i++) sim.advance(STEP, autopilot(sim, 55, controls));
+    for (let i = 0; i < traffic.count; i++) {
+      const edge = Math.abs(traffic.d[i]! - DECK.divider) - traffic.width[i]! / 2;
+      expect(edge).toBeGreaterThanOrEqual(GORE_HALF);
+    }
+  });
+
+  it('places opposing traffic across the median before the first physics tick', () => {
+    const sim = new Sim(track), { oncoming } = sim;
+    sim.reset(0, 2, 44);
+    sim.advance(STEP, makeControls());
+    sim.reset(10000, 2, 44);
+    sim.advance(1 / 144, makeControls());
+    expect(oncoming.d.every((d, i) => d < track.medianAt(oncoming.s[i]!))).toBe(true);
+  });
+
   it.each([[11, 200, 45], [13, 10400, 55], [14, 12000, 80]])(
     'never leaves a lasting wall in front of the player (seed %i, from %i m, %i m/s)',
     (seed, start, speed) => {

@@ -57,6 +57,22 @@ it('ignores key repeat after the controls have been released', () => {
   expect(input.read(makeControls()).steer).toBe(0);
 });
 
+it('keeps revving until both R and the controller button are up', () => {
+  const lift = input.lift = vi.fn(), button = { value: 0 };
+  vi.stubGlobal('HTMLInputElement', class {});
+  vi.stubGlobal('navigator', { getGamepads: () => [{ index: 0, connected: true, mapping: 'standard', buttons: { 8: button } }] });
+  input.poll();
+  lift.mockClear();
+  key('keydown', 'KeyR');
+  button.value = 1;
+  input.poll();
+  button.value = 0;
+  input.poll();
+  expect(lift).not.toHaveBeenCalled();
+  key('keyup', 'KeyR');
+  expect(lift).toHaveBeenCalledOnce();
+});
+
 it('says when the restart button comes up, however it does', () => {
   const lift = input.lift = vi.fn(), pad = { index: 0, connected: true, mapping: 'standard', axes: [], buttons: { 8: { value: 1 } } };
   key('keyup', 'KeyC');

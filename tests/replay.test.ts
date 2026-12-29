@@ -79,6 +79,16 @@ function film(track: Track, hz: number, seconds: number, start = track.length - 
 describe('the tape of a run', () => {
   const track = new Track();
 
+  it('stops the race clock at impact even between physics ticks', () => {
+    const sim = new Sim(track), controls = makeControls();
+    sim.reset(2130, 0, 55, 0);
+    for (let frame = 0; frame < 108; frame++) sim.advance(1 / 144, controls);
+    expect(sim.wrecked).toBe(true);
+    const copy = new Sim(track, 90, sim.recording);
+    copy.recall(sim.recording.length);
+    expect(sim.raced).toBe(copy.raced);
+  });
+
   it('keeps a paid trap when the car wrecks on the crossing step', () => {
     const sim = new Sim(track), controls = makeControls(), { recording, traffic, player } = sim;
     sim.reset(1237, 2, 70);

@@ -65,15 +65,13 @@ export class Game {
   private startS = 0;
   /** Where on the loop the run being scored began. */
   private runFrom = 0;
-  /** Unboxed per-frame scalars: 0=cpu, 1=handing, 2=overT, 3=judgeT, 4=last, 5=tempo. */
-  private readonly f = new Float64Array([0, 0, 0, 0, 0, 1]);
+  /** Unboxed per-frame scalars: 0=cpu, 1=handing, 2=overT, 3=judgeT, 4=last, 5=tempo, 6=rush before photo. */
+  private readonly f = new Float64Array([0, 0, 0, 0, 0, 1, 0]);
   private outcome: Outcome | null = null;
   /** What to do once the picture has dipped to black. */
   private pending: (() => void) | null = null;
   /** The pause sheet was open when photo mode started, so photo mode goes back to it. */
   private sheet = false;
-  /** The replay is running, as far as the speakers know. */
-  private rolling = false;
   private readonly manual = makeControls();
   private readonly auto = makeControls();
   private readonly mix: MixInput = { speed: 0, rpm: 0.2, throttle: 0, slide: 0, boosting: false, scraping: false, cabin: 0, open: 1, crossing: 0, rain: 1, draft: 0, tunnel: 0, presence: 0, rev: 0 };
@@ -253,8 +251,6 @@ export class Game {
     replay.open('close');
     this.deck.open(this.saved.metric);
     this.menu.show('replay');
-    this.mixer.unlink();
-    this.rolling = false;
   }
 
   /** Back from the replay to the results it was opened from. */
@@ -300,6 +296,7 @@ export class Game {
     this.menu.show(null);
     this.mixer.setScene('paused');
     rig.photo.open(shown.time);
+    this.f[6] = pipeline.rush.value;
     pipeline.rush.value = 0;
     this.restoreControls();
     document.body.classList.add('photograph');
@@ -307,6 +304,7 @@ export class Game {
 
   private closePhoto(): void {
     this.stage.rig.photo.active = false;
+    this.stage.pipeline.rush.value = this.f[6]!;
     this.restoreControls();
     document.body.classList.remove('photograph');
   }
@@ -393,7 +391,7 @@ export class Game {
     if (this.phase === 'drive') this.hud.update(this.sim, gap, stage.rig.seated, stage.hero.lead);
     if (active) {
       this.deck.update();
-      if (this.rolling !== this.replay.playing) this.mixer.setScene((this.rolling = this.replay.playing) ? 'drive' : 'paused');
+      this.mixer.setScene(this.replay.playing ? 'drive' : 'paused');
     }
     this.listen(gap);
     this.f[0] = performance.now() - begun;
@@ -449,6 +447,7 @@ export class Game {
     // The weather and traffic picked on the hub are for quick runs. A challenge brings its own, and a rival or a ghost is raced through the fronts in regular traffic.
     sim.traffic.crowd = quick ? saved.crowd : challenge?.crowd ?? 1;
     sim.reset(s, lane, v, quick ? saved.rain : challenge?.storm);
+    this.mixer.resetThrottle();
     stage.knock(null);
     stage.effects.clear();
     stage.hero.mend();
@@ -500,7 +499,6 @@ export class Game {
       this.feel(e);
     }
     events.length = 0;
-    if (!sim.scoring.combo) mixer.unlink();
   }
 
   /** What an event does to the ear, and to a lens that is carried by the car. */

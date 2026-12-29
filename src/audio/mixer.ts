@@ -105,7 +105,6 @@ export class Mixer {
   /** Unboxed per-frame scalars: 0=jetWait, 1=lastMix, 2=load, 3=lifted, 4=pass. */
   private readonly f = new Float64Array([0, -1, 0, 0, 0]);
   private wiperPhase = 0;
-  private links = 0;
   /** The engine heard last. */
   private car: CarId = 'gt90';
   private revving = false;
@@ -141,8 +140,14 @@ export class Mixer {
 
   /** Rebalance the road and the radio for a new scene. */
   setScene(scene: MixScene): void {
+    if (this.scene === scene) return;
     this.scene = scene;
+    this.applyScene();
+  }
+
+  private applyScene(): void {
     if (!this.context) return;
+    const { scene } = this;
     const { world, radio, tone } = SCENES[scene], now = this.context.currentTime, over = scene === 'wreck' ? .05 : .22;
     this.world.gain.setTargetAtTime(world, now, over);
     this.duck.gain.cancelScheduledValues(now);
@@ -219,7 +224,7 @@ export class Mixer {
     this.motor = this.loop(motor(context), this.intake);
     this.world.connect(this.master);
     this.tone.connect(this.duck).connect(this.musicBus).connect(this.master);
-    this.setScene(this.scene);
+    this.applyScene();
     this.setVolume(this.volume, this.music);
     this.radio.hold(context.state !== 'running');
     if (this.radio.held) void this.wake();
@@ -268,6 +273,14 @@ export class Mixer {
     const { context, f } = this;
     if (!context || !this.loops.size) return;
     const now = context.currentTime, m = mixLevels(input, this.levels, car, glass.spray);
+    const overhead = m.rush > .18;
+    if (context.state !== 'running' || this.scene === 'paused') {
+      // Follow changes during a seek or suspension without sounding them on resume.
+      f[2] = input.throttle;
+      this.boosted = input.boosting;
+      this.underpass = overhead;
+      return;
+    }
     // The shortest continuous glide takes 35 ms. Schedule targets on the audio
     // clock without queuing the same transition several times per physics tick.
     if (now - f[1]! >= 1 / 120) {
@@ -313,7 +326,7 @@ export class Mixer {
     f[2] = input.throttle;
     this.car = car;
     this.revving = revving;
-    if (!this.underpass && m.rush > .18) {
+    if (!this.underpass && overhead) {
       this.play('pass_car_a', .32 * input.speed / 95, 0, 1.45 + .005 * input.speed);
       this.underpass = true;
     }
@@ -357,6 +370,7 @@ export class Mixer {
   }
 
   event(e: SimEvent): void {
+    if (!this.running) return;
     switch (e.kind) {
       case 'pass': {
         const seed = this.f[4] = (this.f[4]! + 0.618) % 1;
@@ -368,7 +382,6 @@ export class Mixer {
       case 'bump': {
         // Skin on skin rings. The harder it lands, the more of the crunch comes through underneath.
         const pan = e.side * .7;
-        this.links = 0;
         this.sound(this.graze, .34 + .3 * e.force, pan, (e.against === 'car' ? 1.06 : .82) - .16 * e.force, this.outside);
         this.play('bump', .18 + e.force * .82, pan * .8, 1.12 - e.force * .24);
         if (e.force > .35) this.dip(.45);
@@ -381,7 +394,7 @@ export class Mixer {
       case 'wreck': return this.play('wreck', 1, 0, 1);
       case 'near-miss': {
         // Each grade adds a layer: air, then a blade of it, then a chord. The bell climbs with the chain.
-        const step = CLIMB[Math.min(this.links++, CLIMB.length - 1)]!, pan = e.side * .85;
+        const step = CLIMB[Math.min(e.combo - 1, CLIMB.length - 1)]!, pan = e.side * .85;
         if (e.grade === 'razor') {
           this.sound(this.slice, .62, pan, 1, this.outside);
           this.sound(this.whip, .5, pan, 1.34, this.outside);
@@ -439,9 +452,9 @@ export class Mixer {
     return _exhaustive;
   }
 
-  /** The chain broke, so the next near miss starts the scale again. */
-  unlink(): void {
-    this.links = 0;
+  /** Placing the car at the start of a run is not a throttle lift. */
+  resetThrottle(): void {
+    this.f[2] = 0;
   }
 
   /** Drop the radio for a beat under something loud. */
@@ -465,7 +478,7 @@ export class Mixer {
 
   /** Sounds of the menus. */
   ui(sound: 'press' | 'buy' | 'star' | 'level' | 'deny'): void {
-    if (!this.context) return;
+    if (!this.running) return;
     switch (sound) {
       case 'press': return this.sound(this.click, .2, 0, 1.5, this.master);
       case 'deny': return this.sound(this.click, .4, 0, .5, this.master);
