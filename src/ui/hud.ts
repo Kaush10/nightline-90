@@ -104,7 +104,7 @@ export class Hud {
   private readonly pedal = new Bar('#touch-boost-fill');
   private readonly primed = new Flag('#touch-boost', 'ready');
   private readonly viewName = new Readout(element('#touch-camera span'));
-  private readonly boosting = new Flag('.boost', 'hot');
+  private readonly boosting = new Flag('#hud', 'burning');
   private readonly spent = new Flag('.boost', 'low');
   private readonly draft = new Flag('#draft');
   private readonly wake = new Bar('#draft-fill');
@@ -217,6 +217,7 @@ export class Hud {
     for (let i = 0; i < this.calls.length; i++) this.calls[i]!.node.className = 'call';
     for (let i = 0; i < this.shouts.length; i++) this.shouts[i]!.node.className = '';
     this.clearSigns();
+    this.boosting.set(false);
     this.dueling.set(false);
     this.clearGhost();
   }

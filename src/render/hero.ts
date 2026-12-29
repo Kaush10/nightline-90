@@ -9,6 +9,7 @@ import { headUp } from './dash';
 import { type Look, LOOKS, WHEEL_RADIUS, WHEELS } from './garage';
 import type { LampField } from './lamps';
 import { LIGHT_LOOKS, LIGHT_STRIDE, writeLight } from './lightRecord';
+import type { Rush } from './rush';
 import { materialDefines, materialUniforms, plainMesh, shader, shared } from './shaders';
 import { Slot } from './slot';
 
@@ -70,7 +71,7 @@ export class Hero {
   private readonly f = new Float64Array([0, 0, Number.POSITIVE_INFINITY, 0]);
   get flow(): number { return this.f[1]!; }
   get beams(): number { return this.f[3]!; }
-  private pipes: Look['pipes'] = [];
+  pipes: Look['pipes'] = [];
   private readonly lamp = new Float32Array(4);
   private readonly cabinLamp = new Float32Array(4);
   private readonly parts: HeroPart[] = [];
@@ -226,7 +227,7 @@ export class Hero {
     this.f.fill(0);
     this.f[2] = Infinity;
     const h = this.heroData;
-    h[8] = h[9] = h[10] = h[11] = h[27] = 0;
+    h[0] = h[8] = h[9] = h[10] = h[11] = h[27] = 0;
   }
 
   /** Copy glint values updated by Effects into the packed hero buffer before rendering. */
@@ -245,8 +246,8 @@ export class Hero {
     this.f[2] = 0;
   }
 
-  /** Place the car for this frame, with its high beams on if `high`. Runs before the camera, which hangs off the result. */
-  place(sim: Sim, dt: number, high = false): void {
+  /** Place the car for this frame, with its high beams on if `high` and its lamps running brighter by `surge`. Runs before the camera, which hangs off the result. */
+  place(sim: Sim, dt: number, high = false, surge = 0): void {
     const pf = sim.pose.f, plf = sim.player.f, { body } = this;
     const poseS = pf[Po.S]!, poseD = pf[Po.D]!, posePsi = pf[Po.Psi]!, poseV = pf[Po.V]!;
     const f = this.track.sampleAt(poseS, poseD, this.frame), fd = f.f;
@@ -273,7 +274,8 @@ export class Hero {
     const braking = plf[Pl.Braking]!;
     const hazards = sim.wrecked && (sim.f[2]! * 1.55) % 1 < .5 ? 1 : 0;
     const h = this.heroData;
-    h[0] = braking > 0.05 || sim.wrecked ? 1 : 0; h[1] = hazards; h[2] = hazards; h[3] = 1;
+    // A brake lamp takes a few hundredths of a second to come up.
+    h[0] = h[0]! + (Number(braking > .05 || sim.wrecked) - h[0]!) * (1 - Math.exp(-dt * 28)); h[1] = hazards; h[2] = hazards; h[3] = 1 + .5 * surge;
     const flashT = s[2] = s[2]! + dt;
     const on = high || flashT < PULL || (flashT > PULL * 1.8 && flashT < PULL * 4);
     const beams = s[3] = on ? 1 : s[3]! * Math.exp(-dt * 12);
@@ -326,8 +328,8 @@ export class Hero {
   }
   private readonly scratch = new Vector3();
 
-  /** The car's own lamps: tail lamps that streak on the wet road behind it, the headlights, and its exhausts once it has been revved. */
-  writeLights(lights: Float32Array, slot: number, sim: Sim, rev: number): number {
+  /** The car's own lamps: tail lamps that streak on the wet road behind it, the headlights, and its exhausts once it has been revved or while it burns boost. */
+  writeLights(lights: Float32Array, slot: number, sim: Sim, rev: number, { surge, burn }: Rush): number {
     const { position: p, right, up, fwd } = this.body, { lamps } = this.fittings;
     const heading = Math.atan2(fwd.x, -fwd.z), brake = this.heroData[0]!, beams = this.f[3]!;
     const tailLook = LIGHT_LOOKS.tail!, headLook = LIGHT_LOOKS.head!, haloGain = .97 + .46 * brake;
@@ -336,7 +338,7 @@ export class Hero {
       const { kind, right: x, up: h, fwd: z } = lamps[i]!;
       let look = tailLook, warm = 0, power = 0, width = 0, facing = heading, halo = 1;
       if (kind === 'tail') {
-        power = 1.6 + brake * 2.6;
+        power = 1.6 + brake * 2.6 + surge * 1.3;
         width = .35;
         facing = heading + Math.PI;
         halo = .3;
@@ -354,10 +356,11 @@ export class Hero {
       lights[o + 7] = look.halo * halo * haloGain;
       lights[o + 8] = gx; lights[o + 9] = gy; lights[o + 10] = gz; lights[o + 11] = facing;
     }
-    if (rev) for (let i = 0; i < this.pipes.length; i++) {
-      const pipe = this.pipes[i]!, x = pipe[0], h = pipe[1], z = pipe[2], { color, halo, width } = LIGHT_LOOKS.exhaust!, power = rev * rev;
+    if (rev || burn > .004) for (let i = 0; i < this.pipes.length; i++) {
+      // Revved, the gas glows orange. A boost burns in the driver's own colour.
+      const pipe = this.pipes[i]!, x = pipe[0], h = pipe[1], z = pipe[2], { color, halo, width } = LIGHT_LOOKS.exhaust!, power = rev * rev, { x: r, y: g, z: b } = shared.uStrip.value, fire = 3.6 * burn;
       const gx = px + rx * x + fx * z, gy = py + ry * x + fy * z, gz = pz + rz * x + fz * z;
-      writeLight(lights, slot++, gx + ux * h, gy + uy * h, gz + uz * h, gx, gy, gz, width, color[0] * power, color[1] * power, color[2] * power, halo, heading + Math.PI);
+      writeLight(lights, slot++, gx + ux * h, gy + uy * h, gz + uz * h, gx, gy, gz, width + .05 * surge, color[0] * power + r * fire, color[1] * power + g * fire, color[2] * power + b * fire, halo + .25 * surge, heading + Math.PI);
     }
     return slot;
   }

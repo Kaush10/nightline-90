@@ -37,7 +37,7 @@ const menu = new Menu(saved, {
     document.documentElement.style.setProperty('--accent', ACCENTS[style.accent].css);
     game?.dress(style);
   },
-  flare: () => { if (stage) stage.effects.thrill = 1.6; },
+  flare: () => { if (stage) stage.rush.startle(1.6); },
   frame: (shot) => {
     releaseShow();
     stage?.rig.go(shot, 1.5);

@@ -23,6 +23,9 @@
   --top: max(4.4vh, env(safe-area-inset-top));
   --bottom: max(4.8vh, env(safe-area-inset-bottom));
   --out: cubic-bezier(.2, .8, .2, 1);
+  /* A boost swells and dies away on the display in the time it takes everywhere else in the picture. */
+  --swell: .4s cubic-bezier(.3, .1, .3, 1);
+  --ebb: .8s cubic-bezier(.3, .1, .3, 1);
   /* The interface scales with the picture, from a laptop to a 4K wall. */
   font: 500 clamp(15px, calc(.4vw + .6vh + 2px), 30px)/1.3 Overpass, 'Helvetica Neue', Arial, sans-serif;
   color: var(--ink);
@@ -533,14 +536,14 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 .driving:not(.photograph) #hud.on { display: block; }
 #hud { position: fixed; inset: 0; contain: strict; pointer-events: none; text-shadow: 0 0 10px #000a, 0 1px 2px #000c; }
 #hud > div { position: absolute; contain: layout style; }
-:is(.tally, .gauges, .drive)::before {
+:where(.tally, .gauges, .drive, #pill)::before {
   content: ''; position: absolute; z-index: -1; inset: -7rem -9rem; background: radial-gradient(closest-side, #04060ab8 24%, #04060a88 54%, transparent);
 }
 .tally { top: var(--top); left: var(--left); width: 16rem; }
 #score { display: block; width: fit-content; font-size: 4.6rem; font-weight: 900; line-height: .9; }
 /* The chain: a lit pill that heats up as the clock on it runs down. */
-#combo { position: relative; isolation: isolate; display: none; grid-template-columns: auto 1fr; align-items: center; gap: 0 .8rem; width: 13rem; margin-top: .9rem; padding: .55rem 1rem .75rem; }
-#combo.on { display: grid; }
+#combo { position: relative; isolation: isolate; display: none; opacity: 0; transition: opacity .25s, display .25s allow-discrete; grid-template-columns: auto 1fr; align-items: center; gap: 0 .8rem; width: 13rem; margin-top: .9rem; padding: .55rem 1rem .75rem; }
+#combo.on { display: grid; opacity: 1; }
 #combo::before {
   content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 5px; transform: skewX(var(--lean));
   background: linear-gradient(100deg, color-mix(in srgb, var(--accent) 46%, #0a0c12d9), #0a0c12c7 85%); box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 1.6rem -.3rem var(--accent);
@@ -631,29 +634,45 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 .damage.mend .bar i { background: var(--mint); }
 .boost .bar i { background: var(--accent); }
 .boost.low .bar i { background: #7d8791; }
-.boost.hot .bar i { background: #fff; }
-.boost.hot .bar { box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 1.4rem -.2rem var(--accent); }
+/* A boost lights the display in the driver's colour: the bar runs white-hot at the end it is burning from, the revs take the
+   colour up, and the speed streams off its own figures. */
+.boost .bar { position: relative; overflow: visible; }
+.boost .bar::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 1.4rem -.1rem var(--accent); }
+.boost .bar i { position: relative; border-radius: inherit; }
+.boost .bar i::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(90deg, transparent 45%, #fff); }
+.boost .bar::after, .boost .bar i::after, .drive::after { opacity: 0; transition: opacity var(--ebb); }
+.burning :is(.boost .bar, .boost .bar i, .drive)::after { opacity: 1; transition: opacity var(--swell); }
 
 .drive { right: var(--right); bottom: var(--bottom); width: 21rem; }
 .tells { position: absolute; right: 0; bottom: calc(100% + .7rem); display: grid; justify-items: end; gap: .4rem; font-size: 1.45rem; }
-.tells > span { display: none; }
-.tells > .on { display: block; }
+.tells > span { display: none; opacity: 0; transition: opacity .25s, display .25s allow-discrete; }
+.tells > .on { display: block; opacity: 1; }
+@starting-style { .tells > .on, #combo.on { opacity: 0; } }
 #wash { color: #ffcf87; }
 #draft { width: 8rem; text-align: right; color: #bfe6ff; }
 #draft .bar { margin-top: .25rem; transform: skewX(var(--lean)); }
 #draft .bar i { background: #bfe6ff; }
 .tach { position: relative; overflow: hidden; filter: drop-shadow(0 1px 2px #000); }
 .ticks { display: block; width: 100%; aspect-ratio: 300 / 44; fill: none; color: #ffffff4d; }
+/* Unlit, the red end is only marked. */
+.tach > .ticks { --ruby: #ff4a5570; }
 #revs { position: absolute; inset: 0; overflow: hidden; will-change: transform; }
-#revs .ticks { color: #fff; will-change: transform; }
+#revs .ticks { color: #fff; will-change: transform; transition: color var(--ebb); }
 .figures { display: flex; align-items: baseline; margin-top: .5rem; font-variant-numeric: tabular-nums; }
-#gear { font-size: 4.4rem; font-weight: 900; line-height: .8; color: var(--amber); }
+#gear { font-size: 4.4rem; font-weight: 900; line-height: .8; color: var(--amber); transition: color .2s; }
 #speed { flex: 1; text-align: right; font-size: 9.6rem; font-weight: 900; line-height: .8; }
 #unit { margin-left: .6rem; font-size: 1.5rem; }
 .figures.red #gear { color: var(--ruby); }
+#hud.burning :is(#gear, #revs .ticks) { color: color-mix(in srgb, var(--accent), #fff 35%); transition: color var(--swell); }
+.drive::after {
+  content: ''; position: absolute; z-index: -1; right: calc(100% + .7rem); bottom: 0; width: min(9rem, 10vw); height: 4.2rem; transform: skewX(var(--lean));
+  background: linear-gradient(90deg, transparent, #fffc) 100% 16% / 56% 2px, linear-gradient(90deg, transparent, var(--accent)) 100% 38% / 100% 4px,
+    linear-gradient(90deg, transparent, #fff9) 100% 62% / 40% 2px, linear-gradient(90deg, transparent, var(--accent)) 100% 84% / 74% 3px;
+  background-repeat: no-repeat;
+}
 @media (min-height: 561px), (orientation: portrait) {
   /* In the cockpit the car's own cluster does this job. Only the warnings stay. */
-  .seated .drive::before, .seated .drive > :not(.tells) { display: none; }
+  .seated .drive::before, .seated .drive::after, .seated .drive > :not(.tells) { display: none; }
 }
 
 /* Road signs keep the highway's own lettering, upright and in sentence case. */
@@ -729,10 +748,10 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   }
   .for-touch { display: grid; }
   .lens-controls > label input { height: 44px; }
-  :is(#photo, #showcase, .menu) kbd { display: none; }
+  :is(#photo, #showcase, #replay, .menu) kbd { display: none; }
   .driving:not(.photograph):has(#hud.on) .corner { top: var(--top); right: calc(var(--right) - 4px); gap: 6px; }
   #views { display: none; }
-  .corner > button { display: flex; width: 44px; min-height: 44px; padding: 0; border-radius: 8px; background: #0a0d13a6; box-shadow: inset 0 0 0 1px #ffffff26; }
+  .corner > button { display: flex; width: 44px; min-height: 44px; padding: 0; border-radius: 8px; background: #0a0d13cc; box-shadow: inset 0 0 0 1px #ffffff38; }
   .corner svg { width: 21px; height: 21px; }
   .driving:not(.photograph):has(#hud.on) #touch {
     position: fixed; inset: auto var(--right) var(--bottom) var(--left); display: flex; justify-content: space-between; align-items: flex-end; pointer-events: none;
@@ -780,22 +799,22 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .pedals #touch-gas.held { --glow: #43c98b; background: linear-gradient(#43c98b, #14613f); }
 
   /* Boost is no pedal: a plate with the wordmark's cut corners, and its own gauge. It fills from the foot in the cabin colour. */
-  .pedals #touch-boost { grid-area: boost; flex-direction: column; gap: 5px; font-size: 24px; font-weight: 900; color: #ffffffa6; }
+  /* The fuel is the cabin colour, never so light that the label is lost on it. */
+  .pedals #touch-boost { --fuel: oklch(from var(--accent) min(l, .68) c h); grid-area: boost; flex-direction: column; gap: 5px; font-size: 24px; font-weight: 900; color: #ffffffa6; text-shadow: 0 1px 2px #000, 0 0 8px #000a; }
   #touch-boost > svg, #touch-boost > span { position: relative; }
   #touch-boost > svg { width: 30px; height: 30px; }
   .tank, .tank::before { clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut)); }
-  .tank { position: absolute; inset: 0; background: #ffffff59; }
+  .tank { position: absolute; inset: 0; background: #ffffff59; transition: background-color .25s; }
   .tank::before { content: ''; position: absolute; inset: 2px; background: #10151c; }
   #touch-boost-fill { position: absolute; top: 100%; left: 0; width: var(--boost); height: var(--gas); rotate: -90deg; transform-origin: 0 0; background: #7d8791a6; }
-  #touch-boost::after { content: ''; position: absolute; inset: 8px; z-index: -1; border-radius: 12px; box-shadow: 0 0 26px 6px var(--accent); opacity: 0; }
+  #touch-boost-fill::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent 40%, var(--fuel) 86%, #fff); opacity: 0; transition: opacity var(--ebb); }
+  #touch-boost::after { content: ''; position: absolute; inset: 8px; z-index: -1; border-radius: 12px; box-shadow: 0 0 18px 4px var(--accent); opacity: 0; transition: opacity var(--ebb); }
   #touch-boost.ready { color: #fff; }
   #touch-boost.ready .tank { background: color-mix(in srgb, var(--accent), #fff 45%); }
-  #touch-boost.ready #touch-boost-fill { background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 82%, #000), var(--accent)); }
-  #touch-boost.ready::after { opacity: .5; }
-  #touch-boost.ready.held { color: var(--lit); text-shadow: none; }
-  #touch-boost.ready.held .tank { background: #fff; }
-  #touch-boost.ready.held #touch-boost-fill { background: linear-gradient(90deg, var(--accent), #fff); }
-  #touch-boost.ready.held::after { opacity: 1; }
+  #touch-boost.ready #touch-boost-fill { background: linear-gradient(90deg, color-mix(in srgb, var(--fuel) 68%, #000), var(--fuel)); }
+  #touch-boost.ready::after { opacity: .4; }
+  #touch-boost.held .tank { background: #fff; }
+  .burning ~ #touch :is(#touch-boost, #touch-boost-fill)::after { opacity: 1; transition: opacity var(--swell); }
 
   /* The car can hold its own gas. Then the brake has the foot of the board to itself. */
   .auto-gas .pedals { grid-template-areas: 'camera boost' 'flash boost' 'brake brake'; }
@@ -1568,6 +1587,6 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   button:enabled:active { transform: none; }
   .eq i { transform: scaleY(.6); }
   #callouts > .on { animation-name: announce; }
-  #pill { animation: none; }
+  #pill, #callouts b::before, #callouts b::after { animation: none; }
   #district.show, .call.on, #callouts > .on { animation-timing-function: steps(1, end); }
 }

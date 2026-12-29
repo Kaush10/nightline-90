@@ -20,6 +20,7 @@ import { Movers } from './movers';
 import { Pipeline } from './pipeline';
 import { AutoQuality, displayInterval, largeOutput, LEVELS } from './quality';
 import { showRoad } from './roadMesh';
+import { Rush } from './rush';
 import { BACK, MAX_RANGE, Scenery } from './scenery';
 import { materialUniforms, packFrame, plainMesh, routeDefines, shader, shared } from './shaders';
 import { Sc, ShowCar } from './showCar';
@@ -38,6 +39,7 @@ const WINDOW_STEP = 24;
 /** Everything drawn. Built once from the corridor and the asset kits, then told the simulation's state each frame. */
 export class Stage {
   readonly camera = new PerspectiveCamera(60, 1, 0.12, 9200);
+  readonly rush = new Rush();
   readonly rig: CameraRig;
   readonly hero: Hero;
   /** What is being done to it in the garage. */
@@ -120,13 +122,13 @@ export class Stage {
     this.hero = new Hero(kits.cars, track, field, uniforms);
     this.movers = new Movers(track, kits.models, this.scenery.material);
     this.backdrop = new Backdrop(track, kits.skyline);
-    this.rig = new CameraRig(track, this.camera, (s, d) => field.crossing(s) > 0 || field.open(s, d) < 1);
+    this.rig = new CameraRig(track, this.camera, this.rush, (s, d) => field.crossing(s) > 0 || field.open(s, d) < 1);
     this.rain = new Rain(track);
     this.surf = breakers(track, this.surge);
     this.works = new Works(track);
     this.traps = new TrapLights(track);
     this.skyways = new SkywayTraffic(track);
-    this.effects = new Effects(track, this.hero, this.vehicles.rival);
+    this.effects = new Effects(track, this.hero, this.vehicles.rival, this.rush);
     this.lights.pillars.onAfterRender = () => {
       this.scenery.probe.drawPending(renderer);
       this.pipeline.beginWorld();
@@ -255,10 +257,12 @@ export class Stage {
 
   /** Bring the picture up to date with the simulation. `dt` is game time, and `gap` the time on the clock when the two part company. */
   update(dt: number, gap = dt): void {
-    const { shown: sim, track, hero, showCar, rig, camera } = this, pf = sim.pose.f, sf = sim.storm.f, frame = shared.uFrame.value;
+    const { shown: sim, track, hero, showCar, rig, rush, camera } = this, pf = sim.pose.f, sf = sim.storm.f, frame = shared.uFrame.value;
     const poseS = pf[Po.S]!, poseD = pf[Po.D]!, poseV = pf[Po.V]!, simTime = sim.f[2]!;
     showCar.step(dt, sim.player, LOOKS[this.style.car].red, rig.calm);
-    hero.place(sim, dt, showCar.beams);
+    rush.step(sim, dt, rig.calm);
+    shared.uStrip.value.fromArray(ACCENTS[this.style.accent].glow).multiplyScalar(1 + 1.5 * rush.thrill + 1.1 * rush.surge);
+    hero.place(sim, dt, showCar.beams, rush.surge);
     rig.update(sim, hero, gap);
     hero.pose(sim, camera.position, rig.seated && !sim.wrecked);
     hero.trace(sim, camera.position);
@@ -301,14 +305,13 @@ export class Stage {
     slot = this.skyways.write(poseS, simTime, camera.position, data, slot);
     slot = this.works.write(at, facing, simTime, data, slot);
     slot = this.traps.write(at, simTime, data, slot);
-    if (!rig.rigid) slot = hero.writeLights(data, slot, sim, showCar.f[Sc.Rev]!);
+    if (!rig.rigid) slot = hero.writeLights(data, slot, sim, showCar.f[Sc.Rev]!, rush);
     const { position: p, fwd, right } = hero.body;
     if (poseV > 14 && !rig.rigid) this.spray.player(hero, poseV, .59 * (1 - .93 * tunnelAt(poseS, poseD)));
     this.decals.end(hero, sim.player.tune);
     this.spray.end();
     this.lights.end(slot);
     this.effects.update(sim, hero.body, dt, rig.driving);
-    shared.uStrip.value.fromArray(ACCENTS[this.style.accent].glow).multiplyScalar(1 + 1.5 * this.effects.thrill);
 
     this.surge.set(sf[St.Wave]! - SURF.start, sim.storm.crest);
     // In calm motion a strike is one low swell of light, with no flicker in it.
@@ -327,6 +330,9 @@ export class Stage {
     // A long lens looks along the wet road and sees little but its shine. Stop down for that.
     this.pipeline.postData[5] = EXPOSURE * (photo.active ? 2 ** photo.ev : trackside ? .65 : 1)
       * (1 + (rig.calm ? .1 : .4) * this.traps.pop(simTime));
+    // A roadside lens stands still. Photo mode holds the picture sharp for itself.
+    if (!photo.active) this.pipeline.rush.value = trackside ? 0 : rush.haste + (rig.calm ? 0 : .5 * rush.thrill ** 2);
+    this.pipeline.postData[8] = rush.surge;
     const storm = sf[St.Intensity]!;
     this.rain.setDensity(this.level.rain * storm * (photo.active ? photo.rain : 1));
     this.rain.shelter(at, camera.position, upper);

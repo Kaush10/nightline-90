@@ -8,6 +8,7 @@ import { LANE } from '../world/corridor';
 import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
 import type { CarBody, Hero } from './hero';
 import type { RivalCar } from './rivalCar';
+import type { Rush } from './rush';
 import { plainMesh, shader, shared } from './shaders';
 import { InstanceStream } from './stream';
 
@@ -69,7 +70,8 @@ class Pool {
   }
 }
 
-const RIBBONS = 150;
+/** Lines in the air: the first lot tear past on a near miss, half to a side, the next run back from the car ahead, then those of a boost, then the fire in the pipes. */
+const TORN = 100, DRAWN = 50, BLOWN = 72, FIRE = 24, RIBBONS = TORN + DRAWN + BLOWN + FIRE;
 /** Seconds the lines of a near miss take to tear past. */
 const GUST = 0.5;
 /** Seconds a wreck goes on smoking under the hood. */
@@ -77,16 +79,13 @@ const SMOULDER = 14;
 /** How close each grade of near miss was, 0 to 1. Everything it throws up follows from that. */
 export const CLOSE = { near: .3, close: .62, razor: 1 } as const;
 
-const enum E { Thrill, Scraped, Burnt, Embers, Rubber, Fumes, Count }
+const enum E { Scraped, Burnt, Embers, Rubber, Fumes, Count }
 
 /** Everything thrown up by driving close: sparks, smoke, torn air, slipstream lines, high beams in the rain and light under the sills. */
 export class Effects {
   readonly meshes: readonly Mesh[];
-  /** Unboxed scalar accumulators: thrill, scraped, burnt, embers, rubber, fumes. */
+  /** Unboxed scalar accumulators: scraped, burnt, embers, rubber, fumes. */
   private readonly f = new Float64Array(E.Count);
-  /** How recently something went past close, 1 falling to 0. The neon in and under the car swells with it. */
-  get thrill(): number { return this.f[E.Thrill]!; }
-  set thrill(v: number) { this.f[E.Thrill] = v; }
   private readonly sparks = new Pool(384, 1.4, 'spark', 'add', 80);
   private readonly smoke = new Pool(96, 3.4, 'puff', 'over', 72);
   private readonly shards: Pool;
@@ -97,10 +96,10 @@ export class Effects {
   private readonly gusts: Vector4;
   /** Tail of the car being drafted, and how firmly the slipstream holds. */
   private readonly lead = new Vector4();
-  /** Light under the player's car and then a rival's, and the road each lies on. */
-  private readonly glow = new Float32Array(8);
+  /** Light under the player's car and then a rival's, how far the boost has swelled, and the road each lies on. */
+  private readonly glow = new Float32Array(12);
   private readonly roads = new Float32Array(32);
-  private readonly airData = new Float32Array(20);
+  private readonly airData = new Float32Array(28);
   private readonly frame = makeFrame();
   private readonly section = makeSection();
   private readonly seed = new Uint32Array([5]);
@@ -121,12 +120,14 @@ export class Effects {
     this.seed[0] = s;
   }
 
-  constructor(private readonly track: Track, private readonly hero: Hero, private readonly rival: RivalCar) {
+  constructor(private readonly track: Track, private readonly hero: Hero, private readonly rival: RivalCar, private readonly rush: Rush) {
     this.gusts = hero.glint.value;
     this.shards = new Pool(112, 5, 'shard', 'over', 71, { uTint: { value: hero.paint } });
     const ribbons = strip(8), seeds = new Float32Array(RIBBONS * 4), random = rng(23);
-    // Two thirds tear past the doors on a near miss, half to a side. The rest run between the cars in a slipstream.
-    for (let i = 0; i < RIBBONS; i++) seeds.set([random(), random(), random(), i % 3], i * 4);
+    for (let i = 0; i < RIBBONS; i++) {
+      const job = i < TORN ? i % 2 : i < TORN + DRAWN ? 2 : i < TORN + DRAWN + BLOWN ? 3 : 4;
+      seeds.set([random(), random(), random(), job], i * 4);
+    }
     ribbons.setAttribute('iSeed', new InstancedBufferAttribute(seeds, 4));
     ribbons.instanceCount = RIBBONS;
     this.air = plainMesh(ribbons, shader({
@@ -155,6 +156,7 @@ export class Effects {
     this.smoke.clear();
     this.shards.clear();
     this.gusts.set(9, 0, 9, 0);
+    this.rush.clear();
     // The same crash throws the same pieces every time it is watched.
     this.seed[0] = 5;
     this.f.fill(0);
@@ -165,7 +167,7 @@ export class Effects {
     const { gusts } = this;
     if (side < 0) gusts.set(0, close, gusts.z, gusts.w);
     else gusts.set(gusts.x, gusts.y, 0, close);
-    this.thrill = Math.max(this.thrill, close);
+    this.rush.startle(close);
     const now = sim.time % 3600, v = sim.pose.v, floor = p.y + .02;
     const data = this.sparks.data;
     // The wheels squeeze water out of the slot in flat sheets. At a hair's breadth the mirrors strike sparks as well.
@@ -331,12 +333,12 @@ export class Effects {
   }
 
   update(sim: Sim, body: CarBody, dt: number, driving: boolean, flush = true): void {
-    const { player, scoring } = sim, pf = sim.pose.f, { gusts, lead, glow, f } = this, now = sim.f[2]! % 3600;
+    const { player, scoring } = sim, pf = sim.pose.f, { gusts, lead, glow, f, rush } = this, now = sim.f[2]! % 3600;
     const poseV = pf[Po.V]!;
     gusts.x += dt;
     gusts.z += dt;
-    const thrill = f[E.Thrill] = f[E.Thrill]! * Math.exp(-dt * 3.6);
-    glow[3] = 1 + 1.3 * thrill;
+    glow[3] = 1 + 1.3 * rush.thrill;
+    glow[8] = rush.surge;
     if (sim.wrecked) this.smoulder(sim, body, dt);
     // Grinding along a wall sheds a steady stream.
     let scraped = player.contact.side && poseV > 8 && !sim.wrecked ? f[E.Scraped]! + dt * 90 : 0;
@@ -347,9 +349,9 @@ export class Effects {
     f[E.Scraped] = scraped;
 
     const draft = scoring.f[Sc.Draft]!;
-    lead.w = driving && draft > .06 && !sim.wrecked ? draft : 0;
+    lead.w = driving && !sim.wrecked ? Math.max(0, draft - .06) : 0;
     if (lead.w) this.tail(sim);
-    const showAir = lead.w > 0 || gusts.x < GUST || gusts.z < GUST;
+    const showAir = lead.w > 0 || rush.surge > .004 || gusts.x < GUST || gusts.z < GUST;
     this.air.visible = showAir;
     if (showAir && flush) {
       const a = this.airData;
@@ -359,6 +361,13 @@ export class Effects {
       a[8] = right.x; a[9] = right.y; a[10] = right.z;
       a[12] = gusts.x; a[13] = gusts.y; a[14] = gusts.z; a[15] = gusts.w;
       a[16] = lead.x; a[17] = lead.y; a[18] = lead.z; a[19] = lead.w;
+      const { pipes } = this.hero, lift = pf[Po.Heave]!;
+      a[23] = rush.wind;
+      a[27] = pipes.length ? rush.burn : 0;
+      for (let i = 0; i < 2 && pipes.length; i++) {
+        const pipe = pipes[i % pipes.length]!, o = 20 + i * 4;
+        a[o] = pipe[0]; a[o + 1] = pipe[1] + lift; a[o + 2] = pipe[2];
+      }
     }
     if (!flush) return;
     this.beam.visible = shared.uFrame.value[27]! > 1.6;
@@ -367,7 +376,7 @@ export class Effects {
       glow[0] = .5 + .5 * Math.cos(t); glow[1] = .5 + .5 * Math.cos(t - 2.09); glow[2] = .5 + .5 * Math.cos(t + 2.09);
     }
     glow.set(this.rival.glow, 4);
-    this.aura.visible = glow[0]! + glow[1]! + glow[2]! + glow[7]! > 0;
+    this.aura.visible = glow[0]! + glow[1]! + glow[2]! + glow[7]! > 0 || glow[8]! > .004;
     if (this.aura.visible) {
       this.hero.wheels.toArray(this.roads);
       this.roads.set(this.rival.road, 16);

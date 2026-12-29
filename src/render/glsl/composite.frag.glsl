@@ -4,13 +4,14 @@
 #endif
 uniform sampler2D uScene;
 uniform sampler2D uBloom;
-uniform vec4 uPost[2];
+uniform vec4 uPost[3];
 #define uImpact uPost[0].xyz
 #define uRush uPost[0].w
 #define uShock uPost[1].x
 #define uExposure uPost[1].y
 #define uFadeOut uPost[1].z
 #define uAspect uPost[1].w
+#define uSurge uPost[2].x
 in vec2 vUv;
 layout(location = 0) out vec4 outColor;
 
@@ -52,41 +53,50 @@ vec3 resolve(vec2 uv, vec2 pixel) {
   return c;
 }
 
+/* The picture drawn out along the way it is going, half ahead of where it was and half behind, so speed never shifts it.
+ * One end of each trail runs warm and the other cool. Ordered steps, so the taps blend instead of sparkling. */
+vec3 trail(vec2 uv, vec2 spread, float span2) {
+  int taps = span2 > 64. ? 8 : 4;
+  float each = 1. / float(taps), first = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
+  vec3 split = vec3(-.55, 0., .55) * (1. + uSurge), c = vec3(0.);
+  for (int i = 0; i < taps; i++) {
+    float t = (float(i) + first) * each - .5;
+    c += textureLod(uScene, uv + spread * t, 0.).rgb * (1. + split * t);
+  }
+  return c * each / (1. + split * (first - .5) * each);
+}
+
 void main() {
   vec2 fromCentre = vUv - vec2(.5, .46);
   float edge = dot(fromCentre, fromCentre) * 4.;
-  vec3 c;
+  vec3 c = vec3(0.);
   vec2 uv = vUv;
 #ifdef WINDSHIELD
   float transmission;
   vec3 flare;
   windshield(uv, transmission, flare);
 #endif
-  float amount = uRush * smoothstep(.10, 1.3, edge) * .040 + uShock * .02;
-  vec2 spread = fromCentre * amount;
+  float amount = uRush * smoothstep(.10, 1.3, edge) * .038 + uShock * smoothstep(0., .4, edge) * .02;
+#ifdef WINDSHIELD
+  // The cabin travels with the driver. Only what is outside the glass goes by.
+  amount *= step(.25, textureLod(uDepth, vUv, 0.).r);
+#endif
+  vec2 spread = fromCentre * amount, pixels = spread / uInvSize;
   float grain = hash(gl_FragCoord.xy + fract(uTime * 7.) * 97.);
-  vec2 pixels = spread / uInvSize;
-  float span2 = dot(pixels, pixels);
-  if (span2 > 25.) {
-    /* Radial smear towards the screen edge as speed builds. Ordered steps, so the taps blend instead of sparkling. */
-    float step4 = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
-    c = vec3(0.);
-    for (int i = 0; i < 4; i++) c += texture(uScene, uv - spread * ((float(i) + step4) * .25)).rgb;
-    c *= .25;
-  } else if (span2 > 1.) {
-    c = (texture(uScene, uv - spread * .25).rgb + texture(uScene, uv - spread * .75).rgb) * .5;
-  } else c = resolve(uv - spread * .5, uInvSize);
+  float span2 = dot(pixels, pixels), soft = smoothstep(1., 25., span2);
+  if (soft < 1.) c = resolve(uv, uInvSize);
+  if (soft > 0.) c = mix(c, trail(uv, spread, span2), soft);
   if (uImpact.z > .004) {
-    // Red and blue part from where the smear left them, or speed would pull them further still.
-    vec2 at = uv - spread * .5, split = (uImpact.xy * .55 + fromCentre) * uImpact.z * .008;
-    vec2 fringe = vec2(texture(uScene, at + split).r, texture(uScene, at - split).b) - texture(uScene, at).rb;
+    vec2 split = (uImpact.xy * .55 + fromCentre) * uImpact.z * .008;
+    vec2 fringe = vec2(texture(uScene, uv + split).r, texture(uScene, uv - split).b) - texture(uScene, uv).rb;
     c.rb = max(c.rb + fringe, 0.);
   }
-  c += texture(uBloom, uv).rgb * .126;
+  // A boost opens the lamps up, and speed draws the dark in from the edges.
+  c += texture(uBloom, uv).rgb * .126 * (1. + .6 * uSurge);
 #ifdef WINDSHIELD
   c = c * transmission + flare;
 #endif
-  c *= uExposure * (1. - .40 * smoothstep(.35, 1.9, edge * mix(1., uAspect * .6, .3)));
+  c *= uExposure * (1. - (.36 + .10 * min(uRush, 1.4)) * smoothstep(.35, 1.9, edge * mix(1., uAspect * .6, .3)));
   // Compress bright sources by a common factor to preserve lamp colour through the shoulder.
   float peak = max(c.r, max(c.g, c.b));
   float excess = max(peak - 1.15, 0.);
