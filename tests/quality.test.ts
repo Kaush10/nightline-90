@@ -21,10 +21,15 @@ describe('automatic quality', () => {
     expect(q.level).toBe(0);
   });
 
-  it('steps down when every tenth frame misses a refresh at 120 Hz', () => {
+  it('waits out a short burst but reacts to recurring missed refreshes at 120 Hz', () => {
     const refresh = 1000 / 120;
     const q = new AutoQuality(0, refresh);
-    for (let frame = 1; frame <= 90; frame++) q.sample(frame % 10 === 0 ? 2 * refresh : refresh);
+    const drive = () => {
+      for (let frame = 1; frame <= 90; frame++) q.sample(frame % 10 === 0 ? 2 * refresh : refresh);
+    };
+    drive();
+    expect(q.level).toBe(0);
+    drive();
     expect(q.level).toBe(1);
   });
 

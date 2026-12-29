@@ -43,6 +43,7 @@ export class AutoQuality {
   private readonly sorted = new Float32Array(WINDOW);
   private n = 0;
   private calm = 0;
+  private slow = false;
   /** Windows of calm needed before trying a higher level. Doubles each time a climb fails. */
   private patience = 6;
   private climbed = false;
@@ -59,14 +60,17 @@ export class AutoQuality {
     this.sorted.set(this.gaps);
     this.sorted.sort();
     this.refresh = Math.max(FASTEST, Math.min(this.refresh, this.sorted[Math.floor(WINDOW * 0.2)]!));
-    const p95 = this.sorted[Math.floor(WINDOW * 0.95)]!;
-    if (p95 > this.refresh * 1.3 && this.level < LEVELS.length - 1) {
+    const p95 = this.sorted[Math.floor(WINDOW * 0.95)]!, limit = this.refresh * 1.3;
+    // Give intermittent stalls a second window. A slow p80 still costs a level immediately.
+    if (p95 > limit && (this.slow || this.sorted[Math.floor(WINDOW * 0.8)]! > limit) && this.level < LEVELS.length - 1) {
       if (this.climbed) this.patience *= 2;
       this.climbed = false;
+      this.slow = false;
       this.calm = 0;
       this.level++;
       return true;
     }
+    this.slow = p95 > limit;
     this.calm = p95 < this.refresh * 1.12 ? this.calm + 1 : 0;
     if (this.calm >= this.patience && this.level > 0) {
       this.calm = 0;
