@@ -82,7 +82,6 @@ void main() {
     vLocal.y = local.y;
   }
   vec3 rel = origin + right * local.x + up * local.y * iFrom.w;
-  // Only tunnel fixtures need a local direction in the fragment stage.
   vLocalNormal = normal * vec3(1., 1., -1.);
   vNormal = mat3(normalize(right), up, fwd) * vLocalNormal;
   vLight = mix(iRightFrom.w, iRightTo.w, clamp(t, 0., 1.));

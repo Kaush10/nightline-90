@@ -98,8 +98,17 @@ export const RAIL_LINES: readonly RailLine[] = [
   { asset: 'rail_viaduct', track: [4584, 6504], from: 4600, to: 6490, median: 8.8, rail: 7.8, gauge: 2.05 },
   { asset: 'rail_viaduct', track: [16968, 19224], from: 16980, to: 19212, median: 8.8, rail: 7.8, gauge: 2.05 },
 ];
-/** Where jets cross the road on final approach, and where another lands alongside it. */
-export const AIRFIELD = { crossing: 7420, alongside: 5150 } as const;
+/** The level ground of the airport, where jets cross the road on final approach, and where another passes beside it, coming the other way. */
+export const AIRFIELD = { from: 5350, to: 8390, crossing: 7420, alongside: 5250 } as const;
+
+/** Models that carry their own lamps, worked out in solid.frag from their shape. The code rides in the variant, above every sign and tunnel bay.
+ * A trench wall adds how far it starts before the next lamp, in half panels. */
+export const LIT = { terminal: 301, tower: 302, hangar: 303, jet: 304, overpass: 305, train: 306, flyover: 307, deco: 308, corn: 309, trench: 310 } as const;
+const LIT_BUILDINGS: Partial<Record<AssetName, number>> = {
+  terminal_hall: LIT.terminal, ohare_tower: LIT.tower, hangar: LIT.hangar, tower_deco: LIT.deco, tower_corn: LIT.corn,
+};
+/** Lamps on the right-hand wall of the Kennedy trench. The ones across the road stand halfway between. */
+const TRENCH_LAMPS = { from: 9912, gap: 36 } as const;
 
 const HALF_TURN = Math.PI;
 /** Lengths of the bend segments, as authored in the kit. */
@@ -166,8 +175,10 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
   const shore = (s: number) => Math.max(0, Math.min(1, (s - 22960) / 60, (30440 - s) / 60));
   run('barrier_jersey', 0, END, (c) => edgeR(c) + 0.35, (s) => ({ tall: 1 - .34 * shore(s) }), (c) => c.trench >= 0.5 || c.raised >= 0.5);
   run('barrier_jersey', 0, END, (c) => farL(c) - 0.35);
-  run('wall_trench', 9900, 13344, (c) => edgeR(c) + 0.75, {}, (c) => c.trench > 0.9);
-  run('wall_trench', 9900, 13344, (c) => farL(c) - 0.75, { flip: true }, (c) => c.trench > 0.9);
+  const towards = (gap: number) => LIT.trench + (((gap % TRENCH_LAMPS.gap) + TRENCH_LAMPS.gap) % TRENCH_LAMPS.gap) / 6;
+  run('wall_trench', 9900, 13344, (c) => edgeR(c) + 0.75, (s) => ({ variant: towards(TRENCH_LAMPS.from - s) }), (c) => c.trench > 0.9);
+  // A flipped wall runs back from its far end.
+  run('wall_trench', 9900, 13344, (c) => farL(c) - 0.75, (s) => ({ flip: true, variant: towards(s + BEND.wall_trench! - TRENCH_LAMPS.from - TRENCH_LAMPS.gap / 2) }), (c) => c.trench > 0.9);
   for (const { asset, track: [from, to], median } of RAIL_LINES) run(asset, from, to, (c) => edgeL(c) - c.median / 2, {}, (c) => c.median > median);
   run('rail_station', 11496, 11592, (c) => edgeL(c) - c.median / 2);
   run('wall_sound', 960, 1260, (c) => edgeR(c) + 7);
@@ -202,12 +213,12 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
     put('lamp_arm', s, edgeR(c) + 1.7, { h: c.raised > 0.3 ? 0.6 : 0, variant: led(s) });
     lamp(s, edgeR(c) - 2.2, 13, 1.3);
   }
-  for (let s = 9912; s < 13344; s += 36) {
-    const c = at(s);
+  for (let s: number = TRENCH_LAMPS.from; s < 13344; s += TRENCH_LAMPS.gap) {
+    const c = at(s), across = s + TRENCH_LAMPS.gap / 2;
     put('lamp_trench', s, edgeR(c) + 0.7);
     lamp(s, edgeR(c) - 1.8, 9, 0.72);
-    put('lamp_trench', s + 18, farL(c) - 0.7, { yaw: HALF_TURN });
-    lamp(s + 18, farL(c) + 1.8, 9, 0.6);
+    put('lamp_trench', across, farL(c) - 0.7, { yaw: HALF_TURN });
+    lamp(across, farL(c) + 1.8, 9, 0.6);
   }
   const mast = (s: number, d: number) => {
     put('lamp_highmast', s, d, { h: groundBeside(at(s)), variant: led(s) });
@@ -269,7 +280,10 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
   cantilever(12880, 'ohio');
 
   const bridge = (asset: 'overpass_steel' | 'overpass_concrete' | 'bridge_ped' | 'oasis', s: number, depth: number) => {
-    put(asset, s, 0);
+    const packs = asset.startsWith('overpass');
+    put(asset, s, 0, { variant: packs ? LIT.overpass : 0 });
+    // The wall packs on the pier caps.
+    if (packs) for (const d of [-3, -16]) lamp(s, d, 4.6, 0.9, 'under');
     covers.push({ from: s - depth / 2, to: s + depth / 2 });
   };
   bridge('overpass_concrete', 2230, 14);
@@ -309,7 +323,7 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
   /* Buildings, both sides, chosen by hand per district and jittered so no two stretches match. */
   const building = (asset: AssetName, s: number, gap: number, side: 1 | -1, turn = 0, tall = 0.9 + random() * 0.25) => {
     const c = at(s), d = side > 0 ? edgeR(c) + gap : farL(c) - gap;
-    put(asset, s, d, { h: groundBeside(c), yaw: (side > 0 ? 0 : HALF_TURN) + turn, tall });
+    put(asset, s, d, { h: groundBeside(c), yaw: (side > 0 ? 0 : HALF_TURN) + turn, tall, variant: LIT_BUILDINGS[asset] ?? 0 });
   };
   const campus: readonly AssetName[] = ['campus_twin', 'campus_slab', 'parking_deck', 'campus_curve', 'campus_atrium', 'campus_slab', 'campus_twin', 'campus_curve'];
   for (let i = 0; i < 25; i++) {
@@ -363,13 +377,16 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
     const s = AIRFIELD.crossing + i * 8, d = i * 34;
     const c = at(s);
     if (d > farL(c) - 12 && d < edgeR(c) + 10) continue;
-    put('approach_lights', s, d, { h: groundBeside(c), yaw: HALF_TURN / 2, variant: i + 9 });
+    put('approach_lights', s, d, { h: groundBeside(c), yaw: Math.sign(i) * HALF_TURN / 2, variant: i + 9 });
   }
   for (let i = 0; i < 190; i++) {
-    const along = 5350 + (i % 95) * 32, far = i < 95 ? 235 : 290;
+    const along = AIRFIELD.from + (i % 95) * 32, far = i < 95 ? 235 : 290;
     glints.push({ s: along, d: farL(at(along)) - far, h: 0.6, size: 0.25, halo: 1.5, color: i % 4 ? [0.25, 0.8, 5] : [5, 5.2, 5.4] });
   }
-  for (let i = 0; i < 60; i++) glints.push({ s: 6950 + i * 22, d: 215, h: 0.6, size: 0.22, halo: 1.3, color: i % 5 ? [0.3, 4.6, 1.2] : [0.25, 0.8, 5] });
+  for (let i = -58; i < 60; i++) glints.push({ s: 6950 + i * 22, d: 215, h: 0.6, size: 0.22, halo: 1.3, color: i % 5 ? [0.3, 4.6, 1.2] : [0.25, 0.8, 5] });
+  // The runway this side, between the freight dock and the hangar: an edge light either side of it, and the mist holding their light.
+  for (let i = 0; i < 64; i++) glints.push({ s: 6030 + (i % 32) * 30, d: i < 32 ? 82 : 142, h: 0.8, size: 0.28, halo: 2.4, color: [7, 6.6, 5.6] });
+  for (let i = 0; i < 20; i++) glints.push({ s: 5690 + i * 140, d: 170, h: 1, size: 0, halo: 34, color: i % 3 ? [2.4, 3.4, 6] : [2, 4.6, 4] });
 
   /* Far-off streets and yards, so the dark beyond the road is a lived-in place. */
   for (let i = 0; i < END / 10.9; i++) {

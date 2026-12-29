@@ -228,10 +228,14 @@ function skybridge(): Model {
   const f = new Forge(), half = 30, deep = 3.2, tall = 7.2;
   f.use('facade_hall').quad([-half, 0.6, deep], [half, 0.6, deep], [half, tall, deep], [-half, tall, deep]).quad([half, 0.6, -deep], [-half, 0.6, -deep], [-half, tall, -deep], [half, tall, -deep]);
   f.use('steel_dark').box(-half, 0, -deep - 0.2, half, 0.6, deep + 0.2, 'lr').box(-half, tall, -deep - 0.2, half, tall + 0.7, deep + 0.2, 'lr');
+  // The floor between the storeys, the mullions that stand proud of the glass, and a light down the middle of the soffit.
+  f.box(-half, 3.75, -deep - 0.5, half, 4.1, deep + 0.5, 'lr');
+  for (let x = -24; x <= 24; x += 6) f.box(x - 0.12, 0.6, deep, x + 0.12, tall, deep + 0.5, 'tb').box(x - 0.12, 0.6, -deep - 0.5, x + 0.12, tall, -deep, 'tb');
   for (let k = 0; k < 8; k++) {
     const x0 = -half + k * 7.5, up = k % 2 > 0;
     for (const z of [-deep - 0.1, deep + 0.1]) f.beam([x0, up ? 0.6 : tall, z], [x0 + 7.5, up ? tall : 0.6, z], 0.36);
   }
+  f.use('lamp_led').box(-half + 1, -0.06, -0.15, half - 1, -0.01, 0.15, 't');
   f.use('accent_warm').box(-half, -0.05, -deep - 0.24, half, 0.12, -deep - 0.18, 'lrk').box(-half, -0.05, deep + 0.18, half, 0.12, deep + 0.24, 'lrf');
   return f.model('skybridge');
 }

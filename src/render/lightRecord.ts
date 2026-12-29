@@ -1,6 +1,8 @@
 /** Floats per light: position + half width, colour + halo (negative adds a rain cone), road foot + facing. */
 export const LIGHT_STRIDE = 12;
 export const OMNI = -9;
+/** From here down, one of a run of flashers: how far below is its place in the run, 0 to 1. */
+export const FLASHER = -10;
 
 export type Rgb = readonly [number, number, number];
 

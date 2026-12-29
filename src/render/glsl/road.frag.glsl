@@ -176,6 +176,8 @@ void main() {
   float beads = smoothstep(.65, .96, stone.a) * detail;
   vec3 light = vLight + (ambient(1.) + uFlash * vec3(1.2, 1.4, 1.8)) * (.16 + .84 * openSky);
   vec3 color = tone * light;
+  // Shop windows light the pavement at their feet, some more than others.
+  if (plaza) color += tone * vec3(1.25, .82, .40) * 1.7 * openSky * exp(-sq((x - 7.) / 3.4)) * (.35 + 1.1 * smoothstep(.35, .65, mid.b));
   color += tone * head * vec3(.92, .97, 1.05) * tint * .85;
   color = mix(color, paintColor * (light * .62 + head * vec3(1.0, 1.05, 1.1) * (.88 + .86 * beads)), clamp(paint, 0., 1.));
 

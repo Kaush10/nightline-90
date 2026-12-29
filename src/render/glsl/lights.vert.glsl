@@ -17,9 +17,10 @@ flat out float vCone;
 out float vAbove;
 #endif
 
-const float OMNI = -9.;
+const float OMNI = -9., FLASHER = -10.;
 
 float facingGain(vec3 toCam) {
+  if (iFoot.w <= FLASHER) return flasher(FLASHER - iFoot.w);
   if (iFoot.w <= OMNI) return 1.;
   vec2 dir = vec2(sin(iFoot.w), -cos(iFoot.w));
   float c = dot(dir, normalize(toCam.xz));

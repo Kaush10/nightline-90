@@ -1,7 +1,7 @@
 import { rng } from '../sim/rng';
 import { DISTRICTS, FORK, LAKE_START, TUNNEL, TUNNEL_SHAPE } from './corridor';
 import { DECK, GORE_D, nearFork, RAMP_MID } from './fork';
-import type { AssetName, Yard } from './layout';
+import { type AssetName, LIT, type Yard } from './layout';
 import { laneCentre } from './lanes';
 import { signVariant, type SignId } from './signs';
 import { type Post, SKYWAYS, traceSkyway } from './skyways';
@@ -10,6 +10,8 @@ const HALF_TURN = Math.PI;
 const LOOP = DISTRICTS.find((x) => x.id === 'loop')!.start, WACKER = DISTRICTS.find((x) => x.id === 'wacker')!.start;
 /** Pavement between the kerb and the buildings of the Loop. */
 const SIDEWALK = 7.5;
+/** From the origin to the street wall of the two blocks that are modelled about their middle. */
+const FRONT: Partial<Record<AssetName, number>> = { midrise_deco: 18.3, loft_corner: 15.8 };
 /** Where the street walls begin and end. */
 export const CANYON = { from: LOOP - 40, to: TUNNEL.from - 8 } as const;
 
@@ -34,8 +36,8 @@ function byrne({ track, at, edgeR, farL, put, run, lamp, building, arc, signals,
   /* The fork: a barrier each side of the gap, and the hull and piers that hold the flyover up. */
   run('barrier_jersey', FORK.from + 4, FORK.to - 4, () => GORE_D - 0.32);
   run('barrier_jersey', FORK.from + 4, FORK.to - 4, () => GORE_D + 0.32);
-  run('ramp_girder', FORK.from + 16, FORK.to - 16, () => RAMP_MID);
-  for (let s = FORK.from + 130; s < FORK.to - 130; s += 40) put('skyway_pier', s, RAMP_MID, { h: -0.3 });
+  run('ramp_girder', FORK.from + 16, FORK.to - 16, () => RAMP_MID, { variant: LIT.flyover });
+  for (let s = FORK.from + 130; s < FORK.to - 130; s += 40) put('skyway_pier', s, RAMP_MID, { h: -0.3, variant: LIT.flyover });
 
   /* Skyways, with a lamp on the parapet every few posts and a pier wherever one can stand. */
   const ways = SKYWAYS.map((way) => traceSkyway(track, way)), all = ways.flat();
@@ -48,14 +50,14 @@ function byrne({ track, at, edgeR, farL, put, run, lamp, building, arc, signals,
     let pier = 20, light = 0;
     for (let i = 0; i + 1 < posts.length; i++) {
       const a = posts[i]!, b = posts[i + 1]!, length = b.run - a.run;
-      put(light <= length ? 'skyway_lit' : 'skyway_deck', a.s, a.d, { span: [a, b], stretch: length / 12 });
+      put(light <= length ? 'skyway_lit' : 'skyway_deck', a.s, a.d, { span: [a, b], stretch: length / 12, variant: LIT.flyover });
       if (a.h > 5 && Math.abs(a.d) < 120) cover(Math.min(a.s, b.s) - 10, Math.max(a.s, b.s) + 10, [a, b]);
       light -= length;
       if (light <= 0) light = 38;
       pier -= length;
       if (pier < 0 && a.h > -9 && !onRoad(a.s, a.d, 5) && !all.some((p) => p.h < a.h - 4 && near(p, a.s, a.d, 9))) {
         pier = 40;
-        put('skyway_pier', a.s, a.d, { h: a.h - 0.1 });
+        put('skyway_pier', a.s, a.d, { h: a.h - 0.1, variant: LIT.flyover });
       }
     }
   }
@@ -117,7 +119,7 @@ function loop({ at, edgeR, farL, put, lamp, building, guide, arc, signals, cover
         s = 18236;
       }
       const [asset, front] = lots[(i + 3 * Math.floor(i / lots.length)) % lots.length]!, middle = s + front / 2;
-      building(asset, middle, SIDEWALK + (asset.startsWith('tower') ? 2 : random() * 1.5), side, 0, 0.92 + random() * 0.2);
+      building(asset, middle, (FRONT[asset] ?? 0) + SIDEWALK + (asset.startsWith('tower') ? 2 : random() * 1.5), side, 0, 0.92 + random() * 0.2);
       if (i % 2 === 0) {
         const c = at(s + 4);
         put('blade_sign', s + 4, side > 0 ? edgeR(c) + SIDEWALK + 0.6 : farL(c) - SIDEWALK - 0.6, { h: 7 + random() * 3, yaw: side > 0 ? 0 : HALF_TURN, variant: signVariant(BLADES[(i / 2 + (side > 0 ? 0 : 2)) % BLADES.length]!) });
