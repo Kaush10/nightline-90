@@ -1064,6 +1064,8 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #hud { --sign: calc(var(--top) + 148px); }
   #hud.trial { --sign: calc(var(--top) + 200px); }
   #district, #fork, #duel { top: var(--sign); }
+  #duel.on ~ #callouts { top: max(26vh, var(--sign) + 5.2rem); }
+  #fork.on ~ #calls .call { font-size: min(1.6rem, 2.3vw); }
   #fork.on ~ #duel { top: calc(var(--sign) + 8.4rem); }
   #fork.on ~ #callouts { top: max(26vh, var(--sign) + 8rem); }
   #fork.on ~ #duel.on ~ #callouts { top: calc(var(--sign) + 13.8rem); }
@@ -1198,6 +1200,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #district, #fork, #duel { top: calc(var(--top) + 118px); }
   #fork.on ~ #duel { top: calc(var(--top) + 212px); }
   #fork.on ~ #duel.on ~ #callouts { top: max(30vh, var(--top) + 274px); }
+  #fork.on ~ #duel.on ~ #calls { top: max(30vh + 88px, var(--top) + 362px); }
   .trial :is(#district, #fork) { top: calc(var(--top) + 142px); }
   /* The figures of a challenge reach right across, so the sign goes under them. */
   .trial #trap-cue { top: calc(var(--top) + 88px); }
@@ -1288,6 +1291,16 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .cars b { white-space: nowrap; font-size: 18px; }
   #ware-make { display: none; }
   #calls, .trial #calls { top: calc(max(30vh, var(--top) + 192px) + 52px); }
+  /* With a fork and a race together the points share the strip above the chassis. */
+  #fork:has(~ #duel.on) { top: calc(var(--top) + 90px); padding-top: 13px; }
+  #fork:has(~ #duel.on) #fork-distance { margin-top: 2px; }
+  #fork.on ~ #duel { top: calc(var(--top) + 176px); }
+  #fork.on ~ #duel.on ~ #calls { top: calc(var(--top) + 288px); }
+  /* Let older points finish their animation off the grid so they expire on time. */
+  #fork.on ~ #duel.on ~ #calls .call:first-child { position: absolute; visibility: hidden; }
+  #fork.on ~ #duel.on ~ #callouts { top: calc(var(--top) + 234px); right: calc(var(--right) + var(--feet, 0px)); }
+  #fork.on ~ #duel.on ~ #callouts b { font-size: 4.6vw; }
+  #fork.on ~ #duel.on ~ #callouts span { font-size: 20px; }
   #station, #tuner { display: none; }
   #playing { margin-top: 0; }
   #playing h3 { font-size: 28px; }
@@ -1334,6 +1347,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 }
 /* Upright and short: a small phone with the browser's bars showing. */
 @media (max-width: 743px) and (max-height: 600px) and (orientation: portrait) {
+  :root { --tall: min(104px, 100dvh - 456px); }
   #play { min-height: 62px; }
   #play span { font-size: 50px; }
   #from { margin-top: 8px; }
@@ -1345,11 +1359,13 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #duel :is(b, output) { font-size: 18px; }
   #fork.on ~ #duel { top: calc(var(--top) + 172px); }
   #fork.on ~ #duel.on ~ #callouts { top: calc(var(--top) + 224px); }
+  #fork.on ~ #duel.on ~ #calls { top: calc(var(--top) + 270px); }
+  #fork.on ~ #duel.on ~ #calls .call:not(:last-child) { position: absolute; visibility: hidden; }
   .trial :is(#district, #fork) { top: calc(var(--top) + 134px); }
   #callouts { inset: calc(var(--top) + 136px) 0 auto; }
   .trial #callouts { inset: calc(var(--top) + 180px) 0 auto; }
   #callouts > div { row-gap: 2px; }
-  #callouts b { font-size: 32px !important; }
+  #callouts .on b { font-size: 32px; }
   #calls, .trial #calls { top: calc(var(--top) + 178px); }
   .call, .call.tier { font-size: 17px; }
   #garage .panel { height: 67%; }
@@ -1495,8 +1511,8 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #results .row .slab { min-height: 54px; margin: 0 6px 4px; padding-inline: 14px; font-size: 26px; }
   #results .row #result-next.slab { font-size: 20px; }
   #callouts { inset: max(27vh, var(--top) + 92px) 0 auto; }
-  #fork.on ~ #duel { top: calc(var(--top) + 86px); }
-  #fork.on ~ #duel.on ~ #callouts { top: calc(var(--top) + 148px); }
+  #fork.on ~ #duel { top: calc(var(--top) + 94px); }
+  #fork.on ~ #duel.on ~ #callouts { top: calc(var(--top) + 156px); }
   .photograph:not(.clean) #photo { gap: 8px 16px; padding-top: 3rem; }
   .photograph:not(.clean) #photo::before { height: 44vh; }
   /* The way out goes up beside the title, so that the rest fits on one line below the car. */
@@ -1513,7 +1529,9 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   :root { --gas: 104px; --brake: 80px; --tall: 112px; --rail: 236px; --pad-tall: 150px; }
   .gauges { width: 150px; }
   /* Between the chain above and the chassis below there is room for the newest two. */
-  .call:nth-last-child(n + 3) { display: none; }
+  .call:nth-last-child(n + 3) { position: absolute; visibility: hidden; }
+  #fork .sign { font-size: clamp(9px, (100vw - 2 * var(--left) - 408px) / 29, 12px); }
+  #fork.on ~ #duel.on ~ #callouts b { font-size: min(40px, (100vw - 2 * (var(--left) + var(--rail) + 12px)) / 8.6); }
   /* Beside the pedals, clear of the car. */
   .drive { right: calc(var(--right) + var(--feet) + 18px); bottom: var(--bottom); width: 150px; }
   #speed { font-size: 57px; }
@@ -1540,6 +1558,12 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .call.tier { font-size: 19px; }
 }
 @media (max-height: 560px) and (orientation: landscape) and (max-width: 600px) {
+  #fork .sign { column-gap: .2em; padding-inline: .3em; }
+  #duel { width: 184px; }
+  #duel :is(b, output) { font-size: 17px; }
+  #hud:has(#fork.on) #combo { padding-inline: 6px; column-gap: 4px; }
+  #hud:has(#fork.on) #multiplier { font-size: 20px; }
+  #hud:has(#fork.on) #chain { font-size: 13px; }
   #hub { --deck: 290px; }
   :is(#weather, #traffic) { grid-template-columns: 1fr; }
   :is(#weather-label, #traffic-label) { display: none; }
@@ -1577,6 +1601,10 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 /* A small phone on its side with the browser's bars showing: Gas and Brake make room for the sign above Boost. */
 @media (pointer: coarse) and (max-height: 330px) and (orientation: landscape) {
   :root { --tall: calc(100dvh - 219px); }
+  .call:not(:last-child) { position: absolute; visibility: hidden; }
+  #calls, .trial #calls { top: calc(var(--top) + 90px); }
+  #fork.on ~ #duel.on ~ #callouts > .on { row-gap: 0; }
+  #fork.on ~ #duel.on ~ #callouts span { font-size: 16px; }
 }
 
 @keyframes announce { 0%, 100% { opacity: 0; } 7%, 82% { opacity: 1; } }

@@ -173,6 +173,8 @@ export class Pipeline {
     this.finalPass = inside ? this.glassPass : this.filmPass;
     renderer.setRenderTarget(this.mirror);
     renderer.render(this.postScene, this.lens);
+    // Keep the flash that lit this mirror until the road reads it on the next frame.
+    shared.uFrame.value[43] = shared.uFrame.value[19]!;
     renderer.autoClear = true;
   }
 
