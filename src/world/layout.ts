@@ -102,13 +102,28 @@ export const RAIL_LINES: readonly RailLine[] = [
 export const AIRFIELD = { from: 5350, to: 8390, crossing: 7420, alongside: 5250 } as const;
 
 /** Models that carry their own lamps, worked out in solid.frag from their shape. The code rides in the variant, above every sign and tunnel bay.
- * A trench wall adds how far it starts before the next lamp, in half panels. */
-export const LIT = { terminal: 301, tower: 302, hangar: 303, jet: 304, overpass: 305, train: 306, flyover: 307, deco: 308, corn: 309, trench: 310 } as const;
-const LIT_BUILDINGS: Partial<Record<AssetName, number>> = {
-  terminal_hall: LIT.terminal, ohare_tower: LIT.tower, hangar: LIT.hangar, tower_deco: LIT.deco, tower_corn: LIT.corn,
+ * A wall adds how far it starts before the next lamp beside it: in half panels in the Kennedy trench, every two metres along a sound wall. */
+export const LIT = { terminal: 301, tower: 302, hangar: 303, jet: 304, overpass: 305, train: 306, flyover: 307, deco: 308, corn: 309, toll: 310, oasis: 311, water: 312, footbridge: 313, wall: 320, trench: 350 } as const;
+const LIT_MODELS: Partial<Record<AssetName, number>> = {
+  terminal_hall: LIT.terminal, ohare_tower: LIT.tower, hangar: LIT.hangar, tower_deco: LIT.deco, tower_corn: LIT.corn, water_tower: LIT.water,
+  overpass_steel: LIT.overpass, overpass_concrete: LIT.overpass, bridge_ped: LIT.footbridge, oasis: LIT.oasis, toll_arch: LIT.toll,
 };
+/** How far the two rows of lamps in the keel of the Oasis are from its middle. */
+export const OASIS_SLOT = 2.6;
 /** Lamps on the right-hand wall of the Kennedy trench. The ones across the road stand halfway between. */
 const TRENCH_LAMPS = { from: 9912, gap: 36 } as const;
+/** Street lamps in the open. */
+const STREET_LAMPS = { from: 20, gap: 52 } as const;
+/** Bridges over the open road, each with its depth. */
+const BRIDGES = [
+  ['overpass_concrete', 2230, 14], ['bridge_ped', 3010, 4], ['overpass_steel', 3720, 14], ['oasis', 4390, 24], ['overpass_concrete', 6590, 14],
+  ['overpass_steel', 8420, 14], ['overpass_concrete', 9320, 14], ['overpass_steel', 22780, 14], ['overpass_concrete', 37640, 14],
+] as const;
+/** A post that would go up through a bridge stands before it. */
+const clearOfBridges = (s: number): number => {
+  const under = BRIDGES.find(([, bridge, depth]) => Math.abs(s - bridge) < depth / 2 + 1);
+  return under ? under[1] - under[2] / 2 - 3 : s;
+};
 
 const HALF_TURN = Math.PI;
 /** Lengths of the bend segments, as authored in the kit. */
@@ -188,37 +203,39 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
   const shore = (s: number) => Math.max(0, Math.min(1, (s - 22960) / 60, (30440 - s) / 60));
   run('barrier_jersey', 0, END, (c) => edgeR(c) + 0.35, (s) => ({ tall: 1 - .34 * shore(s) }), (c) => c.trench >= 0.5 || c.raised >= 0.5);
   run('barrier_jersey', 0, END, (c) => farL(c) - 0.35);
-  const towards = (gap: number) => LIT.trench + (((gap % TRENCH_LAMPS.gap) + TRENCH_LAMPS.gap) % TRENCH_LAMPS.gap) / 6;
+  const wrap = (gap: number, spacing: number) => ((gap % spacing) + spacing) % spacing;
+  const towards = (gap: number) => LIT.trench + wrap(gap, TRENCH_LAMPS.gap) / 6;
   run('wall_trench', 9900, 13344, (c) => edgeR(c) + 0.75, (s) => ({ variant: towards(TRENCH_LAMPS.from - s) }), (c) => c.trench > 0.9);
   // A flipped wall runs back from its far end.
   run('wall_trench', 9900, 13344, (c) => farL(c) - 0.75, (s) => ({ flip: true, variant: towards(s + BEND.wall_trench! - TRENCH_LAMPS.from - TRENCH_LAMPS.gap / 2) }), (c) => c.trench > 0.9);
   for (const { asset, track: [from, to], median } of RAIL_LINES) run(asset, from, to, (c) => edgeL(c) - c.median / 2, {}, (c) => c.median > median);
   run('rail_station', 11496, 11592, (c) => edgeL(c) - c.median / 2);
-  run('wall_sound', 960, 1260, (c) => edgeR(c) + 7);
+  const beside = (first: number) => (s: number) => ({ variant: LIT.wall + wrap(first - s, STREET_LAMPS.gap) / 2 });
+  run('wall_sound', 960, 1260, (c) => edgeR(c) + 7, beside(STREET_LAMPS.from + 26));
   run('wall_sound', 2040, 2328, (c) => farL(c) - 7, { flip: true });
-  run('wall_sound', 3400, 3640, (c) => edgeR(c) + 6);
-  run('wall_sound', 9360, 9648, (c) => edgeR(c) + 6);
+  run('wall_sound', 3400, 3640, (c) => edgeR(c) + 6, beside(STREET_LAMPS.from + 26));
+  run('wall_sound', 9360, 9648, (c) => edgeR(c) + 6, beside(STREET_LAMPS.from));
 
   /* Street lighting changes character with each district. */
   const led = (s: number) => +LED_LIT.has(lampsAt(s));
   const inTrench = (s: number) => s > 9880 && s < 13360;
-  for (let s = 20; s < END - 26; s += 52) {
-    const c = at(s);
+  for (let post: number = STREET_LAMPS.from; post < END - 26; post += STREET_LAMPS.gap) {
+    const s = clearOfBridges(post), across = clearOfBridges(post + 26), c = at(s);
     if (inTrench(s) || (s > 4560 && s < 6540) || (s > LOOP - 30 && s < LAKE_START + 80)) continue;
     if (s < OHARE || s > RETURN_LIGHTS) {
       put('lamp_twin', s, edgeL(c) - c.median / 2, { h: 0.9 });
       lamp(s, edgeL(c) - c.median / 2 + 3.4, 14, 1.15);
       lamp(s, edgeL(c) - c.median / 2 - 3.4, 14, 1);
       if (c.raised < 0.1) {
-        put('lamp_arm', s + 26, edgeR(c) + 1.7, { variant: led(s) });
-        lamp(s + 26, edgeR(c) - 2.2, 13, 1.1);
+        put('lamp_arm', across, edgeR(c) + 1.7, { variant: led(s) });
+        lamp(across, edgeR(c) - 2.2, 13, 1.1);
       }
     } else {
       // On the parapet, or on the rock beside the lake.
       put('lamp_arm', s, edgeR(c) + 1.7, { h: c.raised > 0.3 && !shore(s) ? 0.6 : 0, variant: led(s) });
       lamp(s, edgeR(c) - 2.2, 13, 1.25);
-      put('lamp_arm', s + 26, farL(c) - 1.7, { yaw: HALF_TURN, h: c.raised > 0.3 ? 0.6 : 0, variant: led(s) });
-      lamp(s + 26, farL(c) + 2.2, 13, 1.1);
+      put('lamp_arm', across, farL(c) - 1.7, { yaw: HALF_TURN, h: c.raised > 0.3 ? 0.6 : 0, variant: led(s) });
+      lamp(across, farL(c) + 2.2, 13, 1.1);
     }
   }
   for (let s = 4580; s < 6540; s += 52) {
@@ -293,26 +310,23 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
   cantilever(12880, 'ohio');
 
   const bridge = (asset: 'overpass_steel' | 'overpass_concrete' | 'bridge_ped' | 'oasis', s: number, depth: number) => {
-    const packs = asset.startsWith('overpass');
-    put(asset, s, 0, { variant: packs ? LIT.overpass : 0 });
-    // The wall packs on the pier caps.
-    if (packs) for (const d of [-3, -16]) lamp(s, d, 4.6, 0.9, 'under');
+    put(asset, s, 0, { variant: LIT_MODELS[asset] });
+    // The wall packs on the pier caps, and the slots let into the keel of the Oasis, one over each lane.
+    if (asset.startsWith('overpass')) for (const d of [-3, -16]) lamp(s, d, 4.6, 0.9, 'under');
+    if (asset === 'oasis') for (let l = 0; l < Math.round(at(s).lanes); l++) for (const side of [-OASIS_SLOT, OASIS_SLOT]) lamp(s + side, laneCentre(l), 6.2, .34, 'under');
     covers.push({ from: s - depth / 2, to: s + depth / 2 });
   };
-  bridge('overpass_concrete', 2230, 14);
-  bridge('bridge_ped', 3010, 4);
-  bridge('overpass_steel', 3720, 14);
-  bridge('oasis', 4390, 24);
-  bridge('overpass_concrete', 6590, 14);
-  bridge('overpass_steel', 8420, 14);
-  bridge('overpass_concrete', 9320, 14);
-  bridge('overpass_steel', 22780, 14);
-  bridge('overpass_concrete', 37640, 14);
+  for (const [asset, s, depth] of BRIDGES) bridge(asset, s, depth);
   [10020, 10290, 10470, 10700, 10960, 11160, 11380, 11690, 11860, 12080, 12330, 12520, 12760, 12990, 13180].forEach((s, i) => {
     if (i % 5 === 3) bridge('bridge_ped', s, 4);
     else bridge(i % 2 ? 'overpass_concrete' : 'overpass_steel', s, 14);
   });
-  for (const s of [2660, 2690]) put('toll_arch', s, middle(at(s)), { stretch: (span(at(s)) * 30) / 34 });
+  for (const s of [2660, 2690]) {
+    const stretch = (span(at(s)) * 30) / 34;
+    put('toll_arch', s, middle(at(s)), { stretch, variant: LIT_MODELS.toll_arch });
+    // A pair of illuminators to a pool.
+    for (const x of [-10.18, -2.78, 4.62, 12.02]) lamp(s - 1.9, middle(at(s)) + x * stretch, 6.3, .4, 'under');
+  }
 
   /* Roadside furniture. */
   for (const s of [330, 1960, 3440, 5820, 8880, 10840, 11930]) put('sign_diamond', s, edgeR(at(s)) + 2, { variant: signVariant('merge') });
@@ -336,7 +350,7 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
   /* Buildings, both sides, chosen by hand per district and jittered so no two stretches match. */
   const building = (asset: AssetName, s: number, gap: number, side: 1 | -1, turn = 0, tall = 0.9 + random() * 0.25) => {
     const c = at(s), d = side > 0 ? edgeR(c) + gap : farL(c) - gap;
-    put(asset, s, d, { h: groundBeside(c), yaw: (side > 0 ? 0 : HALF_TURN) + turn, tall, variant: LIT_BUILDINGS[asset] ?? 0 });
+    put(asset, s, d, { h: groundBeside(c), yaw: (side > 0 ? 0 : HALF_TURN) + turn, tall, variant: LIT_MODELS[asset] ?? 0 });
   };
   const campus: readonly AssetName[] = ['campus_twin', 'campus_slab', 'parking_deck', 'campus_curve', 'campus_atrium', 'campus_slab', 'campus_twin', 'campus_curve'];
   for (let i = 0; i < 25; i++) {

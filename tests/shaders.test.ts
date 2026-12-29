@@ -16,6 +16,14 @@ it('keeps the runway chase off the two arrow trucks and the jet', () => {
   expect(lit(-19, 0)).toBe(1);
 });
 
+it('has a light for every model that carries its own, and leaves the codes above them to the walls', () => {
+  const solid = shaders['../src/render/glsl/solid.frag.glsl']!, { wall, trench, ...models } = LIT;
+  const codes = Object.values(models);
+  expect(new Set(codes).size).toBe(codes.length);
+  expect(Math.max(...codes)).toBeLessThan(wall);
+  for (const name of Object.keys(models)) expect(solid, name).toContain(`case LIT_${name.toUpperCase()}:`);
+});
+
 /** The first two arguments of every smoothstep in a shader, as they are written. */
 function edges(source: string): { line: number; low: string; high: string }[] {
   source = source.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, comment => comment.replace(/[^\n]/g, ' '));

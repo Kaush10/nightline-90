@@ -26,6 +26,9 @@ void main() {
   } else if (vFx == FX_FACADE_OFFICE || vFx == FX_FACADE_GLASS) {
     vec2 window = vUv / vec2(2.4, 3.9);
     c += vec3(.48, .34, .21) * step(.68, hash(floor(window) + seed * 37.)) * step(.24, fract(window.y));
+  } else if (vFx == FX_FACADE_HALL && int(vVariant) == LIT_OASIS) {
+    // The dining hall. Halls on the ground are behind the barriers.
+    c += vec3(.50, .34, .18) * step(.3, fract(vUv.y / 4.6));
   } else if (vFx == FX_SIGNAL) {
     c = vVariant < 1. ? vec3(.07, 2., .46) : vVariant < 2. ? vec3(3., .04, .02) : vec3(2., .8, .04);
   } else if (vFx == FX_TUBE) {

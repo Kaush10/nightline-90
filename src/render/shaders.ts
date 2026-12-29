@@ -5,7 +5,7 @@ import {
 import registry from '../../assets/materials.json';
 import { FORK, TUNNEL, TUNNEL_SHAPE } from '../world/corridor';
 import { DECK, KENNEDY_SPLIT } from '../world/fork';
-import { BEND, LIT } from '../world/layout';
+import { BEND, LIT, OASIS_SLOT } from '../world/layout';
 import { SIGN_ART, signVariant } from '../world/signs';
 
 const sources = import.meta.glob<string>('./glsl/*.glsl', { eager: true, query: '?raw', import: 'default' });
@@ -87,6 +87,7 @@ export const routeDefines: Record<string, string> = {
   TUBE_LIST: TUNNEL_SHAPE.tubes.map(float).join(', '),
   TUBE_H: float(TUNNEL_SHAPE.ceiling - TUNNEL_SHAPE.beam - 0.19),
   FORK_FROM: float(FORK.from), KENNEDY_FROM: float(KENNEDY_SPLIT.from), DECK_FROM: float(DECK.from),
+  OASIS_SLOT: float(OASIS_SLOT),
   ...Object.fromEntries(Object.entries(LIT).map(([name, code]) => [`LIT_${name.toUpperCase()}`, String(code)])),
 };
 
