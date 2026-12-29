@@ -245,6 +245,14 @@ vec3 facade(int kind, vec3 N, vec3 V, float dist, inout vec3 base, inout float r
   return glow;
 }
 
+#ifndef STATIC
+/* A place on the surface under it, laid flat. It goes by how the panel faces on the car: read edge on, all its grain smears into lines. */
+vec2 flatten(vec3 N) {
+  vec3 facet = abs(N * vBasis);
+  return facet.y > .6 ? vLocal.xz : facet.x > .6 ? vLocal.zy : vLocal.xy;
+}
+#endif
+
 #if !defined(STATIC) && !defined(CABIN)
 /* Drops of mixed size, scattered. xy points from the middle of the drop, z is its cover. */
 vec3 beads(vec2 p) {
@@ -420,8 +428,7 @@ void main() {
     case FX_GLOSS: gloss = 1.; break;
 #if !defined(STATIC) && !defined(VEHICLE)
     case FX_UPHOLSTERY: case FX_GRIP: case FX_LINER: case FX_PLASTIC: {
-      vec3 facet = abs(transpose(vBasis) * N);
-      vec2 hide = facet.y > .6 ? vLocal.xz : facet.x > .6 ? vLocal.zy : vLocal.xy;
+      vec2 hide = flatten(N);
       float pebble = texture(uNoise, hide * 19.).a;
       if (vFx == FX_LINER) {
         base *= .75 + .5 * texture(uNoise, hide * 23.).a;
@@ -447,8 +454,7 @@ void main() {
     }
     case FX_CARBON: {
       // Two-by-two twill under lacquer. Each tow catches the light on its own side.
-      vec3 facet = abs(transpose(vBasis) * N);
-      vec2 p = (facet.y > .6 ? vLocal.xz : facet.x > .6 ? vLocal.zy : vLocal.xy) * 220.;
+      vec2 p = flatten(N) * 220.;
       vec2 tow = floor(p), f = fract(p) - .5;
       float over = step(1.5, mod(tow.x + tow.y, 4.)), near2 = 1. - smoothstep(.35, 1.1, fwidth(p.x) + fwidth(p.y));
       float shine = mix(1., (over > .5 ? 1.55 - 2.6 * f.x * f.x : .52 + 1.2 * f.y * f.y), near2);
@@ -840,7 +846,7 @@ void main() {
       coatF -= .09;
     } else if (finish == 1 || finish == 4) {
       // Coarse flakes, each a small mirror that catches one lamp at a time.
-      vec2 chip = (abs(N.y) > .6 ? vLocal.xz : vLocal.zy) * 340.;
+      vec2 chip = flatten(N) * 340.;
       float glint = hash(floor(chip)), near2 = 1. - smoothstep(.25, .8, fwidth(chip.x));
       color += (min(seen, 1.) + flake + uLampColor * vLight * .4) * (base + .012) * near2 * 7. * smoothstep(.90, 1., glint) * sq(facing);
       color += flake * base * 1.4;
@@ -874,11 +880,14 @@ void main() {
 #if !defined(STATIC) && !defined(CABIN)
   /* Beads of water stand on the bodywork, each with a bright side towards the lamps. */
   if (gloss > .9 && dist < 9.) {
-    vec2 skin = abs(N.y) > .6 ? vLocal.xz : abs(N.x) > .6 ? vLocal.zy : vLocal.xy;
-    vec3 water = beads(skin * 47.) + beads(skin * 118. + 7.3) * .7;
-    float fine = (1. - smoothstep(.10, .40, fwidth(skin.x) * 118.)) * (1. - dist / 9.) * smoothstep(-.3, .4, N.y);
-    color = mix(color, color * .72, water.z * fine);
-    color += (seen * .30 + uLampColor * vLight * .05) * smoothstep(.15, .9, dot(water.xy, vec2(.55, -.83))) * fine;
+    vec2 skin = flatten(N);
+    // On an upright panel the big ones sag, and the chase cameras are close enough to see them.
+    float across = fwidth(skin.x), level = smoothstep(.2, .6, N.y);
+    vec3 water = beads(skin * vec2(47., abs(N.y) > .6 ? 47. : 31.)) * (1. - smoothstep(.10, .40, across * mix(47., 118., level)));
+    water += beads(skin * 118. + 7.3) * .7 * (1. - smoothstep(.10, .40, across * 118.));
+    float shown = (1. - dist / 9.) * smoothstep(-.6, .4, N.y);
+    color = mix(color, color * .72, water.z * shown);
+    color += (seen * .30 + uLampColor * vLight * mix(.16, .05, level)) * smoothstep(.15, .9, dot(water.xy, vec2(.55, -.83))) * shown;
   }
 #endif
 #ifdef VEHICLE
