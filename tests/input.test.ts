@@ -127,6 +127,42 @@ it('hands over between the glass and the keys or a controller, once each time', 
 });
 
 describe('touch controls', () => {
+  it('keeps the pedals under a thumb while a key is pressed or a trigger stays down', () => {
+    const axes = [0], buttons = Array.from({ length: 8 }, (_, i) => ({ value: Number(i === 7) }));
+    vi.stubGlobal('navigator', { getGamepads: () => [{ index: 0, connected: true, mapping: 'standard', axes, buttons }] });
+    const handOver = input.handOver = vi.fn();
+    input.poll();
+    window.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerType: 'touch' }));
+    input.touch.gas = true;
+    key('keydown', 'KeyA');
+    input.touch.gas = false;
+    input.poll();
+    expect(handOver.mock.calls).toEqual([[true], [false]]);
+    axes[0] = .8;
+    input.poll();
+    expect(handOver.mock.calls).toEqual([[true], [false], [true]]);
+  });
+
+  it('brings back the pedals if a poll sees the controller leave before the disconnect event', () => {
+    const pad = { index: 0, connected: true, mapping: 'standard', axes: [1], buttons: [] };
+    vi.stubGlobal('navigator', { getGamepads: () => [pad] });
+    const handOver = input.handOver = vi.fn();
+    input.poll();
+    pad.connected = false;
+    input.poll();
+    window.dispatchEvent(Object.assign(new Event('gamepaddisconnected'), { gamepad: pad }));
+    expect(handOver.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it('lets a thumb steer against a resting stick', () => {
+    vi.stubGlobal('navigator', { getGamepads: () => [{ connected: true, mapping: 'standard', axes: [-.2], buttons: [] }] });
+    input.poll();
+    input.touch.steer = .8;
+    expect(input.read(makeControls()).steer).toBe(.8);
+    input.touch.steer = 0;
+    expect(input.read(makeControls()).steer).toBe(0);
+  });
+
   it('leaves the gas to the driver: steering coasts, the pedal pulls', () => {
     input.touch.used = true;
     input.touch.steer = .02;

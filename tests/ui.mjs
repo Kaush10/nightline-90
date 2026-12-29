@@ -1090,6 +1090,32 @@ async function checkWeather(url, engine) {
     await page.waitForFunction(() => window.qa);
     await step(.5);
     assert.deepEqual([await checked(), await sky()], ['Downpour', ['title', .78]]);
+    if (!touch) {
+      // A cold mirror has the last frame's sky. The pavement must catch the first pulse of a bolt too.
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await page.waitForFunction(() => !qa.stage.rig.calm);
+      const [dark, strike, next] = await page.evaluate(() => {
+        const { stage, sim } = qa, gl = stage.renderer.getContext(), pixels = new Uint8Array(24 * 24 * 4);
+        stage.resize(960, 640, 1);
+        sim.reset(24600, 2, 0, 1);
+        stage.rig.mode = 'far';
+        stage.rig.cut(sim, 'drive');
+        const road = () => {
+          stage.update(0);
+          stage.render();
+          gl.readPixels(840, 144, 24, 24, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+          return pixels.reduce((sum, v, i) => sum + (i % 4 === 1 ? v : 0), 0) / (24 * 24);
+        };
+        road();
+        const before = road();
+        sim.storm.phase = 47 - 1 / 120;
+        sim.storm.step(1 / 120, 1);
+        const flash = road();
+        sim.storm.step(1 / 30, 1);
+        return [before, flash, road()];
+      });
+      assert.ok(strike - dark > (next - dark) / 2, `Lightning on the wet road: ${dark} → ${strike} → ${next}`);
+    }
     assert.deepEqual(problems, []);
     await browser.close();
   }
@@ -1457,6 +1483,25 @@ async function checkThumbs(url, engine) {
   // Out of the autopilot's hands first.
   await page.evaluate(() => qa.step(3, 1 / 30));
 
+  // A tablet can go into a narrow window without the driver lifting either thumb.
+  await page.setViewportSize({ width: 1180, height: 820 });
+  const wide = await page.locator('#steer-pad').boundingBox();
+  await glass.land(1, { x: 180, y: wide.y + 50 });
+  await page.setViewportSize({ width: 375, height: 667 });
+  const narrow = await page.locator('#steer-pad').boundingBox();
+  await glass.slide(1, { x: 180, y: narrow.y + 50 });
+  assert.equal(await page.evaluate(() => qa.game.input.touch.steer), 0, 'A vertical movement stays straight after a resize');
+  const rail = await page.locator('#steer-rail').boundingBox();
+  await glass.slide(1, { x: 180 + rail.width / 2, y: narrow.y + 50 });
+  assert.equal(await page.evaluate(() => qa.game.input.touch.steer), 1, 'Full right is still within reach after a resize');
+  await glass.land(2, await middle('#touch-gas'));
+  await page.evaluate(() => {
+    const [pointerId] = activePointers;
+    document.querySelector('#steer-pad').dispatchEvent(new PointerEvent('lostpointercapture', { pointerId, bubbles: true }));
+  });
+  assert.deepEqual(await held(), ['gas'], 'Losing the steering pointer leaves the other thumb on the gas');
+  await glass.cancel();
+
   for (const [width, height] of [[390, 844], [844, 390], [820, 1180], [744, 1133], [768, 1024], [1180, 820]]) {
     await page.setViewportSize({ width, height });
     await page.evaluate(() => qa.step(.1));
@@ -1563,8 +1608,7 @@ async function checkThumbs(url, engine) {
     });
     await page.keyboard.press('ArrowUp');
     assert.deepEqual(await driven(), { pads: false, boost: true, corner: true, low: true, right: true, fits: true, clash: [] }, `Keys ${at}`);
-    await glass.land(1, { x: width / 2, y: height / 2 });
-    await glass.lift(1);
+    assert.deepEqual(await lands(gas), ['gas'], `The first thumb back can accelerate ${at}`);
     const { pads, boost: gauged } = await driven();
     assert.deepEqual([pads, gauged], [true, false], `A finger ${at}`);
   }
@@ -2151,13 +2195,13 @@ async function checkRivals(url, engine) {
     assert.ok(Math.abs((ahead > 0 ? lead : trail) - Math.abs(gap) / 150) < .03 && (ahead > 0 ? trail : lead) === 0, `${lead} and ${trail} at ${gap} m`);
     assert.ok(Math.abs(road - raced / 2800) < .02);
   }
-  for (const [width, height] of [[390, 844], [844, 390], [390, 664], [844, 340], [375, 667], [667, 375], [320, 568], [820, 1180], [744, 1133], [768, 1024], [1180, 820], [1440, 900]]) {
+  for (const [width, height] of [[390, 844], [844, 390], [390, 664], [844, 340], [375, 667], [375, 620], [667, 375], [320, 568], [740, 304], [568, 320], [820, 1180], [744, 1133], [744, 900], [768, 1024], [1180, 820], [1440, 900]]) {
     await page.setViewportSize({ width, height });
     await step(.05);
     const clash = await page.evaluate(() => {
       const box = (node) => node.getBoundingClientRect(), fork = document.querySelector('#fork');
-      const under = (selector) => {
-        const panel = box(document.querySelector('#duel')), others = [...document.querySelectorAll(selector)].filter((node) => node.getClientRects().length);
+      const under = (selector, target = '#duel') => {
+        const panel = box(document.querySelector(target)), others = [...document.querySelectorAll(selector)].filter((node) => node.getClientRects().length);
         return [...panel.left < 0 || panel.right > innerWidth || !panel.height ? ['the edge of the screen'] : [],
           ...others.filter((node) => { const b = box(node); return b.left < panel.right && panel.left < b.right && b.top < panel.bottom && panel.top < b.bottom; }).map((node) => node.id || node.className)];
       };
@@ -2167,8 +2211,14 @@ async function checkRivals(url, engine) {
       const crowded = rest.filter((node) => { const b = box(node); return listed.some((a) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom); }).map((node) => `${node.id || node.className} and the list`);
       const clear = under('#touch button, .corner button, #steer-pad, #views, .drive, .gauge, #score, #pill, #combo, #callouts');
       // The road divides in the middle of it all.
+      document.querySelector('#fork-distance').textContent = '800 ft';
       fork.classList.add('on');
-      const divided = under('#fork, #fork .sign, #fork-distance, #callouts, #touch button, .drive, .gauge, #steer-pad');
+      qa.game.hud.event({ kind: 'slipstream', points: 1500 });
+      qa.game.hud.event({ kind: 'needle', points: 1800 });
+      const divided = under('#fork, #fork .sign, #fork-distance, #callouts, .call.on, #touch button, .drive, .gauge, #steer-pad');
+      divided.push(...under('.call.on, #combo, .corner button', '#fork .sign'));
+      divided.push(...under('.call.on', '.gauges'));
+      divided.push(...under('.call.on, #touch button, #steer-pad, .gauge, .drive', '#callouts .on b'));
       fork.classList.remove('on');
       return [...clear, ...crowded, ...divided.map((name) => `${name}, at a fork`)];
     });
@@ -2705,15 +2755,23 @@ async function checkPhoto(url, engine) {
   await hand.page.evaluate(() => qa.step(1));
   await hand.page.tap('#touch-photo');
   const name = 'nightline-90-gt90-addams.png', shared = `shared ${name} image/png`;
-  for (const [refusal, saves, toast, home] of [['', [shared], /^Saved \d+ × \d+ PNG$/], ['AbortError', [shared], /^$/], ['NotAllowedError', [shared, `downloaded ${name}`], /^Saved \d+ × \d+ PNG$/], ['NotAllowedError', [shared], /could not be saved/, true]]) {
+  for (const [refusal, saves, toast, home] of [
+    ['', [shared], /^Saved \d+ × \d+ PNG$/],
+    ['AbortError', [shared], /^$/],
+    ['NotAllowedError', [shared, `downloaded ${name}`], /^Saved \d+ × \d+ PNG$/],
+    ['NotAllowedError', [shared], /could not be saved/, true],
+    ['No files', [], /could not be saved/, true],
+    ['No API', [], /could not be saved/, true],
+  ]) {
     await hand.page.evaluate(([refusal, home]) => {
       Object.assign(window, { refusal, saves: [] });
       document.querySelector('#toast').textContent = '';
       if (home) window.matchMedia = () => ({ matches: true });
+      if (refusal === 'No files') navigator.canShare = () => false;
+      if (refusal === 'No API') navigator.canShare = navigator.share = undefined;
     }, [refusal, home]);
     await hand.page.tap('#photo-save');
-    await hand.page.waitForFunction((count) => saves.length === count, saves.length);
-    await hand.page.waitForTimeout(100);
+    await hand.page.waitForFunction(() => refusal === 'AbortError' ? saves.length : document.querySelector('#toast').textContent);
     assert.deepEqual(await hand.page.evaluate(() => saves), saves, refusal || 'Shared');
     assert.match(await hand.page.textContent('#toast'), toast);
   }
@@ -2929,6 +2987,19 @@ async function checkStartup(url, engine) {
   await frames();
   await pause(false);
   assert.deepEqual(await frames(), [3, 0], 'The road goes on without it');
+  await pause(true);
+  await frames();
+  await pause(false);
+  assert.deepEqual(await frames(), [4, 1]);
+  // Animation frames can stop the instant the app goes into the background.
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    delete document.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+    qa.game.setPaused(false);
+  });
+  assert.deepEqual(await frames(), [5, 1], 'A return straight to the road requests a fresh lock');
   await pause(true);
   await frames();
   await page.evaluate(() => Object.defineProperty(navigator, 'wakeLock', { value: undefined }));

@@ -45,34 +45,37 @@ type Pedal = 'boost' | 'gas' | 'brake';
 
 /** Thumb steering on the left. Under the right thumb, Gas with Brake beside it and Boost straight above. */
 export function bindTouch(input: Input, act: (action: Action) => void, signal: AbortSignal): void {
-  const { touch } = input, surface = element('#touch');
-  seal([element('#view'), surface], '', signal);
+  const { touch } = input, surface = element('#touch'), view = element('#view');
+  seal([view, surface], '', signal);
   sealButtons(element('.corner'), signal);
   holdZoom(signal);
 
   const pad = element('#steer-pad'), rail = element('#steer-rail'), knob = element('#steer-knob');
-  let wheel: number | null = null, origin = 0, reach = 0;
+  let wheel: number | null = null, origin = 0, reach = 0, thumb = 0;
   const steer = (x: number) => {
+    thumb = x;
     const t = Math.max(-1, Math.min(1, (x - origin) / reach));
     touch.steer = Math.sign(t) * Math.pow(Math.abs(t), 1.3);
     knob.style.transform = `translateX(${t * reach}px)`;
   };
   const centre = () => {
     wheel = null;
-    touch.steer = 0;
+    touch.steer = null;
     pad.classList.remove('held');
     knob.style.transform = rail.style.transform = '';
   };
-  pad.addEventListener('pointerdown', (e) => {
-    if (wheel !== null) return;
+  const place = (x: number) => {
     const { left, width } = pad.getBoundingClientRect();
-    wheel = e.pointerId;
-    // The rail comes to the thumb, so nobody has to look for it.
-    ({ origin, reach } = layRail(e.clientX, left, width));
+    ({ origin, reach } = layRail(x, left, width));
     rail.style.transform = `translateX(${origin - left - width / 2}px)`;
-    pad.classList.add('held');
-    touch.used = true;
-    steer(e.clientX);
+  };
+  addEventListener('resize', () => {
+    if (wheel === null) return;
+    // Fit the drawing to the new pad but keep the same turn under a stationary thumb.
+    const turn = (thumb - origin) / reach;
+    place(origin);
+    origin = thumb - turn * reach;
+    steer(thumb);
   }, { signal });
 
   const pedals = (['boost', 'gas', 'brake'] as const).map((name) => ({ name, node: element(`#touch-${name}`) }));
@@ -86,10 +89,24 @@ export function bindTouch(input: Input, act: (action: Action) => void, signal: A
     if (touch.gas) surface.classList.add('learnt');
     for (const { name, node } of pedals) node.classList.toggle('held', touch[name]);
   };
-  for (const { name, node } of pedals) node.addEventListener('pointerdown', (e) => {
-    thumbs.set(e.pointerId, name);
-    touch.used = true;
-    press();
+  const flash = element('#touch-flash'), camera = element('#touch-camera');
+  addEventListener('pointerdown', (e) => {
+    // The first touch after a key landed on the canvas. Input has just put the pads back under it.
+    const target = e.target === view && e.pointerType === 'touch' ? document.elementFromPoint(e.clientX, e.clientY) : e.target;
+    if (target === flash) return act('flash');
+    if (target === camera) return act('camera');
+    if (target === pad && wheel === null) {
+      wheel = e.pointerId;
+      place(e.clientX);
+      pad.classList.add('held');
+      touch.used = true;
+      steer(e.clientX);
+    }
+    for (const { name, node } of pedals) if (node === target) {
+      thumbs.set(e.pointerId, name);
+      touch.used = true;
+      press();
+    }
   }, { signal });
 
   // On the window, because a thumb goes on driving after it slides off what it landed on.
@@ -111,6 +128,7 @@ export function bindTouch(input: Input, act: (action: Action) => void, signal: A
   };
   addEventListener('pointerup', lift, { signal });
   addEventListener('pointercancel', lift, { signal });
+  addEventListener('lostpointercapture', lift, { signal });
   input.handOver = (remote) => document.body.classList.toggle('remote', remote);
   input.letGo = () => {
     centre();
@@ -123,8 +141,6 @@ export function bindTouch(input: Input, act: (action: Action) => void, signal: A
   }, { signal });
 
   // Switches answer the thumb landing. Those in the corner wait for it to lift, so a brush does nothing.
-  element('#touch-flash').addEventListener('pointerdown', () => act('flash'), { signal });
-  element('#touch-camera').addEventListener('pointerdown', () => act('camera'), { signal });
   element('#touch-skip').addEventListener('click', () => act('track'), { signal });
   element('#touch-pause').addEventListener('click', () => act('pause'), { signal });
 }

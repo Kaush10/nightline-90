@@ -22,6 +22,7 @@ uniform vec4 uFrame[19];
 #define uCell uFrame[9].xyz
 #define uOutputScale uFrame[9].w
 #define uLampColor uFrame[10].xyz
+#define uMirrorFlash uFrame[10].w
 #define uProbe uFrame[11].xyz
 #define uHistory uFrame[11].w
 #define uStrip uFrame[12].xyz

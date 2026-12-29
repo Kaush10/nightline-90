@@ -135,6 +135,8 @@ async function boot(): Promise<void> {
   const { quality } = stage;
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) return void mixer.wake();
+    // The browser takes the lock back and can stop drawing before the pause gets a frame.
+    keepAwake(false);
     quality.interrupt();
     game?.setPaused(true);
     input?.release();
@@ -148,7 +150,7 @@ async function boot(): Promise<void> {
     if (!auto) quality.interrupt();
     if (density !== devicePixelRatio || (auto && quality.sample(gap * 1000))) fit();
     game.frame(gap);
-    keepAwake(game.phase === 'drive' && !game.paused);
+    keepAwake(game.phase === 'drive' && !game.paused && !document.hidden);
   };
   const run = new URLSearchParams(location.search).has('qa') ? (await import('./qa')).attach(game, stage, frame) : frame;
   const spin = (now: number) => {

@@ -97,13 +97,16 @@ export function savePhoto(stage: Stage, done: (message: string) => void): void {
   const name = photoName(stage.style.car, stage.shown.pose);
   stage.capture(async (blob, width, height) => {
     if (!blob) return done('The photo could not be saved');
-    const saved = `Saved ${width} × ${height} PNG`, files = [new File([blob], name, { type: blob.type })];
+    const saved = `Saved ${width} × ${height} PNG`;
     // On a phone or a tablet the way into the photo library is the share sheet. A game on the Home Screen has no way back from a download.
-    if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files })) try {
-      await navigator.share({ files });
-      return done(saved);
-    } catch (error) {
-      if ((error as DOMException).name === 'AbortError') return;
+    if (matchMedia('(pointer: coarse)').matches) {
+      const files = [new File([blob], name, { type: blob.type })];
+      if (navigator.canShare?.({ files })) try {
+        await navigator.share({ files });
+        return done(saved);
+      } catch (error) {
+        if ((error as DOMException).name === 'AbortError') return;
+      }
       if (matchMedia('(display-mode: standalone)').matches) return done('The photo could not be saved');
     }
     const a = document.createElement('a');

@@ -18,7 +18,7 @@ const standardPad = (p: Gamepad | null) => p?.connected && p.mapping === 'standa
 export class Input {
   /** True once the player has touched the steering or pedals, so the title autopilot can let go. */
   active = false;
-  readonly touch = { steer: 0, brake: false, boost: false, gas: false, used: false, autoGas: false };
+  readonly touch = { steer: null as number | null, brake: false, boost: false, gas: false, used: false, autoGas: false };
   /** Takes every thumb off the drawn controls. The touch layer fills this in. */
   letGo: () => void = () => {};
   /** The restart button is up again. The garage revs the engine for as long as it is down. */
@@ -32,6 +32,7 @@ export class Input {
   private readonly padDown = new Set<number>();
   private restartKey = false;
   private remote = false;
+  private padActive = 0;
 
   constructor(private readonly onAction: (action: Action) => void, private readonly driving: () => boolean, signal?: AbortSignal) {
     // A snapshot from getGamepads allocates an array. Only poll while a controller is present.
@@ -76,7 +77,10 @@ export class Input {
   }
 
   private drive(remote: boolean): void {
-    if (remote !== this.remote) this.handOver(this.remote = remote);
+    if (remote === this.remote) return;
+    // Keep the controls under a thumb that is still steering or sliding between pedals.
+    if (remote && (this.touch.steer !== null || this.touch.gas || this.touch.brake)) return;
+    this.handOver(this.remote = remote);
   }
 
   release(): void {
@@ -118,6 +122,8 @@ export class Input {
       }
     }
     if (!pad || pad.index !== this.gamepad?.index) {
+      if (this.gamepad) this.drive(false);
+      this.padActive = 0;
       this.padDown.clear();
       if (!this.restartKey) this.lift();
     }
@@ -126,9 +132,12 @@ export class Input {
       this.pollPad = false;
       return;
     }
-    // It takes a real push: a stick that rests off its centre is nobody's hand on the controls.
-    for (let i = 0; i < pad.buttons.length; i++) if (pad.buttons[i]!.value > 0.5) this.drive(true);
-    for (let i = 0; i < pad.axes.length; i++) if (Math.abs(pad.axes[i]!) > 0.5) this.drive(true);
+    // One bit per button and axis. A held trigger leaves the glass alone, even as the stick takes over.
+    let active = 0;
+    for (let i = 0; i < pad.buttons.length; i++) if (pad.buttons[i]!.value > 0.5) active |= 1 << i;
+    for (let i = 0; i < pad.axes.length; i++) if (Math.abs(pad.axes[i]!) > 0.5) active |= 1 << (pad.buttons.length + i);
+    if (active & ~this.padActive) this.drive(true);
+    this.padActive = active;
     for (let i = 0; i < PAD.length; i++) {
       const entry = PAD[i]!, button = entry[0], action = entry[1];
       const on = (pad.buttons[button]?.value ?? 0) > 0.5;
@@ -144,7 +153,6 @@ export class Input {
     let steer = Number(down.right.size > 0) - Number(down.left.size > 0), brake = Number(down.brake.size > 0 || touch.brake);
     let throttle = Number(down.gas.size > 0 || touch.gas);
     let boost = down.boost.size > 0 || touch.boost, stabilise = down.stabilise.size > 0;
-    if (touch.steer) steer = touch.steer;
     const pad = this.gamepad;
     if (pad) {
       const x = pad.axes[0] ?? 0;
@@ -155,12 +163,12 @@ export class Input {
       stabilise ||= (pad.buttons[1]?.value ?? 0) > 0.5;
     }
     if (touch.autoGas && touch.used && !brake) throttle = 1;
-    out.steer = Math.max(-1, Math.min(1, steer));
+    out.steer = Math.max(-1, Math.min(1, touch.steer ?? steer));
     out.throttle = throttle;
     out.brake = brake;
     out.boost = boost;
     out.stabilise = stabilise;
-    this.active ||= steer !== 0 || throttle > 0 || brake > 0 || boost;
+    this.active ||= out.steer !== 0 || throttle > 0 || brake > 0 || boost;
     return out;
   }
 }
