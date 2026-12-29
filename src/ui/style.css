@@ -466,7 +466,9 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 #result-news svg { color: var(--accent); width: 1.6rem; height: 1.6rem; }
 /* Room for the buttons in a row, with the shade no wider than on the pause sheet. */
 #results { width: min(64rem, 100%); padding-right: 1rem; background: linear-gradient(90deg, #04060af0, #04060ad1 41%, transparent 74%); }
-#results .row { flex-wrap: wrap; margin-top: 1.6rem; align-items: center; }
+/* Beside the lit button where they fit, and otherwise all together under it. */
+#results :is(.row, .rest) { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+#results .row { margin-top: 1.6rem; }
 #results .row .card { min-height: 3.5rem; padding-inline: 1.4rem; }
 #results .slab { min-height: 4.4rem; padding-inline: 2.4rem; margin: 0 1rem 0 .4rem; font-size: 2.4rem; }
 #result-next.slab { font-size: 2rem; }
@@ -1143,6 +1145,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #result-stars svg { width: 58px; height: 58px; }
   #result-stars:not([hidden]) + #result-score output { font-size: 62px; }
   #results .row { gap: 8px; }
+  #results .rest { display: contents; }
   #results .row .slab { flex: 1 0 calc(100% - 16px); min-width: 0; min-height: 64px; margin: 0 8px 3px; padding-inline: 20px; font-size: 34px; white-space: normal; text-wrap: balance; }
   #results .row #result-next.slab { font-size: 27px; }
   #results .row .card { flex: 1; }
@@ -1455,6 +1458,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #result-score { grid-row: 3; }
   .ledger { grid-row: 4; }
   #result-news { grid-area: 1 / 2 / -1; align-self: start; width: 100%; min-height: 44px; margin: 0; padding: 6px 14px; }
+  #results .rest { display: contents; }
   #results .row { grid-area: 1 / 2 / -1; display: grid; grid-template-columns: 1fr 1fr; align-self: end; gap: 7px; margin: 0; }
   #results .row :is(.slab, #result-next, #result-next:not(.slab) ~ #result-replay) { grid-column: 1 / -1; }
   #results .row .card { min-height: 44px; padding-inline: 6px; }

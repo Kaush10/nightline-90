@@ -246,7 +246,11 @@ export class Menu {
       button.classList.toggle('slab', button === lead);
       button.classList.toggle('card', button !== lead);
     }
-    if (lead.previousElementSibling) lead.parentElement!.prepend(lead);
+    const rest = element('#results .rest'), row = rest.parentElement!;
+    if (lead.parentElement === rest) {
+      rest.prepend(row.firstElementChild!);
+      row.prepend(lead);
+    }
     if (moveFocus) lead.focus({ preventScroll: true });
   }
 
