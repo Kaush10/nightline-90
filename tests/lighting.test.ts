@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { lake } from '../src/render/weather';
 import { LampField, Sweep } from '../src/render/lamps';
+import { LIGHT_STRIDE } from '../src/render/lightRecord';
+import { resetSpill, shared, SPILL, spillLight } from '../src/render/shaders';
+import { TrapLights } from '../src/render/traps';
+import { Works } from '../src/render/works';
 import { TUNNEL, TUNNEL_SHAPE } from '../src/world/corridor';
+import { HAZARDS } from '../src/world/hazards';
 import { laneCentre, LaneSchedule } from '../src/world/lanes';
-import { buildLayout, OASIS_SLOT } from '../src/world/layout';
+import { buildLayout, LIT, OASIS_SLOT } from '../src/world/layout';
 import { makeFrame, makeSection, sectionAt, Track } from '../src/world/track';
+import { TRAPS } from '../src/world/traps';
 
 const track = new Track();
 const layout = buildLayout(track, new LaneSchedule(track));
@@ -162,5 +168,63 @@ describe('street light passing over a car', () => {
       expect(calm.wash).toBe(0);
       expect(calm.light).toBeLessThan(moving.light * .6);
     }
+  });
+});
+
+describe('light that events throw around them', () => {
+  const lights = new Float32Array(400 * LIGHT_STRIDE), spill = () => shared.uFrame.value.slice(SPILL);
+  const truck = HAZARDS.find(({ kind }) => kind === 'truck')!, { s, district } = TRAPS[0]!;
+
+  it('comes from the lamp that matters most, and is gone with it on the next frame', () => {
+    resetSpill();
+    expect(spill()).toEqual(new Float32Array(8));
+    lights.set([1, 2, 3, 0, 10, 20, 30]);
+    spillLight(lights, 0, 2, .1, .5);
+    expect([...spill()]).toEqual([1, 2, 3, .5, 1, 2, 3, 2]);
+    lights.set([4, 5, 6, 0, 1, 1, 1]);
+    spillLight(lights, 0, 1.9, 1, 1);
+    expect(spill()[0]).toBe(1);
+    spillLight(lights, 0, 2.1, 1, 1);
+    expect([...spill()]).toEqual([4, 5, 6, 1, 1, 1, 1, expect.closeTo(2.1, 5)]);
+  });
+
+  it('is amber from the arrow board, and stronger as the car comes up to it', () => {
+    const works = new Works(track), near = (gap: number) => {
+      resetSpill();
+      works.write(track.wrap(truck.s - gap), 1, .7, lights, 0);
+      return spill();
+    };
+    const [x, y, z, , r, g, b, matters] = near(20), at = track.sample(truck.s, makeFrame());
+    expect(Math.hypot(x! - at.px, y! - at.py, z! - at.pz)).toBeLessThan(8);
+    expect(r! > g! && g! > 5 * b!).toBe(true);
+    expect(near(200)[7]).toBeLessThan(matters! / 5);
+  });
+
+  it('is the flash of a speed trap over everything else, from the middle of the road, softer in calm motion and with no lamp of its own to see', () => {
+    const traps = new TrapLights(track), flash = (calm: boolean, time: number) => {
+      resetSpill();
+      return traps.write(s, time, calm, lights, 0);
+    };
+    expect(flash(false, 1)).toBe(4);
+    expect(spill()[7]).toBe(0);
+    traps.trip(district, 1);
+    expect(flash(false, 1)).toBe(6);
+    const [x, y, z, , bright, , , matters] = spill(), road = sectionAt(s, makeSection()), f = track.sample(s, makeFrame());
+    const across = (x! - f.px) * f.rx + (y! - f.py) * f.ry + (z! - f.pz) * f.rz;
+    expect(across > 0 && across < road.lanes * 3.7).toBe(true);
+    // A beacon right beside the car matters less than 5.
+    expect(matters).toBeGreaterThan(5);
+    flash(true, 1);
+    expect(spill()[4]! / bright!).toBeCloseTo(.25, 3);
+  });
+
+  it('is on every barrel with a flare or a lamp, and each lens knows the beat of its own lamp', () => {
+    const barrels = layout.placements.filter(({ asset }) => asset === 'barrel');
+    for (const barrel of barrels) {
+      const { lamp } = HAZARDS[barrel.hazard!]!;
+      expect(barrel.variant).toBe(lamp === undefined ? 0 : lamp === 'flare' ? LIT.flare : LIT.taper);
+      if (barrel.variant === LIT.taper) expect(barrel.seed).toBe(lamp);
+    }
+    expect(new Set(barrels.map(({ variant }) => variant))).toEqual(new Set([0, LIT.flare, LIT.taper]));
   });
 });

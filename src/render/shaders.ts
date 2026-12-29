@@ -5,13 +5,14 @@ import {
 import registry from '../../assets/materials.json';
 import { FORK, TUNNEL, TUNNEL_SHAPE } from '../world/corridor';
 import { DECK, KENNEDY_SPLIT } from '../world/fork';
+import { BLINK, WAVE } from '../world/hazards';
 import { BEND, LIT, OASIS_SLOT } from '../world/layout';
 import { SIGN_ART, signVariant } from '../world/signs';
 
 const sources = import.meta.glob<string>('./glsl/*.glsl', { eager: true, query: '?raw', import: 'default' });
 const glsl = (name: string): string => sources[`./glsl/${name}.glsl`]!.replace(/#include (\w+)/g, (_, file) => glsl(file));
 
-const frameData = new Float32Array(76);
+const frameData = new Float32Array(84);
 frameData[7] = 0.001;
 frameData[11] = 0.001;
 frameData[15] = 1;
@@ -77,6 +78,22 @@ export function packFrame(): void {
   shared.uForce.value.toArray(v, 72);
 }
 
+/** Lanes of the frame with the light of whatever is going on nearby: its place, how fast it fades with distance, its colour, and how much it matters. */
+export const SPILL = 76;
+
+/** Nothing is going on, until one of the lamps written for this frame says otherwise. */
+export function resetSpill(): void {
+  frameData.fill(0, SPILL);
+}
+
+/** Let the lamp just written at `o` shine on everything around it, unless one that matters more does already. Bodywork, spray, walls and road all share the one. */
+export function spillLight(lights: Float32Array, o: number, matters: number, gain: number, fade: number): void {
+  const v = frameData;
+  if (matters <= v[SPILL + 7]!) return;
+  v[SPILL] = lights[o]!; v[SPILL + 1] = lights[o + 1]!; v[SPILL + 2] = lights[o + 2]!; v[SPILL + 3] = fade;
+  v[SPILL + 4] = lights[o + 4]! * gain; v[SPILL + 5] = lights[o + 5]! * gain; v[SPILL + 6] = lights[o + 6]! * gain; v[SPILL + 7] = matters;
+}
+
 /** Numbers from the route that shaders work light and paint out from. */
 const float = (x: number) => x.toFixed(2);
 export const routeDefines: Record<string, string> = {
@@ -88,6 +105,7 @@ export const routeDefines: Record<string, string> = {
   TUBE_H: float(TUNNEL_SHAPE.ceiling - TUNNEL_SHAPE.beam - 0.19),
   FORK_FROM: float(FORK.from), KENNEDY_FROM: float(KENNEDY_SPLIT.from), DECK_FROM: float(DECK.from),
   OASIS_SLOT: float(OASIS_SLOT),
+  WORKS_WAVE: float(WAVE), WORKS_BLINK: float(BLINK),
   ...Object.fromEntries(Object.entries(LIT).map(([name, code]) => [`LIT_${name.toUpperCase()}`, String(code)])),
 };
 

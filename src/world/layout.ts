@@ -103,7 +103,7 @@ export const AIRFIELD = { from: 5350, to: 8390, crossing: 7420, alongside: 5250 
 
 /** Models that carry their own lamps, worked out in solid.frag from their shape. The code rides in the variant, above every sign and tunnel bay.
  * A wall adds how far it starts before the next lamp beside it: in half panels in the Kennedy trench, every two metres along a sound wall. */
-export const LIT = { terminal: 301, tower: 302, hangar: 303, jet: 304, overpass: 305, train: 306, flyover: 307, deco: 308, corn: 309, toll: 310, oasis: 311, water: 312, footbridge: 313, wall: 320, trench: 350 } as const;
+export const LIT = { terminal: 301, tower: 302, hangar: 303, jet: 304, overpass: 305, train: 306, flyover: 307, deco: 308, corn: 309, toll: 310, oasis: 311, water: 312, footbridge: 313, flare: 314, taper: 315, wall: 320, trench: 350 } as const;
 const LIT_MODELS: Partial<Record<AssetName, number>> = {
   terminal_hall: LIT.terminal, ohare_tower: LIT.tower, hangar: LIT.hangar, tower_deco: LIT.deco, tower_corn: LIT.corn, water_tower: LIT.water,
   overpass_steel: LIT.overpass, overpass_concrete: LIT.overpass, bridge_ped: LIT.footbridge, oasis: LIT.oasis, toll_arch: LIT.toll,
@@ -408,7 +408,9 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
 
   /* Work zones. */
   HAZARDS.forEach((h, i) => {
-    if (h.kind === 'barrel') put('barrel', h.s, h.d, { hazard: i, yaw: random() * 6 });
+    if (h.kind === 'barrel') {
+      put('barrel', h.s, h.d, { hazard: i, yaw: random() * 6, ...(h.lamp === 'flare' ? { variant: LIT.flare } : h.lamp !== undefined && { variant: LIT.taper, seed: h.lamp }) });
+    }
     else if (h.kind === 'cushion') put('crash_cushion', h.s, h.d);
     else put('arrow_truck', h.s, h.d, { variant: h.d < LANE ? 1 : 0 });
   });

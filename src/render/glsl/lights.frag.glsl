@@ -56,7 +56,7 @@ void main() {
   /* Rain below a lamp catches the light as a soft falling cone. */
   float edge = 1. - smoothstep(.5, 1., r);
   if (vCone == 0.) {
-    outColor = vec4(vColor * (glow * edge + hot), 0.);
+    outColor = vec4(vColor * glow * edge + lens(vColor * hot), 0.);
     return;
   }
   float below = max(-vUv.y, 0.);

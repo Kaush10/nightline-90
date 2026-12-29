@@ -23,10 +23,33 @@ const axles = (f: Forge, half: number, radius: number, at: readonly number[]) =>
   }
 };
 
-/** Head, tail and signal lamps in mirrored pairs, as panels and as lights. */
+/** A number plate in a dark frame. */
+const plate = (f: Forge, y: number, z: number) => {
+  f.use('trim').box(-0.2, y - 0.11, z - 0.05, 0.2, y + 0.11, z + 0.012, 'f').use('plate').box(-0.17, y - 0.08, z, 0.17, y + 0.08, z + 0.02, 'f').use('trim');
+  // Each letter is a left stroke, a right one and a crossbar, or two of the three.
+  ['lrm', 'lr', 'lm', 'lrm', 'rm', 'lr'].forEach((strokes, i) => {
+    const x = -0.13 + i * 0.044 + (i > 2 ? 0.02 : 0), at = z + 0.024;
+    const bar = (x0: number, y0: number, x1: number, y1: number) => f.quad([x + x0, y + y0, at], [x + x1, y + y0, at], [x + x1, y + y1, at], [x + x0, y + y1, at]);
+    if (strokes.includes('l')) bar(0, -0.045, 0.008, 0.045);
+    if (strokes.includes('r')) bar(0.022, -0.045, 0.03, 0.045);
+    if (strokes.includes('m')) bar(0, -0.004, 0.03, 0.004);
+  });
+};
+
+/** Red and white tape across the back, `n` pieces of a quarter metre. */
+const tape = (f: Forge, y: number, z: number, n = 8) => {
+  for (let i = 0; i < n; i++) {
+    const x = (i - n / 2) * 0.25;
+    f.use(i % 2 ? 'hazard_white' : 'hazard_red').quad([x, y, z], [x + 0.25, y, z], [x + 0.25, y + 0.08, z], [x, y + 0.08, z]);
+  }
+};
+
+/** Head, tail and signal lamps in mirrored pairs, as panels in dark housings and as lights. */
 const lamps = (f: Forge, front: readonly [x: number, y: number, z: number], back: readonly [x: number, y: number, z: number], wide = 0.36) => {
   for (const k of [-1, 1]) {
     const [hx, hy, hz] = front, [tx, ty, tz] = back, turn = k < 0 ? 'turn_l' : 'turn_r';
+    f.use('trim').box(k * hx - wide / 2 - 0.05, hy - 0.25, hz - 0.015, k * hx + wide / 2 + 0.05, hy + 0.14, hz + 0.05, 'k');
+    f.box(k * tx - 0.15, ty - 0.35, tz - 0.05, k * tx + 0.15, ty + 0.37, tz + 0.015, 'f');
     f.use('lamp_head').box(k * hx - wide / 2, hy - 0.09, hz - 0.03, k * hx + wide / 2, hy + 0.09, hz, 'k').lamp('head', k * hx, hy, -hz + 0.05, 1);
     f.use('lamp_tail').box(k * tx - 0.11, ty - 0.3, tz, k * tx + 0.11, ty, tz + 0.03, 'f').lamp('tail', k * tx, ty - 0.15, -tz - 0.05, -1);
     f.use('lamp_brake').box(k * tx - 0.11, ty + 0.02, tz, k * tx + 0.11, ty + 0.16, tz + 0.03, 'f');
@@ -35,11 +58,12 @@ const lamps = (f: Forge, front: readonly [x: number, y: number, z: number], back
   }
 };
 
-/** Amber lamps along the roof line, front and back. */
+/** Lamps along the roof line, amber in front and red behind. */
 const markers = (f: Forge, half: number, y: number, z0: number, z1: number) => {
-  f.use('lamp_marker');
-  for (const x of [-half + 0.12, -0.3, 0, 0.3, half - 0.12]) f.box(x - 0.05, y, z0, x + 0.05, y + 0.06, z0 + 0.08).box(x - 0.05, y, z1 - 0.08, x + 0.05, y + 0.06, z1);
-  for (const x of [-half + 0.12, half - 0.12]) f.lamp('marker', x, y + 0.03, -z0).lamp('marker', x, y + 0.03, -z1);
+  for (const x of [-half + 0.12, -0.3, 0, 0.3, half - 0.12]) {
+    f.use('lamp_marker').box(x - 0.05, y, z0, x + 0.05, y + 0.06, z0 + 0.08).use('lamp_tail').box(x - 0.05, y, z1 - 0.08, x + 0.05, y + 0.06, z1);
+  }
+  for (const x of [-half + 0.12, half - 0.12]) f.lamp('marker', x, y + 0.03, -z0).lamp('tail', x, y + 0.03, -z1, -1);
 };
 
 /** Night coach: a long lit saloon under a rounded roof. */
@@ -62,7 +86,10 @@ function coach(): Model {
   f.use('paint').box(-half, 0.34, z0, half, 1.06, z0 + 0.45, 'kb').use('trim').box(-0.8, 0.42, z0 - 0.02, 0.8, 0.62, z0, 'k');
   // Tail: engine grille, small screen.
   f.use('paint').quad([-half, 0.34, z1], [half, 0.34, z1], [half - 0.05, 2.92, z1], [-half + 0.05, 2.92, z1]).quad([-half + 0.05, 2.92, z1], [half - 0.05, 2.92, z1], [0.86, 3.2, z1], [-0.86, 3.2, z1]);
-  f.use('trim').box(-0.8, 0.6, z1, 0.8, 1.3, z1 + 0.02, 'f').use('glass').box(-0.95, 1.7, z1, 0.95, 2.5, z1 + 0.02, 'f').use('plate').box(-0.18, 1.36, z1, 0.18, 1.5, z1 + 0.03, 'f');
+  f.use('trim').box(-0.8, 0.6, z1, 0.8, 1.3, z1 + 0.02, 'f').box(-half + 0.04, 0.36, z1, half - 0.04, 0.54, z1 + 0.07, 'f').box(-1.0, 1.65, z1, 1.0, 2.55, z1 + 0.012, 'f');
+  f.use('glass').box(-0.95, 1.7, z1, 0.95, 2.5, z1 + 0.02, 'f').use('steel_dark');
+  for (let y = 0.68; y < 1.26; y += 0.1) f.box(-0.76, y, z1, 0.76, y + 0.035, z1 + 0.045, 'f');
+  plate(f, 1.47, z1);
   axles(f, half - 0.02, 0.5, [-3.75, 3.1, 4.4]);
   lamps(f, [0.92, 0.82, z0], [1.05, 1.2, z1]);
   markers(f, 0.92, 3.18, z0 + 0.45, z1);
@@ -90,7 +117,9 @@ function box(): Model {
   f.use('trim').box(-0.62, 0.62, z0 - 0.02, 0.62, 1.06, z0, 'k').box(-w - 0.03, 0.4, z0 - 0.06, w + 0.03, 0.56, z0 + 0.1);
   for (const k of [-1, 1]) f.box(k * 1.3 - 0.06, 1.5, z0 + 0.98, k * 1.3 + 0.06, 1.86, z0 + 1.1);
   axles(f, half - 0.08, 0.44, [-2.95, 2.35]);
-  lamps(f, [0.8, 0.88, z0], [1.04, 0.62, z1 + 0.06], 0.3);
+  lamps(f, [0.8, 0.88, z0], [1.04, 0.8, z1 + 0.06], 0.3);
+  tape(f, 0.885, z1 + 0.03);
+  plate(f, 0.72, z1 + 0.06);
   markers(f, half, 3.42, front, z1);
   return f.model('box');
 }
@@ -117,10 +146,8 @@ function hauler(): Model {
       .box(k * .36 - .17, 1.22, z1 + .07, k * .36 + .17, 1.28, z1 + .11, 'f');
     for (const y of [1.45, 2.28, 3.15]) f.box(k * 1.02 - .11, y, z1 + .03, k * 1.02 + .11, y + .075, z1 + .07, 'f');
   }
-  for (let i = 0; i < 8; i++) {
-    const x = (i - 4) * .25;
-    f.use(i % 2 ? 'hazard_white' : 'hazard_red').quad([x, .62, z1 + .03], [x + .25, .62, z1 + .03], [x + .25, .70, z1 + .03], [x, .70, z1 + .03]);
-  }
+  tape(f, .62, z1 + .03);
+  plate(f, .47, z1);
   axles(f, half - 0.04, 0.5, [-6.6, -5.45, 5.2, 6.4]);
   lamps(f, [0.72, 0.86, z0], [1.13, 0.98, z1], 0.44);
   markers(f, half - 0.5, 3.78, z0 + 3.3, z1);

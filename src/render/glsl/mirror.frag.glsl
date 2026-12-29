@@ -16,6 +16,11 @@ float depthAt(vec2 uv) {
   // The cabin keeps the near quarter of the range to itself.
   return d <= .25 ? 0. : NEAR * FAR / (FAR - d * (FAR - NEAR));
 }
+/* Coloured lamps are eased down for the eye. The water gets back what `lens` took. */
+vec3 lamplight(vec3 c) {
+  float most = max(c.r, max(c.g, c.b)), pure = smoothstep(.6, .9, 1. - min(c.r, min(c.g, c.b)) / max(most, .001));
+  return min(c * (1. + 3. * pure * smoothstep(.85, 1.35, most)), vec3(5.));
+}
 vec2 project(vec3 p) { return .5 + .5 * p.xy / (-p.z * uLens); }
 
 void main() {
@@ -75,7 +80,7 @@ void main() {
     // The road must never mirror itself: last frame's reflections would feed the next and burn out.
     float depth = depthAt(tap), clear = dot(vec3((tap * 2. - 1.) * uLens, -1.) * depth - p, n);
     float w = exp(-o * o * 2.1) * smoothstep(.04, .30, clear - depth * .002);
-    sum += min(textureLod(uSoft, tap, 0.).rgb, vec3(5.)) * w;
+    sum += lamplight(textureLod(uSoft, tap, 0.).rgb) * w;
     total += w;
   }
   // Premultiply before bilinear filtering and mip generation.

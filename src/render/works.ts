@@ -1,13 +1,12 @@
-import { HAZARDS } from '../world/hazards';
+import { BLINK, HAZARDS, WAVE } from '../world/hazards';
 import { makeFrame, type Track } from '../world/track';
 import { LIGHT_LOOKS, LIGHT_STRIDE, OMNI } from './lightRecord';
+import { spillLight } from './shaders';
 
 /** Lamps are written this far behind and ahead, metres. Up the road that is as far as a glow carries. */
 const PAST = 60, AHEAD = 1600;
-/** Times a second the taper's lamps run up it, and the arrow board draws itself. The board's shader keeps the same time. */
-const WAVE = 1.15, BOARD = .8;
-/** Part of a beat each lamp in the taper is lit for. */
-const BLINK = .34;
+/** Times a second the arrow board draws itself. Its shader keeps the same time. */
+const BOARD = .8;
 /** The board on the truck: its height, and how far back from the middle of the truck it faces the traffic. */
 const BOARD_UP = 3.3, BOARD_BACK = 1.4;
 const enum W { S, X, Y, Z, FootX, FootY, FootZ, Heading, Lamp, Hazard, Stride }
@@ -44,12 +43,12 @@ export class Works {
   write(at: number, facing: 1 | -1, time: number, out: Float32Array, slot: number): number {
     const L = this.track.length, span = PAST + AHEAD;
     const from = this.track.wrap(at - (facing > 0 ? PAST : AHEAD)), to = from + span;
-    slot = this.writeSpan(from, to < L ? to : L, time, out, slot);
-    if (to > L) slot = this.writeSpan(0, to - L, time, out, slot);
+    slot = this.writeSpan(at, from, to < L ? to : L, time, out, slot);
+    if (to > L) slot = this.writeSpan(at, 0, to - L, time, out, slot);
     return slot;
   }
 
-  private writeSpan(from: number, to: number, time: number, out: Float32Array, slot: number): number {
+  private writeSpan(at: number, from: number, to: number, time: number, out: Float32Array, slot: number): number {
     const { lamps, positions, down } = this, n = positions.length;
     let lo = 0, hi = n;
     while (lo < hi) {
@@ -83,6 +82,7 @@ export class Works {
       out[o] = lamps[k + W.X]!; out[o + 1] = lamps[k + W.Y]!; out[o + 2] = lamps[k + W.Z]!; out[o + 3] = width;
       out[o + 4] = color[0] * power; out[o + 5] = color[1] * power; out[o + 6] = color[2] * power; out[o + 7] = halo;
       out[o + 8] = lamps[k + W.FootX]!; out[o + 9] = lamps[k + W.FootY]!; out[o + 10] = lamps[k + W.FootZ]!; out[o + 11] = lamps[k + W.Heading]!;
+      if (lamp === ARROW) spillLight(out, o, 1 / (1 + (this.track.delta(at, positions[i]!) / 60) ** 2), .06, .02);
     }
     return slot;
   }

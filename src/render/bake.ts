@@ -132,6 +132,8 @@ function bakeLight(p: Placement, e: Emitter, o: Float32Array, length: number, li
   } else if (e.kind === 'arrow') look = { color: [6, 2.5, 0.12], halo: 2.2, width: 0.9 };
   const flasher = p.asset === 'approach_lights' && e.kind === 'strobe';
   if (flasher) look = { color: [30, 32, 37], halo: 9, width: .5 };
+  // The floods under a sign point up at it, so all we see of them is the light that spills round the hood.
+  if (e.kind === 'led' && p.asset === 'sign_large') look = { color: [2.2, 2.3, 2.4], halo: 1.2, width: .3 };
   if (!look) throw new Error(`Asset ${p.asset} has an unknown light "${e.kind}"`);
   // Anything hung over a road glows all round.
   const facing = flasher ? FLASHER - p.variant / 19 : e.facing && !look.cone ? heading + Math.atan2(e.facing.right, e.facing.fwd) : null;

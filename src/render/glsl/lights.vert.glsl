@@ -83,8 +83,11 @@ void main() {
   }
   float size = abs(iColor.w);
   float radius = max(size * (1. + dist * .0011), dist * uPixel * 2.6);
+  // A flare lies on the road, close to a wall. Its glow comes well forward of both, the same size, or they would cut it off in straight lines.
+  float h = iPos.y - iFoot.y, laid = h < .3 ? min(10., dist * .5) : 0.;
+  radius *= 1. - laid / dist;
   // Far off, a big glow comes forward of the mast it is on, which would cut through it.
-  vec3 at = iPos.xyz + toCam / dist * min(iPos.w * 2. + .25 + size * .8 * smoothstep(60., 180., dist), dist * .5);
+  vec3 at = iPos.xyz + toCam / dist * max(laid, min(iPos.w * 2. + .25 + size * .8 * smoothstep(60., 180., dist), dist * .5));
   vec4 clip = projectionMatrix * viewMatrix * vec4(at, 1.);
   // All pixels in a halo share the same falloff. Skip the extra strip
   // below the bulb once the camera is too close to see the rain cone.
@@ -95,8 +98,7 @@ void main() {
   clip.xy += corner * radius * vec2(projectionMatrix[0][0], projectionMatrix[1][1]);
   vUv = corner;
   // A glow is flat and stands upright. Let it thin out towards the road, which would cut it off in a line.
-  float h = iPos.y - iFoot.y;
-  vAbove = h > 3. ? 1. : (at.y - iFoot.y + radius * (corner.x * viewMatrix[1][0] + corner.y * viewMatrix[1][1])) / clamp(h, .05, .6);
+  vAbove = h > 3. ? 1. : (at.y - iFoot.y + radius * (corner.x * viewMatrix[1][0] + corner.y * viewMatrix[1][1])) / clamp(laid > 0. ? at.y - iFoot.y : h, .05, .6);
   vGeom = vec4(iPos.w / radius, .16 + .84 * smoothstep(4., 60., dist), hash(iPos.xz), .72 * smoothstep(60., 180., dist));
   float tiny = min(1., size / (dist * uPixel * 2.6));
   vColor = iColor.rgb * facing * exp(-pow(dist * uFogDensity * .72, 1.35)) * mix(tiny, 1., .35);

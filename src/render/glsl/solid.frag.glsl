@@ -6,13 +6,14 @@ uniform sampler2D uSigns;
 uniform vec4 uSignRects[SIGNS];
 #ifdef CABIN
 #include digits
-uniform vec4 uDash[3];
+uniform vec4 uDash[4];
 #define uRear uDash[0]
 #define uRadio uDash[1]
 #define uNeedles uDash[2].xy
 #define uTurn uDash[2].z
+#define uEdges uDash[3].xyz // of the road, left and right of the car, and how it bends
 uniform vec3 uAccent;
-uniform vec4 uBehind[6]; // lateral offset, range, signed width, height
+uniform vec4 uBehind[12]; // two to a car: across, nearest and furthest end, width, then height, lamps, signals, beacon
 uniform vec3 uNeedle;
 uniform vec3 uSpeedAt; // middle, baseline and size of each live reading on the sheet
 uniform vec3 uGearAt;
@@ -319,6 +320,16 @@ vec3 ownLight(int model, vec3 n, inout vec3 glow) {
       light = vec3(1.9, 2.15, 2.5) * beam * beam * max(dot(face, to) * k, 0.) / (1. + r2 * .0022);
       break;
     }
+    // A barrel with a flare burning at its foot, and one in a taper, whose lamp takes its turn in the wave.
+    case LIT_FLARE:
+      light = vec3(2.8, .34, .08) * (.85 + .15 * sin(uTime * 23. + vTint.y * 40.)) * exp(-2.6 * h);
+      break;
+    case LIT_TAPER: {
+      float beat = fract(uTime * WORKS_WAVE + 1. - vTint.y), lit = pow(max(1. - beat / WORKS_BLINK, 0.), 1.5);
+      glow *= .16 + 1.6 * lit;
+      light = vec3(2.4, .94, .06) * lit * exp(-2.2 * max(1.05 - h, 0.));
+      break;
+    }
     case LIT_FOOTBRIDGE: {
       // The strip under each handrail, which follows the camber of the deck.
       float rail = 7.7 - .55 * sq((2. * p.x + 15.) / 65.);
@@ -435,45 +446,98 @@ vec3 beads(vec2 p) {
 #endif
 
 #ifdef CABIN
+/* A soft glow for a lamp seen `d` metres off centre. `far` is how far away it is, and `edge` fades it out before the car's own patch of the mirror ends. */
+float glare(vec2 d, float far, float edge) {
+  float spot = dot(d, d * vec2(.6, 1.));
+  return 2.6 * exp(-spot / (.011 + .000011 * far * far)) + edge * .024 / (.05 + spot);
+}
+
 /* Wide-angle mirror. The roof probe supplies real buildings and overhead
- * lights. Project the lane tape and nearby traffic missing from the probe. */
+ * lights. Project the road and the traffic on it, which the probe leaves out. */
 vec3 rearView() {
   float side = abs(vLocal.x) > .5 ? sign(vLocal.x) : 0.;
   vec2 q = vUv * (1. + .14 * dot(vUv, vUv));
   vec2 look = q * (side == 0. ? vec2(.84, .22) : vec2(.68, .35));
   look += vec2(side * .32 - uRear.z, -.036);
   vec3 ray = normalize(vBasis * vec3(look, -1.));
-  vec4 reflected = textureLod(uDistrict, ray, .4);
-  vec3 col = reflected.rgb + uFogLow * .045 + skyColor(ray) * smoothstep(.7, 1., reflected.a);
+  vec4 image = textureLod(uDistrict, ray, .4);
+  // The probe lights every surface a little, so none is lost. In here only what shines should show, and as much sky as the probe itself faded into.
+  vec3 col = image.rgb * image.rgb / (image.rgb + .07) + skyColor(ray) * .55 * probeFade(image.a * 200.);
+  vec3 dim = uFogLow * .16 + uLampColor * (.012 + .034 * min(vLight, 1.5) + .05 * uRear.w);
   float h = 1.13 - abs(side) * .21;
+  // The wall along the edge of the road, whichever side of it this is.
+  float slant = look.x < 0. ? min(look.x, -.0001) : max(look.x, .0001);
+  float wall = max(((look.x < 0. ? uEdges.x : uEdges.y) - side) / slant, 0.), top = h + look.y * wall;
+  col = mix(col, dim * (.8 + .5 * smoothstep(.70, .80, top)), smoothstep(.02, .05, top) * (1. - smoothstep(.82, .86, top)) * step(.01, wall) * exp(-wall * .012));
   if (look.y < -.005) {
     float back = h / -look.y;
-    float across = look.x * back + side;
+    float across = look.x * back + side - .5 * uEdges.z * back * back;
     float lane = uRear.y + across / 3.7;
-    float stripe = 1. - smoothstep(.017, .026 + back * .0006, abs(fract(lane + .5) - .5));
+    float line = 1. - smoothstep(.017, .026 + back * .0006, abs(fract(lane + .5) - .5));
     float dash = 1. - smoothstep(.21, .29, abs(fract((uRear.x - back) / 12.) - .5));
-    vec3 road = uFogLow * .24 + uLampColor * (.015 + .025 * uRear.w);
-    road += textureLod(uDistrict, reflect(ray, vBasis[1]), 3.).rgb * .29;
-    road += stripe * (abs(lane) < .1 ? vec3(.9,.45,.04) : vec3(.52) * dash);
-    col = mix(col, road, smoothstep(.005, .038, -look.y));
+    float inside = step(uEdges.x + .6, across) * step(across, uEdges.y - .6);
+    vec3 road = dim * .8 + textureLod(uDistrict, reflect(ray, vBasis[1]), 3.).rgb * .24;
+    road += line * inside * (abs(lane) < .1 ? vec3(.9,.45,.04) : vec3(.52) * (across > uEdges.y - 3.6 ? 1. : dash));
+    if (across > uEdges.x && across < uEdges.y) col = mix(col, road, smoothstep(.005, .030, -look.y));
   }
   for (int i = 5; i >= 0; i--) {
-    vec4 car = uBehind[i];
+    vec4 car = uBehind[2 * i], how = uBehind[2 * i + 1];
     if (car.w == 0.) continue;
-    vec2 p = look * car.y + vec2(side - car.x, h);
-    float x = abs(p.x), width = abs(car.z);
-    if (x > width + 1.5 || p.y > car.w + 1.) continue;
-    float body = 1. - smoothstep(.46, .53, x / width);
-    col *= 1. - .83 * body * smoothstep(.04,.19,p.y) * (1. - smoothstep(.76,1.,p.y / car.w));
-    vec2 delta = vec2(x - width * .37, p.y - min(1., car.w * .42));
-    vec3 lamp = car.z > 0. ? vec3(.72,.88,1.) : vec3(1.,.035,.012);
-    float spot = dot(delta, delta * vec2(.54,1.));
-    float bloom = .028 + .000004 * sq(car.y);
-    col += lamp * (2.8 * exp(-spot / bloom) + .065 / (.08 + spot));
-    col += lamp * .23 * exp(-9. * sq(delta.x) - .21 * abs(p.y)) * (1. - smoothstep(-.5,.05,p.y));
+    float middle = car.x - side, near = car.y, half_ = car.w * .5, tall = how.x, blur = .0024 * near;
+    bool heavy = tall > 2.2;
+    // Down the flank on our side of it, where one shows.
+    if (abs(middle) > half_) for (int k = heavy ? 1 : 0; k < 2; k++) {
+      // On a car the doors come first, then the windows, leaning in from the doors to the roof as the windscreen does.
+      bool windows = !heavy && k == 1;
+      float lean = windows ? .27 * smoothstep(.56, 1., (h + look.y * (middle - sign(middle) * half_ * .86) / slant) / tall) : 0.;
+      float gone = (middle - sign(middle) * half_ * (1. - lean)) / slant, up = h + look.y * gone;
+      // Each starts a little under the end that faces us, and the doors go up behind the glass, so nothing shows between them.
+      if (gone < near - .5 || gone > car.z - (windows ? .7 : 0.)) continue;
+      float low = windows ? .56 * tall : .16, high = heavy || windows ? tall : .66 * tall;
+      vec3 skin = dim * (windows ? .4 : 1.1);
+      if (heavy) {
+        // Sheets between posts over a dark undercarriage, with a row of amber lamps along the seam.
+        float load = smoothstep(1.06, 1.14, up), post = abs(fract(gone * .82) - .5);
+        skin = dim * mix(.35, 1.25 + .5 * up / tall - .35 * smoothstep(.40, .46, post) * exp(-gone * .05), load);
+        skin += vec3(1., .42, .04) * .8 * exp(-(sq(up - 1.1) * 260. + sq((fract(gone / 3.2) - .5) * 3.2) * 60.));
+      }
+      col = mix(col, skin, smoothstep(low, low + .1, up) * (1. - smoothstep(high - .05, high, up)));
+    }
+    vec2 p = look * near + vec2(-middle, h);
+    float x = abs(p.x), over = p.y / tall;
+    if (x > half_ + 1.5 || p.y > tall + 1.) continue;
+    // The end facing us: a cabin over a body, or a cab as wide as its load.
+    float wide = heavy ? half_ : half_ * (1. - .27 * smoothstep(.56, 1., over));
+    float body = (1. - smoothstep(-1., 1., (x - wide) / blur)) * smoothstep(.12, .24, p.y) * (1. - smoothstep(-1., 0., (p.y - tall) / (blur + .03 * tall)));
+    float screen = (1. - smoothstep(.84, .88, x / wide)) * smoothstep(heavy ? .40 : .58, heavy ? .42 : .62, over) * (1. - smoothstep(heavy ? .66 : .90, heavy ? .68 : .94, over));
+    col = mix(col, dim * (heavy ? 1.5 : .9) * (1. - .7 * screen), body);
+    float edge = (1. - smoothstep(half_ + .3, half_ + 1.5, x)) * (1. - smoothstep(tall, tall + 1., p.y));
+    vec2 lamp = vec2(x - half_ * .74, p.y - min(1., tall * .42));
+    vec3 hue = how.y > 0. ? vec3(.72, .88, 1.) * how.y : vec3(1., .035, .012) * -how.y;
+    col += hue * glare(lamp, near, edge);
+    // Its lamps run down the wet road towards us.
+    col += hue * .23 * exp(-9. * sq(lamp.x) - .21 * abs(p.y)) * (1. - smoothstep(-.5, .05, p.y)) * edge;
+    float blink = how.z == 2. ? 1. : how.z == 0. ? 0. : step(0., p.x * how.z);
+    if (blink > 0.) col += vec3(1., .40, .03) * .9 * glare(vec2(x - half_ * .97, lamp.y), near, edge);
+    // Five small lamps along the brow of a truck.
+    if (heavy) col += (how.y > 0. ? vec3(1., .42, .04) : vec3(1., .04, .015)) * .7 * exp(-(sq(p.y - tall + .1) + sq(x < .15 ? x : x < .8 ? x - .3 : x - half_ + .12)) / (.004 + .000006 * near * near));
+    if (how.w > 0.) {
+      col += vec3(1., .03, .02) * 1.8 * max(how.w - 2., 0.) * glare(vec2(p.x + .33, p.y - tall) * vec2(.7, 1.), near, edge);
+      col += vec3(.03, .14, 1.) * 1.8 * max(2. - how.w, 0.) * glare(vec2(p.x - .33, p.y - tall) * vec2(.7, 1.), near, edge);
+    }
   }
-  float edge = smoothstep(.36,.54,max(abs(vUv.x),abs(vUv.y)));
-  return col * vec3(.80, .92, .98) * (1. - .62 * edge) + vec3(.004, .006, .008);
+  if (side == 0.) {
+    // Through the back window: the lining above it, a pillar at either end, and the shelf.
+    vec2 frame = abs(vUv - vec2(0., .015)) - vec2(.482 - .05 * (vUv.y + .5), .42);
+    float rim = length(max(frame + .06, 0.)) + min(max(frame.x, frame.y) + .06, 0.) - .06;
+    col = mix(col, dim * .22, .92 * smoothstep(-.012, .014, rim));
+  } else {
+    // The car's own flank down the near side.
+    float flank = vUv.x * side + .425 + .05 * vUv.y;
+    col = mix(col, vTint.rgb * dim * (2. + 2. * smoothstep(-.05, .0, flank)), 1. - smoothstep(-.004, .010, flank));
+  }
+  float edge = smoothstep(.40, .54, max(abs(vUv.x), abs(vUv.y)));
+  return col * mix(vec3(.80, .90, .96), vec3(.92, .90, .86), uRear.w) * (1. - .5 * edge) + vec3(.003, .004, .005);
 }
 
 /* A tapered needle on a dark hub. `t` runs from the first mark to the last, three quarters of the way round. */
@@ -583,6 +647,14 @@ void main() {
     case FX_PAINT:
 #ifndef STATIC
       base *= vTint.rgb;
+#endif
+#ifdef VEHICLE
+      if (vTint.w < 0.) {
+        // Patrol car: a dark blue band down either side, over a gold line.
+        float flank = smoothstep(.55, .70, abs(dot(N, vBasis[0]))), y = vLocal.y;
+        base = mix(base, vec3(.008, .022, .11), flank * smoothstep(.71, .73, y) * (1. - smoothstep(.91, .93, y)));
+        base = mix(base, vec3(.55, .32, .05), flank * smoothstep(.655, .665, y) * (1. - smoothstep(.685, .695, y)));
+      }
 #endif
 #if !defined(STATIC) && !defined(VEHICLE)
       if (uLivery.w > .5) base = livery(base, N);
@@ -780,7 +852,7 @@ void main() {
         if (vTint.x == 1. && vTint.w != TRUSS_LENGTH && vEmit.b < 4.) glow = vec3(9.6, 10.6, 11.4);
         float flutes = .74 + .26 * cos(vUv.x * 82.);
         glow *= mix(.27 * flutes, .45, smoothstep(12., 55., dist)) * (.52 + .48 * abs(dot(N,V)));
-      }
+      } else glow = lens(glow);
 #endif
       break;
     }
@@ -795,6 +867,13 @@ void main() {
       vec3 face = texture(uSigns, rect.xy + vec2(clamp(vUv.x, .003, .997), clamp(vUv.y, .003, .997)) * rect.zw).rgb;
       if (!gl_FrontFacing) face = vec3(.05);
       glow = face * (.62 + .10 * vLight);
+#ifdef STATIC
+      // Three floods on a rail under each big panel. Every one lights the part above it, and less of it further up.
+      if (vLocal.z > .04) {
+        vec3 beside = vLocal.x + vec3(2.1, 0., -2.1), pool = exp(-beside * beside * .55 / (1. + max(vLocal.y, 0.)));
+        glow = face * (.46 + .36 * (pool.x + pool.y + pool.z) * exp(-.42 * vLocal.y) + .10 * vLight);
+      }
+#endif
       base = face * .5;
       retro = .5;
       break;
@@ -941,7 +1020,7 @@ void main() {
   }
 
 #if !defined(STATIC) && !defined(CABIN)
-  if (vFx == FX_HEAD || vFx == FX_TAIL || vFx == FX_BRAKE) {
+  if (vFx == FX_HEAD || vFx == FX_TAIL || vFx == FX_BRAKE || vFx == FX_TURN_L || vFx == FX_TURN_R) {
     // Prismatic return facets over a row of individual emitters.
     vec2 cell = fract(vLocal.xy * vec2(88., 142.)) - .5;
     float optics = .42 + 1.27 * exp(-dot(cell, cell) * 11.) + .19 * cos(46. * vLocal.x);
@@ -963,11 +1042,17 @@ void main() {
       float joint = abs(fract(panel + .5) - .5);
       float bead = 1. - smoothstep(.042,.09,joint);
       N = normalize(N + vBasis[2] * (.105 * sin(panel * 6.283) * sheet));
-      float streak = texture(uNoise, vec2(vLocal.z * .67, vLocal.y * .024)).g;
+      float streak = texture(uNoise, vec2((vLocal.z + vLocal.x) * .67, vLocal.y * .024)).g;
       base *= 1. - sheet * (.36 * bead + .21 * streak + .15 * (1. - smoothstep(1.35,1.94,vLocal.y)));
+      // The doors ride in the truck's own spray, so the road dries on them from the sill up.
+      base *= 1. - step(.7, -dot(N, vBasis[2])) * (.34 * streak + .42 * (1. - smoothstep(.8, 2.7, vLocal.y)));
       gloss *= .66;
       rough = .38;
     }
+    // Tall flat panels are never waxed. Polished, they would hold up a hard picture of whatever is behind us.
+    float tall = smoothstep(1.95, 2.4, vLocal.y);
+    gloss *= 1. - .5 * tall;
+    rough = mix(rough, .6, tall);
     soil *= .65 + .54 * fract(vTint.w);
     float drip = texture(uNoise, skin * vec2(1.3, .031)).g;
     soil += .34 * smoothstep(.51, .89, drip) * fract(vTint.w);
@@ -996,6 +1081,14 @@ void main() {
   lampDir = normalize(mix(vec3(0., 1., 0.), lampDir, uPass));
 #endif
   lit += uLampColor * vLight * (.10 + .90 * max(dot(N, vBasis * lampDir), 0.));
+#endif
+#ifdef VEHICLE
+  // Its own lamps come back off the wet road and up the panels at either end.
+  float aft = -dot(N, vBasis[2]);
+  lit += (vec3(1., .045, .03) * (.9 + 2.2 * vState.x) * max(aft, 0.) + vec3(.30, .36, .45) * max(-aft, 0.)) * exp(-1.5 * vLocal.y) * (1. - .8 * retro);
+#endif
+#ifndef CABIN
+  if (uSpill.w > 0.) lit += spillLight(vWorld, N);
 #endif
 #if !defined(STATIC) && !defined(VEHICLE)
   // How buried a point is comes baked with the mesh. Parts whose texture coordinates mean something else are never buried.
@@ -1028,6 +1121,7 @@ void main() {
   if (vFx == FX_GRIP) lit += .16 * smoothstep(.1, .9, dot(N, up * .5 - uHeadDir * .75));
   // What the ambient strips throw on everything near them was baked with the mesh.
   if (!mapped) lit += uStrip * .17 * vUv.y;
+  if (uSpill.w > 0.) lit += spillLight(vWorld, N) * .22 * open;
 #endif
 #ifdef HERO
   // Light falls from above on show, so panels darken as they turn under.
@@ -1041,7 +1135,9 @@ void main() {
   if (uHeadPower > 0. && reach > .5 && reach < 260.) {
     float head = headlights(dot(beam, cross(uHeadRight, uHeadDir)), reach, dot(beam, uHeadRight));
     vec3 toLamp = -beam / max(length(beam), .01);
-    color += (diffuse * max(dot(N, toLamp), 0.) * 1.5 + base * retro * 1.1) * head * beamTint();
+    // Tape and plates send the light back the way it came, and the camera is never far from the headlights. Right in front of them it levels off, so a plate stays readable.
+    float facingUs = dot(N, toLamp), back = head * (1.1 + 6. * smoothstep(.75, .98, dot(V, toLamp))) * smoothstep(.1, .5, facingUs);
+    color += (diffuse * max(facingUs, 0.) * 1.5 * head + base * retro * back / (1. + .5 * back)) * beamTint();
   }
 #endif
   /* Everything is soaked, so even matte surfaces carry a thin reflective film on top. */
@@ -1093,6 +1189,11 @@ void main() {
     vec3 L = vBasis * (vLamp.xyz - vLocal * vec3(1., 1., -1.));
     float lobe = 1. / (1. + 62. * (1. - dot(R, normalize(L))));
     float power = min(vLight, 1.5) / (1. + .0028 * dot(L, L));
+    if (uSpill.w > 0.) {
+      vec3 to = uSpillAt.xyz - vWorld;
+      float glint = 1. / (1. + 62. * (1. - dot(R, normalize(to))));
+      seen += uSpill.rgb * (5. * glint * glint + .8 * glint) / (1. + .3 * uSpillAt.w * dot(to, to));
+    }
 #ifdef VEHICLE
     seen += uLampColor * power * (7. * lobe * lobe + .86 * lobe);
 #else
@@ -1176,6 +1277,7 @@ void main() {
 #endif
 #ifdef VEHICLE
   if (vFx == FX_HEAD || vFx == FX_TAIL || vFx == FX_BRAKE || vFx == FX_ON) glow *= mix(.46,.85,smoothstep(14.,105.,dist));
+  glow = lens(glow);
   if (vFx == FX_TYRE) color += vec3(.006, .0065, .007) * smoothstep(.04,.39,vLocal.y);
 #endif
   color += glow;

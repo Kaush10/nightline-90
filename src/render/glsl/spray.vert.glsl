@@ -35,6 +35,8 @@ void main() {
   lamp.y += iTint.y;
   float near = dot(lamp, lamp), through = max(dot(at - uCam, lamp), 0.) / (dist * sqrt(near));
   light += vec3(1., .055, .03) * iTint.x * (.30 + 1.1 * sq(sq(through))) / (.7 + .6 * near);
+  /* So do beacons and a camera's flash, from any side. */
+  light += 2. * spillLight(at, vec3(0.));
   /* Our own headlights whiten what they catch up with. */
   vec3 beam = at - uHeadPos;
   float reach = max(dot(beam, uHeadDir), 0.);

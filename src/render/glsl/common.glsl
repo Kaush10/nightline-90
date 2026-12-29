@@ -1,7 +1,7 @@
 precision highp float;
 precision highp sampler2D;
 
-uniform vec4 uFrame[19];
+uniform vec4 uFrame[21];
 #define uCam uFrame[0].xyz
 #define uTime uFrame[0].w
 #define uCamFoot uFrame[1].xyz
@@ -33,12 +33,31 @@ uniform vec4 uFrame[19];
 #define uWater uFrame[17]
 #define uForce uFrame[18].xyz
 #define uBolt uFrame[18].w
+#define uSpillAt uFrame[19]
+#define uSpill uFrame[20]
 uniform sampler2D uNoise;
 
 /* Light from the tunnel's tubes before and after they turn from sodium to emerald. */
 const vec3 SODIUM = vec3(1.45, .74, .24), EMERALD = vec3(.24, 1.22, .72);
 
 float sq(float x) { return x * x; }
+
+/* What the beacons of a patrol car, an arrow board or the flash of a speed trap throw on a surface at `p` that faces `n`. */
+vec3 spillLight(vec3 p, vec3 n) {
+  vec3 to = uSpillAt.xyz - p;
+  float r2 = dot(to, to);
+  return uSpill.rgb * (.3 + .7 * max(dot(n, to), 0.) * inversesqrt(r2 + .01)) / (1. + r2 * uSpillAt.w);
+}
+
+/* How far something `d` metres away has faded into the sky in the reflection probe, which keeps that distance in its alpha. */
+float probeFade(float d) { return smoothstep(85., 158., d); }
+
+/* A coloured lamp far brighter than the screen bleaches to orange or pink. Ease it down and it keeps its hue. White lamps stay as they are. */
+vec3 lens(vec3 c) {
+  float most = max(c.r, max(c.g, c.b)), over = max(most, 1.1) / 1.1;
+  float pure = smoothstep(.8, .95, 1. - min(c.r, min(c.g, c.b)) / max(most, .001));
+  return c * mix(1., (1. + .24 * log(over)) / over, pure);
+}
 
 /* One flash after another down a run of strobes. `place` is where in the run a lamp stands, 0 to 1. */
 float flasher(float place) { return step(.86, fract(uTime * 1.9 + place)); }

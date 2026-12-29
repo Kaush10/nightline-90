@@ -6,7 +6,7 @@ import { coatOf } from '../career/shop';
 import { FLEET, PATROL, RIVAL } from '../sim/fleet';
 import { RIVALS } from '../sim/rivals';
 import { type Sim } from '../sim/sim';
-import { Move, MAX_ONCOMING, MAX_TRAFFIC } from '../sim/traffic';
+import { Move, MAX_ONCOMING, MAX_TRAFFIC, type Traffic } from '../sim/traffic';
 import { tunnelAt } from '../world/fork';
 import { Fr, makeFrame } from '../world/track';
 import { type CarData, type Emitter, need, type Model } from './assets';
@@ -15,7 +15,7 @@ import type { LampField } from './lamps';
 import { LIGHT_LOOKS, LIGHT_STRIDE, OMNI } from './lightRecord';
 import { materialIndex } from './materials';
 import { RivalCar } from './rivalCar';
-import { materialDefines, materialUniforms, plainMesh, shader } from './shaders';
+import { materialDefines, materialUniforms, plainMesh, shader, spillLight } from './shaders';
 import { InstanceStream, type View } from './stream';
 import type { Decals, Spray } from './weather';
 
@@ -32,6 +32,8 @@ const PAINTS = new Float32Array([
   0.018, 0.075, 0.22, 0.030, 0.034, 0.040, 0.34, 0.28, 0.20, 0.012, 0.12, 0.125, 0.42, 0.13, 0.022, 0.05, 0.12, 0.075,
 ]);
 const PAINT_COUNT = PAINTS.length / 3;
+/** Every patrol car is the white in that list. */
+const PATROL_PAINT = 4;
 const TRAILERS = new Float32Array([0.75, 0.76, 0.78, 0.42, 0.44, 0.46, 0.62, 0.60, 0.55, 0.12, 0.20, 0.30, 0.72, 0.73, 0.75]);
 const TRAILER_COUNT = TRAILERS.length / 3;
 const FLEET_LEN = Float64Array.from(FLEET, (f) => f.length);
@@ -55,6 +57,17 @@ for (let i = 0; i < LAMP_KINDS.length; i++) {
 }
 /** Times a second the red and blue on a patrol car's roof each come round. Slow enough to be safe to look at. */
 const BEACON = 1.4;
+
+/** How far a patrol car's red and blue have swung, from all red at 1 to all blue at -1. Lamps further out along the bar run `late`, radians, and the bar as a whole half of one. */
+export const beacon = (time: number, late = .5): number => Math.sin(time * BEACON * TURN - late);
+
+/** Which signals of a vehicle are lit just now: -1 left, 1 right, HAZARDS both. One that has been hit puts its hazards on. */
+export function signals(traffic: Traffic, car: number, time: number): number {
+  if (traffic.struck[car]) return (time * 1.55) % 1 < .5 ? HAZARDS : 0;
+  // Light the first blink immediately, and quicken it in answer to high beams.
+  if (traffic.move[car] === Move.Cruise || (traffic.moveT[car]! * (traffic.yielding[car]! > 0 ? 2.3 : 1.55)) % 1 >= .5) return 0;
+  return Math.sign(traffic.target[car]! - traffic.lane[car]!);
+}
 
 /** Stands in for a batch while the rival, which has none, is lit and shadowed. */
 const alone = new Float32Array(STRIDE);
@@ -172,16 +185,12 @@ export class Vehicles {
         drift = delta * 120 / (v > 6 ? v : 6);
         brake = traffic.accel[car]! < -1.1 ? 1 : 0;
         yields = traffic.yielding[car]! > 0 ? 1 : 0;
-        // Light the first blink immediately, and quicken it in answer to high beams.
-        if (traffic.move[car] !== Move.Cruise && (traffic.moveT[car]! * (yields ? 2.3 : 1.55)) % 1 < .5) {
-          turn = Math.sign(traffic.target[car]! - traffic.lane[car]!);
-        }
         rock = traffic.rock[car]!;
-        // A driver passed within a hair's breadth stabs at the brakes. One who has been hit puts the hazards on.
+        // A driver passed within a hair's breadth stabs at the brakes.
         startled = traffic.startled[car]!;
         if (startled || traffic.struck[car]) brake = 1;
-        if (kind === PATROL && traffic.move[car] === Move.Cruise) turn = (simTime * BEACON) % 1 < .5 ? -1 : 1;
-        if (traffic.struck[car]) turn = (simTime * 1.55) % 1 < .5 ? HAZARDS : 0;
+        // The beacons on a patrol car's roof are wired to its signals.
+        turn = kind === PATROL && !traffic.struck[car] ? beacon(simTime) > 0 ? -1 : 1 : signals(traffic, car, simTime);
       }
       fd[Fr.S] = s;
       fd[Fr.D] = d;
@@ -244,10 +253,11 @@ export class Vehicles {
         const pi = Math.floor(seed * TRAILER_COUNT) * 3;
         out[o + 16] = TRAILERS[pi]!; out[o + 17] = TRAILERS[pi + 1]!; out[o + 18] = TRAILERS[pi + 2]!;
       } else {
-        const pi = Math.floor(seed * PAINT_COUNT) * 3;
+        const pi = (kind === PATROL ? PATROL_PAINT : Math.floor(seed * PAINT_COUNT)) * 3;
         out[o + 16] = PAINTS[pi]!; out[o + 17] = PAINTS[pi + 1]!; out[o + 18] = PAINTS[pi + 2]!;
       }
-      out[o + 19] = seed;
+      // Below zero, the shader paints a patrol car's bands on.
+      out[o + 19] = kind === PATROL ? seed - 1 : seed;
 
       if (rel < 260 && rel > -40) {
         const pool = way > 0 ? (rel < 200 ? .047 : 0) : (rel < 240 ? .034 : 0);
@@ -281,8 +291,8 @@ export class Vehicles {
         // A car that has been flashed answers with a signal nobody could miss.
         const answer = lampKind === 2 || lampKind === 3 ? yields : 0;
         // Red and blue take turns, each sweeping out across the bar.
-        const swing = lampKind > 4 ? Math.max(0, Math.sin(simTime * BEACON * TURN - Math.abs(right) * 1.6 + (lampKind === 5 ? 0 : TURN / 2))) : 0;
-        const power = lampKind > 4 ? .1 + 8 * swing : spill * (lampKind === 1 ? .88 + brake * 1.45 + startled * 5 : 1 + 1.6 * answer + (lampKind ? 0 : 7 * beams)), size = lampKind > 4 ? 2.2 : 1 + .5 * (data[k + L.Width]! - 1);
+        const swing = lampKind > 4 ? Math.max(0, beacon(simTime, Math.abs(right) * 1.6) * (lampKind === 5 ? 1 : -1)) : 0;
+        const power = lampKind > 4 ? .1 + 12 * swing : spill * (lampKind === 1 ? .88 + brake * 1.45 + startled * 5 : 1 + 1.6 * answer + (lampKind ? 0 : 7 * beams)), size = lampKind > 4 ? 2.2 : 1 + .5 * (data[k + L.Width]! - 1);
         const j = slot++ * LIGHT_STRIDE;
         lights[j] = lx + fux * up; lights[j + 1] = ly + fuy * up; lights[j + 2] = lz + fuz * up;
         lights[j + 3] = LAMP_LOOK[lo + 3]! * size;
@@ -290,6 +300,7 @@ export class Vehicles {
         lights[j + 7] = lampKind > 4 ? LAMP_LOOK[lo + 4]! * (.6 + 2.2 * swing) : LAMP_LOOK[lo + 4]! * spill * (1 + brake * .45 + answer * .9 + (lampKind ? 0 : 1.8 * beams));
         lights[j + 8] = lx; lights[j + 9] = ly; lights[j + 10] = lz;
         lights[j + 11] = lampKind >= 4 || (!lampKind && beams) ? OMNI : heading;
+        if (swing) spillLight(lights, j, (3 + swing) / (1 + (rel / 60) ** 2), .04, .045);
       }
     }
     return slot;

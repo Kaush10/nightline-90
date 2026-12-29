@@ -41,5 +41,5 @@ void main() {
     c = tubeLight(floor(vVariant));
   }
   float d = length(vRay);
-  outColor = vec4(mix(c, skyColor(normalize(vRay)), smoothstep(85., 158., d)), min(d / 200., .95));
+  outColor = vec4(mix(c, skyColor(normalize(vRay)), probeFade(d)), min(d / 200., .95));
 }

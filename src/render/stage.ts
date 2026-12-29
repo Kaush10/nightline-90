@@ -22,7 +22,7 @@ import { AutoQuality, displayInterval, largeOutput, LEVELS } from './quality';
 import { type RoadSurface, showRoad } from './roadMesh';
 import { Rush } from './rush';
 import { BACK, MAX_RANGE, Scenery } from './scenery';
-import { materialUniforms, packFrame, plainMesh, routeDefines, shader, shared } from './shaders';
+import { materialUniforms, packFrame, plainMesh, resetSpill, routeDefines, shader, shared } from './shaders';
 import { Sc, ShowCar } from './showCar';
 import { signAtlas } from './signAtlas';
 import { View } from './stream';
@@ -336,6 +336,7 @@ export class Stage {
     if (moved || this.scenery.moved(this.view)) this.scenery.setWindow(at, this.view, facing);
     const { data } = this.lights;
     let slot = this.lights.start;
+    resetSpill();
     this.decals.begin();
     this.spray.begin();
     const forward = !rig.photo.active && rig.settled;
@@ -345,7 +346,7 @@ export class Stage {
     slot = this.movers.update(poseS, poseV, camera.position, dt, data, slot, forward && !trackside);
     slot = this.skyways.write(poseS, simTime, camera.position, data, slot);
     slot = this.works.write(at, facing, simTime, data, slot);
-    slot = this.traps.write(at, simTime, data, slot);
+    slot = this.traps.write(at, simTime, rig.calm, data, slot);
     if (!rig.rigid) slot = hero.writeLights(data, slot, sim, showCar.f[Sc.Rev]!, rush);
     const { position: p, fwd, right } = hero.body;
     if (poseV > 14 && !rig.rigid) this.spray.player(hero, poseV, .59 * (1 - .93 * tunnelAt(poseS, poseD)));
