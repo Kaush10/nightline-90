@@ -1085,7 +1085,7 @@ void main() {
 #ifdef VEHICLE
   // Its own lamps come back off the wet road and up the panels at either end.
   float aft = -dot(N, vBasis[2]);
-  lit += (vec3(1., .045, .03) * (.9 + 2.2 * vState.x) * max(aft, 0.) + vec3(.30, .36, .45) * max(-aft, 0.)) * exp(-1.5 * vLocal.y) * (1. - .8 * retro);
+  lit += (vec3(1., .045, .03) * (.7 + .8 * vState.x) * max(aft, 0.) + vec3(.30, .36, .45) * max(-aft, 0.)) * exp(-1.5 * vLocal.y) * (1. - .8 * retro);
 #endif
 #ifndef CABIN
   if (uSpill.w > 0.) lit += spillLight(vWorld, N);
