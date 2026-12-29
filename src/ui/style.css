@@ -542,14 +542,14 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 .tally { top: var(--top); left: var(--left); width: 16rem; }
 #score { display: block; width: fit-content; font-size: 4.6rem; font-weight: 900; line-height: .9; }
 /* The chain: a lit pill that heats up as the clock on it runs down. */
-#combo { position: relative; isolation: isolate; display: none; opacity: 0; transition: opacity .25s, display .25s allow-discrete; grid-template-columns: auto 1fr; align-items: center; gap: 0 .8rem; width: 13rem; margin-top: .9rem; padding: .55rem 1rem .75rem; }
+#combo { position: relative; isolation: isolate; display: none; opacity: 0; transition: opacity .25s, display .25s allow-discrete; grid-template-columns: auto 1fr; align-items: center; gap: 0 .8rem; width: max-content; min-width: 13rem; margin-top: .9rem; padding: .55rem 1rem .75rem; }
 #combo.on { display: grid; opacity: 1; }
 #combo::before {
   content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 5px; transform: skewX(var(--lean));
   background: linear-gradient(100deg, color-mix(in srgb, var(--accent) 46%, #0a0c12d9), #0a0c12c7 85%); box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 1.6rem -.3rem var(--accent);
 }
 #multiplier { font-size: 2.7rem; font-weight: 900; }
-#chain { justify-self: end; font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+#chain { justify-self: end; font-size: 1.25rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
 #combo .bar { position: absolute; inset: auto .1rem 0 -.1rem; height: .28rem; background: none; transform: skewX(var(--lean)); }
 #combo .bar i { background: #fff; }
 #ghost-gap { display: block; margin-top: .7rem; font-size: 1.35rem; font-variant-numeric: tabular-nums; color: #8df0b8; }
@@ -833,7 +833,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   /* The track is announced, then gets out of the way. */
   #pill { top: calc(var(--top) + 54px); animation-name: announce !important; }
   :is(#fork, #trap-cue).on ~ #pill { visibility: hidden; }
-  #trap-cue { top: calc(var(--top) + 47px); }
+  #trap-cue { top: calc(var(--top) + 52px); }
   #toast.on { bottom: calc(var(--bottom) + var(--hands) + 128px); }
 }
 
@@ -943,7 +943,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #goal-stars { font-size: 15px; }
   #goal-clock { font-size: 25px; }
   #goal-next { font-size: 17px; }
-  #combo { width: 142px; margin: 9px 0 0 4px; padding: 5px 11px 8px; }
+  #combo { min-width: 142px; margin: 9px 0 0 4px; padding: 5px 11px 8px; }
   #multiplier { font-size: 28px; }
   #chain { font-size: 15px; }
   .call { font-size: 19px; }
@@ -1190,6 +1190,10 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #goal-value { font-size: 27px; }
   #goal-clock { font-size: 20px; }
   #score { font-size: 34px; }
+  /* The longest chain stops short of the track's name, and starts below the buttons. */
+  #combo { margin-top: 14px; padding-inline: 9px; column-gap: 7px; }
+  #multiplier { font-size: 24px; }
+  #chain { font-size: 14px; }
   #speed { font-size: 58px; }
   #gear { font-size: 36px; }
   #trap-unit { display: none; }
@@ -1204,14 +1208,15 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   article .slab { min-width: 0; }
   article footer { white-space: nowrap; }
   .transport .fader > :not(input) { display: none; }
-  #combo { width: 126px; }
-  #chain { font-size: 13.5px; white-space: nowrap; }
+  #combo { min-width: 126px; }
+  #multiplier { font-size: 22px; }
+  #chain { font-size: 13.5px; }
   #play small { font-size: 19px; }
   #from output { font-size: 18px; }
   :is(#weather, #traffic) { grid-template-columns: 1fr; }
   :is(#weather, #traffic) label { font-size: 18px; }
   :is(#weather-label, #traffic-label) { display: none; }
-  #pill { width: 134px; }
+  #pill { width: 130px; }
   #photo .card { padding-inline: 8px; font-size: 17px; }
   #speed { font-size: 48px; }
   #unit { font-size: 14px; }
@@ -1513,10 +1518,9 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #trap-cue { font-size: 11px; }
   #trap-unit { display: none; }
 }
-/* A small phone on its side with the browser's bars showing: Gas and Brake make room for the sign above Boost, and the shout starts below it. */
-@media (pointer: coarse) and (max-height: 325px) and (orientation: landscape) {
-  :root { --tall: calc(100dvh - 214px); }
-  #callouts { top: calc(var(--top) + 76px); }
+/* A small phone on its side with the browser's bars showing: Gas and Brake make room for the sign above Boost. */
+@media (pointer: coarse) and (max-height: 330px) and (orientation: landscape) {
+  :root { --tall: calc(100dvh - 219px); }
 }
 
 @keyframes announce { 0%, 100% { opacity: 0; } 7%, 82% { opacity: 1; } }
