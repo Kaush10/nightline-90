@@ -898,14 +898,6 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .records li:nth-child(4n + 1) { padding-left: 0; border: 0; }
   #trap-cue { padding-inline: .7em; font-size: 1rem; }
 }
-@media (max-aspect-ratio: 1) {
-  #district, #fork, #duel { top: calc(var(--top) + 104px); }
-  /* Below the chain, which reaches as far across as this does. */
-  #duel { margin-top: 2.6rem; }
-  #fork.on ~ #duel { top: calc(var(--top) + 104px + 8.4rem); }
-  #fork.on ~ #duel.on ~ #callouts { top: calc(var(--top) + 104px + 16.4rem); }
-  .trial :is(#district, #fork) { top: calc(var(--top) + 128px); }
-}
 /* Career scrolls under its line of stops when the window is short, and keeps a district's Start buttons in sight. */
 @media (min-width: 744px) and (min-height: 561px) {
   #cards { min-height: 0; overflow: auto; scrollbar-width: none; overscroll-behavior: contain; margin: auto -1.4rem -1.4rem; padding: 0 1.4rem 1.4rem; mask: linear-gradient(#000 calc(100% - 1.4rem), transparent); }
@@ -1024,6 +1016,16 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #showcase { margin: 0 0 auto; }
   #garage .panel { height: 47%; }
   .parts { grid-template-columns: 1fr 1fr; }
+  /* Below the chain, which reaches as far across as a gantry does. A challenge puts it lower. */
+  #hud { --sign: calc(var(--top) + 148px); }
+  #hud.trial { --sign: calc(var(--top) + 200px); }
+  #district, #fork, #duel { top: var(--sign); }
+  #fork.on ~ #duel { top: calc(var(--sign) + 8.4rem); }
+  #fork.on ~ #callouts { top: max(26vh, var(--sign) + 8rem); }
+  #fork.on ~ #duel.on ~ #callouts { top: calc(var(--sign) + 13.8rem); }
+  /* The calls go by on its left, so it is as wide as they leave it. */
+  #duel { --wide: min(25rem, 100vw - 470px); width: var(--wide); margin-top: 0; }
+  #duel :is(b, output) { font-size: min(1.9rem, var(--wide) * .082); }
 }
 /* Phone upright. Safari's bars can leave a small one less than 560px of height, so that alone does not mean it is on its side. */
 @media (max-width: 743px) and (min-height: 561px), (max-width: 743px) and (orientation: portrait) {
