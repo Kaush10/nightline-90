@@ -572,7 +572,11 @@ async function play(url, engine) {
   check('N changes the track', await page.textContent('#track-title') !== tuned, `from ${tuned}`);
   await shot('1-radio');
   await page.keyboard.press('Escape');
-  const before = await page.evaluate(() => qa.sim.pose.s);
+  // Slow screenshots can carry the title car into the next district, where Play starts a fresh run.
+  const before = await page.evaluate(() => {
+    qa.game.title(1900);
+    return qa.sim.pose.s;
+  });
   await page.click('#play');
   await page.waitForFunction(() => qa.stage.rig.settled, null, { timeout: 8000 });
   const drive = await page.evaluate(() => ({ phase: qa.game.phase, s: qa.sim.pose.s, audio: qa.game.mixer.running, missing: qa.game.mixer.missing.length }));

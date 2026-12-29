@@ -19,7 +19,7 @@ import { LightField } from './lightField';
 import { Movers } from './movers';
 import { Pipeline } from './pipeline';
 import { AutoQuality, displayInterval, largeOutput, LEVELS } from './quality';
-import { showRoad } from './roadMesh';
+import { type RoadSurface, showRoad } from './roadMesh';
 import { Rush } from './rush';
 import { BACK, MAX_RANGE, Scenery } from './scenery';
 import { materialUniforms, packFrame, plainMesh, routeDefines, shader, shared } from './shaders';
@@ -59,7 +59,7 @@ export class Stage {
   private readonly scenery: Scenery;
   private readonly vehicles: Vehicles;
   private readonly lights: LightField;
-  private readonly road: Mesh['geometry'];
+  private readonly road: RoadSurface;
   private readonly backdrop: Backdrop;
   private readonly surf: Mesh;
   private readonly water = lake();
@@ -139,7 +139,7 @@ export class Stage {
     this.upper = plainMesh(kits.upper, ramp, 21);
     this.world.matrixWorldAutoUpdate = this.cabin.matrixWorldAutoUpdate = false;
     this.world.add(this.cabin, this.lights.pillars,
-      plainMesh(this.road, shader(pavement), 20), this.ramp, this.upper, this.backdrop.skyline, this.backdrop.sky,
+      plainMesh(this.road.geometry, shader(pavement), 20), this.ramp, this.upper, this.backdrop.skyline, this.backdrop.sky,
       ...this.scenery.meshes, ...this.vehicles.meshes, ...this.movers.meshes, ...this.hero.exterior, ...this.hero.ghost,
       this.decals.shadows, this.decals.pools, this.lights.halos, this.spray.mesh, ...this.effects.meshes, this.rain.mesh, this.surf, this.water,
     );
@@ -272,6 +272,7 @@ export class Stage {
     const upper = upperDeck(at, poseD);
     this.backdrop.update(camera, shared.uGlowDir.value, at, upper, rig.photo.active ? rig.photo.tilt : 0);
     this.view.set(camera);
+    this.backdrop.cull(this.view);
     const moved = this.windowS === null || facing !== this.facing || Math.abs(track.delta(this.windowS, at)) >= WINDOW_STEP;
     if (moved) {
       this.windowS = at;

@@ -36,7 +36,8 @@ async function prepare(base: string): Promise<KitData> {
   const { scene, field } = scenery(track, all);
   const road = new RoadMesh(track, field);
   return {
-    track: track.table, cars: garage(player), scene, skyline: mesh(horizon(track)), road: mesh(road.geometry), ramp: mesh(road.ramp), upper: mesh(road.upper),
+    track: track.table, cars: garage(player), scene, skyline: mesh(horizon(track)),
+    road: { ...mesh(road.geometry), rowStarts: road.rowStarts }, ramp: mesh(road.ramp), upper: mesh(road.upper),
     noise: noiseTexture(), aggregate: aggregateTexture(), drops: drops(),
     models: [...all.values()].map(({ name, length, emitters, lod0, lod1, parts }) => ({
       name, length, emitters, lod0: mesh(lod0), lod1: lod1 && mesh(lod1),

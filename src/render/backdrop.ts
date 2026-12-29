@@ -1,19 +1,21 @@
-import { BufferAttribute, BufferGeometry, MathUtils, Matrix4, type Mesh, type PerspectiveCamera, Vector3 } from 'three';
+import { Box3, BufferAttribute, BufferGeometry, MathUtils, Matrix4, type Mesh, type PerspectiveCamera, Sphere, Vector3 } from 'three';
 import { indoors, TUNNEL } from '../world/corridor';
 import { makeFrame, type Track } from '../world/track';
 import { materialDefines, materialUniforms, plainMesh, shader } from './shaders';
+import type { View } from './stream';
 
 /** Metres of tunnel at each end from which some sky still shows. */
 const GLIMPSE = 80, SHAFTS = 320;
+const RANGE_INDICES = 512 * 3;
 
-/** The horizon stays at fixed route coordinates. Only the cloud glow and
- * inverse projection depend on the eye. */
+/** The horizon stays at fixed route coordinates. */
 export class Backdrop {
   readonly sky: Mesh;
   readonly skyline: Mesh;
   readonly unproject = { value: new Matrix4() };
   private readonly centre = new Vector3();
   private readonly view = new Matrix4();
+  private readonly ranges: Sphere[] = [];
 
   constructor(track: Track, skyline: BufferGeometry) {
     const triangle = new BufferGeometry();
@@ -21,6 +23,12 @@ export class Backdrop {
     this.sky = plainMesh(triangle, shader({ vert: 'sky', uniforms: { uUnproject: this.unproject }, depthWrite: false }), 25);
     const f = track.sample(17900, makeFrame());
     this.centre.set(f.px, 0, f.pz);
+    const index = skyline.index, position = skyline.getAttribute('position'), point = new Vector3();
+    for (let start = 0; index && start < index.count; start += RANGE_INDICES) {
+      const end = Math.min(start + RANGE_INDICES, index.count), box = new Box3();
+      for (let i = start; i < end; i++) box.expandByPoint(point.fromBufferAttribute(position, index.getX(i)));
+      this.ranges.push(box.getBoundingSphere(new Sphere()));
+    }
     this.skyline = plainMesh(skyline, shader({
       vert: 'skyline', defines: materialDefines, doubleSided: true, uniforms: materialUniforms,
     }), 24);
@@ -41,4 +49,19 @@ export class Backdrop {
     this.view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.unproject.value.copy(this.view).invert();
   }
+
+  /** Keep one draw, including any hidden blocks between the visible ones. */
+  cull(view: View): void {
+    const { skyline, ranges } = this;
+    if (!skyline.visible || !ranges.length) return;
+    let first = 0, end = ranges.length;
+    while (first < end && outside(view, ranges[first]!)) first++;
+    while (first < end && outside(view, ranges[end - 1]!)) end--;
+    skyline.visible = first < end;
+    skyline.geometry.setDrawRange(first * RANGE_INDICES, (end - first) * RANGE_INDICES);
+  }
+}
+
+function outside(view: View, { center, radius }: Sphere): boolean {
+  return view.outside(center.x, center.y, center.z, radius + 1);
 }

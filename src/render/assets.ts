@@ -85,7 +85,7 @@ export interface KitData {
   cars: CarData;
   scene: SceneryData;
   skyline: MeshData;
-  road: MeshData;
+  road: MeshData & { rowStarts: Uint32Array };
   ramp: MeshData;
   upper: MeshData;
   noise: Uint8Array;
