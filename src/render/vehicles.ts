@@ -1,5 +1,5 @@
 import {
-  type BufferGeometry, DynamicDrawUsage, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute,
+  type BufferGeometry, InstancedBufferGeometry, InterleavedBufferAttribute,
   type IUniform, type Mesh, type RawShaderMaterial, type Vector3,
 } from 'three';
 import { coatOf } from '../career/shop';
@@ -16,7 +16,7 @@ import { LIGHT_LOOKS, LIGHT_STRIDE, OMNI } from './lightRecord';
 import { materialIndex } from './materials';
 import { RivalCar } from './rivalCar';
 import { materialDefines, materialUniforms, plainMesh, shader } from './shaders';
-import type { View } from './stream';
+import { InstanceStream, type View } from './stream';
 import type { Decals, Spray } from './weather';
 
 const STRIDE = 20;
@@ -39,7 +39,7 @@ const FLEET_WID = Float64Array.from(FLEET, (f) => f.width);
 const FLEET_HGT = Float64Array.from(FLEET, (f) => f.height);
 const FLEET_HVY = Uint8Array.from(FLEET, (f) => (f.heavy ? 1 : 0));
 
-interface Batch { readonly mesh: Mesh; readonly geometry: InstancedBufferGeometry; readonly buffer: InstancedInterleavedBuffer; count: number }
+interface Batch { readonly mesh: Mesh; readonly geometry: InstancedBufferGeometry; readonly buffer: InstanceStream; count: number }
 
 /** Emitters flattened per archetype, so the light loop touches no objects. */
 interface Lamps { readonly data: Float32Array; readonly n: number }
@@ -64,9 +64,7 @@ function batch(base: BufferGeometry, material: RawShaderMaterial, scaled = false
   geometry.setIndex(base.index);
   for (const [name, attribute] of Object.entries(base.attributes)) geometry.setAttribute(name, attribute);
   const stride = scaled ? STRIDE + 3 : STRIDE;
-  // Each active batch fits in 14 KiB. A single full upload skips the
-  // renderer's range sort and merge on every traffic draw.
-  const buffer = new InstancedInterleavedBuffer(new Float32Array(MAX_VISIBLE * stride), stride, 1).setUsage(DynamicDrawUsage);
+  const buffer = new InstanceStream(new Float32Array(MAX_VISIBLE * stride), stride);
   if (scaled) geometry.setAttribute('iDimensions', new InterleavedBufferAttribute(buffer, 3, STRIDE));
   ['iPos', 'iFwd', 'iUp', 'iLamp', 'iTint'].forEach((name, k) => geometry.setAttribute(name, new InterleavedBufferAttribute(buffer, 4, k * 4)));
   geometry.instanceCount = 0;
@@ -140,7 +138,7 @@ export class Vehicles {
       const b = this.batches[i]!;
       b.geometry.instanceCount = b.count;
       b.mesh.visible = b.count > 0;
-      if (b.count) b.buffer.needsUpdate = true;
+      b.buffer.upload(b.count);
     }
     return slot;
   }
