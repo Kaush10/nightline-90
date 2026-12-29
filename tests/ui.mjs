@@ -158,6 +158,17 @@ async function checkUI(url, engine) {
     await housed();
     await tap('#settings .back');
   }
+  // On its side, the list of cars ends part way down one, so it is plain that there are more.
+  await tap('[data-go=garage]');
+  for (const [width, height] of [[844, 390], [932, 430], [667, 375], [1024, 768], [1112, 834], [1180, 820]]) {
+    await page.setViewportSize({ width, height });
+    assert.ok(await page.evaluate(() => {
+      const shelf = document.querySelector('#shelf'), { bottom } = shelf.getBoundingClientRect();
+      shelf.scrollTop = 0;
+      return [...document.querySelectorAll('.cars button')].some((car) => { const box = car.getBoundingClientRect(); return box.top < bottom - 14 && box.bottom > bottom + 2; });
+    }), `A car is cut off by the foot of the list at ${width}×${height}`);
+  }
+  await tap('#garage .back');
   for (const [width, height] of [[390, 844], [844, 390], [390, 664], [844, 340], [375, 667], [667, 375], [820, 1180], [744, 1133], [1180, 820]]) {
     await page.setViewportSize({ width, height });
     const tablet = width > 743 && height > 560, upright = tablet && height > width;
@@ -242,6 +253,11 @@ async function checkUI(url, engine) {
     const song = await text('#pill b');
     await tap('#touch-skip');
     assert.notEqual(await text('#pill b'), song);
+    assert.equal(await page.evaluate(() => {
+      const pill = document.querySelector('#pill');
+      for (const announcement of pill.getAnimations()) announcement.finish();
+      return getComputedStyle(pill).opacity;
+    }), '0', 'The track is announced and then leaves the road clear, with motion reduced as well');
     const roll = await page.evaluate(() => {
       qa.stage.rig.mode = 'close';
       qa.sim.reset(25500, 2, 49);
@@ -658,6 +674,28 @@ async function checkUI(url, engine) {
   await page.setViewportSize({ width: 960, height: 540 });
   await page.waitForSelector('#output', { state: 'hidden' });
   assert.deepEqual(await resolution(), [1920, 1080, 1920, 1080, 0]);
+  if (engine === 'chromium') {
+    // A phone on its side, with its camera at one end and the home bar below.
+    await page.setViewportSize({ width: 844, height: 390 });
+    await (await page.context().newCDPSession(page)).send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, right: 47, bottom: 21, left: 47 } });
+    const inside = async (selector) => assert.deepEqual(await page.locator(selector).evaluateAll((nodes) => nodes.filter((node) => node.getClientRects().length).flatMap((node) => {
+      const { left, right } = node.getBoundingClientRect();
+      return left < 47 || right > innerWidth - 47 ? [`${node.id || node.className} ${left}–${right}`] : [];
+    })), [], 'Clear of the camera and the round corners');
+    await inside('#settings .back');
+    await key('Escape');
+    await tap('#resume');
+    await dip();
+    await inside('.corner button');
+    await tap('#touch-pause');
+    await tap('#pause [data-title]');
+    await dip();
+    for (const screen of ['career', 'garage', 'radio']) {
+      await tap(`[data-go=${screen}]`);
+      await inside(`#${screen} .bar-top :is(button, .wallet)`);
+      await tap(`#${screen} .back`);
+    }
+  }
   assert.deepEqual(problems, []);
   await browser.close();
   console.log(engine, 'passed garage, career, radio, settings, touch, cameras, photo, pause, results, challenge, reload and ghost');
