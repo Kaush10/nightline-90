@@ -52,6 +52,11 @@ export class AutoQuality {
     this.level = start;
   }
 
+  interrupt(): void {
+    this.n = this.calm = 0;
+    this.slow = false;
+  }
+
   /** Feed one frame interval in ms. Returns true when the level changed. */
   sample(gap: number): boolean {
     this.gaps[this.n++] = gap;
