@@ -497,6 +497,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 #replay-play { min-width: 10.4rem; margin: 0 .8rem 0 .4rem; }
 #replay-play.rolling svg:first-child, #replay-play:not(.rolling) svg:nth-child(2) { display: none; }
 #replay .segments label { padding-inline: 1.1rem; }
+#replay-speed label { min-width: 44px; }
 
 /* Lane dashes going under the car while the road loads. */
 #loading { inset: 0; flex-direction: column; align-items: center; justify-content: center; background: radial-gradient(60% 50% at 50% 46%, #121926, var(--night)); }
@@ -868,7 +869,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 }
 
 /* Tablets and small windows */
-@media (max-width: 1400px) {
+@media (max-width: 1500px) {
   #replay { column-gap: .8rem; }
   #replay .card { padding-inline: .85rem; }
   #replay .segments label { padding-inline: .7rem; }

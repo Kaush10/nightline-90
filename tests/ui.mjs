@@ -448,7 +448,8 @@ async function checkUI(url, engine) {
       // The words, not the slab under them, which leans out past its own box.
       const words = document.createRange();
       words.selectNodeContents(node);
-      return node.getBoundingClientRect().height < 40 || (!node.matches('.slab') && words.getBoundingClientRect().width > node.clientWidth + 1);
+      const { width, height } = node.getBoundingClientRect();
+      return width < 44 || height < 40 || (!node.matches('.slab') && words.getBoundingClientRect().width > node.clientWidth + 1);
     }).map((node) => node.textContent));
     if (width < 1000) assert.deepEqual(small, [], `Too small for a thumb at ${width}×${height}`);
     else assert.equal(await page.locator('#replay > .row, #replay > .segments').evaluateAll((nodes) => new Set(nodes.map((node) => { const { top, bottom } = node.getBoundingClientRect(); return Math.round(top + bottom); })).size), 1, `One row of buttons at ${width}×${height}`);
@@ -2626,6 +2627,7 @@ async function checkPhoto(url, engine) {
   });
   await page.click('#result-replay');
   await step(.5);
+  assert.equal(await page.locator('#replay > .row, #replay > .segments').evaluateAll((nodes) => new Set(nodes.map((node) => { const { top, bottom } = node.getBoundingClientRect(); return Math.round(top + bottom); })).size), 1, 'One row of buttons, with their keys on them');
   const clip = () => page.evaluate(() => [qa.game.replay.view, qa.game.replay.slow, qa.game.replay.playing, qa.stage.rig.photo.goal]), playing = await clip();
   await key('1');
   assert.deepEqual(await clip(), playing, 'In the replay itself the number keys do nothing');
