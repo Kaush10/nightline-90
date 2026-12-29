@@ -209,7 +209,8 @@ void main() {
   if (uFlash > 0.) {
     float wire = dot(R.xz, vec2(uCell.z, -uCell.x)) + .12 * ring + .035 * (fine.r - .5);
     float strike = uBolt * exp(-abs(wire) * 48.) * smoothstep(.82, .97, dot(R,uCell));
-    seen += uFlash * openSky * vec3(.68,.89,1.4) * (.35 + water) * (1. + strike * 12.);
+    // The mirror already holds the lit cloud. Adding it twice turns the puddles to chalk.
+    seen += uFlash * openSky * vec3(.68,.89,1.4) * (.35 + water) * (1. - image.a + strike * 12.);
   }
   color += seen * fresnel * mirror * 1.5;
   color += (vLight / (1. + vLight * .42)) * mirror * fresnel * .13 + vLight * ring * .05 * mirror;
