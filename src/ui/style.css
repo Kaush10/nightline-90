@@ -745,6 +745,8 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
     --gas: 92px; --brake: 68px; --tall: 128px; --boost: 98px; --gap: 10px; --rail: 170px; --cut: 14px;
     --hands: calc(var(--tall) + var(--gap) + var(--boost));
     --pad-tall: min(var(--hands), 200px);
+    /* How far the controls stand off the foot of the glass. */
+    --palm: var(--bottom);
     --feet: calc(var(--gas) + var(--gap) + var(--brake));
   }
   .for-touch { display: grid; }
@@ -755,11 +757,11 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .corner > button { display: flex; width: 44px; min-height: 44px; padding: 0; border-radius: 8px; background: #0a0d13cc; box-shadow: inset 0 0 0 1px #ffffff38; }
   .corner svg { width: 21px; height: 21px; }
   .driving:not(.photograph):has(#hud.on) #touch {
-    position: fixed; inset: auto var(--right) var(--bottom) var(--left); display: flex; justify-content: space-between; align-items: flex-end; pointer-events: none;
+    position: fixed; inset: auto var(--right) var(--palm) var(--left); display: flex; justify-content: space-between; align-items: flex-end; pointer-events: none;
   }
   #touch button, #steer-pad { pointer-events: auto; }
   /* Thumbs land wide of what is drawn, so the pads reach on to the edges of the screen. */
-  #steer-pad::after, #touch-gas::after, #touch-brake::after { content: ''; position: absolute; inset: 0 0 calc(-1 * var(--bottom)); }
+  #steer-pad::after, #touch-gas::after, #touch-brake::after { content: ''; position: absolute; inset: 0 0 calc(-1 * var(--palm)); }
   #steer-pad::after { left: calc(-1 * var(--left)); }
   #touch-gas::after { right: calc(-1 * var(--right)); }
   /* The rail slides to wherever the thumb lands, with a stop at each end for full lock. */
@@ -826,7 +828,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .tally, .gauges { z-index: -1; }
   .drive, #pill { z-index: -2; }
   .gauge.boost { display: none; }
-  .gauges { width: var(--rail); bottom: calc(var(--bottom) + var(--pad-tall) + 10px); }
+  .gauges { width: var(--rail); bottom: calc(var(--palm) + var(--pad-tall) + 10px); }
   .drive { width: var(--feet); bottom: calc(var(--bottom) + var(--hands) + 14px); }
   /* The track is announced, then gets out of the way. */
   #pill { top: calc(var(--top) + 54px); animation-name: announce !important; }
@@ -837,13 +839,23 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 
 /* Bigger hands-on controls where there is room for them. */
 @media (pointer: coarse) and (min-width: 744px) and (min-height: 561px) {
-  :root { --gas: 132px; --brake: 104px; --tall: 158px; --boost: 124px; --gap: 12px; --rail: 236px; --cut: 18px; }
+  :root {
+    --gas: 132px; --brake: 104px; --tall: 140px; --boost: 124px; --gap: 12px; --rail: 236px; --cut: 18px;
+    /* Held by the sides, a tablet puts the thumbs well above its foot. */
+    --palm: max(10vh, env(safe-area-inset-bottom));
+    /* The room for the speed between the two hands. Its figures are cut to fit. */
+    --dash: min(248px, 100vw - var(--left) - var(--rail) - var(--feet) - var(--right) - 36px);
+  }
+  #steer-pad::after { top: -60px; }
   .pedals :is(#touch-flash, #touch-camera) { font-size: 15px; }
   .pedals :is(#touch-gas, #touch-boost) { font-size: 34px; }
   .pedals #touch-brake { font-size: 26px; }
   #touch-boost > svg { width: 38px; height: 38px; }
-  #speed { font-size: 102px; }
-  #gear { font-size: 50px; }
+  .drive { right: calc(var(--right) + var(--feet) + 18px); bottom: var(--bottom); width: var(--dash); }
+  .drive::before { inset: -2rem; }
+  #speed { font-size: calc(var(--dash) * .41); }
+  #gear { font-size: calc(var(--dash) * .2); }
+  #unit { font-size: calc(var(--dash) * .09); }
 }
 
 /* Tablets and small windows */
@@ -1503,13 +1515,6 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 @media (pointer: coarse) and (max-height: 325px) and (orientation: landscape) {
   :root { --tall: calc(100dvh - 214px); }
   #callouts { top: calc(var(--top) + 76px); }
-}
-/* A short tablet has the readouts right under the controls, so the sign is small and the tells go side by side. */
-@media (pointer: coarse) and (min-width: 744px) and (min-height: 561px) and (max-height: 660px) {
-  /* Below 600px, take the missing height out of Gas and Brake to keep both warnings below the sign. */
-  :root { --tall: min(158px, 100dvh - 442px); }
-  #trap-cue { font-size: 11px; }
-  .tells { bottom: calc(100% + .2rem); grid-auto-flow: column; align-items: end; }
 }
 
 @keyframes announce { 0%, 100% { opacity: 0; } 7%, 82% { opacity: 1; } }
