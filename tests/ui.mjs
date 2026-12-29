@@ -2738,9 +2738,42 @@ async function checkStartup(url, engine) {
   assert.match(await page.textContent('#failure-text'), /First draw failed/);
   await page.click('#failure button');
   await page.waitForFunction(() => window.qa);
+
+  // The screen stays lit for as long as someone is driving, where the browser allows it.
+  await page.evaluate(() => {
+    window.lit = window.asked = 0;
+    const request = async () => {
+      if (++asked === 3) throw new DOMException('Low battery', 'NotAllowedError');
+      lit++;
+      return { release: async () => { lit--; } };
+    };
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request } });
+  });
+  const frames = () => page.evaluate(async () => {
+    for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
+    return [asked, lit];
+  });
+  assert.deepEqual(await frames(), [0, 0], 'The hub lets the screen sleep');
+  await page.click('#play');
+  await page.waitForFunction(() => qa.game.phase === 'drive');
+  const pause = (on) => page.evaluate((on) => qa.game.setPaused(on), on);
+  assert.deepEqual(await frames(), [1, 1]);
+  await pause(true);
+  assert.deepEqual(await frames(), [1, 0], 'So does a pause');
+  await pause(false);
+  assert.deepEqual(await frames(), [2, 1]);
+  await pause(true);
+  await frames();
+  await pause(false);
+  assert.deepEqual(await frames(), [3, 0], 'The road goes on without it');
+  await pause(true);
+  await frames();
+  await page.evaluate(() => Object.defineProperty(navigator, 'wakeLock', { value: undefined }));
+  await pause(false);
+  await frames();
   assert.deepEqual(problems, []);
   await browser.close();
-  console.log(engine, 'passed retry after a failed first draw');
+  console.log(engine, 'passed retry after a failed first draw and keeping the screen lit');
 }
 
 async function checkLifecycle(url, engine) {

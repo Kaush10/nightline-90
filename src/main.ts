@@ -70,6 +70,18 @@ function applySettings(): void {
   fit();
 }
 
+/**
+ * A controller never touches the glass, so the screen would dim in the middle of a run. A browser may not know this lock, or refuse it
+ * on a low battery, and then the screen does what it always did. One the browser took back with the page hidden is safe to release.
+ */
+let awake: Promise<WakeLockSentinel | undefined> | null = null;
+function keepAwake(on: boolean): void {
+  if (on === !!awake) return;
+  if (awake) void awake.then((lock) => lock?.release());
+  awake = on ? Promise.resolve(navigator.wakeLock?.request('screen')).catch(() => undefined) : null;
+}
+signal.addEventListener('abort', () => keepAwake(false));
+
 let density = devicePixelRatio;
 function fit(): void {
   if (!stage) return;
@@ -136,6 +148,7 @@ async function boot(): Promise<void> {
     if (!auto) quality.interrupt();
     if (density !== devicePixelRatio || (auto && quality.sample(gap * 1000))) fit();
     game.frame(gap);
+    keepAwake(game.phase === 'drive' && !game.paused);
   };
   const run = new URLSearchParams(location.search).has('qa') ? (await import('./qa')).attach(game, stage, frame) : frame;
   const spin = (now: number) => {
