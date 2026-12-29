@@ -1,7 +1,14 @@
 import { expect, it } from 'vitest';
 import highway from '../public/models/highway.glb?raw';
+import { LOOKS } from '../src/render/garage';
+import { LIGHT_LOOKS, LIGHT_STRIDE } from '../src/render/lightRecord';
+import { shared } from '../src/render/shaders';
+import { Works } from '../src/render/works';
+import { BLINK, HAZARDS, WAVE } from '../src/world/hazards';
 import { LIT } from '../src/world/layout';
+import { Track } from '../src/world/track';
 
+const { nodes }: { nodes: { name: string; children: number[]; translation: [number, number, number] }[] } = JSON.parse(highway.slice(highway.indexOf('{'), highway.lastIndexOf('}', highway.indexOf('BIN\0')) + 1));
 const shaders = import.meta.glob<string>('../src/render/glsl/*.glsl', { eager: true, query: '?raw', import: 'default' });
 
 it('keeps the runway chase off the two arrow trucks and the jet', () => {
@@ -25,10 +32,71 @@ it('has a light for every model that carries its own, and leaves the codes above
   for (const name of Object.keys(models)) expect(solid, name).toContain(`case LIT_${name.toUpperCase()}:`);
 });
 
+it('gives the frame one size in every shader, the size it is filled in at', () => {
+  const sizes = Object.entries(shaders).flatMap(([file, source]) => [...source.matchAll(/uniform vec4 uFrame\[(\d+)\]/g)].map(([, size]) => [file, Number(size)]));
+  expect(sizes.length).toBeGreaterThan(1);
+  expect(sizes).toEqual(sizes.map(([file]) => [file, shared.uFrame.value.length / 4]));
+});
+
+it('keeps a red lamp red however bright it is, and leaves a white one alone', () => {
+  const [, body] = shaders['../src/render/glsl/common.glsl']!.match(/vec3 lens\(vec3 c\) \{([^}]+)\}/)!;
+  const smoothstep = (low: number, high: number, x: number) => { const t = Math.min(1, Math.max(0, (x - low) / (high - low))); return t * t * (3 - 2 * t); };
+  const gain = new Function('r', 'g', 'b', 'smoothstep', 'mix', `const { min, max, log } = Math, c = { r, g, b }; ${body!.replaceAll('float ', 'const ').replace('return c * ', 'return ')}`);
+  const lens = (r: number, g: number, b: number): number => gain(r, g, b, smoothstep, (x: number, y: number, a: number) => x + (y - x) * a);
+  let was = 0;
+  for (let power = .1; power < 40; power *= 1.3) {
+    const red = power * lens(power, .02 * power, .01 * power);
+    expect(red).toBeGreaterThan(was);
+    expect(red).toBeLessThan(2.2);
+    was = red;
+    expect(lens(power, .95 * power, .8 * power)).toBe(1);
+  }
+});
+
+it('gives the wet road back what the lens took from a coloured lamp, and nothing to the rest', () => {
+  const [, body] = shaders['../src/render/glsl/mirror.frag.glsl']!.match(/vec3 lamplight\(vec3 c\) \{([^}]+)\}/)!;
+  const smoothstep = (low: number, high: number, x: number) => { const t = Math.min(1, Math.max(0, (x - low) / (high - low))); return t * t * (3 - 2 * t); };
+  const lamplight = new Function('r', 'g', 'b', 'smoothstep', `const { min, max } = Math, c = { r, g, b }; ${body!.replaceAll('float ', 'const ').replace(/return min\(c \* (.+), vec3\(5\.\)\);/, 'return min(max(r, g, b) * $1, 5);')}`);
+  // A tail lamp on the screen, the thin light bar of our own car, a street lamp and one far too bright.
+  expect(lamplight(1.6, .03, .02, smoothstep)).toBe(5);
+  expect(lamplight(.6, .02, .02, smoothstep)).toBeCloseTo(.6, 5);
+  expect(lamplight(3, 2.9, 2.6, smoothstep)).toBeCloseTo(3, 5);
+  expect(lamplight(40, 38, 30, smoothstep)).toBe(5);
+});
+
+it('lights the lens on each barrel of the taper in time with the lamp over it', () => {
+  const [, beat, lit] = shaders['../src/render/glsl/solid.frag.glsl']!.match(/case LIT_TAPER: \{\s*float beat = (.+), lit = (.+);\n/)!;
+  const lens = new Function('uTime', 'vTint', 'WORKS_WAVE', 'WORKS_BLINK', `const { pow, max } = Math, fract = (x) => x - Math.floor(x), beat = ${beat}; return ${lit}`);
+  const track = new Track(), out = new Float32Array(LIGHT_STRIDE);
+  for (const barrel of HAZARDS.filter(({ lamp }) => typeof lamp === 'number').slice(0, 12)) {
+    const works = new Works(track);
+    HAZARDS.forEach((other, i) => { if (other !== barrel) works.knock(i); });
+    for (let time = 0; time < 2; time += .07) {
+      expect(works.write(barrel.s, 1, time, out, 0)).toBe(1);
+      const power = out[4]! / LIGHT_LOOKS.turn_l!.color[0];
+      expect(power).toBeCloseTo(.3 + 6 * lens(time, { y: barrel.lamp }, WAVE, BLINK), 4);
+    }
+  }
+});
+
+it('brings the glow of a flare forward of the road and the wall without changing its size on the screen, and leaves the exhausts where they are', () => {
+  const [, laid, shrink] = shaders['../src/render/glsl/lights.vert.glsl']!.match(/laid = ([^;]+);\s*radius \*= ([^;]+);/)!;
+  const glow = new Function('h', 'dist', `const { min } = Math, laid = ${laid}; return { laid, size: (${shrink}) * dist / (dist - laid) }`);
+  for (const dist of [2, 12, 60, 400]) {
+    expect(glow(.22, dist)).toEqual({ laid: Math.min(10, dist / 2), size: expect.closeTo(1, 10) });
+    for (const h of [.7, ...Object.values(LOOKS).flatMap(({ pipes }) => pipes.map((pipe) => pipe[1]))]) expect(glow(h, dist)).toEqual({ laid: 0, size: 1 });
+  }
+});
+
+it('lights each sign over the road from the three lamps on its rail', () => {
+  const sign = nodes.find(({ name }) => name === 'sign_large')!, lamps = sign.children.map((i) => nodes[i]!).filter(({ name }) => name.startsWith('emit_led'));
+  const [, ...pools] = shaders['../src/render/glsl/solid.frag.glsl']!.match(/beside = vLocal\.x \+ vec3\((.+), (.+), (.+)\), pool/)!;
+  expect(lamps.map(({ translation: [x] }) => x)).toEqual(pools.map((pool) => expect.closeTo(-Number(pool), 5)));
+});
+
 it('centres the cyan wash on the ribs all the way up each toll arch', () => {
-  const { nodes } = JSON.parse(highway.slice(highway.indexOf('{'), highway.lastIndexOf('}', highway.indexOf('BIN\0')) + 1));
-  const arch = nodes.find(({ name }: { name: string }) => name === 'toll_arch');
-  const bulbs = arch.children.map((i: number) => nodes[i]).filter(({ name }: { name: string }) => name.startsWith('emit_cyan'));
+  const arch = nodes.find(({ name }) => name === 'toll_arch')!;
+  const bulbs = arch.children.map((i) => nodes[i]!).filter(({ name }) => name.startsWith('emit_cyan'));
   expect(bulbs).toHaveLength(10);
   const curve = shaders['../src/render/glsl/solid.frag.glsl']!.match(/float arch = ([^;]+);/)![1];
   const sample = new Function('p', 'h', `const { pow, abs, max, sqrt } = Math; return ${curve}`);

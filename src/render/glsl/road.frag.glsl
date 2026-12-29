@@ -175,6 +175,7 @@ void main() {
   vec3 tint = beamTint();
   float beads = smoothstep(.65, .96, stone.a) * detail;
   vec3 light = vLight + (ambient(1.) + uFlash * vec3(1.2, 1.4, 1.8)) * (.16 + .84 * openSky);
+  if (uSpill.w > 0.) light += spillLight(vWorld, N);
   vec3 color = tone * light;
   // Shop windows light the pavement at their feet, some more than others.
   if (plaza) color += tone * vec3(1.25, .82, .40) * 1.7 * openSky * exp(-sq((x - 7.) / 3.4)) * (.35 + 1.1 * smoothstep(.35, .65, mid.b));

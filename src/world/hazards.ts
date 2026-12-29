@@ -19,6 +19,8 @@ const LEAD = { count: 9, step: 28, off: 1.15 } as const;
 /** Barrels that walk the traffic out of the lane, and the metres between them. */
 const TAPER = { count: 12, step: 9 } as const;
 const SHUT = TAPER.count * TAPER.step;
+/** Times a second the taper's lamps run up it, and the part of a beat each is lit for. */
+export const WAVE = 1.15, BLINK = .34;
 
 /**
  * Each closure takes the shoulder first, a quarter of a kilometre early. Then a long taper walks out across the lane to an

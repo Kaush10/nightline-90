@@ -2,7 +2,7 @@
 uniform vec4 uProbeCam[1];
 #define uCam uProbeCam[0].xyz
 #else
-uniform vec4 uFrame[19];
+uniform vec4 uFrame[21];
 #define uCam uFrame[0].xyz
 #endif
 uniform vec4 uMatColor[MATERIALS];

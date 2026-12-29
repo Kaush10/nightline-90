@@ -1,14 +1,15 @@
 import { CanvasTexture, Color, LinearMipmapLinearFilter, SRGBColorSpace, Vector2, Vector3, Vector4 } from 'three';
 import type { CarId } from '../sim/cars';
-import { FLEET } from '../sim/fleet';
+import { FLEET, PATROL, RIVAL } from '../sim/fleet';
 import { MPH } from '../sim/player';
-import { routeDistrict, splitAt, tunnelAt } from '../world/fork';
+import { pavement, routeDistrict, splitAt, tunnelAt } from '../world/fork';
 import type { Sim } from '../sim/sim';
 import { type District, LANE } from '../world/corridor';
-import { makeFrame, type Track } from '../world/track';
+import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
 import { type Look, LOOKS } from './garage';
 import { shared } from './shaders';
 import { Sc, type ShowCar } from './showCar';
+import { beacon, signals } from './vehicles';
 import { wetGlass } from './weather';
 
 /** Layout units, and canvas pixels per unit. */
@@ -71,6 +72,37 @@ export const headUp = (car: CarId) => !!PANELS[car].glass;
 /** Which bars of a seven-segment digit are lit: top, upper right, lower right, bottom, lower left, upper left, middle. */
 const SEGMENTS = [0b0111111, 0b0000110, 0b1011011, 0b1001111, 0b1100110, 0b1101101, 0b1111101, 0b0000111, 0b1111111, 0b1101111];
 
+/** How many vehicles the mirrors show either way. */
+const SHOWN = 3;
+/** What they know of each: metres across from us, back to its near end and its far one, and its width, then its height, how bright its lamps are (below zero for the red ones), its signals and its beacon. */
+export const enum B { Across, Near, Far, Width, Tall, Lamps, Signals, Beacon, Stride }
+
+/** Find what the mirrors show: the nearest vehicles following, then the nearest going away on the other carriageway. The road bends by `kappa`. */
+export function fillMirrors({ pose, traffic, oncoming, track, time }: Sim, kappa: number, out: Float32Array): void {
+  const split = splitAt(pose.s);
+  out.fill(0);
+  for (let side = 0; side < 2; side++) {
+    const cars = side ? oncoming : traffic, count = side ? oncoming.s.length : traffic.count, first = side * SHOWN * B.Stride;
+    for (let i = 0; i < count; i++) {
+      const kind = cars.kind[i]!, { length, height, width } = FLEET[kind]!, gap = track.delta(cars.s[i]!, pose.s);
+      // One drawing level still shows until its tail has gone by.
+      if (gap + length / 2 < 1 || gap > 220 || split && (cars.d[i]! > split.divider) !== (pose.d > split.divider)) continue;
+      const near = Math.max(.6, gap - length / 2);
+      let o = first + (SHOWN - 1) * B.Stride;
+      if (out[o + B.Width] && near >= out[o + B.Near]!) continue;
+      for (; o > first && (!out[o - B.Stride + B.Width] || near < out[o - B.Stride + B.Near]!); o -= B.Stride) out.copyWithin(o, o - B.Stride, o);
+      out[o + B.Across] = cars.d[i]! - pose.d + .5 * kappa * gap * gap;
+      out[o + B.Near] = near;
+      out[o + B.Far] = gap + length / 2;
+      out[o + B.Width] = width;
+      out[o + B.Tall] = height;
+      out[o + B.Lamps] = side ? -1 : kind === RIVAL ? 1 + 2.4 * traffic.beams : 1;
+      out[o + B.Signals] = side || kind === PATROL ? 0 : signals(traffic, i, time);
+      out[o + B.Beacon] = !side && kind === PATROL ? 2 + beacon(time) : 0;
+    }
+  }
+}
+
 /** Two screens, with two rows of digits underneath for the speed and gear readouts. */
 function sheet(): CanvasRenderingContext2D {
   const canvas = document.createElement('canvas');
@@ -87,8 +119,8 @@ export class Dash {
   readonly texture: CanvasTexture;
   private readonly c = sheet();
   readonly uniforms = {
-    uDash: { value: new Float32Array(12) },
-    uBehind: { value: new Float32Array(24) },
+    uDash: { value: new Float32Array(16) },
+    uBehind: { value: new Float32Array(SHOWN * 2 * B.Stride) },
     uAccent: { value: new Color() },
     uNeedle: { value: new Color() },
     uSpeedAt: { value: new Vector3() }, uGearAt: { value: new Vector3() }, uTurnAt: { value: new Vector3() },
@@ -108,6 +140,8 @@ export class Dash {
   private readonly route = new Path2D();
   private readonly bounds: { x: number; z: number; k: number };
   private readonly here = makeFrame();
+  private readonly section = makeSection();
+  private readonly edges = { left: 0, right: 0 };
 
   constructor(private readonly track: Track) {
     this.texture = new CanvasTexture(this.c.canvas);
@@ -180,36 +214,14 @@ export class Dash {
     this.force.z = force === 'torque' ? 2 : force === 'pull' ? 1 : 0;
   }
 
-  /** Three nearest following vehicles and three receding across the median.
-   * Work in road coordinates, with signed width distinguishing red tail lamps. */
-  private reflect({ pose, traffic, oncoming, track }: Sim): void {
-    const lights = this.uniforms.uBehind.value, dash = this.uniforms.uDash.value, split = splitAt(pose.s);
-    const road = track.sampleAt(pose.s, pose.d, this.here);
+  /** What is behind us, and where the road it is on ends either side of the car. */
+  private reflect(sim: Sim): void {
+    const { pose, track } = sim, dash = this.uniforms.uDash.value;
+    const { kappa } = track.sampleAt(pose.s, pose.d, this.here);
+    const { left, right } = pavement(pose.s, pose.d, sectionAt(pose.s, this.section), this.edges);
     dash[0] = pose.s; dash[1] = pose.d / LANE; dash[2] = pose.psi; dash[3] = tunnelAt(pose.s, pose.d);
-    for (let i = 0; i < 6; i++) {
-      const o = i * 4;
-      lights[o] = 0; lights[o + 1] = 200; lights[o + 2] = 0; lights[o + 3] = 0;
-    }
-    for (let side = 0; side < 2; side++) {
-      const cars = side ? oncoming : traffic, first = side * 3;
-      for (let i = 0; i < (side ? oncoming.s.length : traffic.count); i++) {
-        const gap = track.delta(cars.s[i]!, pose.s);
-        if (gap < 2 || gap > 220) continue;
-        if (split && (cars.d[i]! > split.divider) !== (pose.d > split.divider)) continue;
-        const { length, height, width } = FLEET[cars.kind[i]!]!;
-        const face = Math.max(1, gap - length * .5);
-        let k = first + 2;
-        if (face >= lights[k * 4 + 1]!) continue;
-        while (k > first && face < lights[(k - 1) * 4 + 1]!) {
-          const dst = k * 4, src = dst - 4;
-          lights[dst] = lights[src]!; lights[dst + 1] = lights[src + 1]!;
-          lights[dst + 2] = lights[src + 2]!; lights[dst + 3] = lights[src + 3]!;
-          k--;
-        }
-        const d = cars.d[i]! - pose.d + .5 * road.kappa * gap * gap, o = k * 4;
-        lights[o] = d; lights[o + 1] = face; lights[o + 2] = (side ? -1 : 1) * width; lights[o + 3] = height;
-      }
-    }
+    dash[12] = left - pose.d; dash[13] = right - pose.d; dash[14] = kappa;
+    fillMirrors(sim, kappa, this.uniforms.uBehind.value);
   }
 
   private text(text: string, x: number, y: number, size: number, align: CanvasTextAlign = 'left', color = DIM, weight = 600): void {

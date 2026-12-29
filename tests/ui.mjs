@@ -519,6 +519,11 @@ async function checkUI(url, engine) {
     assert.deepEqual(await page.locator('#replay-moments button').allTextContents(), ['Razor ×17', 'Trap 303 km/h', 'Needle', 'Rival beaten', 'Wreck']);
     await fits('#replay button, #replay-bar, #replay-time, #replay .segments label');
     await apart('#replay button, #replay-bar, #replay-time, #replay .segments label, #replay-head');
+    assert.ok(await page.locator('#replay-moments, #replay > .row, #replay > .segments').evaluateAll((rows) => {
+      const middles = Object.values(Object.groupBy(rows.flatMap((row) => [...row.children]).map((item) => item.getBoundingClientRect()), ({ top, bottom }) => Math.round((top + bottom) / 8)))
+        .map((row) => Math.min(...row.map(({ left }) => left)) + Math.max(...row.map(({ right }) => right)));
+      return getComputedStyle(rows[0].parentElement).justifyContent !== 'center' || Math.max(...middles) - Math.min(...middles) < 12;
+    }), `The best of the run is centred like the buttons under it at ${width}×${height}`);
     assert.deepEqual(await page.locator('#replay-marks').evaluate((marks) => [...marks.children].filter((mark) => mark.offsetWidth > 5).map((mark) => mark.className)), [], 'A mark on the bar is a thin one');
     const small = await page.locator('#replay button, #replay .segments label').evaluateAll((nodes) => nodes.filter((node) => {
       // The words, not the slab under them, which leans out past its own box.
@@ -2093,6 +2098,97 @@ async function checkWords(url, engine) {
   console.log(engine, 'passed every word on every screen, down to 320 px');
 }
 
+/** What sits side by side lines up, a list that goes on shows it does, and a switch has air round every word. */
+async function checkLayout(url, engine) {
+  const { browser, page, problems } = await openGame(url, { engine, width: 390, height: 844, touch: true, prepare: (page) => page.addInitScript(seed) });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.waitForSelector('#hub.on');
+  await page.evaluate(() => qa.hold(true));
+  await page.evaluate(() => document.fonts.ready);
+  for (const [width, height] of [[1440, 900], [1180, 820], [820, 1180], [744, 1133], [390, 844], [375, 812], [390, 664], [360, 640], [844, 390], [932, 430]]) {
+    await page.setViewportSize({ width, height });
+    const at = `at ${width}×${height}`, tablet = width > 743 && height > 560;
+    /** Air on each side of the words in a switch, and room for a finger on them. */
+    const roomy = async (selector, least) => assert.deepEqual(await page.locator(`${selector} .segments label`).evaluateAll((labels, least) => labels.filter((label) => label.getClientRects().length).flatMap((label) => {
+      const words = document.createRange(), box = label.getBoundingClientRect();
+      words.selectNode([...label.childNodes].find((node) => node.data?.trim()));
+      const word = words.getBoundingClientRect(), air = Math.min(word.left - box.left, box.right - word.right);
+      return air < least || box.width < 44 ? [`${label.textContent}: ${air.toFixed(1)} px of air, ${box.width.toFixed(1)} px wide`] : [];
+    }), least), [], `${selector} ${at}`);
+    /** Either the whole list is on the glass, or a row that can still be made out goes under the fade at its foot. */
+    const goesOn = async (list, row) => assert.ok(await page.locator(list).evaluate((list, row) => {
+      list.scrollTop = 0;
+      const { bottom } = list.getBoundingClientRect(), clear = bottom - parseFloat(getComputedStyle(list).paddingBottom) + 10;
+      const rows = [...list.querySelectorAll(row)].map((item) => item.getBoundingClientRect());
+      return rows.at(-1).bottom < clear || rows.some((box) => box.top < bottom - 14 && box.bottom > clear);
+    }, row), `${list} shows that it goes on ${at}`);
+
+    await roomy('#weather', 6);
+    await roomy('#traffic', 6);
+    await page.tap('#hub [data-open=settings]');
+    // Six words for the graphics on the narrowest.
+    await roomy('#settings', 3.9);
+    await page.tap('#settings .back');
+    await page.tap('[data-go=career]');
+    assert.ok(await page.locator('#line button > span').evaluateAll((counts) => {
+      const tops = counts.map((count) => count.getBoundingClientRect().top);
+      return Math.max(...tops) - Math.min(...tops) < 1;
+    }), `Every stop counts its stars at one height ${at}`);
+    for (let stop = 0; stop < 8; stop++) {
+      await page.evaluate((stop) => document.querySelectorAll('#line button')[stop].click(), stop);
+      await goesOn('#cards', ':scope > *');
+      const last = await page.locator('.rival p').evaluateAll((lines) => lines.filter((line) => line.getClientRects().length).map((line) => {
+        const words = document.createRange();
+        words.selectNodeContents(line);
+        return [...words.getClientRects()].at(-1).width / line.clientWidth;
+      }));
+      assert.ok(last.every((part) => part > .2), `No word of the rival's is left on a line of its own at stop ${stop + 1} ${at}`);
+    }
+    // A fade over the list would take the button with it where that is pinned beside the title, and leave its box and its taps as they were.
+    await page.evaluate(() => document.querySelector('#line button').click());
+    const race = (await page.locator('.rival .slab').screenshot({ animations: 'disabled' })).toString('base64');
+    const pink = await page.evaluate(async (race) => {
+      const image = Object.assign(new Image(), { src: `data:image/png;base64,${race}` });
+      await image.decode();
+      const pen = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }).getContext('2d');
+      pen.drawImage(image, 0, 0);
+      const { data } = pen.getImageData(0, 0, image.width, image.height);
+      let count = 0;
+      for (let i = 0; i < data.length; i += 4) count += data[i] > 200 && data[i + 1] < 120 ? 1 : 0;
+      return count / (image.width * image.height);
+    }, race);
+    assert.ok(pink > .5, `The race with the rival can be seen ${at}: ${(pink * 100).toFixed()}% of the button is there`);
+    await page.tap('#career .back');
+    await page.tap('[data-go=radio]');
+    await goesOn('#tracks', 'b');
+    assert.ok(await page.evaluate(() => {
+      const [deck, list] = ['#deck', '#tracks'].map((selector) => document.querySelector(selector).getBoundingClientRect());
+      return list.left >= deck.left - .5 && list.right <= deck.right + .5;
+    }), `The list keeps to the width of the deck over it ${at}`);
+    assert.deepEqual(await page.locator('#tracks button').evaluateAll((rows) => rows.filter((row) => {
+      const [title, artist] = [...row.children].map((words) => words.getBoundingClientRect());
+      return artist.left - title.right < 10 || artist.right > row.getBoundingClientRect().right;
+    }).map((row) => row.textContent)), [], `Every title stands clear of who plays it ${at}`);
+    await page.tap('#radio .back');
+    await page.tap('#play');
+    await page.evaluate(() => qa.step(.5));
+    await page.keyboard.press('Escape');
+    const rows = await page.locator('#pause .menu > *').evaluateAll((buttons) => Object.values(Object.groupBy(buttons.map((button) => button.getBoundingClientRect()), ({ top, bottom }) => Math.round((top + bottom) / 2)))
+      .map((row) => [row.length, Math.round(row[0].height)]));
+    const across = Math.max(...rows.map(([count]) => count));
+    if (across > 1) {
+      assert.deepEqual(rows.map(([count]) => count), rows.map(() => across), `No button of the pause menu is left over ${at}`);
+      if (tablet) assert.equal(new Set(rows.map(([, tall]) => tall)).size, 1, `Its rows are one height ${at}: ${rows.map(([, tall]) => tall)}`);
+    }
+    await page.tap('#pause [data-title]');
+    await page.evaluate(() => qa.step(.4));
+    await page.waitForSelector('#hub.on');
+  }
+  assert.deepEqual(problems, []);
+  await browser.close();
+  console.log(engine, 'passed even rows, lists that show they go on, and air round every switch');
+}
+
 /** Legacy pre-M14 save migration in the browser plus all 12 cars driving, steering, boosting, colliding accurately and switching all 4 cameras. */
 async function checkFleet(url, engine) {
   const legacy = {
@@ -3491,7 +3587,7 @@ async function checkLifecycle(url, engine) {
 const server = await preview({ logLevel: 'warn' });
 try {
   // Name one to run it alone: node tests/ui.mjs checkCloud
-  const checks = [checkUI, checkThumbs, checkWords, checkViews, checkShowroom, checkStarts, checkWeather, checkTraffic, checkShowCar, checkFleet, checkRivals, checkTraps, checkReplayBoost, checkPhoto, checkWorkshop, checkCloud, checkStartup, checkLifecycle].filter(({ name }) => !process.argv[2] || name === process.argv[2]).flatMap((check) => ENGINES.map((engine) => () => check(server.resolvedUrls.local[0], engine)));
+  const checks = [checkUI, checkThumbs, checkWords, checkLayout, checkViews, checkShowroom, checkStarts, checkWeather, checkTraffic, checkShowCar, checkFleet, checkRivals, checkTraps, checkReplayBoost, checkPhoto, checkWorkshop, checkCloud, checkStartup, checkLifecycle].filter(({ name }) => !process.argv[2] || name === process.argv[2]).flatMap((check) => ENGINES.map((engine) => () => check(server.resolvedUrls.local[0], engine)));
   await Promise.all(checks.map((check) => withSlot(check)));
 } finally {
   await closeGames();
