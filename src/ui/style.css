@@ -37,7 +37,7 @@ html, body, #view, #garage, #hud, #touch, #touch *, .corner, .corner * {
   user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; touch-action: none;
 }
 html, body { height: 100%; overflow: hidden; background: var(--night); overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
-:is(#tracks, #cards, #shelf, .drawer, .sheet) { touch-action: pan-y; }
+:is(#tracks, #cards, #shelf, .leaf, .sheet) { touch-action: pan-y; }
 #line { touch-action: pan-x; }
 /* A press lands on the button, never on the words or the picture inside it. */
 button > *, label > :not(input), img { pointer-events: none; }
@@ -385,11 +385,13 @@ article .gate { display: flex; align-items: center; gap: .6em; min-height: 3.5re
 /* Settings and controls slide in from the right and leave the rest of the picture alone. */
 .drawer {
   inset: 0 0 0 auto; width: min(46rem, 100%); flex-direction: column; gap: 1.2rem;
-  padding: var(--top) var(--right) max(20px, var(--bottom)) 9rem; overflow: auto; scrollbar-width: none; overscroll-behavior: contain;
+  padding: var(--top) var(--right) max(20px, var(--bottom)) 9rem;
   background: linear-gradient(270deg, #04060af7, #04060aeb 62%, transparent);
 }
 .drawer .bar-top { margin-bottom: .6rem; }
-.drawer form { display: grid; gap: .7rem; }
+/* What scrolls, under a heading that stays. */
+.leaf { display: grid; align-content: start; gap: 1.2rem; min-height: 0; margin: 0 -.5rem; padding: 0 .5rem 1.8rem; overflow: auto; scrollbar-width: none; overscroll-behavior: contain; mask: linear-gradient(#000 calc(100% - 1.8rem), transparent); }
+form.leaf { gap: .7rem; }
 .drawer .card:not(button) { padding: .5rem 1.3rem; }
 .field { display: grid; grid-template-columns: 5.9rem minmax(0, 1fr); align-items: center; min-height: 4.2rem; }
 .field + .field { border-top: 1px solid var(--hair); }
@@ -939,7 +941,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .drawer { padding-left: var(--left); gap: 10px; width: 100%; background: #04060af0; }
   .drawer .bar-top { margin-bottom: 0; }
   .drawer .card:not(button) { padding: 2px 14px; }
-  .drawer form { gap: 8px; }
+  form.leaf { gap: 8px; }
   .field > :first-child, .field output, .bindings p { font-size: 15px; }
   .segments label { font-size: 18px; }
   .onward, #results .row .card { min-height: 48px; }
@@ -1267,7 +1269,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   article li { padding: 2px 0 6px 10px; }
   article li b { font-size: 23px; }
   article .slab { min-height: 46px; }
-  .sheet { padding-block: 10px; }
+  .sheet { padding-block: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-bottom)); }
   .field:not(.fader) { padding: 6px 0 8px; gap: 4px; }
   .field.fader { min-height: 46px; }
   #pause h2 { font-size: 54px; }
@@ -1418,7 +1420,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #tracks button { min-height: 44px; }
   #tracks b { font-size: 18px; }
   #tracks span { font-size: 13px; }
-  .drawer { padding-block: 10px; }
+  .drawer { padding-block: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-bottom)); }
   #settings form { grid-template-columns: 1fr 1fr; align-items: start; }
   #settings form > .card:nth-child(2) { grid-area: 1 / 2 / span 3; }
   .field:not(.fader) { grid-template-columns: 1fr; gap: 3px; padding: 6px 0; }
@@ -1438,7 +1440,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .menu { grid-template-columns: 1fr 1fr; width: 370px; margin-top: 12px; gap: 6px; }
   .menu .card { min-height: 46px; padding-inline: 14px; font-size: 19px; }
   .menu .slab { grid-column: 1 / -1; min-height: 52px; margin: 0 6px 4px; font-size: 28px; }
-  .sheet { padding-block: 10px; }
+  .sheet { padding-block: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-bottom)); }
   #result-head { font-size: 26px; }
   #result-stars { margin-top: 2px; }
   #result-stars svg { width: 26px; height: 26px; }

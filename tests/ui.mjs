@@ -279,8 +279,11 @@ async function checkUI(url, engine) {
     assert.equal(await page.isVisible('#thirds'), false);
     await tap('#photo-exit');
     await tap('#touch-pause');
+    await fits('#pause button');
+    const eye = () => page.evaluate(() => (qa.step(.5), qa.stage.camera.matrixWorld.elements.join())), stood = await eye();
     await tap('#pause [data-open=settings]');
     await fits('#settings [data-back]');
+    assert.equal(await eye(), stood, 'Settings over a paused drive leave the view alone');
     await key('Escape');
     await shown('#pause');
     // The keyboard that opened this has its ring. A finger does not need one.
@@ -1650,7 +1653,7 @@ async function checkThumbs(url, engine) {
   await page.tap('#radio .back');
   await page.setViewportSize({ width: 320, height: 460 });
   await page.tap('#hub [data-open=settings]');
-  await scrolls('#settings');
+  await scrolls('#settings .leaf');
   assert.deepEqual(problems, []);
   await browser.close();
   console.log(engine, 'passed both thumbs, letting go, the sealed surfaces and scrolling');

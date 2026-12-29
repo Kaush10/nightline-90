@@ -20,8 +20,9 @@ import { keep, type Saved, store } from './settings';
 
 const SCREENS = ['loading', 'hub', 'career', 'garage', 'radio', 'pause', 'results', 'replay', 'settings', 'controls', 'failure'] as const;
 export type Screen = (typeof SCREENS)[number];
-/** Where the camera goes for each screen. The rest leave it alone. */
+/** Where the camera goes for each screen, and for a drawer opened over one. The rest leave it alone. */
 const FRAMES: Partial<Record<Screen, Shot>> = { hub: 'hub', career: 'career', garage: 'garage', radio: 'radio' };
+const DRAWN: Partial<Record<Screen, Shot>> = { hub: 'drawer' };
 
 export interface MenuActions {
   /** Drive from the district at `startS`. */
@@ -156,7 +157,7 @@ export class Menu {
       (document.activeElement as HTMLElement | null)?.blur();
       return;
     }
-    const frame = FRAMES[screen];
+    const over = this.under[0], frame = FRAMES[screen] ?? (over && DRAWN[over.screen]);
     if (frame) this.actions.frame(frame);
     this.refresh();
     if (screen === 'radio') {
