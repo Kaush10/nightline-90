@@ -105,7 +105,7 @@ it('keeps keyboard control when the browser denies gamepad access', () => {
 });
 
 it('hands over between the glass and the keys or a controller, once each time', () => {
-  const pad = { index: 0, connected: true, mapping: 'standard', axes: [0, .1], buttons: [{ value: 0 }, { value: 0 }] };
+  const pad = { index: 0, connected: true, mapping: 'standard', axes: [0, -.2], buttons: [{ value: 0 }, { value: .1 }] };
   vi.stubGlobal('navigator', { getGamepads: () => [pad] });
   const calls: boolean[] = [], press = (pointerType: string) => window.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerType }));
   input.handOver = (remote) => calls.push(remote);
@@ -121,7 +121,9 @@ it('hands over between the glass and the keys or a controller, once each time', 
   expect(took(() => { pad.buttons[1]!.value = 1; })).toEqual([true]);
   pad.buttons[1]!.value = 0;
   expect(took(() => press('touch'))).toEqual([false]);
-  expect(took(() => { pad.axes[1] = -.5; })).toEqual([true]);
+  expect(took(() => { pad.axes[1] = -.6; })).toEqual([true]);
+  // It ran out of battery. The pads come back by themselves.
+  expect(took(() => { pad.connected = false; window.dispatchEvent(Object.assign(new Event('gamepaddisconnected'), { gamepad: pad })); })).toEqual([false]);
 });
 
 describe('touch controls', () => {

@@ -41,6 +41,7 @@ export class Input {
       this.gamepad = undefined;
       this.padDown.clear();
       this.padT[0] = Infinity;
+      this.drive(false);
     }, { signal });
     addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -125,8 +126,9 @@ export class Input {
       this.pollPad = false;
       return;
     }
-    for (let i = 0; i < pad.buttons.length; i++) if (pad.buttons[i]!.value > DEAD_ZONE) this.drive(true);
-    for (let i = 0; i < pad.axes.length; i++) if (Math.abs(pad.axes[i]!) > DEAD_ZONE) this.drive(true);
+    // It takes a real push: a stick that rests off its centre is nobody's hand on the controls.
+    for (let i = 0; i < pad.buttons.length; i++) if (pad.buttons[i]!.value > 0.5) this.drive(true);
+    for (let i = 0; i < pad.axes.length; i++) if (Math.abs(pad.axes[i]!) > 0.5) this.drive(true);
     for (let i = 0; i < PAD.length; i++) {
       const entry = PAD[i]!, button = entry[0], action = entry[1];
       const on = (pad.buttons[button]?.value ?? 0) > 0.5;
