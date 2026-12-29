@@ -821,6 +821,9 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .auto-gas .pedals #touch-gas { display: none; }
   .auto-gas .pedals #touch-brake { font-size: 28px; font-weight: 900; }
 
+  /* Each block paints whole, and here they stand close: the shaded ones go beneath the rest, the widest shades lowest of all. */
+  .tally, .gauges { z-index: -1; }
+  .drive, #pill { z-index: -2; }
   .gauge.boost { display: none; }
   .gauges { width: var(--rail); bottom: calc(var(--bottom) + var(--hands) + 14px); }
   .drive { width: var(--feet); bottom: calc(var(--bottom) + var(--hands) + 14px); }
@@ -956,6 +959,8 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #duel .road { height: 2px; }
   .tally::before { inset: -2rem -5rem; }
   .gauges::before { inset: -2rem -1rem -2rem -5rem; }
+  /* Turned away from the car, which is right beside them here. */
+  #pill::before, .drive::before { inset: -2rem -5rem -2rem -1rem; }
   .gauge { font-size: 16px; }
   .gauge .bar { height: 9px; margin-top: 3px; }
   #speed { font-size: 68px; }
