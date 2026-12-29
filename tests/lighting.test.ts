@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { lake } from '../src/render/weather';
 import { LampField, Sweep } from '../src/render/lamps';
-import { LIGHT_STRIDE } from '../src/render/lightRecord';
+import { LIGHT_LOOKS, LIGHT_STRIDE } from '../src/render/lightRecord';
 import { resetSpill, shared, SPILL, spillLight } from '../src/render/shaders';
 import { TrapLights } from '../src/render/traps';
 import { Works } from '../src/render/works';
@@ -175,17 +175,20 @@ describe('light that events throw around them', () => {
   const lights = new Float32Array(400 * LIGHT_STRIDE), spill = () => shared.uFrame.value.slice(SPILL);
   const truck = HAZARDS.find(({ kind }) => kind === 'truck')!, { s, district } = TRAPS[0]!;
 
-  it('comes from the lamp that matters most, and is gone with it on the next frame', () => {
+  it('comes from the lamp that throws the most on the car, and is gone with it on the next frame', () => {
     resetSpill();
     expect(spill()).toEqual(new Float32Array(8));
     lights.set([1, 2, 3, 0, 10, 20, 30]);
     spillLight(lights, 0, 2, .1, .5);
-    expect([...spill()]).toEqual([1, 2, 3, .5, 1, 2, 3, 2]);
-    lights.set([4, 5, 6, 0, 1, 1, 1]);
-    spillLight(lights, 0, 1.9, 1, 1);
+    expect([...spill()]).toEqual([1, 2, 3, .5, 1, 2, 3, 1]);
+    // Three times as bright, and too far off to show.
+    lights.set([4, 5, 6, 0, 90, 90, 90]);
+    spillLight(lights, 0, 12, .1, .5);
     expect(spill()[0]).toBe(1);
-    spillLight(lights, 0, 2.1, 1, 1);
-    expect([...spill()]).toEqual([4, 5, 6, 1, 1, 1, 1, expect.closeTo(2.1, 5)]);
+    // Dimmer, and right beside the car.
+    lights.set([7, 8, 9, 0, 20, 20, 20]);
+    spillLight(lights, 0, -1, .1, .5);
+    expect([...spill()]).toEqual([7, 8, 9, .5, 2, 2, 2, expect.closeTo(4 / 3, 5)]);
   });
 
   it('is amber from the arrow board, and stronger as the car comes up to it', () => {
@@ -209,11 +212,13 @@ describe('light that events throw around them', () => {
     expect(spill()[7]).toBe(0);
     traps.trip(district, 1);
     expect(flash(false, 1)).toBe(6);
-    const [x, y, z, , bright, , , matters] = spill(), road = sectionAt(s, makeSection()), f = track.sample(s, makeFrame());
+    const [x, y, z, , bright] = spill(), road = sectionAt(s, makeSection()), f = track.sample(s, makeFrame());
     const across = (x! - f.px) * f.rx + (y! - f.py) * f.ry + (z! - f.pz) * f.rz;
     expect(across > 0 && across < road.lanes * 3.7).toBe(true);
-    // A beacon right beside the car matters less than 5.
-    expect(matters).toBeGreaterThan(5);
+    // A patrol car two lanes over with its beacon at its brightest.
+    lights.set(LIGHT_LOOKS.blue!.color.map((c) => c * 12.1), 4);
+    spillLight(lights, 0, 7, .04, .045);
+    expect(spill()[4]).toBe(bright);
     flash(true, 1);
     expect(spill()[4]! / bright!).toBeCloseTo(.25, 3);
   });

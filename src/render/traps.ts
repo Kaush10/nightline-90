@@ -47,7 +47,8 @@ export class TrapLights {
   write(at: number, time: number, calm: boolean, out: Float32Array, slot: number): number {
     const { lamps, track } = this, blue = LIGHT_LOOKS.blue!, strobe = LIGHT_LOOKS.strobe!, pop = this.pop(time);
     for (let i = 0; i < TRAPS.length; i++) {
-      if (Math.abs(track.delta(at, TRAPS[i]!.s)) > SEEN) continue;
+      const away = track.delta(at, TRAPS[i]!.s);
+      if (Math.abs(away) > SEEN) continue;
       const lit = i === this.tripped && pop > .01 ? pop : 0;
       for (let k = 0; k < (lit ? 7 : 4); k++) {
         const at = (i * 7 + k) * 6, o = slot++ * LIGHT_STRIDE, look = k < 4 ? blue : strobe, power = k < 4 ? 1.5 + .4 * Math.sin(time * 2.4 + k) : 2.6 * lit;
@@ -56,7 +57,7 @@ export class TrapLights {
         out[o + 8] = lamps[at + 3]!; out[o + 9] = lamps[at + 4]!; out[o + 10] = lamps[at + 5]!; out[o + 11] = OMNI;
         // The last one is nowhere to be seen. The next light takes its place.
         if (k === 6) {
-          spillLight(out, o, 9, calm ? .03 : .12, .002);
+          spillLight(out, o, away, calm ? .03 : .12, .002);
           slot--;
         }
       }

@@ -82,7 +82,7 @@ export class Works {
       out[o] = lamps[k + W.X]!; out[o + 1] = lamps[k + W.Y]!; out[o + 2] = lamps[k + W.Z]!; out[o + 3] = width;
       out[o + 4] = color[0] * power; out[o + 5] = color[1] * power; out[o + 6] = color[2] * power; out[o + 7] = halo;
       out[o + 8] = lamps[k + W.FootX]!; out[o + 9] = lamps[k + W.FootY]!; out[o + 10] = lamps[k + W.FootZ]!; out[o + 11] = lamps[k + W.Heading]!;
-      if (lamp === ARROW) spillLight(out, o, 1 / (1 + (this.track.delta(at, positions[i]!) / 60) ** 2), .06, .02);
+      if (lamp === ARROW) spillLight(out, o, this.track.delta(at, positions[i]!), .06, .02);
     }
     return slot;
   }

@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import highway from '../public/models/highway.glb?raw';
+import { LOOKS } from '../src/render/garage';
 import { LIGHT_LOOKS, LIGHT_STRIDE } from '../src/render/lightRecord';
 import { shared } from '../src/render/shaders';
 import { Works } from '../src/render/works';
@@ -78,12 +79,12 @@ it('lights the lens on each barrel of the taper in time with the lamp over it', 
   }
 });
 
-it('brings the glow of a flare forward of the road and the wall without changing its size on the screen', () => {
+it('brings the glow of a flare forward of the road and the wall without changing its size on the screen, and leaves the exhausts where they are', () => {
   const [, laid, shrink] = shaders['../src/render/glsl/lights.vert.glsl']!.match(/laid = ([^;]+);\s*radius \*= ([^;]+);/)!;
   const glow = new Function('h', 'dist', `const { min } = Math, laid = ${laid}; return { laid, size: (${shrink}) * dist / (dist - laid) }`);
   for (const dist of [2, 12, 60, 400]) {
     expect(glow(.22, dist)).toEqual({ laid: Math.min(10, dist / 2), size: expect.closeTo(1, 10) });
-    expect(glow(.7, dist)).toEqual({ laid: 0, size: 1 });
+    for (const h of [.7, ...Object.values(LOOKS).flatMap(({ pipes }) => pipes.map((pipe) => pipe[1]))]) expect(glow(h, dist)).toEqual({ laid: 0, size: 1 });
   }
 });
 

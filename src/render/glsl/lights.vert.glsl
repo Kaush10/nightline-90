@@ -83,8 +83,8 @@ void main() {
   }
   float size = abs(iColor.w);
   float radius = max(size * (1. + dist * .0011), dist * uPixel * 2.6);
-  // A flare lies on the road, close to a wall. Its glow comes well forward of both, the same size, or they would cut it off in straight lines.
-  float h = iPos.y - iFoot.y, laid = h < .3 ? min(10., dist * .5) : 0.;
+  // A flare lies on the road, lower than any exhaust and close to a wall. Its glow comes well forward of both, the same size, or they would cut it off in straight lines.
+  float h = iPos.y - iFoot.y, laid = h < .25 ? min(10., dist * .5) : 0.;
   radius *= 1. - laid / dist;
   // Far off, a big glow comes forward of the mast it is on, which would cut through it.
   vec3 at = iPos.xyz + toCam / dist * max(laid, min(iPos.w * 2. + .25 + size * .8 * smoothstep(60., 180., dist), dist * .5));

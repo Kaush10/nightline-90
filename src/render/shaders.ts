@@ -78,7 +78,7 @@ export function packFrame(): void {
   shared.uForce.value.toArray(v, 72);
 }
 
-/** Lanes of the frame with the light of whatever is going on nearby: its place, how fast it fades with distance, its colour, and how much it matters. */
+/** Lanes of the frame with the light of whatever is going on nearby: its place, how fast it fades with distance, its colour, and how much of it gets to the car. */
 export const SPILL = 76;
 
 /** Nothing is going on, until one of the lamps written for this frame says otherwise. */
@@ -86,12 +86,12 @@ export function resetSpill(): void {
   frameData.fill(0, SPILL);
 }
 
-/** Let the lamp just written at `o` shine on everything around it, unless one that matters more does already. Bodywork, spray, walls and road all share the one. */
-export function spillLight(lights: Float32Array, o: number, matters: number, gain: number, fade: number): void {
-  const v = frameData;
-  if (matters <= v[SPILL + 7]!) return;
+/** Let the lamp just written at `o`, `away` metres up or down the road, shine on everything around it, unless more gets here from another. Bodywork, spray, walls and road all share the one. */
+export function spillLight(lights: Float32Array, o: number, away: number, gain: number, fade: number): void {
+  const v = frameData, here = gain * Math.max(lights[o + 4]!, lights[o + 5]!, lights[o + 6]!) / (1 + away * away * fade);
+  if (here <= v[SPILL + 7]!) return;
   v[SPILL] = lights[o]!; v[SPILL + 1] = lights[o + 1]!; v[SPILL + 2] = lights[o + 2]!; v[SPILL + 3] = fade;
-  v[SPILL + 4] = lights[o + 4]! * gain; v[SPILL + 5] = lights[o + 5]! * gain; v[SPILL + 6] = lights[o + 6]! * gain; v[SPILL + 7] = matters;
+  v[SPILL + 4] = lights[o + 4]! * gain; v[SPILL + 5] = lights[o + 5]! * gain; v[SPILL + 6] = lights[o + 6]! * gain; v[SPILL + 7] = here;
 }
 
 /** Numbers from the route that shaders work light and paint out from. */

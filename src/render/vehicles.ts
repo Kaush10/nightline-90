@@ -300,7 +300,7 @@ export class Vehicles {
         lights[j + 7] = lampKind > 4 ? LAMP_LOOK[lo + 4]! * (.6 + 2.2 * swing) : LAMP_LOOK[lo + 4]! * spill * (1 + brake * .45 + answer * .9 + (lampKind ? 0 : 1.8 * beams));
         lights[j + 8] = lx; lights[j + 9] = ly; lights[j + 10] = lz;
         lights[j + 11] = lampKind >= 4 || (!lampKind && beams) ? OMNI : heading;
-        if (swing) spillLight(lights, j, (3 + swing) / (1 + (rel / 60) ** 2), .04, .045);
+        if (swing) spillLight(lights, j, rel, .04, .045);
       }
     }
     return slot;
