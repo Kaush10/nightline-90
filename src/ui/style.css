@@ -1052,7 +1052,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 @media (min-width: 744px) and (max-aspect-ratio: 1) {
   /* A long best run takes a second line beside the deck. */
   .plate { max-width: calc(100% - var(--left) - var(--right) - 27rem); text-wrap: balance; }
-  #radio .panel { flex: none; height: 58%; margin-top: auto; }
+  #radio .panel { flex: none; height: 54%; margin-top: auto; }
   .tabs button { font-size: 1.6rem; }
   /* The car fills the picture down to the panel, so the bar goes over the sky. */
   #showcase { margin: 0 0 auto; }
@@ -1525,8 +1525,8 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #callouts { top: calc(var(--top) + 54px); }
   :is(#fork, #duel, #trap-cue).on ~ #callouts { top: max(27vh, var(--top) + 92px); }
   #callouts .needle b { font-size: 40px; }
-  /* Its streaks stop short of the chain. */
-  #callouts :is(.razor, .needle) b::before, #callouts .needle b::after { width: 7vw; }
+  /* Its streaks stop short of the chain and of the track. */
+  #callouts :is(.razor, .needle) b::before, #callouts .needle b::after { width: 3vw; }
 }
 @media (max-height: 360px) and (orientation: landscape) {
   #line button { min-height: 56px; }
