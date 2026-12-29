@@ -2368,6 +2368,29 @@ async function checkReplayBoost(url, engine) {
   });
   assert.ok(boost.sought > .05 && Math.abs(boost.played - boost.sought) < .001, JSON.stringify(boost));
   assert.ok(boost.opening[0] && boost.opening[1] > .95, JSON.stringify(boost));
+  const crash = await page.evaluate(() => {
+    const { game, stage } = qa, { replay } = game;
+    const [, wreck] = replay.notes().find(([e]) => e.kind === 'wreck');
+    const blur = () => {
+      game.frame(1 / 60);
+      const { postData } = stage.pipeline;
+      return [postData[2], postData[4]];
+    };
+    replay.seek(wreck - .05);
+    qa.step(.1);
+    replay.play(false);
+    const chase = blur();
+    game.act('photo');
+    const photo = blur();
+    game.act('photo');
+    const restored = blur();
+    replay.look('gantry');
+    return { chase, photo, restored, trackside: blur() };
+  });
+  assert.ok(crash.chase.every(v => v > .5));
+  assert.deepEqual(crash.restored, crash.chase);
+  assert.deepEqual(crash.photo, [0, 0]);
+  assert.deepEqual(crash.trackside, [0, 0]);
   assert.deepEqual(problems, []);
   await browser.close();
 }
