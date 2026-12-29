@@ -70,9 +70,11 @@ function applySettings(): void {
   fit();
 }
 
+let density = devicePixelRatio;
 function fit(): void {
   if (!stage) return;
-  stage.resize(innerWidth, innerHeight, devicePixelRatio);
+  density = devicePixelRatio;
+  stage.resize(innerWidth, innerHeight, density);
   if (game?.paused) stage.update(0);
   const { width, height } = canvas;
   const output = document.querySelector<HTMLElement>('#output')!;
@@ -129,7 +131,7 @@ async function boot(): Promise<void> {
   const frame = (now: number) => {
     if (!game) return;
     const gap = game.tick(now);
-    if (saved.quality === null && quality.sample(gap * 1000)) fit();
+    if (density !== devicePixelRatio || (saved.quality === null && quality.sample(gap * 1000))) fit();
     game.frame(gap);
   };
   const run = new URLSearchParams(location.search).has('qa') ? (await import('./qa')).attach(game, stage, frame) : frame;

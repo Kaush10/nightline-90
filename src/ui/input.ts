@@ -9,7 +9,8 @@ const HELD: Readonly<Record<string, 'left' | 'right' | 'gas' | 'brake' | 'boost'
 };
 const PRESSED: Readonly<Record<string, Action>> = { KeyC: 'camera', KeyH: 'flash', KeyR: 'restart', Escape: 'pause', KeyP: 'photo', KeyN: 'track', Enter: 'confirm', Digit1: 'hero', Digit2: 'low', Digit3: 'side', Digit4: 'chase' };
 /** Standard-mapping gamepad buttons. */
-const PAD: readonly (readonly [number, Action])[] = [[2, 'flash'], [3, 'camera'], [5, 'track'], [8, 'restart'], [9, 'pause'], [0, 'confirm']];
+const RESTART = 8;
+const PAD: readonly (readonly [number, Action])[] = [[2, 'flash'], [3, 'camera'], [5, 'track'], [RESTART, 'restart'], [9, 'pause'], [0, 'confirm']];
 const DEAD_ZONE = 0.12;
 const standardPad = (p: Gamepad | null) => p?.connected && p.mapping === 'standard';
 
@@ -27,6 +28,7 @@ export class Input {
     brake: new Set<string>(), boost: new Set<string>(), stabilise: new Set<string>(),
   };
   private readonly padDown = new Set<number>();
+  private restartKey = false;
 
   constructor(private readonly onAction: (action: Action) => void, private readonly driving: () => boolean, signal?: AbortSignal) {
     // A snapshot from getGamepads allocates an array. Only poll while a controller is present.
@@ -52,12 +54,16 @@ export class Input {
       // A focused button already answers Enter by itself.
       if (action === 'confirm' && document.activeElement instanceof HTMLButtonElement) return;
       if (action !== 'confirm') e.preventDefault();
+      if (action === 'restart') this.restartKey = true;
       this.onAction(action);
     }, { signal });
     addEventListener('keyup', (e) => {
       const held = HELD[e.code];
       if (held) this.down[held].delete(e.code);
-      if (PRESSED[e.code] === 'restart') this.lift();
+      if (PRESSED[e.code] === 'restart') {
+        this.restartKey = false;
+        if (!this.padDown.has(RESTART)) this.lift();
+      }
     }, { signal });
     addEventListener('blur', () => this.release(), { signal });
   }
@@ -65,6 +71,7 @@ export class Input {
   release(): void {
     for (const keys of Object.values(this.down)) keys.clear();
     this.letGo();
+    this.restartKey = false;
     this.lift();
     this.active = false;
   }
@@ -101,7 +108,7 @@ export class Input {
     }
     if (!pad || pad.index !== this.gamepad?.index) {
       this.padDown.clear();
-      this.lift();
+      if (!this.restartKey) this.lift();
     }
     this.gamepad = pad;
     if (!pad) {
@@ -114,7 +121,7 @@ export class Input {
       if (on && !this.padDown.has(button)) {
         this.padDown.add(button);
         this.onAction(action);
-      } else if (!on && this.padDown.delete(button) && action === 'restart') this.lift();
+      } else if (!on && this.padDown.delete(button) && action === 'restart' && !this.restartKey) this.lift();
     }
   }
 

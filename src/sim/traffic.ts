@@ -1,5 +1,5 @@
 import { FORK, LANE } from '../world/corridor';
-import { branchMask, DECK, laneRank, lanesInReach, nearFork, splitAt } from '../world/fork';
+import { branchMask, DECK, GORE_HALF, laneRank, lanesInReach, nearFork, splitAt } from '../world/fork';
 import { laneCentre, MAX_LANES, type LaneSchedule } from '../world/lanes';
 import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
 import { carOf, ROLLING, type Tune } from './cars';
@@ -206,7 +206,13 @@ export class Traffic {
       const rv = rockV[i]! - (rock[i]! * 58 + rockV[i]! * 2.6) * dt;
       rockV[i] = rv;
       rock[i] = rock[i]! + rv * dt;
-      dd[i] = nd + rv * dt * 0.05;
+      nd += rv * dt * 0.05;
+      const split = splitAt(ns);
+      if (split) {
+        const room = GORE_HALF + this.width[i]! / 2;
+        nd = di > split.divider ? Math.max(nd, split.divider + room) : Math.min(nd, split.divider - room);
+      }
+      dd[i] = nd;
     }
     const spawnT = this.f[1]! - dt;
     if (spawnT <= 0) {
@@ -355,10 +361,16 @@ export class Traffic {
     return Math.max(0, pace);
   }
 
+  /** Trucks stay on the expressway even when yielding or merging out of a closing lane. */
+  private reach(i: number): number {
+    const s = this.s[i]!;
+    return isHeavy(this.kind[i]!) && nearFork(s) ? (1 << FORK.gore) - 1 : lanesInReach(s, this.d[i]!);
+  }
+
   /** Room for vehicle i in `lane`, looking `scale` times the usual safety distance. */
   private fits(i: number, lane: number, scale: number, _player: PlayerView): boolean {
     const s = this.s[i]!, v = this.v[i]!, reaction = this.kind[i] === RIVAL ? this.crossing(i) * .8 / scale : 2.4;
-    if (!(lanesInReach(s, this.d[i]!) & (1 << lane))) return false;
+    if (!(this.reach(i) & (1 << lane))) return false;
     // A lane that will close too is still the way out of one that ends first.
     if (this.lanes.openAhead(lane, s) < Math.min(720, this.lanes.openAhead(this.lane[i]!, s) + 200)) return false;
     for (let j = 0; j < this.count; j++) {
@@ -430,7 +442,7 @@ export class Traffic {
     }
     if (this.yielding[i]! > 0) {
       // Signal at once so the driver behind sees the answer, then move over when the gap comes.
-      const reach = lanesInReach(s, this.d[i]!);
+      const reach = this.reach(i);
       this.nudge[i] = Math.max(this.nudge[i]!, 1);
       for (let next = lane + 1; next >= lane - 1; next -= 2) {
         if ((reach & (1 << next)) && this.lanes.openAhead(next, s) > 720) return this.begin(i, next);
@@ -473,14 +485,14 @@ export class Traffic {
       const gapV = pace - v[i]!, closing = gapV > 3 ? gapV : 3;
       // Even a fast pass must occupy at least one row after rounding.
       const rawHalf = (length[i]! + 6.5) / (2 * closing), half = rawHalf > SLICE / 2 ? rawHalf : SLICE / 2;
-      const at = (rel[i]! + shift[i]! + (i === moved ? extra : 0)) / closing;
+      const at = (rel[i]! + (i === moved ? extra : shift[i]!)) / closing;
       if (at + half < 0 || at - half > maxT) continue;
       let mask = 1 << lane[i]!;
       // A lane is blocked only while the car can reach it during the pass.
       // A signalled move can still be cancelled, so keep the original lane until it starts.
       if (move[i] !== Move.Cruise) {
         const changing = move[i] === Move.Change, duration = this.crossing(i);
-        const start = (changing ? 0 : this.lead(i)) - moveT[i]!;
+        const start = changing ? -moveT[i]! : Math.max(0, this.lead(i) - moveT[i]!);
         if (changing && at - half > start + duration * .7) mask = 0;
         if (at + half > start + duration * .3) mask |= 1 << target[i]!;
       }
@@ -531,6 +543,7 @@ export class Traffic {
         const leaving = this.cruise[i]! > this.v[i]! + 3 && this.roomFor(i, SHIFTS[0]) >= 0;
         for (let m = 0; m < SHIFTS.length; m++) {
           const move = SHIFTS[m]!;
+          if (Math.abs(move) <= Math.abs(this.shift[i]!)) continue;
           if (this.nudge[i]! * move < 0 || ((leaving || splitAt(this.s[i]!)) && move < 0) || this.roomFor(i, move) < 0) continue;
           const score = this.sweep(i, move) - (isHeavy(this.kind[i]!) ? 1 : 0) + (leaving ? 0.5 : 0);
           if (score > furthest) {
@@ -541,7 +554,7 @@ export class Traffic {
         }
       }
       if (best < 0) return;
-      this.shift[best]! += bestShift;
+      this.shift[best] = bestShift;
       this.nudge[best] = Math.sign(bestShift) * 1.4;
       reached = this.sweep();
     }
@@ -738,11 +751,11 @@ export class Oncoming {
 
   reset(playerS: number): void {
     for (let i = 0; i < MAX_ONCOMING; i++) {
-      this.s[i] = this.prevS[i] = this.track.wrap(playerS - 150 + ((i + this.seed[i]! * 0.7) / MAX_ONCOMING) * 1650);
+      this.put(i, this.track.wrap(playerS - 150 + ((i + this.seed[i]! * 0.7) / MAX_ONCOMING) * 1650));
     }
   }
 
-  /** Stand car i at `s`, for a replay. */
+  /** Stand car i at `s` without interpolating from its previous position. */
   put(i: number, s: number): void {
     this.s[i] = this.prevS[i] = s;
     this.d[i] = 2 * this.track.medianAt(s) - (this.lane[i]! + .5) * LANE;

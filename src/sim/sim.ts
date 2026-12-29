@@ -153,7 +153,7 @@ export class Sim {
       if (finishMetres !== undefined && this.scoring.f[Sc.Distance]! >= finishMetres) break;
     }
     this.blend();
-    sf[1] = Math.max(0, this.recording.ticks - 1 + alpha);
+    sf[1] = this.wrecked ? this.recording.ticks : Math.max(0, this.recording.ticks - 1 + alpha);
   }
 
   /** Be the world as it was `seconds` into the recording. For a copy that is only ever looked at. */

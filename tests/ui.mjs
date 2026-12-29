@@ -2353,6 +2353,7 @@ async function checkPhoto(url, engine) {
   await key('2');
   assert.deepEqual(await photo(), opening, 'On the road the number keys do nothing');
   await key('Escape');
+  const rush = await page.evaluate(() => qa.stage.pipeline.rush.value);
   await page.click('#pause-photo');
   assert.deepEqual([opening.lit, opening.mm, opening.roll], ['hero', [26, '26 mm'], [0, '0°']]);
 
@@ -2443,6 +2444,7 @@ async function checkPhoto(url, engine) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.click('#photo-exit');
   assert.equal(await page.isVisible('#pause.on'), true);
+  assert.equal(await page.evaluate(() => qa.stage.pipeline.rush.value), rush, 'Restore the paused frame after a photo');
 
   // The same again over a replay, in the car and the district of the clip.
   await page.click('#resume');
@@ -2472,6 +2474,9 @@ async function checkPhoto(url, engine) {
   assert.equal(await saved(), 'nightline-90-gt90-wacker.png');
   await page.click('#photo-exit');
   assert.equal(await page.isVisible('#replay'), true);
+  await page.click('#replay-play');
+  await step(1 / 60);
+  assert.deepEqual(await page.evaluate(() => [qa.game.replay.playing, qa.game.mixer.scene]), [true, 'drive'], 'Play before the next frame restores replay sound');
   assert.deepEqual(problems, []);
   await browser.close();
   console.log(engine, 'passed photo presets by tap and key, calm motion, hidden controls and photo names');
@@ -2630,6 +2635,16 @@ async function interruptAudio(page) {
     return [next, retry, radio.index];
   });
   assert.deepEqual(rotation, [1, 0, 0], 'Skip a failed stream and return a successful retry to rotation');
+  const suspended = await page.evaluate(async () => {
+    const { mixer } = qa.game, { radio } = mixer;
+    await mixer.suspend();
+    await radio.step(1);
+    await radio.step(-1);
+    const tails = radio.fading.size;
+    await mixer.wake();
+    return tails;
+  });
+  assert.equal(suspended, 0, 'A frozen audio clock must not keep skipped tracks alive');
   await page.keyboard.press('KeyN');
   await page.keyboard.press('KeyN');
   await page.keyboard.press('KeyR');

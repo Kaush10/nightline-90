@@ -90,10 +90,8 @@ export class Radio {
     });
     signal.addEventListener('abort', () => {
       this.request?.abort();
-      clearInterval(this.retire);
       this.deck?.stop();
-      for (const deck of this.fading.keys()) deck.stop();
-      this.fading.clear();
+      this.stopFades();
       this.deck = this.context = this.out = undefined;
     });
   }
@@ -143,7 +141,14 @@ export class Radio {
     if (this.held === held) return;
     this.held = held;
     this.deck?.pause(held);
-    for (const deck of this.fading.keys()) deck.pause(held);
+    if (held) this.stopFades();
+  }
+
+  private stopFades(): void {
+    clearInterval(this.retire);
+    this.retire = undefined;
+    for (const deck of this.fading.keys()) deck.stop();
+    this.fading.clear();
   }
 
   private async tune(index: number): Promise<void> {
@@ -188,6 +193,8 @@ export class Radio {
     const duration = fading.size ? .18 : deck ? CROSSFADE : .8;
     if (deck) fading.set(deck, now + duration);
     this.deck = next;
+    // The audio clock cannot retire a superseded track while suspended.
+    if (this.held || context.state !== 'running') this.stopFades();
     // Repeated skips can shorten an outgoing tail, never extend it.
     for (const [old, end] of fading) {
       const until = Math.min(end, now + duration);
@@ -201,10 +208,7 @@ export class Radio {
           old.stop();
           fading.delete(old);
         }
-        if (!fading.size) {
-          clearInterval(this.retire);
-          this.retire = undefined;
-        }
+        if (!fading.size) this.stopFades();
       }, 100);
     }
     if (next) {

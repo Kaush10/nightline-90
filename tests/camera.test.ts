@@ -47,6 +47,16 @@ function road(mode: CameraMode, s: number, lane: number, speed: number) {
 }
 
 describe('changing views', () => {
+  it('starts a cockpit restart on the grid before moving back into the seat', () => {
+    const { rig, sim, step } = road('cockpit', 3000, 2, 44);
+    rig.cut(sim, 'grid');
+    rig.go('drive', 1.5);
+    step();
+    expect(rig.rigid).toBe(false);
+    for (let i = 0; i < 180; i++) step();
+    expect(rig.seated).toBe(true);
+  });
+
   it.each(CAMERA_MODES.flatMap((from) => CAMERA_MODES.filter((to) => to !== from).map((to) => [from, to] as const)))('moves from %s to %s without a jump, even after crossing the road', (from, to) => {
     const { sim, camera, rig, step, lens } = road(from, 3000, 0, 60);
     for (let i = 0; i < 90; i++) step();

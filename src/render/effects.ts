@@ -388,7 +388,10 @@ export class Effects {
         best = i;
       }
     }
-    if (best < 0) return;
+    if (best < 0) {
+      this.lead.w = 0;
+      return;
+    }
     const prev = traffic.prevS[best]!, s = prev + this.track.delta(prev, traffic.s[best]!) * alpha - traffic.length[best]! / 2;
     const f = this.track.sampleAt(this.track.wrap(s), traffic.d[best]!, this.frame), d = traffic.d[best]!, h = Math.min(1.5, FLEET[traffic.kind[best]!]!.height * .62);
     this.lead.set(f.px + f.rx * d + f.ux * h, f.py + f.ry * d + f.uy * h, f.pz + f.rz * d + f.uz * h, this.lead.w);
