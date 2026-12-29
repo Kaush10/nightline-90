@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import architecture from '../public/models/architecture.glb?raw';
+import highway from '../public/models/highway.glb?raw';
 import { cityKit } from '../src/render/cityKit';
 import { CLOSURES, districtAt, FORK, indoors, LANE, SECTIONS, TUNNEL, TUNNEL_SHAPE } from '../src/world/corridor';
 import { CANYON } from '../src/world/downtown';
 import { pavement, splitAt } from '../src/world/fork';
 import { LaneSchedule } from '../src/world/lanes';
-import { BEND, buildLayout } from '../src/world/layout';
+import { BEND, buildLayout, LIT } from '../src/world/layout';
 import { makeFrame, makeSection, sectionAt, Track } from '../src/world/track';
 
 const track = new Track();
+/** The scene description at the front of a kit file. */
+const described = (kit: string) => JSON.parse(kit.slice(kit.indexOf('{'), kit.lastIndexOf('}', kit.indexOf('BIN\0')) + 1));
 
 describe('track', () => {
   it('is a closed loop of 40 km with no jump at the seam', () => {
@@ -164,7 +167,7 @@ describe('scenery', () => {
   });
 
   it('keeps buildings behind both edges of the Kennedy trench and the Loop sidewalks', () => {
-    const kit = cityKit(), { nodes, meshes, accessors } = JSON.parse(architecture.slice(architecture.indexOf('{'), architecture.lastIndexOf('}', architecture.indexOf('BIN\0')) + 1));
+    const kit = cityKit(), { nodes, meshes, accessors } = described(architecture);
     const bounds = (asset: string): { min: number[]; max: number[] }[] => {
       const drawn = kit.get(asset)?.lod0;
       if (drawn) {
@@ -183,6 +186,39 @@ describe('scenery', () => {
       const x = side * Math.cos(yaw), z = -side * Math.sin(yaw);
       const front = Math.min(...bounds(asset).map(({ min, max }) => x * (x < 0 ? max : min)[0]! + z * (z < 0 ? max : min)[2]!));
       expect(Math.abs(d) + front - edge, `${asset} at ${s.toFixed()} m`).toBeGreaterThan(s > CANYON.from ? 3 : 0);
+    }
+  });
+
+  it('drops a pool of light on the road below each pair of lamps on the toll arches', () => {
+    const { nodes } = described(highway), arch = nodes.find(({ name }: { name: string }) => name === 'toll_arch');
+    const across: number[] = arch.children.map((k: number) => nodes[k]).filter(({ name }: { name: string }) => name.startsWith('emit_white')).map(({ translation }: { translation: number[] }) => translation[0]).sort((a: number, b: number) => a - b);
+    expect(across).toHaveLength(8);
+    const { placements, lamps } = buildLayout(track, new LaneSchedule(track));
+    const arches = placements.filter((p) => p.variant === LIT.toll);
+    expect(arches.map((p) => p.s)).toEqual([2660, 2690]);
+    for (const { s, d, stretch } of arches) {
+      const pools = lamps.filter((l) => l.mount === 'under' && Math.abs(l.s - s) < 3).map((l) => l.d).sort((a, b) => a - b);
+      expect(pools).toHaveLength(4);
+      pools.forEach((pool, i) => expect(pool).toBeCloseTo(d + stretch * (across[2 * i]! + across[2 * i + 1]!) / 2, 1));
+    }
+  });
+
+  it('stands the street lamps clear of the bridges', () => {
+    const { placements } = buildLayout(track, new LaneSchedule(track)), half = { overpass_steel: 7, overpass_concrete: 7, bridge_ped: 2, oasis: 12 };
+    const posts = placements.filter((p) => p.asset === 'lamp_twin' || p.asset === 'lamp_arm');
+    for (const [asset, reach] of Object.entries(half)) for (const { s } of placements.filter((p) => p.asset === asset)) {
+      expect(posts.filter((p) => Math.abs(p.s - s) < reach), `${asset} at ${s}`).toEqual([]);
+    }
+  });
+
+  it('rakes each sound wall on the right from the street lamps beside it', () => {
+    const { placements, lamps } = buildLayout(track, new LaneSchedule(track));
+    const walls = placements.filter((p) => p.asset === 'wall_sound' && !p.flip);
+    expect(walls.length).toBeGreaterThan(0);
+    expect(Math.max(...walls.map((p) => p.variant)) + 1).toBeLessThan(LIT.trench);
+    for (const { s, d, variant } of walls) {
+      const next = s + 2 * (variant - LIT.wall), lamp = lamps.find((l) => l.mount === 'road' && Math.abs(l.s - next) < .5 && Math.abs(d - l.d - 8.7) < .6);
+      expect(lamp, `wall at ${s}`).toBeDefined();
     }
   });
 

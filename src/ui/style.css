@@ -762,7 +762,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .for-touch { display: grid; }
   .lens-controls > label input { height: 44px; }
   :is(#photo, #showcase, #replay, .menu) kbd { display: none; }
-  .driving:not(.photograph):has(#hud.on) .corner { top: var(--top); right: calc(var(--right) - 4px); gap: 6px; }
+  .driving:not(.photograph):has(#hud.on) .corner { top: var(--top); right: max(var(--right) - 4px, env(safe-area-inset-right)); gap: 6px; }
   #views { display: none; }
   .corner > button { display: flex; width: 44px; min-height: 44px; padding: 0; border-radius: 8px; background: #0a0d13cc; box-shadow: inset 0 0 0 1px #ffffff38; }
   .corner svg { width: 21px; height: 21px; }
@@ -899,6 +899,8 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 @media (max-width: 1120px) and (orientation: landscape) {
   /* The car stands in the other half. */
   .ledger, #result-news { width: clamp(320px, 38vw - var(--left), 28rem); }
+  /* Tall enough that the shelf ends part way down a car, and it is plain that there are more. */
+  .cars button { min-height: 4.8rem; }
 }
 @media (max-width: 1250px) and (pointer: fine) {
   .driving:not(.photograph):has(#hud.on) .corner { top: calc(var(--top) + 9rem); }
@@ -949,6 +951,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   h2 { font-size: 34px; }
   .bar-top { gap: 6px; min-height: 44px; }
   .bar-top .back, .icon { width: 44px; margin-inline: -10px; }
+  .bar-top .back { margin-left: max(-10px, env(safe-area-inset-left) - var(--left)); }
   .wallet { gap: 8px; }
   .wallet .bar { display: none; }
   .wallet .price { margin-left: 4px; font-size: 22px; }
@@ -1471,7 +1474,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   :is(#garage, #radio) { background: linear-gradient(90deg, #04060af5, #04060ad4 min(350px, 45vw), transparent min(466px, 65vw)); }
   .panel { width: min(350px, 45vw); }
   .cars { gap: 6px; }
-  .cars button { grid-template-columns: 70px 1fr auto; min-height: 46px; padding: 0 12px 0 5px; }
+  .cars button { grid-template-columns: 70px 1fr auto; min-height: 52px; padding: 0 12px 0 5px; }
   .cars img { grid-row: auto; }
   .cars small { display: none; }
   .cars b { align-self: center; font-size: 18px; }
@@ -1719,6 +1722,6 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   button:enabled:active { transform: none; }
   .eq i { transform: scaleY(.6); }
   #callouts > .on { animation-name: announce; }
-  #pill, #callouts b::before, #callouts b::after { animation: none; }
-  #district.show, .call.on, #callouts > .on { animation-timing-function: steps(1, end); }
+  #callouts b::before, #callouts b::after { animation: none; }
+  #pill, #district.show, .call.on, #callouts > .on { animation-timing-function: steps(1, end); }
 }

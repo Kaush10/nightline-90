@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { lake } from '../src/render/weather';
 import { LampField, Sweep } from '../src/render/lamps';
 import { TUNNEL, TUNNEL_SHAPE } from '../src/world/corridor';
-import { LaneSchedule } from '../src/world/lanes';
-import { buildLayout } from '../src/world/layout';
-import { makeFrame, Track } from '../src/world/track';
+import { laneCentre, LaneSchedule } from '../src/world/lanes';
+import { buildLayout, OASIS_SLOT } from '../src/world/layout';
+import { makeFrame, makeSection, sectionAt, Track } from '../src/world/track';
 
 const track = new Track();
 const layout = buildLayout(track, new LaneSchedule(track));
@@ -38,6 +38,14 @@ describe('light on the carriageway', () => {
         expect(edge).toBeLessThan(1);
         expect(field.open(2230 + direction * 15, d)).toBe(1);
       }
+    }
+  });
+
+  it('lights every lane below the slots in the keel of the Oasis', () => {
+    const { s } = layout.placements.find((p) => p.asset === 'oasis')!, { lanes } = sectionAt(s, makeSection());
+    for (let l = 0; l < Math.round(lanes); l++) {
+      expect(field.open(s, laneCentre(l))).toBe(0);
+      for (const side of [-OASIS_SLOT, OASIS_SLOT]) expect(field.at(s + side, laneCentre(l)), `lane ${l}`).toBeGreaterThan(field.at(s + 4 * side, laneCentre(l)) * 1.3);
     }
   });
 

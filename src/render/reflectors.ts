@@ -29,7 +29,7 @@ export class ProbeGeometry {
   private readonly slices: Slice[] = [];
 
   add(model: Model, records: readonly { s: number; values: Float32Array }[]): void {
-    if (!/^(lamp_|halogen|tower_|slab_|podium_|gantry_|sign_large|signal_head|billboard|blade_|skyway_|skybridge|sky_truss|overpass|bridge_|toll_|tunnel_|wall_|lake_|rail_viaduct|campus_|loft_|midrise)/.test(model.name)) return;
+    if (!/^(lamp_|halogen|tower_|slab_|podium_|gantry_|sign_large|signal_head|billboard|blade_|skyway_|skybridge|sky_truss|overpass|bridge_|oasis|toll_|tunnel_|wall_|lake_|rail_viaduct|campus_|loft_|midrise)/.test(model.name)) return;
     const faces = reflectingFaces(model);
     if (!faces.length) return;
     // All instances share the same topology. Transform each referenced vertex once,
