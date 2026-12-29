@@ -95,19 +95,27 @@ class Sheet {
     side[q + 3] = (this.upper ? 1 : this.lamps.open(this.s, d)) * 32767;
   }
 
-  finish(): BufferGeometry {
-    const { rows, columns, geometry } = this, index = new Uint32Array((rows - 1) * (columns - 1) * 6);
+  finish(rowStarts?: Uint32Array): BufferGeometry {
+    const { rows, columns, geometry, position } = this, index = new Uint32Array((rows - 1) * (columns - 1) * 6);
     let cursor = 0;
+    // Surfaces meet at separate vertices so each side keeps its own material and UVs.
+    const samePosition = (a: number, b: number) => {
+      const i = a * 3, j = b * 3;
+      return position[i] === position[j] && position[i + 1] === position[j + 1] && position[i + 2] === position[j + 2];
+    };
+    const triangle = (a: number, b: number, c: number) => {
+      if (samePosition(a, b) || samePosition(b, c) || samePosition(c, a)) return;
+      index[cursor++] = a;
+      index[cursor++] = b;
+      index[cursor++] = c;
+    };
     for (let row = 0; row < rows - 1; row++) {
       for (let col = 0; col < columns - 1; col++) {
         const a = row * columns + col, b = a + columns;
-        index[cursor++] = a;
-        index[cursor++] = a + 1;
-        index[cursor++] = b;
-        index[cursor++] = a + 1;
-        index[cursor++] = b + 1;
-        index[cursor++] = b;
+        triangle(a, a + 1, b);
+        triangle(a + 1, b + 1, b);
       }
+      if (rowStarts) rowStarts[row + 1] = cursor;
     }
     geometry.setAttribute('position', new BufferAttribute(this.position, 3));
     geometry.setAttribute('normal', new BufferAttribute(this.normal, 4, true));
@@ -115,7 +123,7 @@ class Sheet {
     geometry.setAttribute('aShape', new BufferAttribute(this.shape, 4, true));
     geometry.setAttribute('aLight', new BufferAttribute(this.light, 4, true));
     geometry.setAttribute('aSide', new BufferAttribute(this.side, 4, true));
-    geometry.setIndex(new BufferAttribute(index, 1));
+    geometry.setIndex(new BufferAttribute(new Uint32Array(index.buffer.transfer(cursor * Uint32Array.BYTES_PER_ELEMENT)), 1));
     return geometry;
   }
 }
@@ -123,6 +131,7 @@ class Sheet {
 /** The whole corridor surface, both carriageways, median and verges, as one mesh ordered along the road. */
 export class RoadMesh {
   readonly geometry: BufferGeometry;
+  readonly rowStarts: Uint32Array;
   /** The fork's flyover. */
   readonly ramp: BufferGeometry;
   readonly upper: BufferGeometry;
@@ -176,7 +185,8 @@ export class RoadMesh {
       }
       for (let k = 0; k < OUT.length; k++) verge(right, 1, k);
     }
-    this.geometry = sheet.finish();
+    this.rowStarts = new Uint32Array(rows);
+    this.geometry = sheet.finish(this.rowStarts);
     this.ramp = this.buildRamp(lamps);
     this.upper = this.buildRamp(lamps, true);
   }
@@ -201,9 +211,11 @@ export class RoadMesh {
   }
 }
 
+export type RoadSurface = Pick<RoadMesh, 'geometry' | 'rowStarts'>;
+
 /** Draw only the rows between `from` and `to` metres. */
-export function showRoad(geometry: BufferGeometry, track: Track, from: number, to: number): void {
+export function showRoad({ geometry, rowStarts }: RoadSurface, track: Track, from: number, to: number): void {
   const a = Math.floor(track.wrap(from) / STEP), n = Math.ceil((to - from) / STEP) + 2;
-  const perRow = (COLUMNS - 1) * 6;
-  geometry.setDrawRange(a * perRow, n * perRow);
+  const start = rowStarts[a]!;
+  geometry.setDrawRange(start, rowStarts[a + n]! - start);
 }

@@ -44,6 +44,7 @@ export async function loadModels(signal: AbortSignal) {
     uNoise: { value: tile(kit.noise) }, uAggregate: { value: tile(kit.aggregate) }, uDrops: { value: tile(kit.drops, false) },
   });
   return {
-    track: kit.track, cars: kit.cars, models, scene: kit.scene, skyline: mesh(kit.skyline), road: mesh(kit.road), ramp: mesh(kit.ramp), upper: mesh(kit.upper),
+    track: kit.track, cars: kit.cars, models, scene: kit.scene, skyline: mesh(kit.skyline),
+    road: { geometry: mesh(kit.road), rowStarts: kit.road.rowStarts }, ramp: mesh(kit.ramp), upper: mesh(kit.upper),
   };
 }
