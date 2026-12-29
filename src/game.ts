@@ -65,8 +65,8 @@ export class Game {
   private startS = 0;
   /** Where on the loop the run being scored began. */
   private runFrom = 0;
-  /** Unboxed per-frame scalars: 0=cpu, 1=handing, 2=overT, 3=judgeT, 4=last, 5=tempo, 6=rush before photo. */
-  private readonly f = new Float64Array([0, 0, 0, 0, 0, 1, 0]);
+  /** Unboxed per-frame scalars: 0=cpu, 1=handing, 2=overT, 3=judgeT, 4=last, 5=tempo. */
+  private readonly f = new Float64Array([0, 0, 0, 0, 0, 1]);
   private outcome: Outcome | null = null;
   /** What to do once the picture has dipped to black. */
   private pending: (() => void) | null = null;
@@ -289,22 +289,19 @@ export class Game {
 
   /** Stop the world where it is and walk round it with a camera. */
   private photograph(): void {
-    const { rig, pipeline, shown } = this.stage;
+    const { rig, shown } = this.stage;
     this.sheet = this.paused;
     this.paused = true;
     this.input.release();
     this.menu.show(null);
     this.mixer.setScene('paused');
     rig.photo.open(shown.time);
-    this.f[6] = pipeline.rush.value;
-    pipeline.rush.value = 0;
     this.restoreControls();
     document.body.classList.add('photograph');
   }
 
   private closePhoto(): void {
     this.stage.rig.photo.active = false;
-    this.stage.pipeline.rush.value = this.f[6]!;
     this.restoreControls();
     document.body.classList.remove('photograph');
   }
@@ -354,7 +351,7 @@ export class Game {
 
   /** One display frame. `gap` is the time since the last one, seconds. */
   frame(gap: number): void {
-    const begun = performance.now(), { stage } = this, { postData, impact } = stage.pipeline;
+    const begun = performance.now(), { stage } = this, { postData, impact, shock } = stage.pipeline;
     this.input.poll(gap);
     if (this.pending) {
       const f = postData[6] = Math.max(0, postData[6]! - gap * 7.5);
@@ -378,7 +375,7 @@ export class Game {
     const { active } = this.replay, dt = active ? this.replay.advance(gap) : this.live(gap);
     // A replay runs on its own clock, and everything in the picture stops with it.
     const clock = active ? dt : gap;
-    postData[4] = postData[4]! * Math.exp(-clock * 3.2);
+    shock.value *= Math.exp(-clock * 3.2);
     impact.value.z *= Math.exp(-clock * 5.5);
     const show = active ? 0 : this.phase === 'title' ? 1 : this.phase === 'finish' ? .7 : 0;
     const hd = stage.hero.heroData;
@@ -500,7 +497,7 @@ export class Game {
 
   /** What an event does to the ear, and to a lens that is carried by the car. */
   private feel(e: SimEvent): void {
-    const { rig, rush, pipeline: { impact, shock } } = this.stage;
+    const { rig, pipeline: { impact, shock } } = this.stage;
     this.mixer.event(e);
     if (rig.trackside) return;
     switch (e.kind) {
@@ -529,9 +526,7 @@ export class Game {
       case 'flash': return rig.kick(1.4);
       case 'trap': return rig.kick(2.4);
       case 'duel': return rig.kick(3);
-      case 'beaten':
-        rig.kick(3.6);
-        rush.startle(1);
+      case 'beaten': return rig.kick(3.6);
     }
   }
 

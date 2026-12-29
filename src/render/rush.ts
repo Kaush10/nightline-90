@@ -40,13 +40,18 @@ export class Rush {
     this.f[R.Pace] = -1;
   }
 
-  /** With less motion wanted, a boost keeps its light and gives up most of its wind. */
-  step(sim: Sim, dt: number, calm: boolean): void {
-    const { f } = this, goal = Number(sim.player.boosting), w = goal ? ATTACK : RELEASE;
+  boost(boosting: boolean, dt: number): void {
+    const { f } = this, goal = Number(boosting), w = goal ? ATTACK : RELEASE;
     // A critically damped spring, solved exactly, so it takes the same path at any frame rate.
     const away = f[R.Surge]! - goal, lead = f[R.Rate]! + w * away, fall = Math.exp(-w * dt);
     f[R.Surge] = goal + (away + lead * dt) * fall;
     f[R.Rate] = (f[R.Rate]! - w * lead * dt) * fall;
+  }
+
+  /** With less motion wanted, a boost keeps its light and gives up most of its wind. */
+  step(sim: Sim, dt: number, calm: boolean): void {
+    this.boost(sim.player.boosting, dt);
+    const { f } = this;
     const fright = f[R.Fright] = f[R.Fright]! * Math.exp(-dt * RECOVER);
     f[R.Thrill] = fright + (f[R.Thrill]! - fright) * Math.exp(-dt * STARTLE);
     const pace = paceOf(sim), last = f[R.Pace]!;

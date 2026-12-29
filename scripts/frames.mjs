@@ -4,6 +4,9 @@ import { preview } from 'vite';
 import { closeGames, openGame, watchShaders } from './browser.mjs';
 import { withSlot } from './gate.mjs';
 
+const runs = Number(process.env.RUNS ?? 6);
+if (!Number.isSafeInteger(runs) || runs < 1) throw Error('RUNS must be a positive integer');
+
 const displays = {
   '1080p': { width: 1920, height: 1080 },
   '4K': { width: 3840, height: 2160 },
@@ -25,22 +28,24 @@ async function drive({ sync, width, height }) {
     sim.traffic.crowd = s === 39000 ? 1.3 : 1;
     sim.reset(s, 2, 62, 1);
     stage.rig.cut(sim);
-    let from, last;
+    let from, last = sync ? 0 : await new Promise(requestAnimationFrame);
     for (let i = -60; i < 180; i++) {
       if (i === 0) from = sim.pose.s;
-      const t = sync ? performance.now() : await new Promise(requestAnimationFrame);
+      const t = sync ? performance.now() : last;
       game.frame(1 / 120);
       if (sync) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      last = sync ? performance.now() : await new Promise(requestAnimationFrame);
       if (i >= 0) {
-        gaps.push(sync ? performance.now() - t : t - last);
+        gaps.push(last - t);
         calls.push(renderer.info.render.calls);
         triangles.push(renderer.info.render.triangles);
       }
-      last = t;
     }
     const moved = sim.track.delta(from, sim.pose.s);
     if (game.phase !== 'drive' || game.paused || !sim.traffic.count || !(moved > 0)) throw Error('Drive interrupted');
     metres += moved;
+    // Presentation clears the buffer. Capture the next moving frame before it presents.
+    game.frame(1 / 120);
     const rgba = new Uint8Array(width * height * 4);
     gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
     if (!rgba.some((v, i) => i % 4 !== 3 && v > 80)) throw Error('Empty image');
@@ -77,11 +82,11 @@ async function compare(servers, display) {
   for (const { build, server } of servers) {
     const game = await openGame(server.resolvedUrls.local[0], { ...options, held: true, uncapped: true });
     await game.page.click('#play');
-    await game.page.waitForFunction(() => qa.game.mixer.loops.size >= 8);
+    await game.page.waitForFunction(() => typeof AudioContext === 'undefined' || qa.game.mixer.loops.size >= 8);
     await game.page.evaluate(watchShaders);
     games.push({ build, ...game });
   }
-  for (let run = 1; run <= (process.env.RUNS ?? 6); run++) {
+  for (let run = 1; run <= runs; run++) {
     let reference;
     for (const { build, browser, page, problems } of games) {
       const load1m = loadavg()[0];

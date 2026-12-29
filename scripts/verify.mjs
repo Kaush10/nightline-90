@@ -195,18 +195,19 @@ async function measure(url, sizes) {
     const replays = REPLAYS.map((view) => ({ name: `replay, ${view}`, mode: view, view }));
     const shows = SHOWS.map((show) => ({ name: `garage, ${show}`, mode: show, show }));
     for (const { name, s, mode, lane, metres, view, show, weather, crowd = 1 } of [...drives, { ...BUSY, s: BUSY.at }, ...events, ...weathers, ...replays, ...shows]) {
-      if (view) await page.evaluate(async (view) => {
-        const { game, sim } = qa, { replay } = game;
-        if (!replay.active) {
-          sim.player.damage = 1;
-          while (game.phase !== 'wrecked') await new Promise(requestAnimationFrame);
-          game.watch();
-        }
-        replay.look(view);
-        replay.seek(0);
-        replay.play(true);
-      }, view);
-      else if (show) await page.evaluate((show) => {
+      if (view) {
+        await page.evaluate(() => {
+          if (!qa.game.replay.active) qa.sim.player.damage = 1;
+        });
+        await page.waitForFunction(() => qa.game.phase === 'wrecked', null, { timeout: 5000 });
+        await page.evaluate((view) => {
+          const { game } = qa, { replay } = game;
+          if (!replay.active) game.watch();
+          replay.look(view);
+          replay.seek(0);
+          replay.play(true);
+        }, view);
+      } else if (show) await page.evaluate((show) => {
         const { game, sim, stage } = qa;
         if (game.replay.active) game.replay.close();
         game.title(1900, 'garage');
@@ -456,11 +457,10 @@ const PASS = async ({ clearance, heavy, stopShort }) => {
 };
 
 /** The whole game as a player meets it, with keyboard input, then a fast-forwarded lap in every camera. */
-async function play(url, engine) {
+async function play({ page, problems }, engine) {
   const check = checks(engine);
   const folder = join(out, engine);
   mkdirSync(folder, { recursive: true });
-  const { browser, page, problems } = await openGame(url, { engine, width: 1920, height: 1080, scale: 2, prepare: (page) => page.addInitScript(SEED) });
   const shot = async (name) => {
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     await page.waitForTimeout(450);
@@ -942,9 +942,17 @@ async function play(url, engine) {
     await page.evaluate(() => qa.step(.6));
     await shot(`${file}-ahead`);
     const beside = await page.evaluate(({ name }) => {
-      const { stage, sim } = qa, { traffic: { kind, s, count }, track, player, storm } = sim, { calls } = stage.renderer.info.render;
-      const patrol = kind.subarray(0, count).indexOf(qa.patrol);
-      const near = { 'patrol escort': () => track.delta(player.s, s[patrol]) < 26, 'lane closure': () => qa.closures.some(({ from }) => Math.abs(track.delta(player.s, from + 60)) < 6), 'lake wave': () => storm.broke > .25, 'rival duel': () => Math.abs(sim.duel.gap) < 60 }[name];
+      const { stage, sim } = qa, { traffic, track, player, storm } = sim, { calls } = stage.renderer.info.render;
+      const near = {
+        'patrol escort': () => {
+          // Recycling another vehicle can move the patrol into its slot.
+          const i = traffic.kind.indexOf(qa.patrol);
+          return i >= 0 && i < traffic.count && track.delta(player.s, traffic.s[i]) < 26;
+        },
+        'lane closure': () => qa.closures.some(({ from }) => Math.abs(track.delta(player.s, from + 60)) < 6),
+        'lake wave': () => storm.broke > .25,
+        'rival duel': () => Math.abs(sim.duel.gap) < 60,
+      }[name];
       let peak = calls;
       for (let t = 0; t < 12 && !near(); t += 1 / 60) {
         qa.step(1 / 60);
@@ -1221,15 +1229,10 @@ async function play(url, engine) {
   await page.waitForTimeout(300);
   const lost = await page.evaluate(() => ({ time: qa.sim.time, message: !!document.querySelector('#failure.on'), sound: qa.game.mixer.running }));
   check('a lost graphics context stops the game behind its message', lost.time === stopped && lost.message && !lost.sound);
-  await browser.close();
 }
 
 /** The same game on a phone: tap to start, drive with two thumbs. One sound is withheld to prove the stand-in works. */
-async function phone(url) {
-  const { browser, page, problems } = await openGame(url, { width: 390, height: 844, scale: 2, touch: true, prepare: async (page) => {
-    await page.addInitScript(SEED);
-    await page.route('**/audio/wiper.mp3', (r) => r.fulfill({ status: 204 }));
-  } });
+async function phone({ page, problems }) {
   await page.waitForTimeout(1600);
   await page.screenshot({ path: join(out, '7-phone-hub.png') });
   for (const screen of ['career', 'garage', 'radio']) {
@@ -1305,7 +1308,6 @@ async function phone(url) {
   await page.waitForTimeout(1500);
   await page.screenshot({ path: join(out, '7-phone-results.png') });
   check('phone: no page problems', problems.length === 0, problems.slice(0, 5).join(' | '));
-  await browser.close();
 }
 
 const started = performance.now();
@@ -1321,7 +1323,17 @@ try {
   await withSlot(() => measure(url, sizes));
   if (ENGINES.includes('webkit')) await withSlot(() => measureWebKit(url));
   // Nothing past here is timed, so the rest share the machine.
-  await Promise.all([...ENGINES.map((engine) => withSlot(() => play(url, engine))), withSlot(() => phone(url))]);
+  const run = (test, options) => withSlot(async () => {
+    const game = await openGame(url, options);
+    try { await test(game, options.engine); } finally { await game.browser.close(); }
+  });
+  const desktop = ENGINES.map(engine => run(play, { engine, width: 1920, height: 1080, scale: 2, prepare: page => page.addInitScript(SEED) }));
+  const mobile = run(phone, { width: 390, height: 844, scale: 2, touch: true, prepare: async (page) => {
+    await page.addInitScript(SEED);
+    await page.route('**/audio/wiper.mp3', (r) => r.fulfill({ status: 204 }));
+  } });
+  const results = await Promise.allSettled([...desktop, mobile]);
+  for (const result of results) if (result.status === 'rejected') check('the run completed', false, result.reason.message);
 } catch (error) {
   check('the run completed', false, error.message);
 } finally {

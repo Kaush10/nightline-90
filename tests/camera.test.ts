@@ -49,6 +49,19 @@ function road(mode: CameraMode, s: number, lane: number, speed: number) {
 }
 
 describe('changing views', () => {
+  it('frames the same grid after a drive as it does from the hub', () => {
+    const { rig, sim, camera, hero } = road('close', 3000, 2, 44);
+    const grid = (from: 'hub' | 'drive') => {
+      rig.cut(sim, from);
+      for (let i = 0; i < 30; i++) rig.update(sim, hero, .1);
+      rig.cut(sim, 'grid');
+      rig.go('drive', 1.5);
+      rig.update(sim, hero, FRAME);
+      return [camera.fov, ...camera.position.toArray()];
+    };
+    expect(grid('drive')).toEqual(grid('hub'));
+  });
+
   it('starts a cockpit restart on the grid before moving back into the seat', () => {
     const { rig, sim, step } = road('cockpit', 3000, 2, 44);
     rig.cut(sim, 'grid');

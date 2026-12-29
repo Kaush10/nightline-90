@@ -296,12 +296,16 @@ async function checkUI(url, engine) {
   const impact = await page.evaluate(() => {
     qa.step(.2);
     qa.sim.scoring.trap('loop', 144.46);
+    qa.sim.player.boost = 1;
+    qa.game.input.touch.gas = qa.game.input.touch.boost = true;
     qa.step(.3);
+    const hud = document.querySelector('#hud'), burning = hud.classList.contains('burning');
     qa.game.saved.best = null;
     qa.sim.player.damage = 1;
     // A slow frame before impact must not consume the crash sequence.
     qa.game.frame(1.4);
     return {
+      boost: [burning, hud.classList.contains('burning')],
       score: Math.round(qa.sim.scoring.score),
       saved: JSON.parse(localStorage.getItem('nightline90')).best.score,
       results: !!document.querySelector('#results.on'),
@@ -309,6 +313,7 @@ async function checkUI(url, engine) {
   });
   assert.equal(impact.saved, impact.score);
   assert.equal(impact.results, false);
+  assert.deepEqual(impact.boost, [true, false], 'A wreck ends the boost display');
   await page.evaluate(() => qa.step(1.3));
   await shown('#results');
   await fits('#result-score, #result-pay, #results button');
@@ -819,9 +824,12 @@ async function checkStarts(url, engine) {
     await page.waitForSelector('#hub.on');
   };
   assert.match(await page.textContent('#plate-best'), /from Upper Wacker Drive$/);
+  await page.evaluate(() => { qa.game.title(20400); qa.game.frame(1 / 60); });
+  assert.equal(await page.evaluate(() => qa.stage.upper.visible), false);
   await page.click('#race');
   await page.evaluate(() => qa.step(.3));
   assert.equal(await page.textContent('#district-name'), 'Upper Wacker Drive');
+  assert.equal(await page.evaluate(() => qa.stage.upper.visible), true, 'The ghost starts above the tunnel at the same distance');
   assert.equal(await page.evaluate(() => qa.game.runFrom), 20400);
   await home();
 
@@ -2088,6 +2096,16 @@ async function checkRivals(url, engine) {
     const { replay } = qa.game, [, won] = replay.notes().find(([e]) => e.kind === 'beaten');
     return replay.playing && Math.abs(replay.at - Math.max(0, won - 1.2)) < .001;
   }));
+  const pulse = await page.evaluate(() => {
+    const { game, stage } = qa, { replay } = game;
+    const [, won] = replay.notes().find(([e]) => e.kind === 'beaten');
+    replay.seek(won - 1 / 60);
+    for (let i = 0; i < 3; i++) game.frame(1 / 120);
+    const played = stage.rush.thrill;
+    replay.seek(replay.at);
+    return [played, stage.rush.thrill];
+  });
+  assert.ok(pulse[0] > .1 && Math.abs(pulse[0] - pulse[1]) < .01, `Seeking keeps the rival win lit: ${pulse}`);
   const flow = await page.evaluate(() => {
     const { game: { replay }, stage: { hero } } = qa;
     replay.seek(1);
@@ -2327,6 +2345,59 @@ async function checkTraps(url, engine) {
   console.log(engine, 'passed the sign for the next speed trap, on every shape of screen');
 }
 
+async function checkReplayBoost(url, engine) {
+  const { browser, page, problems } = await openGame(url, { engine, width: 844, height: 390, held: true });
+  await page.click('#play');
+  const boost = await page.evaluate(() => {
+    const { game, sim, stage, autopilot } = qa, { replay } = game;
+    sim.reset(250, 2, 44, 0);
+    const controls = {};
+    for (let i = 0; i < 720; i++) {
+      autopilot(sim, 44, controls);
+      controls.boost = i < 90 || (i >= 333 && i < 336);
+      if (controls.boost) controls.throttle = 1;
+      sim.advance(1 / 60, controls);
+    }
+    sim.player.damage = 1;
+    game.frame(1 / 60);
+    game.watch();
+    const opening = [stage.shown.player.boosting, stage.rush.surge];
+    replay.seek(4.5);
+    game.frame(.1);
+    const played = stage.rush.surge;
+    replay.seek(replay.at);
+    return { opening, played, sought: stage.rush.surge };
+  });
+  assert.ok(boost.sought > .05 && Math.abs(boost.played - boost.sought) < .001, JSON.stringify(boost));
+  assert.ok(boost.opening[0] && boost.opening[1] > .95, JSON.stringify(boost));
+  const crash = await page.evaluate(() => {
+    const { game, stage } = qa, { replay } = game;
+    const [, wreck] = replay.notes().find(([e]) => e.kind === 'wreck');
+    const blur = () => {
+      game.frame(1 / 60);
+      const { postData } = stage.pipeline;
+      return [postData[2], postData[4]];
+    };
+    replay.seek(wreck - .05);
+    qa.step(.1);
+    replay.play(false);
+    const chase = blur();
+    game.act('photo');
+    const photo = blur();
+    game.act('photo');
+    const restored = blur();
+    replay.look('gantry');
+    return { chase, photo, restored, trackside: blur() };
+  });
+  assert.ok(crash.chase.every(v => v > .5));
+  assert.deepEqual(crash.restored, crash.chase);
+  assert.deepEqual(crash.photo, [0, 0]);
+  assert.deepEqual(crash.trackside, [0, 0]);
+  assert.deepEqual(problems, []);
+  await browser.close();
+  console.log(engine, 'passed replay boost, seeking and crash blur from stationary cameras');
+}
+
 /** The four framings of photo mode, by tap and by key, from the pause sheet and from a replay, and what the picture is called. */
 async function checkPhoto(url, engine) {
   const { browser, page, problems } = await openGame(url, { engine, width: 1440, height: 900, held: true });
@@ -2368,6 +2439,12 @@ async function checkPhoto(url, engine) {
     const first = await moved();
     await step(1);
     assert.ok(first > .1 && await moved() > .1, `The lens eases over to ${value}`);
+    if (value === 'low') {
+      assert.ok(await page.evaluate(() => {
+        const { stage: { road }, sim } = qa;
+        return road.geometry.drawRange.start <= road.rowStarts[Math.floor((sim.pose.s - 150) / 4)];
+      }), 'Low framing draws the road 150 m behind the car');
+    }
     await tap('chase');
     await tap(value);
     assert.deepEqual(await photo(), { goal, ...shown }, `A tap is the same as the ${name} key`);
@@ -2678,6 +2755,16 @@ async function checkLifecycle(url, engine) {
     assert.equal(await page.evaluate(() => qa.sim.recording.ticks > 0), true);
   } else await interruptAudio(page);
   await page.evaluate(() => qa.game.setPaused(true));
+  const pausedQuality = await page.evaluate(async () => {
+    const { game, stage } = qa, before = stage.quality.level;
+    game.tick = () => .05;
+    qa.hold(false);
+    for (let i = 0; i < 90; i++) await new Promise(requestAnimationFrame);
+    qa.hold(true);
+    delete game.tick;
+    return [before, stage.quality.level];
+  });
+  assert.equal(pausedQuality[1], pausedQuality[0], 'Slow frames on the pause sheet leave driving quality alone');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForFunction(() => qa.stage.camera.aspect < 1);
   assert.ok(await page.evaluate(() => {
@@ -2754,7 +2841,7 @@ async function checkLifecycle(url, engine) {
 const server = await preview({ logLevel: 'warn' });
 try {
   // Name one to run it alone: node tests/ui.mjs checkCloud
-  const checks = [checkUI, checkThumbs, checkWords, checkViews, checkShowroom, checkStarts, checkWeather, checkTraffic, checkShowCar, checkFleet, checkRivals, checkTraps, checkPhoto, checkWorkshop, checkCloud, checkStartup, checkLifecycle].filter(({ name }) => !process.argv[2] || name === process.argv[2]).flatMap((check) => ENGINES.map((engine) => () => check(server.resolvedUrls.local[0], engine)));
+  const checks = [checkUI, checkThumbs, checkWords, checkViews, checkShowroom, checkStarts, checkWeather, checkTraffic, checkShowCar, checkFleet, checkRivals, checkTraps, checkReplayBoost, checkPhoto, checkWorkshop, checkCloud, checkStartup, checkLifecycle].filter(({ name }) => !process.argv[2] || name === process.argv[2]).flatMap((check) => ENGINES.map((engine) => () => check(server.resolvedUrls.local[0], engine)));
   await Promise.all(checks.map((check) => withSlot(check)));
 } finally {
   await closeGames();

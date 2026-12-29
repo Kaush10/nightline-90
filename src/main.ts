@@ -120,18 +120,21 @@ async function boot(): Promise<void> {
   addEventListener('pointerdown', unlock, { signal });
   addEventListener('keydown', unlock, { signal });
   addEventListener('resize', fit, { signal });
+  const { quality } = stage;
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) return void mixer.wake();
+    quality.interrupt();
     game?.setPaused(true);
     input?.release();
     void mixer.suspend();
   }, { signal });
 
-  const { quality } = stage;
   const frame = (now: number) => {
     if (!game) return;
     const gap = game.tick(now);
-    if (density !== devicePixelRatio || (saved.quality === null && quality.sample(gap * 1000))) fit();
+    const auto = saved.quality === null && !game.paused && !document.hidden;
+    if (!auto) quality.interrupt();
+    if (density !== devicePixelRatio || (auto && quality.sample(gap * 1000))) fit();
     game.frame(gap);
   };
   const run = new URLSearchParams(location.search).has('qa') ? (await import('./qa')).attach(game, stage, frame) : frame;

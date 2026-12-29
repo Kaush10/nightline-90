@@ -276,6 +276,7 @@ export class CameraRig {
     f[10] = sim.pose.d;
     f[11] = sim.pose.psi;
     if (this.replay) f[9] = 1;
+    else if (shot === 'grid') f[9] = 0;
     this.punch.still();
     this.jolt.still();
     this.climb();
