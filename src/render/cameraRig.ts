@@ -28,7 +28,7 @@ interface Boom {
   ahead: number;
   aim: number;
   fov: number;
-  /** How far the car stands clear of a panel on the left, as a share of the radius. On a tall screen it moves up instead. */
+  /** How far the car stands clear of a panel on the left, or below 0 on the right, as a share of the radius. On a tall screen it moves up instead. */
   aside: number;
 }
 const ROAD = {
@@ -41,6 +41,8 @@ const ROAD = {
 /** How each screen frames the car. The camera swings between them and never cuts. */
 const SHOTS = {
   hub: { orbit: .56, radius: 7.6, height: .92, ahead: .8, aim: 1.12, fov: 40, aside: .22 },
+  /** The hub again, stood clear of a drawer on the right. */
+  drawer: { orbit: .56, radius: 8.6, height: .92, ahead: .8, aim: 1.12, fov: 40, aside: -.2 },
   garage: { orbit: 2.24, radius: 8.6, height: 1.18, ahead: 0, aim: .72, fov: 32, aside: .155 },
   tail: { orbit: .58, radius: 8.8, height: 1.32, ahead: 0, aim: .74, fov: 32, aside: .16 },
   wheels: { orbit: 2.05, radius: 6.2, height: .62, ahead: .6, aim: .52, fov: 30, aside: .16 },

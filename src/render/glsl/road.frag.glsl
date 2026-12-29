@@ -122,7 +122,7 @@ void main() {
     tone = mix(grass, ballast, step(.5, vShape.y));
     // Low ground floods first, and lies there reflecting the sky.
     water = smoothstep(.57, .62, .7 * texture(uNoise, vWorld.xz / 190.).r + .3 * texture(uNoise, vWorld.xz / 37.).b) * (1. - vShape.y) * openSky;
-    wet = mix(.05, .55, water);
+    wet = mix(.05, .24, water);
     grit = 1. - water;
   }
 
@@ -209,12 +209,13 @@ void main() {
   if (uFlash > 0.) {
     float wire = dot(R.xz, vec2(uCell.z, -uCell.x)) + .12 * ring + .035 * (fine.r - .5);
     float strike = uBolt * exp(-abs(wire) * 48.) * smoothstep(.82, .97, dot(R,uCell));
-    seen += uFlash * openSky * vec3(.68,.89,1.4) * (.35 + water) * (1. + strike * 12.);
+    // The mirror already holds the lit cloud. Adding it twice turns the puddles to chalk.
+    seen += uFlash * openSky * vec3(.68,.89,1.4) * (.35 + water) * (1. - image.a + strike * 12.);
   }
   color += seen * fresnel * mirror * 1.5;
   color += (vLight / (1. + vLight * .42)) * mirror * fresnel * .13 + vLight * ring * .05 * mirror;
-  // Soaked stones in a pool of lamplight each catch the lamp for themselves.
-  if (paved) color += vLight * smoothstep(.60, .93, stone.b) * (1. - water) * wet * detail * (.055 + .16 * fresnel);
+  // Soaked stones in a pool of lamplight each catch the lamp for themselves, thickest where the surface has worn open.
+  if (paved) color += vLight * smoothstep(.70, .98, stone.b) * (.22 + .78 * smoothstep(.34, .72, mid.r * .6 + fine.g * .4)) * (1. - water) * wet * detail * (.06 + .28 * fresnel);
   color *= .55 + .45 * max(openSky, roof);
 
   /* Splash glints picked out by the beams. */
@@ -222,7 +223,7 @@ void main() {
     vec2 g = q * vec2(3.1, 5.);
     float drop = step(.985, hash(floor(g) + floor(uTime * 14.) * 1.7));
     vec2 f = fract(g) - .5;
-    color += uStorm * drop * exp(-dot(f, f) * 26.) * (head * .9 + dot(vLight, vec3(.12))) * (1. - dist / 60.) * vec3(.75, .8, .9);
+    color += uStorm * drop * exp(-dot(f, f) * 120.) * 1.5 * (head * .9 + dot(vLight, vec3(.12))) * (1. - dist / 60.) * vec3(.75, .8, .9);
   }
 
   float fog = fogAmount(dist);

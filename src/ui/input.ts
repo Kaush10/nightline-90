@@ -23,12 +23,15 @@ export class Input {
   letGo: () => void = () => {};
   /** The restart button is up again. The garage revs the engine for as long as it is down. */
   lift: () => void = () => {};
+  /** Keys or a controller have taken over from the thumbs on the glass, or given way to them. The touch layer fills this in. */
+  handOver: (remote: boolean) => void = () => {};
   private readonly down = {
     left: new Set<string>(), right: new Set<string>(), gas: new Set<string>(),
     brake: new Set<string>(), boost: new Set<string>(), stabilise: new Set<string>(),
   };
   private readonly padDown = new Set<number>();
   private restartKey = false;
+  private remote = false;
 
   constructor(private readonly onAction: (action: Action) => void, private readonly driving: () => boolean, signal?: AbortSignal) {
     // A snapshot from getGamepads allocates an array. Only poll while a controller is present.
@@ -38,9 +41,12 @@ export class Input {
       this.gamepad = undefined;
       this.padDown.clear();
       this.padT[0] = Infinity;
+      this.drive(false);
     }, { signal });
     addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      // A key still down when a finger lands goes on repeating, and is not a new hand on the controls.
+      if (!e.repeat) this.drive(true);
       const held = HELD[e.code];
       if (held && driving()) {
         e.preventDefault();
@@ -65,7 +71,12 @@ export class Input {
         if (!this.padDown.has(RESTART)) this.lift();
       }
     }, { signal });
+    addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') this.drive(false); }, { signal });
     addEventListener('blur', () => this.release(), { signal });
+  }
+
+  private drive(remote: boolean): void {
+    if (remote !== this.remote) this.handOver(this.remote = remote);
   }
 
   release(): void {
@@ -115,6 +126,9 @@ export class Input {
       this.pollPad = false;
       return;
     }
+    // It takes a real push: a stick that rests off its centre is nobody's hand on the controls.
+    for (let i = 0; i < pad.buttons.length; i++) if (pad.buttons[i]!.value > 0.5) this.drive(true);
+    for (let i = 0; i < pad.axes.length; i++) if (Math.abs(pad.axes[i]!) > 0.5) this.drive(true);
     for (let i = 0; i < PAD.length; i++) {
       const entry = PAD[i]!, button = entry[0], action = entry[1];
       const on = (pad.buttons[button]?.value ?? 0) > 0.5;

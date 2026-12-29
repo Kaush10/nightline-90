@@ -95,13 +95,22 @@ export const photoName = (car: CarId, { s, d }: Pick<Pose, 's' | 'd'>): string =
 export function savePhoto(stage: Stage, done: (message: string) => void): void {
   // Encoding takes a while, and the car may be driving again by the end of it.
   const name = photoName(stage.style.car, stage.shown.pose);
-  stage.capture((blob, width, height) => {
+  stage.capture(async (blob, width, height) => {
     if (!blob) return done('The photo could not be saved');
+    const saved = `Saved ${width} × ${height} PNG`, files = [new File([blob], name, { type: blob.type })];
+    // On a phone or a tablet the way into the photo library is the share sheet. A game on the Home Screen has no way back from a download.
+    if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files })) try {
+      await navigator.share({ files });
+      return done(saved);
+    } catch (error) {
+      if ((error as DOMException).name === 'AbortError') return;
+      if (matchMedia('(display-mode: standalone)').matches) return done('The photo could not be saved');
+    }
     const a = document.createElement('a');
     a.download = name;
     a.href = URL.createObjectURL(blob);
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-    done(`Saved ${width} × ${height} PNG`);
+    done(saved);
   });
 }

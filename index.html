@@ -9,6 +9,11 @@
 <link rel="canonical" href="https://kaushrajesh.com/nightline-90/">
 <link rel="icon" href="%BASE_URL%icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" sizes="180x180" href="%BASE_URL%touch-icon.png">
+<link rel="manifest" href="%BASE_URL%manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Nightline 90">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Nightline 90">
 <meta property="og:title" content="Nightline 90">
@@ -155,7 +160,7 @@
       <button class="back" data-back aria-label="Back"><svg><use href="#back-icon"/></svg></button>
       <h2 id="settings-head">Settings</h2>
     </header>
-    <form>
+    <form class="leaf">
       <div class="card">
         <div class="field fader"><label for="volume">Sound</label><input type="range" name="volume" id="volume" min="0" max="1" step=".01"><output for="volume"></output></div>
         <div class="field fader"><label for="music">Music</label><input type="range" name="music" id="music" min="0" max="1" step=".01"><output for="music"></output></div>
@@ -187,31 +192,33 @@
       <label><input type="radio" name="device" value="pad">Controller</label>
       <label><input type="radio" name="device" value="touch">Touch</label>
     </div>
-    <div class="bindings card keyboard">
-      <p>Steer <span><kbd>A</kbd><kbd>D</kbd></span></p><p>Accelerate <kbd>W</kbd></p>
-      <p>Brake <kbd>S</kbd></p><p>Steady <kbd>Space</kbd></p>
-      <p>Boost <kbd>Shift</kbd></p><p>Flash lights <kbd>H</kbd></p>
-      <p>Camera <kbd>C</kbd></p><p>Photo mode <kbd>P</kbd></p>
-      <p>Restart <kbd>R</kbd></p><p>Pause <kbd>Esc</kbd></p>
-      <p>Next track <kbd>N</kbd></p>
-    </div>
-    <p class="hint keyboard">You can also drive with the arrow keys. In a replay C changes camera, H halves the speed, R starts over and P opens photo mode. In photo mode drag to orbit, right-drag to pan, scroll to move closer, 1 to 4 pick a preset, H hides the controls and Enter saves. In the garage drag to turn the car, scroll to move closer, hold R to rev it and press H for its high beams.</p>
-    <div class="bindings card gamepad">
-      <p>Steer <kbd>Left stick</kbd></p><p>Accelerate <kbd>RT</kbd></p>
-      <p>Brake <kbd>LT</kbd></p><p>Steady <kbd>B</kbd></p>
-      <p>Boost <kbd>A</kbd></p><p>Flash lights <kbd>X</kbd></p>
-      <p>Camera <kbd>Y</kbd></p><p>Start drive <kbd>A</kbd></p>
-      <p>Restart <kbd>View</kbd></p><p>Pause <kbd>Menu</kbd></p>
-      <p>Next track <kbd>RB</kbd></p>
-    </div>
-    <div class="touch-help card">
-      <p><b>Steer</b>Put your left thumb down in the steering area and slide.</p>
-      <p><b>Gas and brake</b>Hold Gas under your right thumb. Lift off to coast, or slide left to brake.</p>
-      <p><b>Boost</b>Slide up from Gas, or tap it. The gas stays on. Passing close fills the tank.</p>
-      <p><b>Lights and view</b>Lights ask the driver ahead to move over. View goes round the four cameras.</p>
-      <p><b>Photo mode</b>Tap the camera at the top. Drag to orbit, use two fingers to pan and pinch to move closer, or tap a preset. Tap the road to restore hidden controls.</p>
-      <p><b>Replay</b>When a run is over, tap Watch replay. Tap a highlight to jump to it, or drag the bar to any moment and open it in photo mode.</p>
-      <p><b>Garage</b>Drag the car to turn it and pinch to move closer. Tap Cabin to sit in it, then drag to look round. Hold Rev to rev the engine, and tap Beams for the high beams.</p>
+    <div class="leaf">
+      <div class="bindings card keyboard">
+        <p>Steer <span><kbd>A</kbd><kbd>D</kbd></span></p><p>Accelerate <kbd>W</kbd></p>
+        <p>Brake <kbd>S</kbd></p><p>Steady <kbd>Space</kbd></p>
+        <p>Boost <kbd>Shift</kbd></p><p>Flash lights <kbd>H</kbd></p>
+        <p>Camera <kbd>C</kbd></p><p>Photo mode <kbd>P</kbd></p>
+        <p>Restart <kbd>R</kbd></p><p>Pause <kbd>Esc</kbd></p>
+        <p>Next track <kbd>N</kbd></p>
+      </div>
+      <p class="hint keyboard">You can also drive with the arrow keys. In a replay C changes camera, H halves the speed, R starts over and P opens photo mode. In photo mode drag to orbit, right-drag to pan, scroll to move closer, 1 to 4 pick a preset, H hides the controls and Enter saves. In the garage drag to turn the car, scroll to move closer, hold R to rev it and press H for its high beams.</p>
+      <div class="bindings card gamepad">
+        <p>Steer <kbd>Left stick</kbd></p><p>Accelerate <kbd>RT</kbd></p>
+        <p>Brake <kbd>LT</kbd></p><p>Steady <kbd>B</kbd></p>
+        <p>Boost <kbd>A</kbd></p><p>Flash lights <kbd>X</kbd></p>
+        <p>Camera <kbd>Y</kbd></p><p>Start drive <kbd>A</kbd></p>
+        <p>Restart <kbd>View</kbd></p><p>Pause <kbd>Menu</kbd></p>
+        <p>Next track <kbd>RB</kbd></p>
+      </div>
+      <div class="touch-help card">
+        <p><b>Steer</b>Put your left thumb down in the steering area and slide.</p>
+        <p><b>Gas and brake</b>Hold Gas under your right thumb. Lift off to coast, or slide left to brake.</p>
+        <p><b>Boost</b>Slide up from Gas, or tap it. The gas stays on. Passing close fills the tank.</p>
+        <p><b>Lights and view</b>Lights ask the driver ahead to move over. View goes round the four cameras.</p>
+        <p><b>Photo mode</b>Tap the camera at the top. Drag to orbit, use two fingers to pan and pinch to move closer, or tap a preset. Tap the road to restore hidden controls.</p>
+        <p><b>Replay</b>When a run is over, tap Watch replay. Tap a highlight to jump to it, or drag the bar to any moment and open it in photo mode.</p>
+        <p><b>Garage</b>Drag the car to turn it and pinch to move closer. Tap Cabin to sit in it, then drag to look round. Hold Rev to rev the engine, and tap Beams for the high beams.</p>
+      </div>
     </div>
   </section>
 
@@ -241,10 +248,12 @@
     <button id="result-news" class="card onward" data-go="garage" hidden></button>
     <div class="row">
       <button id="result-again" class="slab small" data-restart><span>Drive again</span></button>
-      <button id="result-next" class="card small"><span></span></button>
-      <button class="card" id="result-replay">Watch replay</button>
-      <button class="card" data-go="garage">Garage</button>
-      <button class="card" id="result-back" data-title>Hub</button>
+      <div class="rest">
+        <button id="result-next" class="card small"><span></span></button>
+        <button class="card" id="result-replay">Watch replay</button>
+        <button class="card" data-go="garage">Garage</button>
+        <button class="card" id="result-back" data-title>Hub</button>
+      </div>
     </div>
   </section>
 

@@ -10,20 +10,20 @@ const seed = () => {
   localStorage.nightline90 ??= JSON.stringify({ career: { credits: 3400, rep: 9000, owned: [], stages: {}, stars: {} } });
 };
 
-/** In the page: show each car in the garage and report any corner of it that the panel covers or the screen cuts off. */
-const clearOfPanel = () => {
-  const { stage, step, cars } = qa, panel = document.querySelector('#garage .panel').getBoundingClientRect(), lost = [];
-  for (const id of cars) {
-    document.querySelector(`[data-ware=${id}]`).click();
+/** In the page: report any corner of the car, or of each car in the garage, that `by` covers or the screen cuts off. */
+const covered = (by) => {
+  const { stage, step, cars } = qa, panels = [...document.querySelectorAll(by)].map((node) => node.getBoundingClientRect()), lost = [], shelf = by.startsWith('#garage');
+  for (const id of shelf ? cars : [stage.style.car]) {
+    if (shelf) document.querySelector(`[data-ware=${id}]`).click();
     step(1.6, 1 / 30);
     const { length, width } = qa.sim.player.tune, { position, right, fwd, up } = stage.hero.body;
     for (const [side, end] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
       const point = position.clone().addScaledVector(right, side * width / 2).addScaledVector(fwd, end * length / 2).addScaledVector(up, .3).project(stage.camera);
       const x = (point.x + 1) / 2 * innerWidth, y = (1 - point.y) / 2 * innerHeight;
-      if (x < 0 || x > innerWidth || y < 0 || (x > panel.left && x < panel.right && y > panel.top && y < panel.bottom)) lost.push(`${id} at ${x.toFixed()}, ${y.toFixed()}, driving at ${qa.sim.pose.s.toFixed()} m, ${qa.sim.pose.d.toFixed(1)} m across`);
+      if (x < 0 || x > innerWidth || y < 0 || panels.some((panel) => x > panel.left && x < panel.right && y > panel.top && y < panel.bottom)) lost.push(`${id} at ${x.toFixed()}, ${y.toFixed()}, driving at ${qa.sim.pose.s.toFixed()} m, ${qa.sim.pose.d.toFixed(1)} m across`);
     }
   }
-  document.querySelector('[data-ware=halsted]').click();
+  if (shelf) document.querySelector('[data-ware=halsted]').click();
   return lost;
 };
 
@@ -62,6 +62,18 @@ async function checkUI(url, engine) {
   /** Changes of scene happen behind a short dip to black. */
   const dip = () => page.evaluate(() => qa.step(.3));
   const saved = () => page.evaluate(() => JSON.parse(localStorage.nightline90));
+
+  // The Home Screen gets the game's name and icons that fill their tiles.
+  assert.deepEqual(await page.evaluate(async () => {
+    const { href } = document.querySelector('link[rel=manifest]'), { name, start_url, scope, display, icons } = await (await fetch(href)).json();
+    const home = new URL('.', location).href, drawn = await Promise.all(icons.map(async ({ src, sizes, purpose = 'any' }) => {
+      const image = Object.assign(new Image(), { src: new URL(src, href).href }), pen = document.createElement('canvas').getContext('2d');
+      await image.decode();
+      pen.drawImage(image, 0, 0);
+      return `${purpose} ${sizes === `${image.width}x${image.height}` ? sizes : 'the wrong size'} ${pen.getImageData(0, 0, 1, 1).data[3]}`;
+    }));
+    return [name, new URL(start_url, href).href === home, new URL(scope, href).href === home, display, ...drawn];
+  }), ['Nightline 90', true, true, 'standalone', 'any 192x192 255', 'any 512x512 255', 'maskable 512x512 255']);
 
   // Garage: trying on is free, buying is not, and what is out of reach says so.
   await fits('#hub button, #hub .wallet');
@@ -146,12 +158,22 @@ async function checkUI(url, engine) {
     await housed();
     await tap('#settings .back');
   }
-  for (const [width, height] of [[390, 844], [844, 390], [390, 664], [844, 340], [375, 667], [667, 375], [820, 1180]]) {
+  for (const [width, height] of [[390, 844], [844, 390], [390, 664], [844, 340], [375, 667], [667, 375], [820, 1180], [744, 1133], [1180, 820]]) {
     await page.setViewportSize({ width, height });
+    const tablet = width > 743 && height > 560, upright = tablet && height > width;
     await fits('#hub button, #hub .wallet');
     await housed();
     await tap('#hub [data-open=settings]');
     await housed();
+    if (tablet) assert.deepEqual(await page.evaluate(covered, '#settings .bar-top, #settings .leaf'), [], `The car stands clear of the settings at ${width}×${height}`);
+    await tap('#settings [data-open=controls]');
+    await tap('#controls [value=touch]');
+    if (tablet) assert.deepEqual(await page.evaluate(covered, '#controls .bar-top, #controls .tabs, #controls .leaf'), [], `and of the controls at ${width}×${height}`);
+    assert.ok(await page.locator('#controls .leaf').evaluate((leaf) => {
+      leaf.scrollTop = leaf.scrollHeight;
+      return leaf.querySelector('.touch-help :last-child').getBoundingClientRect().bottom < leaf.getBoundingClientRect().bottom - parseFloat(getComputedStyle(leaf).paddingBottom) + 1;
+    }), `The last of the controls comes out of the fade at ${width}×${height}`);
+    await tap('#controls .back');
     await tap('#settings .back');
     for (const screen of ['career', 'garage', 'radio']) {
       await tap(`[data-go=${screen}]`);
@@ -160,7 +182,15 @@ async function checkUI(url, engine) {
       if (screen === 'garage') {
         await fits('#showcase button, #showcase label');
         await apart('#garage .bar-top, #seen-from, #rev, #beams, #shelves, #shelf, #deal');
-        assert.deepEqual(await page.evaluate(clearOfPanel), [], `The car stays in view at ${width}×${height}`);
+        assert.deepEqual(await page.evaluate(covered, '#garage .panel'), [], `The car stays in view at ${width}×${height}`);
+        if (width > 1100) assert.deepEqual(await page.locator('.cars small').evaluateAll((lines) => lines.filter((line) => line.scrollWidth > line.clientWidth).map((line) => line.textContent)), [], 'Each car has room for its own line');
+        if (upright) {
+          await tap('[data-tab=parts]');
+          assert.ok(await page.evaluate(() => {
+            const { bottom } = document.querySelector('#shelf').getBoundingClientRect(), parts = document.querySelectorAll('.parts > div');
+            return parts[3].getBoundingClientRect().bottom < bottom - 20 && parts[4].getBoundingClientRect().top < bottom - 20;
+          }), `Two rows of parts and the start of the third at ${width}×${height}`);
+        }
         for (const tab of ['paint', 'wheels']) {
           await tap(`[data-tab=${tab}]`);
           const clipped = await page.locator('#shelf button').evaluateAll(items =>
@@ -267,10 +297,32 @@ async function checkUI(url, engine) {
     assert.equal(await page.isVisible('#thirds'), false);
     await tap('#photo-exit');
     await tap('#touch-pause');
+    await fits('#pause button');
+    const eye = () => page.evaluate(() => (qa.step(.5), qa.stage.camera.matrixWorld.elements.join())), stood = await eye();
     await tap('#pause [data-open=settings]');
     await fits('#settings [data-back]');
+    assert.equal(await eye(), stood, 'Settings over a paused drive leave the view alone');
     await key('Escape');
     await shown('#pause');
+    // Leaving the app from in there comes back to the pause sheet, and one step from that is the road.
+    await tap('#pause [data-open=settings]');
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      delete document.hidden;
+    });
+    await shown('#pause');
+    await key('Escape');
+    assert.equal(await page.evaluate(() => qa.game.paused), false, 'Nothing is left behind the pause sheet');
+    await tap('#touch-pause');
+    // The keyboard that opened this has its ring. A finger does not need one.
+    assert.deepEqual(await page.evaluate(() => [false, true].map((remote) => {
+      document.body.classList.toggle('remote', remote);
+      document.querySelector('#resume').focus();
+      const { outlineStyle } = getComputedStyle(document.querySelector('#resume'), '::before');
+      document.body.classList.remove('remote');
+      return outlineStyle;
+    })), ['none', 'solid']);
     // The car holds its own gas for anyone who asks, and the brake takes the room the pedal leaves.
     await tap('#pause [data-open=settings]');
     assert.equal(await page.isChecked('#auto-gas [value=off]'), true, 'The gas pedal is the way it comes');
@@ -283,6 +335,7 @@ async function checkUI(url, engine) {
     await fits('#touch button, #steer-pad, .drive, .gauge');
     await apart('#touch button, .corner button, #steer-pad, .drive, .gauge, #score');
     await tap('#touch-pause');
+    if (upright) assert.deepEqual(await page.evaluate(covered, '#pause .menu'), [], `The car stands clear of the pause menu at ${width}×${height}`);
     await tap('#pause [data-open=settings]');
     await tap('#auto-gas [value=off]');
     assert.equal((await saved()).autoGas, false);
@@ -412,10 +465,12 @@ async function checkUI(url, engine) {
   // The end of the run again, by thumb, on every screen. A photograph of it comes back to the same instant.
   const reel = () => page.evaluate(() => { const { at, playing, slow, view, active } = qa.game.replay; return { at, playing, slow, view, active, phase: qa.game.phase }; });
   const width = (selector) => page.evaluate((selector) => document.querySelector(selector).getBoundingClientRect().width, selector);
-  for (const [width, height] of [[390, 844], [844, 390], [390, 664], [844, 340], [375, 667], [667, 375], [320, 568], [820, 1180], [1280, 720]]) {
+  for (const [width, height] of [[390, 844], [844, 390], [390, 664], [844, 340], [375, 667], [667, 375], [320, 568], [820, 1180], [744, 1133], [1180, 820], [1280, 720]]) {
     await page.setViewportSize({ width, height });
     await fits('#results button');
     await apart('#results button');
+    if (width > 743 && height > width) assert.deepEqual(await page.evaluate(covered, '#results .ledger, #results .row'), [], `The car stands clear of the tally at ${width}×${height}`);
+    if (width > 1000) assert.equal(await page.locator('#results .rest button').evaluateAll((nodes) => new Set(nodes.map((node) => node.getBoundingClientRect().top)).size), 1, `No button is left on a line of its own at ${width}×${height}`);
     assert.ok(await page.locator('#results .row .card').evaluateAll((nodes) => nodes.every((node) => node.scrollWidth <= node.clientWidth + 1)), `Each button holds its words at ${width}×${height}`);
     await tap('#result-replay');
     await dip();
@@ -428,7 +483,8 @@ async function checkUI(url, engine) {
       // The words, not the slab under them, which leans out past its own box.
       const words = document.createRange();
       words.selectNodeContents(node);
-      return node.getBoundingClientRect().height < 40 || (!node.matches('.slab') && words.getBoundingClientRect().width > node.clientWidth + 1);
+      const { width, height } = node.getBoundingClientRect();
+      return width < 44 || height < 40 || (!node.matches('.slab') && words.getBoundingClientRect().width > node.clientWidth + 1);
     }).map((node) => node.textContent));
     if (width < 1000) assert.deepEqual(small, [], `Too small for a thumb at ${width}×${height}`);
     else assert.equal(await page.locator('#replay > .row, #replay > .segments').evaluateAll((nodes) => new Set(nodes.map((node) => { const { top, bottom } = node.getBoundingClientRect(); return Math.round(top + bottom); })).size), 1, `One row of buttons at ${width}×${height}`);
@@ -1401,7 +1457,7 @@ async function checkThumbs(url, engine) {
   // Out of the autopilot's hands first.
   await page.evaluate(() => qa.step(3, 1 / 30));
 
-  for (const [width, height] of [[390, 844], [844, 390], [820, 1180]]) {
+  for (const [width, height] of [[390, 844], [844, 390], [820, 1180], [744, 1133], [768, 1024], [1180, 820]]) {
     await page.setViewportSize({ width, height });
     await page.evaluate(() => qa.step(.1));
     const at = `at ${width}×${height}`, wheel = await middle('#steer-pad'), right = { x: wheel.x + 45, y: wheel.y };
@@ -1463,6 +1519,54 @@ async function checkThumbs(url, engine) {
     await page.evaluate(() => { qa.game.setPaused(true); qa.game.setPaused(false); });
     assert.deepEqual([await drive(), await held()], [idle, []], `Pausing lets go ${at}`);
     await glass.cancel();
+
+    // A thumb that lands wide of what is drawn still works it, and has steering left on both sides.
+    const pad = await page.locator('#steer-pad').boundingBox(), tablet = Math.min(width, height) > 700;
+    const lands = async (spot) => {
+      await glass.land(1, spot);
+      const on = await held();
+      await glass.lift(1);
+      return on;
+    };
+    assert.deepEqual(await lands({ x: gas.x, y: height - 2 }), ['gas'], `Gas works from the foot of the glass ${at}`);
+    assert.deepEqual(await lands({ x: wheel.x, y: height - 2 }), ['pad'], `Steering works from the foot of the glass ${at}`);
+    if (tablet) assert.deepEqual(await lands({ x: wheel.x, y: pad.y - 40 }), ['pad'], `Steering works from above the pad ${at}`);
+    const lock = () => page.evaluate(() => qa.game.input.touch.steer);
+    await glass.land(1, { x: Math.min(40, pad.x + 20), y: wheel.y });
+    assert.ok(Math.abs(await lock()) < .7, `${await lock()} of full lock for landing at the edge ${at}`);
+    await glass.slide(1, { x: 0, y: wheel.y });
+    assert.equal(await lock(), -1);
+    await glass.slide(1, { x: pad.x + pad.width, y: wheel.y });
+    assert.equal(await lock(), 1);
+    await glass.lift(1);
+
+    // Where a hand on the side of a tablet finds them, with the speed between the two and the chassis on the pad.
+    const { gauge, speed, brakeLeft } = await page.evaluate(() => {
+      const box = (selector) => document.querySelector(selector).getBoundingClientRect().toJSON();
+      return { gauge: box('.gauges'), speed: box('.drive'), brakeLeft: box('#touch-brake').left };
+    });
+    assert.ok(pad.y - gauge.bottom > 0 && pad.y - gauge.bottom < 16, `The chassis bar rests on the pad ${at}`);
+    if (tablet) {
+      assert.ok(height - gas.y > 145, `Gas is ${height - gas.y} px up ${at}`);
+      assert.ok(speed.left > pad.x + pad.width && speed.right < brakeLeft && height - speed.bottom < 60, `The speed is at the foot of the picture, between the hands ${at}`);
+    }
+
+    // A key or a controller takes the pads away, and a finger brings them back.
+    const driven = () => page.evaluate(() => {
+      const box = (node) => node.getBoundingClientRect(), shown = [...document.querySelectorAll('.gauge, .drive, .corner button, #score')].filter((node) => node.checkVisibility());
+      return {
+        pads: document.querySelector('#touch').checkVisibility(), boost: document.querySelector('.gauge.boost').checkVisibility(), corner: document.querySelector('#touch-pause').checkVisibility(),
+        low: ['.gauges', '.drive'].every((name) => innerHeight - box(document.querySelector(name)).bottom < 60), right: innerWidth - box(document.querySelector('.drive')).right < 60,
+        fits: document.querySelector('.figures').scrollWidth <= document.querySelector('.figures').clientWidth,
+        clash: shown.flatMap((a, i) => shown.slice(i + 1).filter((b) => { const p = box(a), q = box(b); return p.left < q.right && q.left < p.right && p.top < q.bottom && q.top < p.bottom; }).map((b) => `${a.id || a.className} on ${b.id || b.className}`)),
+      };
+    });
+    await page.keyboard.press('ArrowUp');
+    assert.deepEqual(await driven(), { pads: false, boost: true, corner: true, low: true, right: true, fits: true, clash: [] }, `Keys ${at}`);
+    await glass.land(1, { x: width / 2, y: height / 2 });
+    await glass.lift(1);
+    const { pads, boost: gauged } = await driven();
+    assert.deepEqual([pads, gauged], [true, false], `A finger ${at}`);
   }
 
   // Boost says when it is ready, and an empty tank is only gas.
@@ -1581,7 +1685,7 @@ async function checkThumbs(url, engine) {
   await page.tap('#radio .back');
   await page.setViewportSize({ width: 320, height: 460 });
   await page.tap('#hub [data-open=settings]');
-  await scrolls('#settings');
+  await scrolls('#settings .leaf');
   assert.deepEqual(problems, []);
   await browser.close();
   console.log(engine, 'passed both thumbs, letting go, the sealed surfaces and scrolling');
@@ -2047,7 +2151,7 @@ async function checkRivals(url, engine) {
     assert.ok(Math.abs((ahead > 0 ? lead : trail) - Math.abs(gap) / 150) < .03 && (ahead > 0 ? trail : lead) === 0, `${lead} and ${trail} at ${gap} m`);
     assert.ok(Math.abs(road - raced / 2800) < .02);
   }
-  for (const [width, height] of [[390, 844], [844, 390], [390, 664], [844, 340], [375, 667], [667, 375], [320, 568], [820, 1180], [1440, 900]]) {
+  for (const [width, height] of [[390, 844], [844, 390], [390, 664], [844, 340], [375, 667], [667, 375], [320, 568], [820, 1180], [744, 1133], [768, 1024], [1180, 820], [1440, 900]]) {
     await page.setViewportSize({ width, height });
     await step(.05);
     const clash = await page.evaluate(() => {
@@ -2059,7 +2163,7 @@ async function checkRivals(url, engine) {
       };
       // The list beside it at its fullest, between the chain above and the chassis below.
       for (let i = 0; i < 3; i++) qa.game.hud.event({ kind: 'overtake', points: 1500 });
-      const listed = [...document.querySelectorAll('.call')].map(box).filter(({ height }) => height), rest = [...document.querySelectorAll('.gauge, #combo, #score, #steer-pad')].filter((node) => node.getClientRects().length);
+      const listed = [...document.querySelectorAll('.call')].map(box).filter(({ height }) => height), rest = [...document.querySelectorAll('.gauge, #combo, #score, #steer-pad, #duel')].filter((node) => node.getClientRects().length);
       const crowded = rest.filter((node) => { const b = box(node); return listed.some((a) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom); }).map((node) => `${node.id || node.className} and the list`);
       const clear = under('#touch button, .corner button, #steer-pad, #views, .drive, .gauge, #score, #pill, #combo, #callouts');
       // The road divides in the middle of it all.
@@ -2205,7 +2309,7 @@ async function checkRivals(url, engine) {
 async function checkTraps(url, engine) {
   for (const [touch, sizes] of [
     [false, [[1440, 900], [1280, 720], [1024, 768], [768, 600]]],
-    [true, [[390, 844], [390, 664], [375, 667], [360, 640], [320, 568], [844, 390], [844, 340], [740, 360], [740, 304], [667, 375], [640, 360], [568, 320], [1024, 580], [761, 561], [768, 600], [1024, 600], [841, 701], [884, 690], [820, 1180], [1180, 820]]],
+    [true, [[390, 844], [390, 664], [375, 667], [360, 640], [320, 568], [844, 390], [844, 340], [740, 360], [740, 304], [667, 375], [640, 360], [568, 320], [1024, 580], [761, 561], [768, 600], [1024, 600], [841, 701], [884, 690], [820, 1180], [744, 1133], [768, 1024], [1180, 820]]],
   ]) {
     const { browser, page, problems } = await openGame(url, { engine, width: 1440, height: 900, touch, prepare: (page) => page.addInitScript(seed) });
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -2306,14 +2410,15 @@ async function checkTraps(url, engine) {
         document.querySelector('#combo').classList.add('on');
         document.querySelector('#multiplier').textContent = '×7.5';
         document.querySelector('#chain').textContent = '17 in a row';
-        for (let i = 0; i < 3; i++) qa.game.hud.event({ kind: 'overtake', points: 1500 });
-        qa.game.hud.event({ kind: 'needle', points: 1800 });
       }, [s, before]);
       assert.equal(await page.isVisible('#fork'), name !== 'skyway');
       for (const [width, height] of sizes) {
         await page.setViewportSize({ width, height });
         const clash = await page.evaluate(() => {
           const { game: { hud }, sim } = qa, node = document.querySelector('#trap-cue'), box = (node) => node.getBoundingClientRect(), found = new Set();
+          // These leave by the clock on the wall, however long the sizes before this one took.
+          for (let i = 0; i < 3; i++) hud.event({ kind: 'overtake', points: 1500 });
+          hud.event({ kind: 'needle', points: 1800 });
           // Nobody pulls up to race in a challenge, and it counts points or, at its widest, speed.
           for (const metric of [false, true]) for (const trial of [null, ['In a slipstream', '19,400', '1:08.2', '24,000'], ['Top speed', '286 km/h', '0:31.1', '298 km/h']]) {
             hud.metric = metric;
@@ -2322,6 +2427,31 @@ async function checkTraps(url, engine) {
             document.querySelector('#goal').classList.toggle('on', !!trial);
             document.querySelector('#duel').classList.toggle('on', !trial);
             if (trial) ['task', 'value', 'clock', 'next'].forEach((id, i) => { document.querySelector(`#goal-${id}`).textContent = trial[i]; });
+            // What stands beside it: the chain at its longest on one line, the warnings and the pads, and a gantry with nothing across it
+            // wherever there is height or width enough to give it a place of its own.
+            const roomy = innerHeight > innerWidth || innerWidth >= 1024;
+            const chain = document.querySelector('#combo'), meets = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+            for (const [factor, links] of [['×7.5', 17], ['×13.125', 18]]) {
+              document.querySelector('#multiplier').textContent = factor;
+              document.querySelector('#chain').textContent = `${links} in a row`;
+              const plate = box(chain), lean = Math.tan(13 * Math.PI / 180) * plate.height / 2;
+              if (box(document.querySelector('#chain')).height > 1.6 * parseFloat(getComputedStyle(document.querySelector('#chain')).fontSize)) found.add('the chain wraps');
+              for (const other of document.querySelectorAll('.corner button, #pill, #fork')) {
+                const b = box(other);
+                if (b.width && (roomy || other.id !== 'fork') && meets({ left: plate.left - lean, right: plate.right + lean, top: plate.top, bottom: plate.bottom }, b)) found.add(`the chain at ${factor} on ${other.id}${trial ? ' in a challenge' : ''}`);
+              }
+            }
+            const gantry = box(document.querySelector('#fork'));
+            if (gantry.width && roomy && innerWidth > 743 && meets(gantry, box(document.querySelector('#callouts .on')))) found.add(`the shout on the gantry${trial ? ' in a challenge' : ''}`);
+            for (const seated of [false, true]) {
+              document.querySelector('#hud').classList.toggle('seated', seated);
+              for (const warning of document.querySelectorAll('.tells > span')) for (const other of document.querySelectorAll('#touch button, #steer-pad, .gauge')) {
+                if (meets(box(warning), box(other))) found.add(`${warning.id} on ${other.id || other.className}${seated ? ' from the seat' : ''}`);
+              }
+            }
+            document.querySelector('#hud').classList.remove('seated');
+            const { scrollWidth, clientWidth } = document.querySelector('.figures');
+            if (scrollWidth > clientWidth) found.add('the speed is cut');
             const sign = box(node);
             for (const id of ['#draft', '#wash']) {
               if (!box(document.querySelector(id)).width) found.add(`${id} missing`);
@@ -2533,6 +2663,7 @@ async function checkPhoto(url, engine) {
   });
   await page.click('#result-replay');
   await step(.5);
+  assert.equal(await page.locator('#replay > .row, #replay > .segments').evaluateAll((nodes) => new Set(nodes.map((node) => { const { top, bottom } = node.getBoundingClientRect(); return Math.round(top + bottom); })).size), 1, 'One row of buttons, with their keys on them');
   const clip = () => page.evaluate(() => [qa.game.replay.view, qa.game.replay.slow, qa.game.replay.playing, qa.stage.rig.photo.goal]), playing = await clip();
   await key('1');
   assert.deepEqual(await clip(), playing, 'In the replay itself the number keys do nothing');
@@ -2556,7 +2687,39 @@ async function checkPhoto(url, engine) {
   assert.deepEqual(await page.evaluate(() => [qa.game.replay.playing, qa.game.mixer.scene]), [true, 'drive'], 'Play before the next frame restores replay sound');
   assert.deepEqual(problems, []);
   await browser.close();
-  console.log(engine, 'passed photo presets by tap and key, calm motion, hidden controls and photo names');
+
+  // By thumb the picture goes to the share sheet. Put away, that is the end of it. Refused, the picture is downloaded, but never from the Home Screen.
+  const hand = await openGame(url, { engine, width: 820, height: 1180, touch: true, held: true, prepare: (page) => page.addInitScript(() => {
+    window.saves = [];
+    Object.assign(navigator, {
+      canShare: ({ files }) => files.length === 1,
+      share: async ({ files: [{ name, type }] }) => {
+        saves.push(`shared ${name} ${type}`);
+        if (window.refusal) throw new DOMException('', refusal);
+      },
+    });
+    HTMLAnchorElement.prototype.click = function () { saves.push(`downloaded ${this.download}`); };
+  }) });
+  await hand.page.evaluate(() => qa.step(.5));
+  await hand.page.tap('#play');
+  await hand.page.evaluate(() => qa.step(1));
+  await hand.page.tap('#touch-photo');
+  const name = 'nightline-90-gt90-addams.png', shared = `shared ${name} image/png`;
+  for (const [refusal, saves, toast, home] of [['', [shared], /^Saved \d+ × \d+ PNG$/], ['AbortError', [shared], /^$/], ['NotAllowedError', [shared, `downloaded ${name}`], /^Saved \d+ × \d+ PNG$/], ['NotAllowedError', [shared], /could not be saved/, true]]) {
+    await hand.page.evaluate(([refusal, home]) => {
+      Object.assign(window, { refusal, saves: [] });
+      document.querySelector('#toast').textContent = '';
+      if (home) window.matchMedia = () => ({ matches: true });
+    }, [refusal, home]);
+    await hand.page.tap('#photo-save');
+    await hand.page.waitForFunction((count) => saves.length === count, saves.length);
+    await hand.page.waitForTimeout(100);
+    assert.deepEqual(await hand.page.evaluate(() => saves), saves, refusal || 'Shared');
+    assert.match(await hand.page.textContent('#toast'), toast);
+  }
+  assert.deepEqual(hand.problems, []);
+  await hand.browser.close();
+  console.log(engine, 'passed photo presets by tap and key, calm motion, hidden controls, photo names and the share sheet');
 }
 
 /** What the next stage of a part would do, read off the garage before it is paid for. */
@@ -2738,9 +2901,42 @@ async function checkStartup(url, engine) {
   assert.match(await page.textContent('#failure-text'), /First draw failed/);
   await page.click('#failure button');
   await page.waitForFunction(() => window.qa);
+
+  // The screen stays lit for as long as someone is driving, where the browser allows it.
+  await page.evaluate(() => {
+    window.lit = window.asked = 0;
+    const request = async () => {
+      if (++asked === 3) throw new DOMException('Low battery', 'NotAllowedError');
+      lit++;
+      return { release: async () => { lit--; } };
+    };
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request } });
+  });
+  const frames = () => page.evaluate(async () => {
+    for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
+    return [asked, lit];
+  });
+  assert.deepEqual(await frames(), [0, 0], 'The hub lets the screen sleep');
+  await page.click('#play');
+  await page.waitForFunction(() => qa.game.phase === 'drive');
+  const pause = (on) => page.evaluate((on) => qa.game.setPaused(on), on);
+  assert.deepEqual(await frames(), [1, 1]);
+  await pause(true);
+  assert.deepEqual(await frames(), [1, 0], 'So does a pause');
+  await pause(false);
+  assert.deepEqual(await frames(), [2, 1]);
+  await pause(true);
+  await frames();
+  await pause(false);
+  assert.deepEqual(await frames(), [3, 0], 'The road goes on without it');
+  await pause(true);
+  await frames();
+  await page.evaluate(() => Object.defineProperty(navigator, 'wakeLock', { value: undefined }));
+  await pause(false);
+  await frames();
   assert.deepEqual(problems, []);
   await browser.close();
-  console.log(engine, 'passed retry after a failed first draw');
+  console.log(engine, 'passed retry after a failed first draw and keeping the screen lit');
 }
 
 async function checkLifecycle(url, engine) {

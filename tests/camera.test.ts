@@ -391,7 +391,7 @@ describe('the garage', () => {
 });
 
 describe('the menus', () => {
-  it.each([['Lower Wacker', 'hub', DECK, 1], ['the Kennedy express', 'hub', KENNEDY_SPLIT, 1], ['Lower Wacker', 'radio', DECK, 1], ['Lower Wacker', 'career', DECK, 1]] as const)('come in to %s with the %s lens beside the car, never behind the end of the divider', (_, shot, split, lane) => {
+  it.each([['Lower Wacker', 'hub', DECK, 1], ['the Kennedy express', 'hub', KENNEDY_SPLIT, 1], ['Lower Wacker', 'drawer', DECK, 1], ['the Kennedy express', 'drawer', KENNEDY_SPLIT, 1], ['Lower Wacker', 'radio', DECK, 1], ['Lower Wacker', 'career', DECK, 1]] as const)('come in to %s with the %s lens beside the car, never behind the end of the divider', (_, shot, split, lane) => {
     const { sim, camera, rig, body, step, lens } = road('close', split.from - 120, lane, 41), f = makeFrame(), edges = { left: 0, right: 0 };
     sim.traffic.crowd = 0;
     rig.cut(sim, shot);

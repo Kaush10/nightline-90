@@ -1,9 +1,10 @@
 /* Two faces, both from the road into Chicago. Big Shoulders, the city's own lettering, sets everything that is a name, a
    figure or a button, always in capitals and always leaning 13 degrees with the wordmark. Overpass, the lettering of the
-   interstate signs, stands upright and does the reading. Both are cut for this by assets/fonts/build.py. */
+   interstate signs, stands upright and does the reading. Both are cut for this by assets/fonts/build.py.
+   Overpass gives its middle dot no width, which puts it on top of what follows, so the next face in line draws that one. */
 @font-face { font-family: Shoulders; src: url('./fonts/shoulders-900.woff2') format('woff2'); font-weight: 900; font-display: block; }
 @font-face { font-family: Shoulders; src: url('./fonts/shoulders-700.woff2') format('woff2'); font-weight: 700; font-display: block; }
-@font-face { font-family: Overpass; src: url('./fonts/overpass.woff2') format('woff2'); font-weight: 400 900; font-display: block; }
+@font-face { font-family: Overpass; src: url('./fonts/overpass.woff2') format('woff2'); font-weight: 400 900; font-display: block; unicode-range: U+0-B6, U+B8-FFFF; }
 :root {
   color-scheme: dark;
   --ink: #f4f6f7;
@@ -36,7 +37,7 @@ html, body, #view, #garage, #hud, #touch, #touch *, .corner, .corner * {
   user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; touch-action: none;
 }
 html, body { height: 100%; overflow: hidden; background: var(--night); overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
-:is(#tracks, #cards, #shelf, .drawer, .sheet) { touch-action: pan-y; }
+:is(#tracks, #cards, #shelf, .leaf, .sheet) { touch-action: pan-y; }
 #line { touch-action: pan-x; }
 /* A press lands on the button, never on the words or the picture inside it. */
 button > *, label > :not(input), img { pointer-events: none; }
@@ -82,6 +83,8 @@ kbd {
 .slab.small { min-height: 3.5rem; padding: 0 2rem; font-size: 1.7rem; }
 .slab:focus-visible { outline: 0; }
 .slab:focus-visible::before { outline: 2px solid #fff; outline-offset: 4px; }
+/* A finger needs no ring to find the lit button. It comes with a keyboard or a controller. */
+@media (pointer: coarse) { body:not(.remote) .slab:focus-visible::before { outline: 0; } }
 .slab:disabled { color: var(--soft); }
 .slab:disabled::before { background: #1d232b; box-shadow: inset 0 0 0 1px var(--hair); }
 .slab:disabled::after { content: none; }
@@ -301,7 +304,7 @@ article .gate { display: flex; align-items: center; gap: .6em; min-height: 3.5re
 #shelf .locked:not([aria-pressed=true]) b { color: var(--soft); }
 #shelf .locked .tag { color: #c1c8d0; }
 .cars { display: grid; grid-template-columns: minmax(0, 1fr); gap: .4rem; }
-.cars button { display: grid; grid-template-columns: 6.4rem 1fr auto; justify-items: start; align-content: center; gap: .2rem .8rem; min-height: 4.2rem; padding: .2rem 1rem .2rem .5rem; }
+.cars button { display: grid; grid-template-columns: 5.7rem 1fr auto; justify-items: start; align-content: center; gap: .2rem .6rem; min-height: 4.2rem; padding: .2rem .8rem .2rem .5rem; }
 .cars img { grid-row: span 2; width: 100%; }
 .cars .locked:not([aria-pressed=true]) img { filter: brightness(.55) saturate(.6); }
 .cars b { align-self: end; white-space: normal; text-align: left; font-size: 1.5rem; }
@@ -382,11 +385,13 @@ article .gate { display: flex; align-items: center; gap: .6em; min-height: 3.5re
 /* Settings and controls slide in from the right and leave the rest of the picture alone. */
 .drawer {
   inset: 0 0 0 auto; width: min(46rem, 100%); flex-direction: column; gap: 1.2rem;
-  padding: var(--top) var(--right) max(20px, var(--bottom)) 9rem; overflow: auto; scrollbar-width: none; overscroll-behavior: contain;
+  padding: var(--top) var(--right) max(20px, var(--bottom)) 9rem;
   background: linear-gradient(270deg, #04060af7, #04060aeb 62%, transparent);
 }
 .drawer .bar-top { margin-bottom: .6rem; }
-.drawer form { display: grid; gap: .7rem; }
+/* What scrolls, under a heading that stays. It fades out over the margin at the foot. */
+.leaf { display: grid; align-content: start; gap: 1.2rem; min-height: 0; margin: 0 -.5rem calc(-1 * min(1.8rem, var(--bottom))); padding: 0 .5rem 1.8rem; overflow: auto; scrollbar-width: none; overscroll-behavior: contain; mask: linear-gradient(#000 calc(100% - 1.8rem), transparent); }
+form.leaf { gap: .7rem; }
 .drawer .card:not(button) { padding: .5rem 1.3rem; }
 .field { display: grid; grid-template-columns: 5.9rem minmax(0, 1fr); align-items: center; min-height: 4.2rem; }
 .field + .field { border-top: 1px solid var(--hair); }
@@ -463,7 +468,9 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 #result-news svg { color: var(--accent); width: 1.6rem; height: 1.6rem; }
 /* Room for the buttons in a row, with the shade no wider than on the pause sheet. */
 #results { width: min(64rem, 100%); padding-right: 1rem; background: linear-gradient(90deg, #04060af0, #04060ad1 41%, transparent 74%); }
-#results .row { flex-wrap: wrap; margin-top: 1.6rem; align-items: center; }
+/* Beside the lit button where they fit, and otherwise all together under it. */
+#results :is(.row, .rest) { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+#results .row { margin-top: 1.6rem; }
 #results .row .card { min-height: 3.5rem; padding-inline: 1.4rem; }
 #results .slab { min-height: 4.4rem; padding-inline: 2.4rem; margin: 0 1rem 0 .4rem; font-size: 2.4rem; }
 #result-next.slab { font-size: 2rem; }
@@ -494,6 +501,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 #replay-play { min-width: 10.4rem; margin: 0 .8rem 0 .4rem; }
 #replay-play.rolling svg:first-child, #replay-play:not(.rolling) svg:nth-child(2) { display: none; }
 #replay .segments label { padding-inline: 1.1rem; }
+#replay-speed label { min-width: 44px; }
 
 /* Lane dashes going under the car while the road loads. */
 #loading { inset: 0; flex-direction: column; align-items: center; justify-content: center; background: radial-gradient(60% 50% at 50% 46%, #121926, var(--night)); }
@@ -542,14 +550,14 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 .tally { top: var(--top); left: var(--left); width: 16rem; }
 #score { display: block; width: fit-content; font-size: 4.6rem; font-weight: 900; line-height: .9; }
 /* The chain: a lit pill that heats up as the clock on it runs down. */
-#combo { position: relative; isolation: isolate; display: none; opacity: 0; transition: opacity .25s, display .25s allow-discrete; grid-template-columns: auto 1fr; align-items: center; gap: 0 .8rem; width: 13rem; margin-top: .9rem; padding: .55rem 1rem .75rem; }
+#combo { position: relative; isolation: isolate; display: none; opacity: 0; transition: opacity .25s, display .25s allow-discrete; grid-template-columns: auto 1fr; align-items: center; gap: 0 .8rem; width: max-content; min-width: 13rem; margin-top: .9rem; padding: .55rem 1rem .75rem; }
 #combo.on { display: grid; opacity: 1; }
 #combo::before {
   content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 5px; transform: skewX(var(--lean));
   background: linear-gradient(100deg, color-mix(in srgb, var(--accent) 46%, #0a0c12d9), #0a0c12c7 85%); box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 1.6rem -.3rem var(--accent);
 }
 #multiplier { font-size: 2.7rem; font-weight: 900; }
-#chain { justify-self: end; font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+#chain { justify-self: end; font-size: 1.25rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
 #combo .bar { position: absolute; inset: auto .1rem 0 -.1rem; height: .28rem; background: none; transform: skewX(var(--lean)); }
 #combo .bar i { background: #fff; }
 #ghost-gap { display: block; margin-top: .7rem; font-size: 1.35rem; font-variant-numeric: tabular-nums; color: #8df0b8; }
@@ -744,6 +752,9 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   :root {
     --gas: 92px; --brake: 68px; --tall: 128px; --boost: 98px; --gap: 10px; --rail: 170px; --cut: 14px;
     --hands: calc(var(--tall) + var(--gap) + var(--boost));
+    --pad-tall: min(var(--hands), 200px);
+    /* How far the controls stand off the foot of the glass. */
+    --palm: var(--bottom);
     --feet: calc(var(--gas) + var(--gap) + var(--brake));
   }
   .for-touch { display: grid; }
@@ -753,16 +764,16 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #views { display: none; }
   .corner > button { display: flex; width: 44px; min-height: 44px; padding: 0; border-radius: 8px; background: #0a0d13cc; box-shadow: inset 0 0 0 1px #ffffff38; }
   .corner svg { width: 21px; height: 21px; }
-  .driving:not(.photograph):has(#hud.on) #touch {
-    position: fixed; inset: auto var(--right) var(--bottom) var(--left); display: flex; justify-content: space-between; align-items: flex-end; pointer-events: none;
+  .driving:not(.photograph, .remote):has(#hud.on) #touch {
+    position: fixed; inset: auto var(--right) var(--palm) var(--left); display: flex; justify-content: space-between; align-items: flex-end; pointer-events: none;
   }
   #touch button, #steer-pad { pointer-events: auto; }
   /* Thumbs land wide of what is drawn, so the pads reach on to the edges of the screen. */
-  #steer-pad::after, #touch-gas::after, #touch-brake::after { content: ''; position: absolute; inset: 0 0 calc(-1 * var(--bottom)); }
+  #steer-pad::after, #touch-gas::after, #touch-brake::after { content: ''; position: absolute; inset: 0 0 calc(-1 * var(--palm)); }
   #steer-pad::after { left: calc(-1 * var(--left)); }
   #touch-gas::after { right: calc(-1 * var(--right)); }
   /* The rail slides to wherever the thumb lands, with a stop at each end for full lock. */
-  #steer-pad { position: relative; display: grid; place-items: center; width: var(--rail); height: var(--hands); max-height: 200px; border-radius: 12px; background: linear-gradient(#0b0e1240, #0b0e1299); box-shadow: inset 0 0 0 1px #ffffff2b; }
+  #steer-pad { position: relative; display: grid; place-items: center; width: var(--rail); height: var(--pad-tall); border-radius: 12px; background: linear-gradient(#0b0e1240, #0b0e1299); box-shadow: inset 0 0 0 1px #ffffff2b; }
   #steer-rail { position: relative; display: grid; place-items: center; width: min(148px, 100% - 48px); height: 64px; pointer-events: none; transition: transform .16s var(--out); }
   #steer-rail::before {
     content: ''; position: absolute; inset: 50% 0 auto; height: 22px; translate: 0 -50%; border: solid #fffc; border-width: 0 3px;
@@ -821,29 +832,48 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .auto-gas .pedals #touch-gas { display: none; }
   .auto-gas .pedals #touch-brake { font-size: 28px; font-weight: 900; }
 
-  .gauge.boost { display: none; }
-  .gauges { width: var(--rail); bottom: calc(var(--bottom) + var(--hands) + 14px); }
+  /* Each block paints whole, and here they stand close: the shaded ones go beneath the rest, the widest shades lowest of all. */
+  .tally, .gauges { z-index: -1; }
+  .drive, #pill { z-index: -2; }
+  body:not(.remote) .gauge.boost { display: none; }
+  .gauges { width: var(--rail); bottom: calc(var(--palm) + var(--pad-tall) + 10px); }
   .drive { width: var(--feet); bottom: calc(var(--bottom) + var(--hands) + 14px); }
+  /* With keys or a controller the pads go, and the readouts take the corners they leave. */
+  .remote :is(.gauges, .drive) { bottom: var(--bottom); }
+  .remote .drive { right: var(--right); }
   /* The track is announced, then gets out of the way. */
   #pill { top: calc(var(--top) + 54px); animation-name: announce !important; }
   :is(#fork, #trap-cue).on ~ #pill { visibility: hidden; }
-  #trap-cue { top: calc(var(--top) + 47px); }
+  #trap-cue { top: calc(var(--top) + 52px); }
   #toast.on { bottom: calc(var(--bottom) + var(--hands) + 128px); }
 }
 
 /* Bigger hands-on controls where there is room for them. */
-@media (pointer: coarse) and (min-width: 761px) and (min-height: 561px) {
-  :root { --gas: 132px; --brake: 104px; --tall: 158px; --boost: 124px; --gap: 12px; --rail: 236px; --cut: 18px; }
+@media (pointer: coarse) and (min-width: 744px) and (min-height: 561px) {
+  :root {
+    --gas: 132px; --brake: 104px; --tall: 140px; --boost: 124px; --gap: 12px; --rail: 236px; --cut: 18px;
+    /* Held by the sides, a tablet puts the thumbs well above its foot. */
+    --palm: max(10vh, env(safe-area-inset-bottom));
+    /* The room for the speed between the two hands. Its figures are cut to fit. */
+    --dash: min(248px, 100vw - var(--left) - var(--rail) - var(--feet) - var(--right) - 36px);
+  }
+  #steer-pad::after { top: -60px; }
   .pedals :is(#touch-flash, #touch-camera) { font-size: 15px; }
   .pedals :is(#touch-gas, #touch-boost) { font-size: 34px; }
   .pedals #touch-brake { font-size: 26px; }
   #touch-boost > svg { width: 38px; height: 38px; }
-  #speed { font-size: 102px; }
-  #gear { font-size: 50px; }
+  .remote { --dash: 21rem; }
+  .drive { right: calc(var(--right) + var(--feet) + 18px); bottom: var(--bottom); width: var(--dash); }
+  .drive::before { inset: -2rem; }
+  /* A duel is as wide as the sign it takes the place of, so the track goes by below it. */
+  #duel.on ~ #pill { top: calc(var(--top) + 76px); }
+  #speed { font-size: calc(var(--dash) * .41); }
+  #gear { font-size: calc(var(--dash) * .2); }
+  #unit { font-size: calc(var(--dash) * .09); }
 }
 
 /* Tablets and small windows */
-@media (max-width: 1400px) {
+@media (max-width: 1500px) {
   #replay { column-gap: .8rem; }
   #replay .card { padding-inline: .85rem; }
   #replay .segments label { padding-inline: .7rem; }
@@ -882,16 +912,8 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .records li:nth-child(4n + 1) { padding-left: 0; border: 0; }
   #trap-cue { padding-inline: .7em; font-size: 1rem; }
 }
-@media (max-aspect-ratio: 1) {
-  #district, #fork, #duel { top: calc(var(--top) + 104px); }
-  /* Below the chain, which reaches as far across as this does. */
-  #duel { margin-top: 2.6rem; }
-  #fork.on ~ #duel { top: calc(var(--top) + 104px + 8.4rem); }
-  #fork.on ~ #duel.on ~ #callouts { top: calc(var(--top) + 104px + 16.4rem); }
-  .trial :is(#district, #fork) { top: calc(var(--top) + 128px); }
-}
 /* Career scrolls under its line of stops when the window is short, and keeps a district's Start buttons in sight. */
-@media (min-width: 761px) and (min-height: 561px) {
+@media (min-width: 744px) and (min-height: 561px) {
   #cards { min-height: 0; overflow: auto; scrollbar-width: none; overscroll-behavior: contain; margin: auto -1.4rem -1.4rem; padding: 0 1.4rem 1.4rem; mask: linear-gradient(#000 calc(100% - 1.4rem), transparent); }
 }
 @media (min-width: 1051px) and (min-height: 561px) and (max-height: 920px) {
@@ -902,7 +924,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   article ul { margin-block: .5rem .9rem; }
 }
 /* Phones */
-@media (max-width: 760px), (max-height: 560px) {
+@media (max-width: 743px), (max-height: 560px) {
   :root { --pad: 16px; --top: max(12px, env(safe-area-inset-top)); --bottom: max(14px, env(safe-area-inset-bottom)); }
   h1 .wordmark { width: 138px; }
   h2 { font-size: 34px; }
@@ -919,7 +941,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .drawer { padding-left: var(--left); gap: 10px; width: 100%; background: #04060af0; }
   .drawer .bar-top { margin-bottom: 0; }
   .drawer .card:not(button) { padding: 2px 14px; }
-  .drawer form { gap: 8px; }
+  form.leaf { gap: 8px; }
   .field > :first-child, .field output, .bindings p { font-size: 15px; }
   .segments label { font-size: 18px; }
   .onward, #results .row .card { min-height: 48px; }
@@ -935,7 +957,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #goal-stars { font-size: 15px; }
   #goal-clock { font-size: 25px; }
   #goal-next { font-size: 17px; }
-  #combo { width: 142px; margin: 9px 0 0 4px; padding: 5px 11px 8px; }
+  #combo { min-width: 142px; margin: 9px 0 0 4px; padding: 5px 11px 8px; }
   #multiplier { font-size: 28px; }
   #chain { font-size: 15px; }
   .call { font-size: 19px; }
@@ -956,6 +978,8 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #duel .road { height: 2px; }
   .tally::before { inset: -2rem -5rem; }
   .gauges::before { inset: -2rem -1rem -2rem -5rem; }
+  /* Turned away from the car, which is right beside them here. */
+  #pill::before, .drive::before { inset: -2rem -5rem -2rem -1rem; }
   .gauge { font-size: 16px; }
   .gauge .bar { height: 9px; margin-top: 3px; }
   #speed { font-size: 68px; }
@@ -980,7 +1004,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .records li b { font-size: min(4.9vw, 20px); }
 }
 /* Held upright, the car takes the top of the picture and the shelf the foot of it. */
-@media (max-width: 760px) and (min-height: 561px), (orientation: portrait) {
+@media (max-width: 743px) and (min-height: 561px), (orientation: portrait) {
   :is(#garage, #radio) { background: linear-gradient(#04060ab3, transparent 14%, transparent 34%, #04060ae0 48%, #04060af5); }
   :is(#garage, #radio) .panel { width: 100%; }
   #garage .panel { flex: none; height: 44%; }
@@ -997,19 +1021,74 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .brief #deal { margin: 0 6px 0 0; }
   #radio .panel { justify-content: flex-end; }
   #tracks { flex: 0 1 auto; }
+  .parts ~ #offer #ware { display: none; }
+  /* The sign off the road at the top, the way back onto it under the thumbs, and the car in between. */
+  :is(#pause, #results) { width: 100%; padding-right: var(--right); padding-bottom: calc(var(--bottom) + 8px); justify-content: flex-start; }
+  #pause .menu { width: 100%; margin-top: auto; padding-top: 24px; }
+}
+/* Wide and shallow, or tall with the car to keep clear: what is read and what is pressed go two abreast. */
+@media (max-height: 560px) and (orientation: landscape), (min-width: 744px) and (max-aspect-ratio: 1) {
+  #settings form { grid-template-columns: 1fr 1fr; align-items: start; }
+  #settings form > .card:nth-child(2) { grid-area: 1 / 2 / span 3; }
+  .field:not(.fader) { grid-template-columns: 1fr; }
+  .field small { grid-column: 1; margin: 0; }
+  .bindings { grid-template-columns: repeat(3, 1fr); }
+  .bindings p:nth-child(3) { border-top: 0; }
+  .touch-help { grid-template-columns: 1fr 1fr; column-gap: 32px; }
+  .touch-help p:nth-child(2) { border-top: 0; }
+  .menu { grid-template-columns: 1fr 1fr; }
+  .menu .slab { grid-column: 1 / -1; }
+  /* The tally on the left, everything to press under the right thumb. */
+  #results.on { display: grid; grid-template: repeat(4, auto) / minmax(0, 1fr) min(34vw, 260px); column-gap: 28px; }
+  #result-stars { grid-row: 2; }
+  #result-score { grid-row: 3; }
+  .ledger { grid-row: 4; }
+  #results .row { grid-column: 2; display: grid; grid-template-columns: 1fr 1fr; align-self: end; margin: 0; }
+  #results .rest { display: contents; }
+  #results .row :is(.slab, #result-next, #result-next:not(.slab) ~ #result-replay) { grid-column: 1 / -1; }
+  #results .row .slab { white-space: normal; text-wrap: balance; }
 }
 /* Tablet upright */
-@media (min-width: 761px) and (max-aspect-ratio: 1) {
-  #radio .panel { flex: none; height: 58%; margin-top: auto; }
+@media (min-width: 744px) and (max-aspect-ratio: 1) {
+  /* A long best run takes a second line beside the deck. */
+  .plate { max-width: calc(100% - var(--left) - var(--right) - 27rem); text-wrap: balance; }
+  #radio .panel { flex: none; height: 54%; margin-top: auto; }
   .tabs button { font-size: 1.6rem; }
   /* The car fills the picture down to the panel, so the bar goes over the sky. */
   #showcase { margin: 0 0 auto; }
   #garage .panel { height: 47%; }
+  /* Two rows of parts and the top of the third. The name of the car gives up its line, with the car itself right above. */
+  #garage .panel:has(.parts) { height: 53%; }
   .parts { grid-template-columns: 1fr 1fr; }
+  /* Below the chain, which reaches as far across as a gantry does. A challenge puts it lower. */
+  #hud { --sign: calc(var(--top) + 148px); }
+  #hud.trial { --sign: calc(var(--top) + 200px); }
+  #district, #fork, #duel { top: var(--sign); }
+  #fork.on ~ #duel { top: calc(var(--sign) + 8.4rem); }
+  #fork.on ~ #callouts { top: max(26vh, var(--sign) + 8rem); }
+  #fork.on ~ #duel.on ~ #callouts { top: calc(var(--sign) + 13.8rem); }
+  /* The calls go by on its left, so it is as wide as they leave it. */
+  #duel { --wide: min(25rem, 100vw - 470px); width: var(--wide); margin-top: 0; }
+  #duel :is(b, output) { font-size: min(1.9rem, var(--wide) * .082); }
+  #pause { background: linear-gradient(#04060ae8, #04060a94 calc(var(--top) + 12rem), transparent calc(var(--top) + 19rem), transparent calc(100% - var(--bottom) - 28rem), #04060ac4 calc(100% - var(--bottom) - 19rem), #04060af2); }
+  /* With Resume as one of six, they fill three rows. */
+  .menu .slab { grid-column: auto; margin: 0 .4rem; }
+  /* The car stands between the headline and the tally. */
+  #results { background: linear-gradient(#04060ae0, #04060a94 calc(var(--top) + 14rem), transparent calc(var(--top) + 18rem), transparent calc(100% - var(--bottom) - 34rem), #04060ac4 calc(100% - var(--bottom) - 25rem), #04060af2); }
+  #results.on { grid-template: repeat(3, auto) 1fr auto / minmax(0, 1fr) 19rem; }
+  #result-score { grid-column: 1 / -1; }
+  #result-news { grid-area: 4 / 1 / auto / -1; align-self: end; margin-bottom: 1rem; }
+  :is(.ledger, #results .row) { grid-row: 5; }
+  #results .row .slab { padding-inline: 1.2rem; font-size: 2.1rem; }
+  #results .row #result-next.slab { font-size: 1.9rem; }
+  #results .row .card { padding-inline: .5rem; }
+  /* A sheet up from the foot of the picture, which stops short of the car. */
+  .drawer { inset: auto 0 0; width: 100%; max-height: 54%; padding: 4rem var(--right) var(--bottom) var(--left); background: linear-gradient(transparent, #04060aeb 5rem, #04060af7); }
+  .field:not(.fader) { gap: .5rem; padding: .9rem 0 1rem; }
 }
 /* Phone upright. Safari's bars can leave a small one less than 560px of height, so that alone does not mean it is on its side. */
-@media (max-width: 760px) and (min-height: 561px), (max-width: 760px) and (orientation: portrait) {
-  #hub { background: linear-gradient(#04060ae0, #04060a94 128px, transparent 210px, transparent 46%, #04060ad1 68%, #04060af0); }
+@media (max-width: 743px) and (min-height: 561px), (max-width: 743px) and (orientation: portrait) {
+  #hub { background: linear-gradient(#04060ae0, #04060aa6 calc(var(--top) + 134px), transparent calc(var(--top) + 196px), transparent 46%, #04060ad1 68%, #04060af0); }
   .deck { width: 100%; }
   #play { min-height: 88px; padding: 0 28px; margin-inline: 10px; }
   #play span { font-size: 70px; }
@@ -1032,7 +1111,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #career-legs i { width: 6px; height: 26px; }
   /* The bar is full, so the account goes on the next line with the car. */
   #account { position: absolute; top: calc(var(--top) + 54px); right: var(--right); }
-  .plate { inset: calc(var(--top) + 58px) auto auto var(--left); justify-items: start; margin-right: calc(var(--right) + 52px); text-align: left; gap: 1px; }
+  .plate { inset: calc(var(--top) + 58px) auto auto var(--left); justify-items: start; margin-right: calc(var(--right) + 52px); text-align: left; gap: 1px; text-shadow: 0 0 12px #000, 0 0 5px #000; }
   .plate b { font-size: 34px; }
   .plate span { font-size: 15px; }
   .plate button { display: none; }
@@ -1082,7 +1161,6 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .parts > div { padding: 9px 13px; }
   #offer { margin-top: 6px; padding-top: 12px; }
   #ware { font-size: 32px; }
-  .parts ~ #offer #ware { display: none; }
   #ware-line { display: none; }
   #specs { gap: 8px 18px; margin: 10px 0 14px; }
   #specs div { font-size: 13px; }
@@ -1100,12 +1178,10 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .field:not(.fader) { grid-template-columns: 1fr; gap: 6px; padding: 10px 0 12px; }
   .field small { grid-column: 1; margin: 0; }
   .field.fader { grid-template-columns: 60px minmax(0, 1fr) 46px; min-height: 56px; }
-  /* The sign off the road at the top, the way back onto it under the thumbs, and the car in between. */
-  #pause { padding-bottom: calc(var(--bottom) + 8px); justify-content: flex-start; background: linear-gradient(#04060ae8, #04060a9e 30%, #04060a40 46%, #04060ac4 66%, #04060af2); }
-  #pause .menu { width: 100%; margin-top: auto; padding-top: 24px; }
+  #pause { background: linear-gradient(#04060ae8, #04060a9e 30%, #04060a40 46%, #04060ac4 66%, #04060af2); }
   .menu .card { min-height: 52px; font-size: 22px; }
   .menu .slab { min-height: 64px; margin: 0 8px 8px; font-size: 36px; }
-  #results { padding-bottom: calc(var(--bottom) + 8px); justify-content: flex-start; background: linear-gradient(#04060ae0, #04060a94 60%, #04060ae0); }
+  #results { background: linear-gradient(#04060ae0, #04060a94 60%, #04060ae0); }
   #results .row { margin-top: auto; padding-top: 14px; }
   #result-head { font-size: 32px; }
   #result-score { font-size: 16px; }
@@ -1113,6 +1189,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #result-stars svg { width: 58px; height: 58px; }
   #result-stars:not([hidden]) + #result-score output { font-size: 62px; }
   #results .row { gap: 8px; }
+  #results .rest { display: contents; }
   #results .row .slab { flex: 1 0 calc(100% - 16px); min-width: 0; min-height: 64px; margin: 0 8px 3px; padding-inline: 20px; font-size: 34px; white-space: normal; text-wrap: balance; }
   #results .row #result-next.slab { font-size: 27px; }
   #results .row .card { flex: 1; }
@@ -1170,6 +1247,10 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #goal-value { font-size: 27px; }
   #goal-clock { font-size: 20px; }
   #score { font-size: 34px; }
+  /* The longest chain stops short of the track's name, and starts below the buttons. */
+  #combo { margin-top: 14px; padding-inline: 9px; column-gap: 7px; }
+  #multiplier { font-size: 24px; }
+  #chain { font-size: 14px; }
   #speed { font-size: 58px; }
   #gear { font-size: 36px; }
   #trap-unit { display: none; }
@@ -1184,19 +1265,20 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   article .slab { min-width: 0; }
   article footer { white-space: nowrap; }
   .transport .fader > :not(input) { display: none; }
-  #combo { width: 126px; }
-  #chain { font-size: 13.5px; white-space: nowrap; }
+  #combo { min-width: 126px; column-gap: 5px; }
+  #multiplier { font-size: 20px; }
+  #chain { font-size: 13px; }
   #play small { font-size: 19px; }
   #from output { font-size: 18px; }
   :is(#weather, #traffic) { grid-template-columns: 1fr; }
   :is(#weather, #traffic) label { font-size: 18px; }
   :is(#weather-label, #traffic-label) { display: none; }
-  #pill { width: 134px; }
+  #pill { width: 130px; }
   #photo .card { padding-inline: 8px; font-size: 17px; }
   #speed { font-size: 48px; }
   #unit { font-size: 14px; }
 }
-@media (max-width: 760px) and (min-height: 561px) and (max-height: 709px), (max-width: 760px) and (max-height: 709px) and (orientation: portrait) {
+@media (max-width: 743px) and (min-height: 561px) and (max-height: 709px), (max-width: 743px) and (max-height: 709px) and (orientation: portrait) {
   /* No room under the car, so the bar goes over the sky. */
   #showcase { margin: 0 0 auto; }
   #radio .panel { flex: none; height: 62%; margin-top: auto; }
@@ -1229,7 +1311,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   article li { padding: 2px 0 6px 10px; }
   article li b { font-size: 23px; }
   article .slab { min-height: 46px; }
-  .sheet { padding-block: 10px; }
+  .sheet { padding-block: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-bottom)); }
   .field:not(.fader) { padding: 6px 0 8px; gap: 4px; }
   .field.fader { min-height: 46px; }
   #pause h2 { font-size: 54px; }
@@ -1251,7 +1333,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #results .row .card { min-height: 44px; }
 }
 /* Upright and short: a small phone with the browser's bars showing. */
-@media (max-width: 760px) and (max-height: 600px) and (orientation: portrait) {
+@media (max-width: 743px) and (max-height: 600px) and (orientation: portrait) {
   #play { min-height: 62px; }
   #play span { font-size: 50px; }
   #from { margin-top: 8px; }
@@ -1273,7 +1355,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #garage .panel { height: 67%; }
   .cars ~ #offer #ware { display: none; }
 }
-@media (max-width: 760px) and (max-height: 500px) and (orientation: portrait) {
+@media (max-width: 743px) and (max-height: 500px) and (orientation: portrait) {
   :root { --tall: 86px; --boost: 84px; }
   #touch-boost > svg { width: 22px; height: 22px; }
   .cars ~ #offer #specs, .parts ~ #offer { display: none; }
@@ -1286,6 +1368,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .deck { width: var(--deck); }
   .deck nav { position: absolute; right: var(--right); bottom: var(--bottom); width: min(290px, 100% - var(--deck) - 12px - var(--left) - var(--right)); }
   .plate { top: calc(var(--top) + 52px); bottom: auto; text-shadow: 0 0 12px #000, 0 0 5px #000; }
+  .plate::before { content: ''; position: absolute; z-index: -1; inset: -2.5rem -7rem -1rem; background: radial-gradient(closest-side, #04060ad9 40%, #04060a99 66%, transparent); }
   #play { min-height: 70px; padding: 0 22px; margin-left: 8px; }
   #play span { font-size: 54px; }
   #play small { font-size: 19px; }
@@ -1317,7 +1400,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #cards > .sign { display: none; }
   .radar { grid-column: 1 / -1; justify-self: start; margin-bottom: -10px; padding: 1px 12px; font-size: 13px; border-radius: 6px 6px 0 0; box-shadow: none; }
   /* Up beside the title, where nothing else is, so the challenges keep their height. */
-  .rival { position: fixed; top: var(--top); left: 50%; translate: -50%; gap: 0 12px; padding: 0 0 0 14px; white-space: nowrap; }
+  .rival { position: fixed; top: var(--top); left: 50%; translate: -50%; gap: 0 12px; padding: 0 9px 0 14px; white-space: nowrap; }
   .rival p { display: none; }
   .rival h3 { grid-area: 1 / 2 / span 2; align-self: center; font-size: 21px; }
   .rival .swatch { width: 28px; height: 28px; }
@@ -1379,27 +1462,19 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #tracks button { min-height: 44px; }
   #tracks b { font-size: 18px; }
   #tracks span { font-size: 13px; }
-  .drawer { padding-block: 10px; }
-  #settings form { grid-template-columns: 1fr 1fr; align-items: start; }
-  #settings form > .card:nth-child(2) { grid-area: 1 / 2 / span 3; }
-  .field:not(.fader) { grid-template-columns: 1fr; gap: 3px; padding: 6px 0; }
-  .field small { grid-column: 1; margin: 0; }
+  .drawer { padding-block: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-bottom)); }
+  .field:not(.fader) { gap: 3px; padding: 6px 0; }
   .field.fader { grid-template-columns: 50px minmax(0, 1fr) 44px; min-height: 58px; }
-  .bindings { grid-template-columns: repeat(3, 1fr); }
   .bindings p { min-height: 40px; }
-  .bindings p:nth-child(3) { border-top: 0; }
-  .touch-help { grid-template-columns: 1fr 1fr; column-gap: 32px; }
   .touch-help p { padding-block: 8px; font-size: 14px; }
-  .touch-help p:nth-child(2) { border-top: 0; }
   #pause h2 { font-size: 46px; }
   #pause-run { margin-top: 8px; }
   dt { font-size: 13px; }
   dd { font-size: 22px; }
-  /* The figures on the left, everything to press in two columns below. */
-  .menu { grid-template-columns: 1fr 1fr; width: 370px; margin-top: 12px; gap: 6px; }
+  .menu { width: 370px; margin-top: 12px; gap: 6px; }
   .menu .card { min-height: 46px; padding-inline: 14px; font-size: 19px; }
-  .menu .slab { grid-column: 1 / -1; min-height: 52px; margin: 0 6px 4px; font-size: 28px; }
-  .sheet { padding-block: 10px; }
+  .menu .slab { min-height: 52px; margin: 0 6px 4px; font-size: 28px; }
+  .sheet { padding-block: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-bottom)); }
   #result-head { font-size: 26px; }
   #result-stars { margin-top: 2px; }
   #result-stars svg { width: 26px; height: 26px; }
@@ -1412,19 +1487,14 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #result-pay { padding: 5px 0; font-size: 19px; }
   #result-pay b { font-size: 30px; }
   #result-rep { margin-top: 0; font-size: 13px; }
-  .ledger { padding: 2px 14px 7px; }
-  /* The tally on the left, everything to press under the right thumb. */
-  #results.on { display: grid; grid-template: repeat(4, auto) / minmax(0, 1fr) min(34vw, 260px); align-content: safe center; column-gap: 28px; }
-  #result-stars { grid-row: 2; }
-  #result-score { grid-row: 3; }
-  .ledger { grid-row: 4; }
+  .ledger { padding: 6px 14px 7px; }
+  #results { align-content: safe center; }
   #result-news { grid-area: 1 / 2 / -1; align-self: start; width: 100%; min-height: 44px; margin: 0; padding: 6px 14px; }
-  #results .row { grid-area: 1 / 2 / -1; display: grid; grid-template-columns: 1fr 1fr; align-self: end; gap: 7px; margin: 0; }
-  #results .row :is(.slab, #result-next, #result-next:not(.slab) ~ #result-replay) { grid-column: 1 / -1; }
+  #results .row { grid-row: 1 / -1; gap: 7px; }
   #results .row .card { min-height: 44px; padding-inline: 6px; }
-  #results .row .slab { min-height: 54px; margin: 0 6px 4px; padding-inline: 14px; font-size: 26px; white-space: normal; text-wrap: balance; }
+  #results .row .slab { min-height: 54px; margin: 0 6px 4px; padding-inline: 14px; font-size: 26px; }
   #results .row #result-next.slab { font-size: 20px; }
-  #callouts { inset: 27vh 0 auto; }
+  #callouts { inset: max(27vh, var(--top) + 92px) 0 auto; }
   #fork.on ~ #duel { top: calc(var(--top) + 86px); }
   #fork.on ~ #duel.on ~ #callouts { top: calc(var(--top) + 148px); }
   .photograph:not(.clean) #photo { gap: 8px 16px; padding-top: 3rem; }
@@ -1440,9 +1510,8 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #replay .segments label { padding-inline: 6px; font-size: 18px; }
 }
 @media (max-height: 560px) and (orientation: landscape) and (pointer: coarse) {
-  :root { --gas: 104px; --brake: 80px; --tall: 112px; --rail: 236px; }
-  #steer-pad { height: 150px; }
-  .gauges { bottom: calc(var(--bottom) + 162px); width: 150px; }
+  :root { --gas: 104px; --brake: 80px; --tall: 112px; --rail: 236px; --pad-tall: 150px; }
+  .gauges { width: 150px; }
   /* Between the chain above and the chassis below there is room for the newest two. */
   .call:nth-last-child(n + 3) { display: none; }
   /* Beside the pedals, clear of the car. */
@@ -1451,15 +1520,22 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #gear { font-size: 32px; }
   #toast.on { bottom: 184px; }
 }
+/* With room beside the tally the shout goes up under the sign, off the road ahead, until a fork, a duel or a trap needs that place. */
+@media (min-width: 701px) and (max-height: 560px) and (orientation: landscape) and (pointer: coarse) {
+  #callouts { top: calc(var(--top) + 54px); }
+  :is(#fork, #duel, #trap-cue).on ~ #callouts { top: max(27vh, var(--top) + 92px); }
+  #callouts .needle b { font-size: 40px; }
+  /* Its streaks stop short of the chain and of the track. */
+  #callouts :is(.razor, .needle) b::before, #callouts .needle b::after { width: 3vw; }
+}
 @media (max-height: 360px) and (orientation: landscape) {
   #line button { min-height: 56px; }
   article { padding: 7px 14px 9px; }
   .meter { margin-top: 6px; }
   article ul { margin: 5px 0 7px; }
   article li { padding-bottom: 4px; }
+  :root { --pad-tall: 130px; }
   .slab.small { min-height: 40px; }
-  #steer-pad { height: 130px; }
-  .gauges { bottom: calc(var(--bottom) + 138px); }
   #calls, .trial #calls { top: calc(var(--top) + 102px); }
   .call.tier { font-size: 19px; }
 }
@@ -1477,6 +1553,9 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .segments label { padding-inline: 2px; font-size: min(16px, 2.6vw); }
   #showcase .card { padding-inline: 10px; }
   .drive { width: 134px; }
+  #combo { padding-inline: 9px; column-gap: 7px; }
+  #multiplier { font-size: 24px; }
+  #chain { font-size: 14px; }
   .transport .fader > :not(input) { display: none; }
   #speed { font-size: 46px; }
   #gear { font-size: 28px; }
@@ -1485,7 +1564,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #line button > b { font-size: 13px; }
 }
 /* A short phone, either way up, has no line to spare for the presets below the car, so they go over the sky. */
-@media (max-height: 560px), (max-width: 760px) and (max-height: 709px) {
+@media (max-height: 560px), (max-width: 743px) and (max-height: 709px) {
   #photo-presets { position: fixed; top: var(--top); left: 50%; translate: -50%; }
   .photograph #toast { top: calc(var(--top) + 60px); }
 }
@@ -1495,17 +1574,9 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #trap-cue { font-size: 11px; }
   #trap-unit { display: none; }
 }
-/* A small phone on its side with the browser's bars showing: Gas and Brake make room for the sign above Boost, and the shout starts below it. */
-@media (pointer: coarse) and (max-height: 325px) and (orientation: landscape) {
-  :root { --tall: calc(100dvh - 214px); }
-  #callouts { top: calc(var(--top) + 76px); }
-}
-/* A short tablet has the readouts right under the controls, so the sign is small and the tells go side by side. */
-@media (pointer: coarse) and (min-width: 761px) and (min-height: 561px) and (max-height: 660px) {
-  /* Below 600px, take the missing height out of Gas and Brake to keep both warnings below the sign. */
-  :root { --tall: min(158px, 100dvh - 442px); }
-  #trap-cue { font-size: 11px; }
-  .tells { bottom: calc(100% + .2rem); grid-auto-flow: column; align-items: end; }
+/* A small phone on its side with the browser's bars showing: Gas and Brake make room for the sign above Boost. */
+@media (pointer: coarse) and (max-height: 330px) and (orientation: landscape) {
+  :root { --tall: calc(100dvh - 219px); }
 }
 
 @keyframes announce { 0%, 100% { opacity: 0; } 7%, 82% { opacity: 1; } }
@@ -1560,6 +1631,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .sheet.on > :nth-child(n + 4) { animation-delay: .12s; }
   .drawer.on > * { animation: enter-right .3s var(--out) backwards; }
   .drawer.on { animation: appear .18s; }
+  @media (min-width: 744px) and (max-aspect-ratio: 1) { .drawer.on > * { animation-name: rise; } }
   #line { animation: rise .35s var(--out) backwards; }
   article { animation: rise .32s .06s var(--out) backwards; }
   article + article { animation-delay: .11s; }

@@ -20,8 +20,9 @@ import { keep, type Saved, store } from './settings';
 
 const SCREENS = ['loading', 'hub', 'career', 'garage', 'radio', 'pause', 'results', 'replay', 'settings', 'controls', 'failure'] as const;
 export type Screen = (typeof SCREENS)[number];
-/** Where the camera goes for each screen. The rest leave it alone. */
+/** Where the camera goes for each screen, and for a drawer opened over one. The rest leave it alone. */
 const FRAMES: Partial<Record<Screen, Shot>> = { hub: 'hub', career: 'career', garage: 'garage', radio: 'radio' };
+const DRAWN: Partial<Record<Screen, Shot>> = { hub: 'drawer' };
 
 export interface MenuActions {
   /** Drive from the district at `startS`. */
@@ -148,15 +149,16 @@ export class Menu {
     if (this.current === 'hub') this.actions.leaveHub();
     if (this.current === 'garage' && screen !== 'settings') this.garage.close();
     this.current = screen;
+    // Hiding the page pauses from inside a drawer, and what that one was opened over is then behind nobody.
+    if (!this.inSettings) this.under.length = 0;
     this.toastNode.classList.remove('on');
     for (const [name, node] of this.screens) node.classList.toggle('on', name === screen);
     document.body.classList.toggle('driving', screen === null);
     if (screen === null) {
-      this.under.length = 0;
       (document.activeElement as HTMLElement | null)?.blur();
       return;
     }
-    const frame = FRAMES[screen];
+    const over = this.under[0], frame = FRAMES[screen] ?? (over && DRAWN[over.screen]);
     if (frame) this.actions.frame(frame);
     this.refresh();
     if (screen === 'radio') {
@@ -246,7 +248,11 @@ export class Menu {
       button.classList.toggle('slab', button === lead);
       button.classList.toggle('card', button !== lead);
     }
-    if (lead.previousElementSibling) lead.parentElement!.prepend(lead);
+    const rest = element('#results .rest'), row = rest.parentElement!;
+    if (lead.parentElement === rest) {
+      rest.prepend(row.firstElementChild!);
+      row.prepend(lead);
+    }
     if (moveFocus) lead.focus({ preventScroll: true });
   }
 

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeControls, Player } from '../src/sim/player';
 import { STEP } from '../src/sim/sim';
 import { Input } from '../src/ui/input';
+import { layRail } from '../src/ui/touch';
 import { laneCentre } from '../src/world/lanes';
 import { Track } from '../src/world/track';
 
@@ -60,7 +61,7 @@ it('ignores key repeat after the controls have been released', () => {
 it('keeps revving until both R and the controller button are up', () => {
   const lift = input.lift = vi.fn(), button = { value: 0 };
   vi.stubGlobal('HTMLInputElement', class {});
-  vi.stubGlobal('navigator', { getGamepads: () => [{ index: 0, connected: true, mapping: 'standard', buttons: { 8: button } }] });
+  vi.stubGlobal('navigator', { getGamepads: () => [{ index: 0, connected: true, mapping: 'standard', axes: [], buttons: { 8: button } }] });
   input.poll();
   lift.mockClear();
   key('keydown', 'KeyR');
@@ -103,6 +104,28 @@ it('keeps keyboard control when the browser denies gamepad access', () => {
   expect(input.read(makeControls()).throttle).toBe(1);
 });
 
+it('hands over between the glass and the keys or a controller, once each time', () => {
+  const pad = { index: 0, connected: true, mapping: 'standard', axes: [0, -.2], buttons: [{ value: 0 }, { value: .1 }] };
+  vi.stubGlobal('navigator', { getGamepads: () => [pad] });
+  const calls: boolean[] = [], press = (pointerType: string) => window.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerType }));
+  input.handOver = (remote) => calls.push(remote);
+  /** Who has just taken over, if anyone has. */
+  const took = (act: () => void) => { calls.length = 0; act(); input.poll(); input.poll(); return [...calls]; };
+
+  expect(took(() => {})).toEqual([]);
+  expect(took(() => { key('keydown', 'KeyW'); key('keydown', 'KeyA'); })).toEqual([true]);
+  expect(took(() => press('mouse'))).toEqual([]);
+  expect(took(() => press('touch'))).toEqual([false]);
+  // A key held all along goes on repeating.
+  expect(took(() => window.dispatchEvent(Object.assign(new Event('keydown'), { code: 'KeyW', repeat: true })))).toEqual([]);
+  expect(took(() => { pad.buttons[1]!.value = 1; })).toEqual([true]);
+  pad.buttons[1]!.value = 0;
+  expect(took(() => press('touch'))).toEqual([false]);
+  expect(took(() => { pad.axes[1] = -.6; })).toEqual([true]);
+  // It ran out of battery. The pads come back by themselves.
+  expect(took(() => { pad.connected = false; window.dispatchEvent(Object.assign(new Event('gamepaddisconnected'), { gamepad: pad })); })).toEqual([false]);
+});
+
 describe('touch controls', () => {
   it('leaves the gas to the driver: steering coasts, the pedal pulls', () => {
     input.touch.used = true;
@@ -138,6 +161,23 @@ describe('touch controls', () => {
     vi.stubGlobal('navigator', { getGamepads: () => [{ connected: true, mapping: 'standard', axes: [], buttons: { 6: { value: .5 } } }] });
     input.poll();
     expect(input.read(makeControls())).toMatchObject({ throttle: 0, brake: .5 });
+  });
+
+  // The pad as it is drawn on an iPad either way up and on an iPhone, down to the smallest.
+  it.each([[47, 236], [24, 236], [16, 170], [16, 136]])('lays the rail under the thumb with full lock both ways, on a pad at %i of %i', (left, width) => {
+    const lock = (landed: number, now: number) => { const { origin, reach } = layRail(landed, left, width); return (now - origin) / reach; };
+    const middle = left + width / 2;
+    expect(lock(middle, middle)).toBe(0);
+    for (let x = 0; x <= left + width; x++) {
+      expect(lock(x, 0)).toBeLessThanOrEqual(-1);
+      expect(lock(x, left + width + 8)).toBeGreaterThanOrEqual(1);
+      expect(Math.abs(lock(x, x))).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('leaves a thumb that lands wide of the pad most of its steering', () => {
+    const { origin, reach } = layRail(40, 47, 236);
+    expect((40 - origin) / reach).toBeGreaterThan(-.5);
   });
 
   it('drops every key and thumb when the window loses the driver', () => {
