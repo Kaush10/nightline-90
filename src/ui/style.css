@@ -756,7 +756,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #views { display: none; }
   .corner > button { display: flex; width: 44px; min-height: 44px; padding: 0; border-radius: 8px; background: #0a0d13cc; box-shadow: inset 0 0 0 1px #ffffff38; }
   .corner svg { width: 21px; height: 21px; }
-  .driving:not(.photograph):has(#hud.on) #touch {
+  .driving:not(.photograph, .remote):has(#hud.on) #touch {
     position: fixed; inset: auto var(--right) var(--palm) var(--left); display: flex; justify-content: space-between; align-items: flex-end; pointer-events: none;
   }
   #touch button, #steer-pad { pointer-events: auto; }
@@ -827,9 +827,12 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   /* Each block paints whole, and here they stand close: the shaded ones go beneath the rest, the widest shades lowest of all. */
   .tally, .gauges { z-index: -1; }
   .drive, #pill { z-index: -2; }
-  .gauge.boost { display: none; }
+  body:not(.remote) .gauge.boost { display: none; }
   .gauges { width: var(--rail); bottom: calc(var(--palm) + var(--pad-tall) + 10px); }
   .drive { width: var(--feet); bottom: calc(var(--bottom) + var(--hands) + 14px); }
+  /* With keys or a controller the pads go, and the readouts take the corners they leave. */
+  .remote :is(.gauges, .drive) { bottom: var(--bottom); }
+  .remote .drive { right: var(--right); }
   /* The track is announced, then gets out of the way. */
   #pill { top: calc(var(--top) + 54px); animation-name: announce !important; }
   :is(#fork, #trap-cue).on ~ #pill { visibility: hidden; }
@@ -851,6 +854,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .pedals :is(#touch-gas, #touch-boost) { font-size: 34px; }
   .pedals #touch-brake { font-size: 26px; }
   #touch-boost > svg { width: 38px; height: 38px; }
+  .remote { --dash: 21rem; }
   .drive { right: calc(var(--right) + var(--feet) + 18px); bottom: var(--bottom); width: var(--dash); }
   .drive::before { inset: -2rem; }
   #speed { font-size: calc(var(--dash) * .41); }

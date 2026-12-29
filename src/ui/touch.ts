@@ -111,6 +111,7 @@ export function bindTouch(input: Input, act: (action: Action) => void, signal: A
   };
   addEventListener('pointerup', lift, { signal });
   addEventListener('pointercancel', lift, { signal });
+  input.handOver = (remote) => document.body.classList.toggle('remote', remote);
   input.letGo = () => {
     centre();
     thumbs.clear();

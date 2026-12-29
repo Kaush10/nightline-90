@@ -61,7 +61,7 @@ it('ignores key repeat after the controls have been released', () => {
 it('keeps revving until both R and the controller button are up', () => {
   const lift = input.lift = vi.fn(), button = { value: 0 };
   vi.stubGlobal('HTMLInputElement', class {});
-  vi.stubGlobal('navigator', { getGamepads: () => [{ index: 0, connected: true, mapping: 'standard', buttons: { 8: button } }] });
+  vi.stubGlobal('navigator', { getGamepads: () => [{ index: 0, connected: true, mapping: 'standard', axes: [], buttons: { 8: button } }] });
   input.poll();
   lift.mockClear();
   key('keydown', 'KeyR');
@@ -102,6 +102,26 @@ it('keeps keyboard control when the browser denies gamepad access', () => {
   key('keydown', 'KeyW');
   input.poll();
   expect(input.read(makeControls()).throttle).toBe(1);
+});
+
+it('hands over between the glass and the keys or a controller, once each time', () => {
+  const pad = { index: 0, connected: true, mapping: 'standard', axes: [0, .1], buttons: [{ value: 0 }, { value: 0 }] };
+  vi.stubGlobal('navigator', { getGamepads: () => [pad] });
+  const calls: boolean[] = [], press = (pointerType: string) => window.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerType }));
+  input.handOver = (remote) => calls.push(remote);
+  /** Who has just taken over, if anyone has. */
+  const took = (act: () => void) => { calls.length = 0; act(); input.poll(); input.poll(); return [...calls]; };
+
+  expect(took(() => {})).toEqual([]);
+  expect(took(() => { key('keydown', 'KeyW'); key('keydown', 'KeyA'); })).toEqual([true]);
+  expect(took(() => press('mouse'))).toEqual([]);
+  expect(took(() => press('touch'))).toEqual([false]);
+  // A key held all along goes on repeating.
+  expect(took(() => window.dispatchEvent(Object.assign(new Event('keydown'), { code: 'KeyW', repeat: true })))).toEqual([]);
+  expect(took(() => { pad.buttons[1]!.value = 1; })).toEqual([true]);
+  pad.buttons[1]!.value = 0;
+  expect(took(() => press('touch'))).toEqual([false]);
+  expect(took(() => { pad.axes[1] = -.5; })).toEqual([true]);
 });
 
 describe('touch controls', () => {
