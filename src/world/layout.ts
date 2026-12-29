@@ -120,6 +120,21 @@ export const BEND: Partial<Record<AssetName, number>> = {
 /** Ground height beside the road relative to the pavement: up on the trench rim, down below structures. */
 export const groundBeside = (c: Section): number => c.trench * 7.5 - c.raised * 8;
 
+const edgeR = (c: Section) => c.lanes * LANE + c.shoulderR;
+const farL = (c: Section) => -(2 * c.shoulderL + c.median + c.oncoming * LANE + c.shoulderR);
+/** Metres from the centre of a block to its outer trim, end and main facade. */
+export const BLOCKS: Partial<Record<AssetName, { front: number; end: number; wall: number }>> = {
+  loft_block: { front: 14, end: 31, wall: 11.45 },
+  loft_corner: { front: 15.8, end: 21, wall: 14 },
+  midrise_deco: { front: 18.3, end: 17.9, wall: 14.75 },
+};
+/** The level airfield starts at each carriageway's actual edge, including where the median widens. */
+export function onRoad(s: number, d: number): number {
+  if (s < AIRFIELD.from || s > AIRFIELD.to) return Math.max(-24, Math.min(24, d));
+  const c = sectionAt(s, makeSection());
+  return Math.max(farL(c), Math.min(edgeR(c), d));
+}
+
 type Across = (c: Section) => number;
 /** Tools for placing things beside the road, shared by the parts of the layout. */
 export interface Yard {
@@ -149,9 +164,7 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
   const OHARE = DISTRICTS.find((x) => x.id === 'ohare')!.start, LOOP = DISTRICTS.find((x) => x.id === 'loop')!.start, END = track.length;
 
   const at = (s: number): Section => sectionAt(track.wrap(s), makeSection());
-  const edgeR = (c: Section) => c.lanes * LANE + c.shoulderR;
   const edgeL = (c: Section) => -c.shoulderL;
-  const farL = (c: Section) => -(2 * c.shoulderL + c.median + c.oncoming * LANE + c.shoulderR);
   const put = (asset: AssetName, s: number, d: number, more: Partial<Placement> = {}) => {
     placements.push({ asset, s: track.wrap(s), d, h: 0, yaw: 0, stretch: 1, tall: 1, variant: 0, seed: random() * 0.98, flip: false, ...more });
   };
@@ -346,11 +359,17 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
     building('logistics_dock', s, gap, side);
   }
   for (const [s, gap, side] of [[4980, 90, -1], [8420, 100, 1], [9380, 80, -1]] as const) building('logistics_tanks', s, gap, side);
-  const row: readonly AssetName[] = ['loft_block', 'loft_corner', 'midrise_deco', 'loft_block', 'loft_corner', 'loft_block', 'midrise_deco'];
+  const row = ['loft_block', 'loft_corner', 'midrise_deco', 'loft_block', 'loft_corner', 'loft_block', 'midrise_deco'] as const;
+  // Leave the trench wall clear of the whole block, including its long side when turned across the road.
+  const block = (asset: typeof row[number], s: number, gap: number, side: 1 | -1) => {
+    const turned = random() >= .5, bounds = BLOCKS[asset]!;
+    const depth = turned ? bounds.end : bounds.front;
+    building(asset, s, Math.max(gap, depth + 1.25), side, turned ? HALF_TURN / 2 : 0);
+  };
   for (let i = 0; i < 56; i++) {
     const s = 9930 + i * 61 + random() * 14;
-    if (Math.abs(s - 11090) > 45) building(row[i % row.length]!, s, 17 + random() * 9, 1, random() < 0.5 ? 0 : HALF_TURN / 2);
-    building(row[(i * 2 + 3) % row.length]!, s + 28, 17 + random() * 10, -1, random() < 0.5 ? 0 : HALF_TURN / 2);
+    if (Math.abs(s - 11090) > 45) block(row[i % row.length]!, s, 17 + random() * 9, 1);
+    block(row[(i * 2 + 3) % row.length]!, s + 28, 17 + random() * 10, -1);
     if (i % 2) building(row[(i + 5) % row.length]!, s, 62 + random() * 40, i % 4 === 1 ? 1 : -1, random() * 6);
   }
   building('church', 11090, 34, 1);
@@ -379,14 +398,16 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
     if (d > farL(c) - 12 && d < edgeR(c) + 10) continue;
     put('approach_lights', s, d, { h: groundBeside(c), yaw: Math.sign(i) * HALF_TURN / 2, variant: i + 9 });
   }
+  const runway = (s: number, d: number, h: number, size: number, halo: number, color: Glint['color']) =>
+    glints.push({ s, d, h: groundBeside(at(s)) + h, size, halo, color });
   for (let i = 0; i < 190; i++) {
     const along = AIRFIELD.from + (i % 95) * 32, far = i < 95 ? 235 : 290;
-    glints.push({ s: along, d: farL(at(along)) - far, h: 0.6, size: 0.25, halo: 1.5, color: i % 4 ? [0.25, 0.8, 5] : [5, 5.2, 5.4] });
+    runway(along, farL(at(along)) - far, .6, .25, 1.5, i % 4 ? [0.25, 0.8, 5] : [5, 5.2, 5.4]);
   }
-  for (let i = -58; i < 60; i++) glints.push({ s: 6950 + i * 22, d: 215, h: 0.6, size: 0.22, halo: 1.3, color: i % 5 ? [0.3, 4.6, 1.2] : [0.25, 0.8, 5] });
+  for (let i = -58; i < 60; i++) runway(6950 + i * 22, 215, .6, .22, 1.3, i % 5 ? [0.3, 4.6, 1.2] : [0.25, 0.8, 5]);
   // The runway this side, between the freight dock and the hangar: an edge light either side of it, and the mist holding their light.
-  for (let i = 0; i < 64; i++) glints.push({ s: 6030 + (i % 32) * 30, d: i < 32 ? 82 : 142, h: 0.8, size: 0.28, halo: 2.4, color: [7, 6.6, 5.6] });
-  for (let i = 0; i < 20; i++) glints.push({ s: 5690 + i * 140, d: 170, h: 1, size: 0, halo: 34, color: i % 3 ? [2.4, 3.4, 6] : [2, 4.6, 4] });
+  for (let i = 0; i < 64; i++) runway(6030 + (i % 32) * 30, i < 32 ? 82 : 142, .8, .28, 2.4, [7, 6.6, 5.6]);
+  for (let i = 0; i < 20; i++) runway(5690 + i * 140, 170, 1, 0, 34, i % 3 ? [2.4, 3.4, 6] : [2, 4.6, 4]);
 
   /* Far-off streets and yards, so the dark beyond the road is a lived-in place. */
   for (let i = 0; i < END / 10.9; i++) {
@@ -417,8 +438,8 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
   building('ohare_tower', 7770, 110, 1, 0, 1.18);
   for (let i = 0; i < 66; i++) {
     const s = 7210 + i * 12;
-    glints.push({ s, d: 43 + 9 * Math.sin(i * .09), h: .85, size: .23, halo: 2, color: [0.35, 1.4, 10] });
-    if (i % 2 === 0) glints.push({ s, d: 64, h: .85, size: .2, halo: 1.6, color: [.3, 6, 2] });
+    runway(s, 43 + 9 * Math.sin(i * .09), .85, .23, 2, [0.35, 1.4, 10]);
+    if (i % 2 === 0) runway(s, 64, .85, .2, 1.6, [.3, 6, 2]);
   }
   // A second skyline rises behind the low brickwork on the trench rim.
   for (const s of [10160, 10820, 11280, 11760, 12640, 13020]) {

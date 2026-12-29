@@ -707,8 +707,11 @@ async function checkShowroom(url, engine) {
   for (const [width, height, touch] of [[1440, 900, false], [390, 844, true]]) {
     const { browser, page, problems } = await openGame(url, { engine, width, height, touch, held: true, prepare: (page) => page.addInitScript(seed) });
     await page.evaluate(() => qa.step(.5));
+    // Show the full price beside each specification, including the Cicero's.
+    await page.evaluate(() => { qa.game.saved.career.rep = 88000; });
     await page.click('#hub [data-go=garage]');
     await page.waitForSelector('#garage.on');
+    assert.deepEqual(await page.locator('.cars small').evaluateAll(lines => lines.filter(line => line.scrollWidth > line.clientWidth).map(line => line.textContent)), []);
     await page.evaluate(() => qa.step(2));
     await page.evaluate(watchShaders);
     const step = (seconds) => page.evaluate((seconds) => qa.step(seconds), seconds);
@@ -997,6 +1000,65 @@ async function checkStarts(url, engine) {
   });
   assert.equal(chase.name, 'Lake Shore Drive');
   assert.ok(chase.off < 2 && Math.abs(chase.first) < 1 && chase.jump < 1, JSON.stringify(chase));
+  const airfield = await page.evaluate(() => {
+    const { game, sim, stage: { lights: { street }, hero, movers } } = qa;
+    // The two verges run level from the outer shoulders as the road drops from an 8 m viaduct to grade.
+    const heights = [];
+    street.keys.forEach((s, i) => {
+      const j = i * street.stride;
+      const right = s === 5674;
+      if (right ? street.data[j + 7] !== Math.fround(1.3) : (s !== 5510 && s !== 5990) || street.data[j + 7] !== 1.5) return;
+      const f = sim.track.sample(s, hero.frame);
+      heights.push(street.data[j + 1] - (f.py + (right ? 22.1 : -32.2) * f.ry - (s === 5990 ? 0 : 8)));
+    });
+    game.duel('redeye', 'ohare');
+    qa.step(.1);
+    const first = movers.jet.distance;
+    qa.step(1);
+    game.restart();
+    qa.step(.1);
+    return { first, again: movers.jet.distance, count: heights.length, low: Math.min(...heights), high: Math.max(...heights) };
+  });
+  assert.ok(airfield.count === 5 && airfield.low > .58 && airfield.high < .62, JSON.stringify(airfield));
+  assert.ok(airfield.first < 2200 && Math.abs(airfield.first - airfield.again) < 1, JSON.stringify(airfield));
+  assert.ok(await page.evaluate(() => qa.stage.scenery.layers.some(({ ribbon }) =>
+    ribbon.count === 17 && ribbon.keys[0] === 7348 && ribbon.keys.every((s, i) =>
+      Math.floor(ribbon.data[i * ribbon.stride + 7]) === -1 - (s - 7348) / 8)
+  )), 'Each runway strobe keeps its place in the chase across the gap over the road');
+  const flight = await page.evaluate(() => {
+    const { movers, camera } = qa.stage, lights = new Float32Array(2400 * 12);
+    // Stay on the approach until the pass is over, then seek back across its end.
+    const draw = (dt) => movers.update(4656, 0, camera.position, dt, lights, 0, true);
+    qa.game.title(4656);
+    draw(0);
+    const end = draw(12) * 12, jet = movers.jets.buffer.array;
+    const cones = lights.subarray(0, end).filter((x, i) => i % 12 === 7 && x < 0).length;
+    const tail = movers.jets.emitters.at(-1);
+    const error = lights[end - 11] - (jet[1] + tail.fwd * (jet[5] - jet[1]) + tail.up / Math.hypot(1, jet[5] - jet[1]));
+    const facing = Math.cos(lights[end - 1] - lights[end - 13]);
+    draw(20);
+    const live = movers.jet.distance;
+    draw(6);
+    movers.shift(-6);
+    draw(0);
+    return { live, replay: movers.jet.distance, cones, facing, error };
+  });
+  assert.ok(Math.abs(flight.live - flight.replay) < .01, JSON.stringify(flight));
+  assert.ok(flight.cones === 3 && flight.facing < -.99 && Math.abs(flight.error) < .01, JSON.stringify(flight));
+  const drift = await page.evaluate(() => {
+    const { game, sim, stage } = qa, { jets } = stage.movers;
+    game.duel('redeye', 'ohare');
+    qa.step(2, 1 / 30);
+    const time = sim.time, live = jets.buffer.array.slice(0, 3);
+    sim.player.damage = 1;
+    game.frame(1 / 60);
+    qa.step(.5, 1 / 30);
+    game.watch();
+    game.replay.seek(time - stage.shown.time);
+    stage.update(0);
+    return Math.hypot(...live.map((v, i) => v - jets.buffer.array[i]));
+  });
+  assert.ok(drift < 1, `Opening a replay before the wreck comes to rest moved the jet ${drift} m`);
   assert.deepEqual(problems, []);
   await browser.close();
   console.log(engine, 'passed all eight starting districts, Play after a long wait and a best run raced from its own start');
@@ -2370,16 +2432,35 @@ async function checkRivals(url, engine) {
     await shot(`${width}x${height}`);
   }
   // The longest shout, at rest between its slam and its fade.
-  for (const [width, height] of [[320, 568], [390, 844], [430, 932]]) {
+  for (const [width, height] of [[320, 568], [568, 320], [390, 664], [390, 844], [844, 390], [430, 932]]) {
     await page.setViewportSize({ width, height });
-    const [left, right] = await page.evaluate(() => {
+    const overlap = await page.evaluate(() => {
+      const fork = document.querySelector('#fork'), duel = document.querySelector('#duel'), hud = document.querySelector('#hud');
+      duel.classList.remove('on');
+      fork.classList.add('on');
+      for (let i = 0; i < 3; i++) qa.game.hud.event({ kind: 'slipstream', points: 1500 });
       qa.game.hud.event({ kind: 'needle', points: 1800 });
       const shout = document.querySelector('#callouts .needle');
       shout.getAnimations()[0].currentTime = 700;
-      const plate = shout.querySelector('b').getBoundingClientRect();
-      return [plate.left, innerWidth - plate.right];
+      const overlap = [];
+      for (const trial of [false, true]) {
+        hud.classList.toggle('trial', trial);
+        for (const part of shout.querySelectorAll('b, span')) {
+          const plate = part.getBoundingClientRect();
+          if (plate.left < 0 || plate.right > innerWidth) overlap.push('screen edge');
+          for (const node of document.querySelectorAll('#fork, .call.on, #touch button, #steer-pad, .gauge')) {
+            if (getComputedStyle(node).visibility === 'hidden') continue;
+            const r = node.getBoundingClientRect();
+            if (plate.left < r.right && plate.right > r.left && plate.top < r.bottom && plate.bottom > r.top) overlap.push([trial, node.id || node.className]);
+          }
+        }
+      }
+      hud.classList.remove('trial');
+      fork.classList.remove('on');
+      duel.classList.add('on');
+      return overlap;
     });
-    assert.ok(left >= 0 && right >= 0, `The shout stands ${left} and ${right} px inside a ${width} px screen`);
+    assert.deepEqual(overlap, [], `The shout clears the fork, scores and controls at ${width}×${height}`);
   }
   await page.setViewportSize({ width: 390, height: 844 });
 
@@ -2491,16 +2572,23 @@ async function checkRivals(url, engine) {
   });
   assert.deepEqual(await page.locator('.records .done b').allTextContents(), ['143 mph', '188 mph', '188 mph', '151 mph', '208 mph', '2.6 mi', '3.2 mi']);
   assert.match(await text('.records'), /5 of 8.*Best 3\.4 mi/);
-  for (const [width, height] of [[320, 568], [390, 844], [844, 390], [820, 1180], [1280, 720], [1440, 900]]) {
+  for (const [width, height] of [[568, 320], [320, 568], [390, 844], [844, 390], [744, 1133], [820, 1180], [1024, 768], [1280, 720], [1440, 900]]) {
     await page.setViewportSize({ width, height });
-    assert.deepEqual(await page.locator('.records li').evaluateAll((items) => items.filter((item) => [...item.children].some((part) => {
-      const range = document.createRange();
-      range.selectNodeContents(part);
-      return range.getBoundingClientRect().right > item.getBoundingClientRect().right + 1;
-    })).map((item) => item.textContent)), [], `Every record fits its column at ${width}×${height}`);
+    for (const metric of [true, false]) {
+      await page.evaluate((metric) => {
+        qa.game.saved.metric = metric;
+        document.querySelector('#line button').click();
+      }, metric);
+      assert.match(await text('.records .done b'), metric ? /km\/h/ : /mph/);
+      assert.deepEqual(await page.locator('.records li').evaluateAll((items) => items.filter((item) => [...item.children].some((part) => {
+        const range = document.createRange();
+        range.selectNodeContents(part);
+        return range.getBoundingClientRect().right > item.getBoundingClientRect().right + 1;
+      })).map((item) => item.textContent)), [], `Every record fits its column at ${width}×${height}`);
+    }
     const inside = (selector) => page.locator(selector).evaluateAll((nodes) => nodes.every((node) => node.getBoundingClientRect().bottom <= innerHeight));
     if (width > 1050) assert.ok(await inside('article .slab'), `Start is in sight at ${width}×${height}`);
-    await page.locator('.records').scrollIntoViewIfNeeded();
+    await page.locator('.records li').last().scrollIntoViewIfNeeded();
     assert.ok(await inside('.records li'), `The records can be reached at ${width}×${height}`);
     if (process.env.UI_SHOTS && engine === 'chromium') {
       await page.screenshot({ path: `${process.env.UI_SHOTS}/records-${width}x${height}.png` });

@@ -8,14 +8,12 @@ import type { SceneryData } from './sceneData';
 import { TUNNEL } from '../world/corridor';
 import { DECK } from '../world/fork';
 import { LaneSchedule } from '../world/lanes';
-import { buildLayout, type AssetName, type Placement } from '../world/layout';
+import { buildLayout, onRoad, type AssetName, type Placement } from '../world/layout';
 import { SIGN_ART } from '../world/signs';
 import { type Frame, makeFrame, type Track } from '../world/track';
 import { ProbeGeometry } from './reflectors';
 
 const headingOf = (f: Frame) => Math.atan2(f.fx, -f.fz);
-/** How much of an offset the bank of the road carries. Open ground runs level from there. */
-const onRoad = (d: number) => Math.max(-24, Math.min(24, d));
 
 interface BakedLight { s: number; values: Float32Array; plume?: 'flare' | 'steam'; bulb?: number }
 
@@ -55,10 +53,11 @@ export function scenery(track: Track, kits: ReadonlyMap<string, Model>) {
   const f = makeFrame();
   for (const g of layout.glints) {
     track.sample(g.s, f);
+    const banked = g.banked ? g.d : onRoad(g.s, g.d), beside = g.d - banked;
     const flat = Math.hypot(f.fx, f.fz);
-    const x = f.px + (g.banked ? f.rx * g.d + f.ux * g.h : -f.fz / flat * g.d);
-    const y = f.py + (g.banked ? f.ry * g.d + f.uy * g.h : f.ry * onRoad(g.d) + g.h);
-    const z = f.pz + (g.banked ? f.rz * g.d + f.uz * g.h : f.fx / flat * g.d);
+    const x = f.px + f.rx * banked + (g.banked ? f.ux * g.h : -f.fz / flat * beside);
+    const y = f.py + f.ry * banked + (g.banked ? f.uy * g.h : g.h);
+    const z = f.pz + f.rz * banked + (g.banked ? f.uz * g.h : f.fx / flat * beside);
     const values = new Float32Array(LIGHT_STRIDE);
     writeLight(values, 0, x, y, z, x, y - 4, z, 0, ...g.color, g.halo, null);
     lights.push({ s: g.s, values });
@@ -73,7 +72,8 @@ function bake(p: Placement, model: Model, track: Track, field: LampField, lights
   const out = new Float32Array(INSTANCE_STRIDE);
   const lower = !p.upper && p.s >= DECK.from - 20 && p.s <= DECK.to;
   track.sampleAt(p.s, lower ? 0 : p.d, a);
-  const variant = p.variant + p.seed;
+  // Negative variants distinguish approach strobes from the arrow trucks' left and right signals.
+  const variant = (p.asset === 'approach_lights' ? -1 - p.variant : p.variant) + p.seed;
   const bent = model.length > 1;
   if (p.span) {
     p.span.forEach(({ s, d, h, x, y, z, rx, ry, rz }, k) => {
@@ -98,7 +98,7 @@ function bake(p: Placement, model: Model, track: Track, field: LampField, lights
     }
   } else {
     // Anything standing on open ground is level.
-    const flat = Math.hypot(a.fx, a.fz), banked = onRoad(p.d), beside = p.d - banked;
+    const flat = Math.hypot(a.fx, a.fz), banked = onRoad(p.s, p.d), beside = p.d - banked;
     const x = a.px + a.rx * banked - (a.fz / flat) * beside, z = a.pz + a.rz * banked + (a.fx / flat) * beside;
     const y = a.py + a.ry * banked + p.h;
     writeRigid(out, 0, x, y, z, headingOf(a) + p.yaw, 0, p.stretch, p.tall, variant, field.at(p.s, p.d, Math.max(0, p.h) + 2, p.upper));

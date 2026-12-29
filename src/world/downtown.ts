@@ -1,7 +1,7 @@
 import { rng } from '../sim/rng';
 import { DISTRICTS, FORK, LAKE_START, TUNNEL, TUNNEL_SHAPE } from './corridor';
 import { DECK, GORE_D, nearFork, RAMP_MID } from './fork';
-import { type AssetName, LIT, type Yard } from './layout';
+import { type AssetName, BLOCKS, LIT, type Yard } from './layout';
 import { laneCentre } from './lanes';
 import { signVariant, type SignId } from './signs';
 import { type Post, SKYWAYS, traceSkyway } from './skyways';
@@ -10,8 +10,6 @@ const HALF_TURN = Math.PI;
 const LOOP = DISTRICTS.find((x) => x.id === 'loop')!.start, WACKER = DISTRICTS.find((x) => x.id === 'wacker')!.start;
 /** Pavement between the kerb and the buildings of the Loop. */
 const SIDEWALK = 7.5;
-/** From the origin to the street wall of the two blocks that are modelled about their middle. */
-const FRONT: Partial<Record<AssetName, number>> = { midrise_deco: 18.3, loft_corner: 15.8 };
 /** Where the street walls begin and end. */
 export const CANYON = { from: LOOP - 40, to: TUNNEL.from - 8 } as const;
 
@@ -119,10 +117,12 @@ function loop({ at, edgeR, farL, put, lamp, building, guide, arc, signals, cover
         s = 18236;
       }
       const [asset, front] = lots[(i + 3 * Math.floor(i / lots.length)) % lots.length]!, middle = s + front / 2;
-      building(asset, middle, (FRONT[asset] ?? 0) + SIDEWALK + (asset.startsWith('tower') ? 2 : random() * 1.5), side, 0, 0.92 + random() * 0.2);
+      const block = BLOCKS[asset], gap = (block?.front ?? 0) + SIDEWALK + (asset.startsWith('tower') ? 2 : random() * 1.5);
+      building(asset, middle, gap, side, 0, 0.92 + random() * 0.2);
       if (i % 2 === 0) {
-        const c = at(s + 4);
-        put('blade_sign', s + 4, side > 0 ? edgeR(c) + SIDEWALK + 0.6 : farL(c) - SIDEWALK - 0.6, { h: 7 + random() * 3, yaw: side > 0 ? 0 : HALF_TURN, variant: signVariant(BLADES[(i / 2 + (side > 0 ? 0 : 2)) % BLADES.length]!) });
+        // The centred blocks have recessed walls and their corners stop short of the lot line.
+        const mount = block ? middle : s + 4, c = at(mount), setback = block ? gap - block.wall : SIDEWALK + .6;
+        put('blade_sign', mount, side > 0 ? edgeR(c) + setback : farL(c) - setback, { h: 7 + random() * 3, yaw: side > 0 ? 0 : HALF_TURN, variant: signVariant(BLADES[(i / 2 + (side > 0 ? 0 : 2)) % BLADES.length]!) });
       }
       building(BACK_ROW[(i * 5 + (side > 0 ? 0 : 3)) % BACK_ROW.length]!, middle + 12, 62 + random() * 22, side, random() < 0.5 ? 0 : HALF_TURN / 2, 1.25 + random() * 0.75);
       // A side street every third lot lets the storm light in.
