@@ -86,7 +86,8 @@ void main() {
   vec4 clip = projectionMatrix * viewMatrix * vec4(at, 1.);
   // All pixels in a halo share the same falloff. Skip the extra strip
   // below the bulb once the camera is too close to see the rain cone.
-  vCone = iColor.w < 0. ? (.011 + .016 * uStorm) * smoothstep(12., 75., dist) : 0.;
+  // Dozens of cones line up down a long row, so each gives less the further off it is.
+  vCone = iColor.w < 0. ? (.010 + .038 * uStorm) * smoothstep(14., 62., dist) * (1. - .72 * smoothstep(55., 190., dist)) : 0.;
   vec2 corner = position.xy;
   if (vCone > 0. && corner.y < 0.) corner.y = -1.65;
   clip.xy += corner * radius * vec2(projectionMatrix[0][0], projectionMatrix[1][1]);

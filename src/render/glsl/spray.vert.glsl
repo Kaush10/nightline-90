@@ -1,5 +1,5 @@
 #include common
-/* tyre contact + strength, forward + speed, tail-lamp tint + size */
+/* tyre contact + strength, forward + speed, tail-lamp power, height and place ahead of the tyre + size */
 in vec4 iPos;
 in vec4 iFwd;
 in vec4 iTint;
@@ -28,8 +28,18 @@ void main() {
   vUv = position.xy;
   vRoad = -min(1., rise / (.83 * size));
   vSeed = fract(iPhase * 13.7 + born * .37);
-  float strength = iPos.w * smoothstep(0., .035, life) * sq(1. - life) * smoothstep(.7, 2.7, dist) * exp(-dist * .009);
-  vec3 light = uFogLow * 1.9 + uLampColor * .12 + iTint.rgb * (1. - life) * .27;
-  vColor = vec4(light, strength * uStorm);
+  float strength = iPos.w * smoothstep(0., .035, life) * (1. - life) * (1. - life * life) * smoothstep(.7, 2.7, dist) * exp(-dist * .009);
+  vec3 light = uFogLow * 1.9 + uLampColor * .17;
+  /* The tail lamps shine back through the wake, so from behind it burns red round each of them. */
+  vec3 lamp = iPos.xyz + iFwd.xyz * iTint.z - at;
+  lamp.y += iTint.y;
+  float near = dot(lamp, lamp), through = max(dot(at - uCam, lamp), 0.) / (dist * sqrt(near));
+  light += vec3(1., .055, .03) * iTint.x * (.30 + 1.1 * sq(sq(through))) / (.7 + .6 * near);
+  /* Our own headlights whiten what they catch up with. */
+  vec3 beam = at - uHeadPos;
+  float reach = max(dot(beam, uHeadDir), 0.);
+  beam -= uHeadDir * reach;
+  light += vec3(.92, .98, 1.08) * .16 * uHeadPower * exp(-dot(beam, beam) / sq(1.4 + reach * .22) - reach * .035) * smoothstep(1., 7., reach);
+  vColor = vec4(min(light, vec3(2.4)), strength * uStorm);
   gl_Position = vColor.a < .002 ? vec4(2., 2., 2., 1.) : clip;
 }

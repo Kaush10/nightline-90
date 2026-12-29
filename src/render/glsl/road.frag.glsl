@@ -93,8 +93,8 @@ void main() {
   float split = abs(mid.g - .5 + (fine.r - .5) * .10 + (fine.a - .5) * .012);
   float crack = (1. - smoothstep(.009, .021, split)) * smoothstep(.62, .78, broad.b) * detail;
   float tar = max(crack, seal * detail);
-  // Rain soaks everything. Under a roof only what the tyres carry in stays wet.
-  float damp = mix(.70 + .30 * uStorm, .72 + .28 * smoothstep(.36, .66, broad.g) + .16 * rut, roof);
+  // Rain soaks everything. Under a roof the tyres and the leaks keep it wet in places.
+  float damp = mix(.70 + .30 * uStorm, .88 + .22 * smoothstep(.36, .66, broad.g) + .16 * rut, roof);
   float basin = .44 * broad.r + .39 * mid.b + .17 * fine.r + .11 * rut + .19 * gutter - .085 * patchy;
   basin -= vDrainage * (.062 + .035 * gutter) * (1. - roof);
   float water = smoothstep(.55, .66, basin + (damp - 1.) * .4);

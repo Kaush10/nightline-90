@@ -99,7 +99,7 @@ export class Spray {
   }
 
   /** Reuse the unsprung wheel axes so body roll never lifts a wake. */
-  player({ wheels, body, fittings: { hubs } }: Hero, speed: number, strength: number): void {
+  player({ wheels, body, heroData, fittings: { hubs } }: Hero, speed: number, strength: number): void {
     if (strength === 0 || this.count >= SPRAY_SOURCES) return;
     const m = wheels.elements, p = body.position, { data } = this.quads;
     const fx = -m[8]!, fy = -m[9]!, fz = -m[10]!;
@@ -109,36 +109,27 @@ export class Spray {
       const x = hubs[i]![0]!, z = hubs[i]![2]!, o = this.count++ * 12;
       data[o] = p.x + m[8]! * z + m[0]! * x; data[o + 1] = p.y + m[9]! * z + m[1]! * x; data[o + 2] = p.z + m[10]! * z + m[2]! * x; data[o + 3] = power;
       data[o + 4] = fx; data[o + 5] = fy; data[o + 6] = fz; data[o + 7] = speed;
-      data[o + 8] = 0.314; data[o + 9] = 0.05; data[o + 10] = 0.05; data[o + 11] = .59;
+      data[o + 8] = .57 * (1 + 1.45 * heroData[0]!); data[o + 9] = .75; data[o + 10] = -.8; data[o + 11] = .59;
     }
   }
 
+  /** `red` is how brightly its tail lamps burn: nothing for a car that comes the other way. */
   traffic(pose: Float32Array, at: number, kind: number, speed: number, strength: number, red: number): void {
     if (strength === 0 || this.count >= SPRAY_SOURCES) return;
-    const { id, heavy } = FLEET[kind]!, contact = CONTACTS[id], back = contact[1], axle = contact[2];
+    const { id, heavy, length } = FLEET[kind]!, contact = CONTACTS[id], back = contact[1], axle = contact[2];
     const x = pose[at]!, y = pose[at + 1]!, z = pose[at + 2]!;
     const fx = pose[at + 4]!, fy = pose[at + 5]!, fz = pose[at + 6]!;
     const ux = pose[at + 8]!, uy = pose[at + 9]!, uz = pose[at + 10]!;
     const rx = fy * uz - fz * uy, ry = fz * ux - fx * uz, rz = fx * uy - fy * ux;
-    const power = strength * Math.min(1, (speed - 8) / 22) * .59, size = heavy ? 1.26 : .69, tintR = 0.55 * red + 0.05;
+    const power = strength * Math.min(1, (speed - 8) / 22) * .59, size = heavy ? 1.5 : .72, lampUp = heavy ? 1.05 : .8;
     const { data } = this.quads;
     for (let side = -1; side <= 1; side += 2) {
       if (this.count === SPRAY_SOURCES) return;
       const tyre = side * axle, o = this.count++ * 12;
       data[o] = x - fx * back + rx * tyre; data[o + 1] = y - fy * back + ry * tyre; data[o + 2] = z - fz * back + rz * tyre; data[o + 3] = power;
       data[o + 4] = fx; data[o + 5] = fy; data[o + 6] = fz; data[o + 7] = speed;
-      data[o + 8] = tintR; data[o + 9] = 0.05; data[o + 10] = 0.05; data[o + 11] = size;
+      data[o + 8] = red; data[o + 9] = lampUp; data[o + 10] = back - length * .5; data[o + 11] = size;
     }
-  }
-
-  tyre(x: number, y: number, z: number, fx: number, fy: number, fz: number, speed: number, strength: number, size: number, red: number): void {
-    if (strength === 0 || this.count === SPRAY_SOURCES) return;
-    const { data } = this.quads;
-    const power = strength * Math.min(1, (speed - 8) / 22);
-    const o = this.count++ * 12;
-    data[o] = x; data[o + 1] = y; data[o + 2] = z; data[o + 3] = power * .59;
-    data[o + 4] = fx; data[o + 5] = fy; data[o + 6] = fz; data[o + 7] = speed;
-    data[o + 8] = 0.55 * red + 0.05; data[o + 9] = 0.05; data[o + 10] = 0.05; data[o + 11] = size;
   }
 
   end(): void {

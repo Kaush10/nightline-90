@@ -229,7 +229,7 @@ export class Vehicles {
       const out = b ? b.buffer.array as Float32Array : alone, o = b ? b.count++ * b.buffer.stride : 0;
       if (!b) {
         const a = traffic.accel[car]!;
-        this.rival.place(f, x, y, z, fx, fy, fz, drift * -.32 + rock * .085, a * (a < 0 ? .0035 : .002), s, brake, turn, beams, this.view.eye);
+        this.rival.place(f, x, y, z, fx, fy, fz, v, drift * -.32 + rock * .085, a * (a < 0 ? .0035 : .002), s, brake, turn, beams, this.view.eye);
       } else if (distant) {
         out[o + STRIDE] = width;
         out[o + STRIDE + 1] = height;
@@ -255,8 +255,8 @@ export class Vehicles {
         decals.traffic(out, o, kind, pool);
       }
       if (rel < 130 && rel > -30 && v > 14) {
-        const strength = (heavy ? 1.29 : .54) * (1 - tunnelAt(s, d));
-        spray.traffic(out, o, kind, v, strength, way > 0 ? 1 : 0);
+        const strength = (heavy ? 2.1 : .68) * (1 - tunnelAt(s, d));
+        spray.traffic(out, o, kind, v, strength, way > 0 ? 1 + 1.45 * brake : 0);
       }
       // Buffeted sideways on its springs, after its shadow is laid, so that stays with the road.
       if (rock) {

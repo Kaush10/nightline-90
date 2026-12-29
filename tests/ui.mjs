@@ -985,18 +985,20 @@ async function checkWeather(url, engine) {
       assert.deepEqual([await checked(), await sky()], [name, ['title', rain]]);
       const turn = await page.evaluate(() => {
         const { stage, sim, step } = qa, { geometry } = stage.rain.mesh, eye = stage.camera.position, { position } = stage.hero.body;
-        const full = 9000 * stage.level.rain, drops = [], spots = [], lit = [];
+        const full = 9000 * stage.level.rain, drops = [], spots = [], lit = [], wash = [];
         for (let i = 0; i < 120; i++) {
           step(1 / 60);
           drops.push(geometry.instanceCount / full);
           spots.push(eye.distanceTo(position));
           lit.push(stage.pipeline.postData[6]);
+          wash.push(stage.hero.exterior[0].material.uniforms.uLamp.value[4], stage.hero.interior[0].material.uniforms.uLamp.value[4]);
         }
         const widest = (list) => Math.max(...list.slice(1).map((x, i) => Math.abs(x - list[i])));
-        return { first: drops[0], last: drops.at(-1), rain: sim.storm.intensity, gust: widest(drops), cut: widest(spots), dark: Math.min(...lit), full };
+        return { first: drops[0], last: drops.at(-1), rain: sim.storm.intensity, gust: widest(drops), cut: widest(spots), dark: Math.min(...lit), wash: [0, 1].map((k) => Math.max(...wash.filter((_, i) => i % 2 === k))), full };
       });
       assert.ok(Math.abs(turn.first - before[0] / turn.full) < .02 && turn.gust < .02, `${name} blows in: ${JSON.stringify(turn)}`);
       assert.ok(turn.cut < .3 && turn.dark === 1, `The camera stays with the car and the picture never dips: ${JSON.stringify(turn)}`);
+      assert.ok(turn.wash.every((x) => touch ? x < .001 : x > .5), `Street light washes over the body and the cabin, but not in calm motion: ${turn.wash}`);
       assert.ok(Math.abs(turn.last - turn.rain) < .001 && (rain === null || turn.rain === rain), JSON.stringify(turn));
       assert.equal(await page.evaluate(() => JSON.parse(localStorage.nightline90).rain), rain);
     }

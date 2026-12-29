@@ -89,7 +89,7 @@ export class Director {
     pipeline.shock.value = pipeline.impact.value.z = 0;
     copy.recall(0, end === 0);
     for (let i = tape.firstBoostFrame; i < 0; i++) rush.boost(tape.boostingAt(i), FRAME);
-    hero.place(copy, 0);
+    hero.place(copy, 0, rig.calm);
     for (this.next = tape.firstNote; this.next < tape.lastNote && tape.noteTime(this.next) < 0;) this.next++;
     this.at = 0;
     this.runTo(end, false);
@@ -120,7 +120,7 @@ export class Director {
       copy.recall(next, done);
       this.events(watched);
       if (!watched) {
-        hero.place(copy, dt);
+        hero.place(copy, dt, rig.calm);
         effects.update(copy, hero.body, dt, done, done);
       }
     }

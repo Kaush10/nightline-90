@@ -48,7 +48,7 @@ uniform vec4 uHero[7];
 #define uState uHero[0]
 #define uCrush uHero[2]
 #define uTint uHero[3]
-uniform vec4 uLamp[1];
+uniform vec4 uLamp[2];
 #ifndef CABIN
 uniform vec4 uHubs[5];
 #endif

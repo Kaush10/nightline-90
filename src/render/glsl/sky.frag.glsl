@@ -11,8 +11,13 @@ void main() {
   float shape = smoothstep(.30, .74, cloud);
   float height = smoothstep(.0, .38, dir.y);
   c *= mix(.58, 1.52, mix(.36, shape, height));
-  // Cool shelf above the illuminated cloud base, with backlit breaks on the skyline.
-  c *= mix(vec3(1.), vec3(.38, .52, .78), height * (.95 - .52 * shape));
+  // Shelf above the illuminated cloud base, with backlit breaks on the skyline. A downpour fills it with the murk of the street lighting below.
+  vec3 murk = uFogLow / max(uFogLow.r, max(uFogLow.g, uFogLow.b));
+  c *= mix(vec3(1.), mix(vec3(.38, .52, .78), murk * vec3(.80, .64, .50), .62 * uStorm), height * (.95 - .52 * shape));
+  // Curtains of rain hang from it, leaning with the wind, and the lamps along the road light their feet.
+  float curtain = smoothstep(.24, .78, texture(uNoise, normalize(dir.xz) * 1.6 + vec2(dir.y * .42 + uTime * .0011, 0.)).r);
+  float hung = uStorm * smoothstep(.0, .05, dir.y) * exp(-sq(dir.y * 3.6));
+  c = c * mix(1., .56 + .72 * curtain, hung) + uLampColor * hung * curtain * .030 * exp(-dir.y * 7.);
   c += uGlowColor * (.25 + .65 * shape) * exp(-sq((dir.y - .045) * 12.));
   if (uFlash > 0.) {
     // A stepped channel below the cloud base, with a fainter side leader.

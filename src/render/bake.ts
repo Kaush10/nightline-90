@@ -107,12 +107,12 @@ function bakeLight(p: Placement, e: Emitter, o: Float32Array, length: number, ro
   const y = v(1) + (v(5) - v(1)) * t + v(9) * e.right + e.up * p.tall;
   const footY = road.py + road.ry * p.d - 0.02;
   const heading = Math.atan2(v(4) - v(0), v(2) - v(6));
-  // Street lamps share one casting. Variant 1 has been refitted with LED.
-  const kind = e.kind === 'sodium' && p.variant === 1 ? 'led' : e.kind;
+  // Street lamps share one casting, and so do the tunnel's tubes. Variant 1 has been refitted.
+  const kind = p.variant !== 1 ? e.kind : e.kind === 'sodium' ? 'led' : e.kind === 'tube' ? 'tube_emerald' : e.kind;
   let look = LIGHT_LOOKS[kind];
   if (e.kind === 'signal') {
     const colors = [[0.06, 7.6, 1.9], [10, 0.09, 0.18], [5.4, 2.2, 0.1]] as const;
-    look = { color: colors[p.variant as 0 | 1 | 2], halo: 2.1, width: 0.52 };
+    look = { color: colors[p.variant as 0 | 1 | 2], halo: 3.2, width: 0.52 };
   } else if (e.kind === 'sign') look = { color: [0.10, 0.95, 0.42], halo: 0, width: 2.6 };
   else if (e.kind === 'blade') {
     const art = SIGN_ART[p.variant]!;
@@ -122,7 +122,10 @@ function bakeLight(p: Placement, e: Emitter, o: Float32Array, length: number, ro
   // Anything hung over a road glows all round.
   const facing = e.facing && !look.cone ? heading + Math.atan2(e.facing.right, e.facing.fwd) : null;
   const halo = look.halo * (look.cone ? -1 : 1) * (e.count > 3 ? 1.9 : 1);
-  const boost = Math.min(2.6, Math.sqrt(e.count));
+  // One tube in fourteen is dead and one in eleven is failing.
+  const worn = e.kind !== 'tube' ? 1 : p.seed > .93 ? 0 : p.seed > .84 ? .3 : 1;
+  if (!worn) return;
+  const boost = Math.min(2.6, Math.sqrt(e.count)) * worn;
   const values = new Float32Array(LIGHT_STRIDE);
   writeLight(values, 0, x, y, z, x, footY, z, look.width * (e.count > 3 ? 1.7 : 1), look.color[0] * boost, look.color[1] * boost, look.color[2] * boost, halo, facing);
   const bulb = kind === 'led' || kind === 'sodium' ? materialIndex.get(`lamp_${kind}`) : undefined;
