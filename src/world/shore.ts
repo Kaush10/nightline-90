@@ -3,8 +3,10 @@ import { makeFrame } from './track';
 import { rng } from '../sim/rng';
 import type { AssetName, Yard } from './layout';
 
+export const LAKE_BRIDGES = [23700, 24800, 25940, 27340, 28600, 29920] as const;
+
 /** The lake is on the passenger side. Beyond the toll plaza the shipping channel opens on both sides. */
-export function layShore({ track, at, put, arc, guide, lamp, cover, signals, edgeR, farL, glint }: Yard): void {
+export function layShore({ track, at, put, arc, guide, lamp, cover, signals, edgeR, farL, glint, toll }: Yard): void {
   const random = rng(312), frame = makeFrame();
   guide(22900, [['lake', 1.5]]);
   guide(24400, [['oak', 1.5]]);
@@ -15,7 +17,7 @@ export function layShore({ track, at, put, arc, guide, lamp, cover, signals, edg
   guide(38340, [['rockford', 1.5]]);
   guide(39700, [['chicago', 2]]);
   for (const s of [23500, 26300, 28700, 31160, 36450, 38000]) signals(s);
-  for (const s of [23700, 24800, 25940, 27340, 28600, 29920]) {
+  for (const s of LAKE_BRIDGES) {
     put(s === 23700 || s === 25940 || s === 28600 ? 'lake_bow' : 'lake_arch', s, -2);
     cover(s - 2, s + 2);
   }
@@ -45,7 +47,7 @@ export function layShore({ track, at, put, arc, guide, lamp, cover, signals, edg
     // On the coping, which leans with the road.
     glint({ s, d: edge + .35, h: .78, banked: true, color: [.18, 2.6, 4.5], halo: .9, size: .18 });
   }
-  for (const s of [31280, 31318]) put('toll_arch', s, 8, { stretch: .67 });
+  for (const s of [31280, 31318]) toll(s, 8, .67);
   for (const start of [31800, 34168]) {
     // Rise towards the navigation span, then settle back to the approach height.
     for (let i = 0; i < 28; i++) {

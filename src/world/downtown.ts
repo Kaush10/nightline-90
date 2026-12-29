@@ -147,8 +147,9 @@ function loop({ at, edgeR, farL, put, lamp, building, guide, arc, signals, cover
     const c = at(s);
     put('lamp_arm', s, edgeR(c) + 1.7, { variant: 1 });
     lamp(s, edgeR(c) - 2.2, 13, 1.1);
-    put('lamp_arm', s + 22, farL(c) - 1.7, { yaw: HALF_TURN, variant: 1 });
-    lamp(s + 22, farL(c) + 2.2, 13, 1);
+    const left = farL(at(s + 22));
+    put('lamp_arm', s + 22, left - 1.7, { yaw: HALF_TURN, variant: 1 });
+    lamp(s + 22, left + 2.2, 13, 1);
   }
 }
 

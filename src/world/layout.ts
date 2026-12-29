@@ -5,7 +5,7 @@ import { KENNEDY_SPLIT } from './fork';
 import { HAZARDS } from './hazards';
 import { laneCentre, type LaneSchedule, SHUT } from './lanes';
 import { signVariant, type SignId } from './signs';
-import { layShore } from './shore';
+import { LAKE_BRIDGES, layShore } from './shore';
 import type { Post } from './skyways';
 import { makeSection, sectionAt, type Track } from './track';
 import { TRAPS } from './traps';
@@ -119,8 +119,12 @@ const BRIDGES = [
   ['overpass_concrete', 2230, 14], ['bridge_ped', 3010, 4], ['overpass_steel', 3720, 14], ['oasis', 4390, 24], ['overpass_concrete', 6590, 14],
   ['overpass_steel', 8420, 14], ['overpass_concrete', 9320, 14], ['overpass_steel', 22780, 14], ['overpass_concrete', 37640, 14],
 ] as const;
-/** A post that would go up through a bridge stands before it. */
-const clearOfBridges = (s: number): number => {
+/** Move a post and its pool together, just before the structure in their way. */
+const clearPost = (s: number): number => {
+  // Three sign trusses, an Oak Street chevron and a roadside sign share a post's station.
+  if (s === 5100 || s === 22900 || s === 35900 || s === 25058 || s === 35640) return s - 5;
+  const lake = LAKE_BRIDGES.find(bridge => Math.abs(s - bridge) < 3);
+  if (lake) return lake - 5;
   const under = BRIDGES.find(([, bridge, depth]) => Math.abs(s - bridge) < depth / 2 + 1);
   return under ? under[1] - under[2] / 2 - 3 : s;
 };
@@ -134,6 +138,7 @@ export const BEND: Partial<Record<AssetName, number>> = {
 
 /** Ground height beside the road relative to the pavement: up on the trench rim, down below structures. */
 export const groundBeside = (c: Section): number => c.trench * 7.5 - c.raised * 8;
+export const MEDIAN_HEIGHT = -.12;
 
 const edgeR = (c: Section) => c.lanes * LANE + c.shoulderR;
 const farL = (c: Section) => -(2 * c.shoulderL + c.median + c.oncoming * LANE + c.shoulderR);
@@ -165,6 +170,7 @@ export interface Yard {
   readonly guide: (s: number, ids: readonly (readonly [SignId, number])[]) => void;
   readonly arc: (s: number, ids: readonly (readonly [SignId, number])[]) => void;
   readonly signals: (s: number) => void;
+  readonly toll: (s: number, d: number, stretch: number) => void;
   readonly board: (s: number, d: number, yaw: number, id: SignId, h?: number) => void;
   readonly glint: (glint: Glint) => void;
   readonly cover: (from: number, to: number, span?: Cover['span']) => void;
@@ -220,35 +226,37 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
   const led = (s: number) => +LED_LIT.has(lampsAt(s));
   const inTrench = (s: number) => s > 9880 && s < 13360;
   for (let post: number = STREET_LAMPS.from; post < END - 26; post += STREET_LAMPS.gap) {
-    const s = clearOfBridges(post), across = clearOfBridges(post + 26), c = at(s);
+    const s = clearPost(post);
     if (inTrench(s) || (s > 4560 && s < 6540) || (s > LOOP - 30 && s < LAKE_START + 80)) continue;
+    const across = clearPost(post + 26), c = at(s), other = at(across);
     if (s < OHARE || s > RETURN_LIGHTS) {
-      put('lamp_twin', s, edgeL(c) - c.median / 2, { h: 0.9 });
+      // Seat the pedestal on the ballast while keeping the heads at their original height.
+      put('lamp_twin', s, edgeL(c) - c.median / 2, { h: MEDIAN_HEIGHT, tall: 1.074 });
       lamp(s, edgeL(c) - c.median / 2 + 3.4, 14, 1.15);
       lamp(s, edgeL(c) - c.median / 2 - 3.4, 14, 1);
       if (c.raised < 0.1) {
-        put('lamp_arm', across, edgeR(c) + 1.7, { variant: led(s) });
-        lamp(across, edgeR(c) - 2.2, 13, 1.1);
+        put('lamp_arm', across, edgeR(other) + 1.7, { variant: led(across) });
+        lamp(across, edgeR(other) - 2.2, 13, 1.1);
       }
     } else {
       // On the parapet, or on the rock beside the lake.
       put('lamp_arm', s, edgeR(c) + 1.7, { h: c.raised > 0.3 && !shore(s) ? 0.6 : 0, variant: led(s) });
       lamp(s, edgeR(c) - 2.2, 13, 1.25);
-      put('lamp_arm', across, farL(c) - 1.7, { yaw: HALF_TURN, h: c.raised > 0.3 ? 0.6 : 0, variant: led(s) });
-      lamp(across, farL(c) + 2.2, 13, 1.1);
+      put('lamp_arm', across, farL(other) - 1.7, { yaw: HALF_TURN, h: other.raised > 0.3 ? 0.6 : 0, variant: led(across) });
+      lamp(across, farL(other) + 2.2, 13, 1.1);
     }
   }
-  for (let s = 4580; s < 6540; s += 52) {
-    const c = at(s);
+  for (let post = 4580; post < 6540; post += 52) {
+    const s = clearPost(post), c = at(s);
     put('lamp_arm', s, edgeR(c) + 1.7, { h: c.raised > 0.3 ? 0.6 : 0, variant: led(s) });
     lamp(s, edgeR(c) - 2.2, 13, 1.3);
   }
   for (let s: number = TRENCH_LAMPS.from; s < 13344; s += TRENCH_LAMPS.gap) {
-    const c = at(s), across = s + TRENCH_LAMPS.gap / 2;
+    const c = at(s), across = s + TRENCH_LAMPS.gap / 2, left = farL(at(across));
     put('lamp_trench', s, edgeR(c) + 0.7);
     lamp(s, edgeR(c) - 1.8, 9, 0.72);
-    put('lamp_trench', across, farL(c) - 0.7, { yaw: HALF_TURN });
-    lamp(across, farL(c) + 1.8, 9, 0.6);
+    put('lamp_trench', across, left - 0.7, { yaw: HALF_TURN });
+    lamp(across, left + 1.8, 9, 0.6);
   }
   const mast = (s: number, d: number) => {
     put('lamp_highmast', s, d, { h: groundBeside(at(s)), variant: led(s) });
@@ -321,12 +329,12 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
     if (i % 5 === 3) bridge('bridge_ped', s, 4);
     else bridge(i % 2 ? 'overpass_concrete' : 'overpass_steel', s, 14);
   });
-  for (const s of [2660, 2690]) {
-    const stretch = (span(at(s)) * 30) / 34;
-    put('toll_arch', s, middle(at(s)), { stretch, variant: LIT_MODELS.toll_arch });
+  const toll = (s: number, d: number, stretch: number) => {
+    put('toll_arch', s, d, { stretch, variant: LIT_MODELS.toll_arch });
     // A pair of illuminators to a pool.
-    for (const x of [-10.18, -2.78, 4.62, 12.02]) lamp(s - 1.9, middle(at(s)) + x * stretch, 6.3, .4, 'under');
-  }
+    for (const x of [-10.18, -2.78, 4.62, 12.02]) lamp(s - 1.9, d + x * stretch, 6.3, .4, 'under');
+  };
+  for (const s of [2660, 2690]) toll(s, middle(at(s)), span(at(s)) * 30 / 34);
 
   /* Roadside furniture. */
   for (const s of [330, 1960, 3440, 5820, 8880, 10840, 11930]) put('sign_diamond', s, edgeR(at(s)) + 2, { variant: signVariant('merge') });
@@ -436,7 +444,7 @@ export function buildLayout(track: Track, lanes: LaneSchedule): Layout {
   }
 
   const yard: Yard = {
-    track, at, edgeR, farL, put, run, lamp, building, guide, arc, signals, board,
+    track, at, edgeR, farL, put, run, lamp, building, guide, arc, signals, board, toll,
     glint: (g) => void glints.push(g), cover: (from, to, span) => void covers.push({ from, to, span }),
   };
   layDowntown(yard);
