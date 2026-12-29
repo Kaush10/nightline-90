@@ -2641,7 +2641,38 @@ async function checkPhoto(url, engine) {
   assert.deepEqual(await page.evaluate(() => [qa.game.replay.playing, qa.game.mixer.scene]), [true, 'drive'], 'Play before the next frame restores replay sound');
   assert.deepEqual(problems, []);
   await browser.close();
-  console.log(engine, 'passed photo presets by tap and key, calm motion, hidden controls and photo names');
+
+  // By thumb the picture goes to the share sheet. Put away, that is the end of it, and refused, the picture is downloaded.
+  const hand = await openGame(url, { engine, width: 820, height: 1180, touch: true, held: true, prepare: (page) => page.addInitScript(() => {
+    window.saves = [];
+    Object.assign(navigator, {
+      canShare: ({ files }) => files.length === 1,
+      share: async ({ files: [{ name, type }] }) => {
+        saves.push(`shared ${name} ${type}`);
+        if (window.refusal) throw new DOMException('', refusal);
+      },
+    });
+    HTMLAnchorElement.prototype.click = function () { saves.push(`downloaded ${this.download}`); };
+  }) });
+  await hand.page.evaluate(() => qa.step(.5));
+  await hand.page.tap('#play');
+  await hand.page.evaluate(() => qa.step(1));
+  await hand.page.tap('#touch-photo');
+  const name = 'nightline-90-gt90-addams.png', shared = `shared ${name} image/png`;
+  for (const [refusal, saves, toast] of [['', [shared], /^Saved \d+ × \d+ PNG$/], ['AbortError', [shared], /^$/], ['NotAllowedError', [shared, `downloaded ${name}`], /^Saved \d+ × \d+ PNG$/]]) {
+    await hand.page.evaluate((refusal) => {
+      Object.assign(window, { refusal, saves: [] });
+      document.querySelector('#toast').textContent = '';
+    }, refusal);
+    await hand.page.tap('#photo-save');
+    await hand.page.waitForFunction((count) => saves.length === count, saves.length);
+    await hand.page.waitForTimeout(100);
+    assert.deepEqual(await hand.page.evaluate(() => saves), saves, refusal || 'Shared');
+    assert.match(await hand.page.textContent('#toast'), toast);
+  }
+  assert.deepEqual(hand.problems, []);
+  await hand.browser.close();
+  console.log(engine, 'passed photo presets by tap and key, calm motion, hidden controls, photo names and the share sheet');
 }
 
 /** What the next stage of a part would do, read off the garage before it is paid for. */
