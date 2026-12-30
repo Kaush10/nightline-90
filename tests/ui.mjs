@@ -2836,6 +2836,38 @@ async function checkCloud(url, engine) {
   await away();
   await until('the next purchase settled', async () => api.save.payload.career.credits === 77_000 || await chooser.isVisible());
   assert.equal(api.save.payload.career.credits, 77_000, 'A purchase on top of an imported save can sync without a conflict');
+  await page.tap('#garage .back');
+
+  // A newer save comes down while the driver reads up on the Loop, with one star to go back for on the Kennedy.
+  const complete = (await saved()).career, loop = page.locator('#line button', { hasText: 'The Loop' });
+  const reading = () => page.evaluate(() => {
+    const at = document.activeElement;
+    return { stop: document.querySelector('#line [aria-selected=true] b').textContent, down: document.querySelector('#cards').scrollTop, along: document.querySelector('#line').scrollLeft, held: at.dataset.challenge ?? at.querySelector('b')?.textContent };
+  });
+  const sync = async (career, card) => {
+    await away(() => store(api, { ...api.save.payload, career }, 2));
+    await until('the newer save is on the cards', async () => (await page.textContent('#cards')).includes(card));
+  };
+  await page.tap('[data-go=career]');
+  await loop.tap();
+  await page.waitForTimeout(900);
+  await page.evaluate(() => {
+    document.querySelector('[data-challenge=loop-trap]').focus();
+    document.querySelector('#cards').scrollTop = 150;
+  });
+  const reader = await reading();
+  assert.ok(reader.stop === 'The Loop' && reader.down === 150 && reader.along > 0 && reader.held === 'loop-trap', JSON.stringify(reader));
+  await sync({ ...complete, stars: { ...complete.stars, 'rush-hour': 2, 'loop-trap': 1 } }, 'Start');
+  assert.deepEqual(await reading(), reader, 'A sync leaves the driver at the stop they are reading');
+  await sync({ ...complete, stars: { 'first-shift': 1 } }, 'more stars to open');
+  assert.deepEqual({ ...await reading(), down: 0 }, { ...reader, down: 0, held: 'The Loop' }, 'With the challenges here locked again, the keyboard goes to their stop');
+  await sync({ ...complete, stars: { ...complete.stars, 'rush-hour': 2 } }, 'Run it again');
+  await page.tap('#career .back');
+  await page.tap('[data-go=career]');
+  const { stop, down } = await reading();
+  assert.deepEqual([stop, down], ['Kennedy', 0], 'Coming back to the career opens the next challenge');
+  await sync(complete, 'Run it again');
+  await page.tap('#career .back');
 
   // With no API there is no badge, and the career is still here.
   api.online = false;

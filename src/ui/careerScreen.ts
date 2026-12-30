@@ -57,9 +57,19 @@ export class CareerScreen {
     });
   }
 
+  /** Arrive at the stop with the next thing to do. */
   open(): void {
     const next = nextUp(this.saved.career);
     this.visit(next ? DISTRICTS.findIndex((d) => d.id === next.district) : 0);
+  }
+
+  /** The save has changed under a driver who is looking at a stop. Show it as it now stands, and leave them where they were on it. */
+  refresh(): void {
+    const { cards } = this, { scrollTop } = cards, buttons = () => [...cards.querySelectorAll('button')];
+    const focused = buttons().findIndex((button) => button === document.activeElement);
+    this.draw();
+    cards.scrollTop = scrollTop;
+    if (focused >= 0) (buttons()[focused] ?? this.line.children[this.at] as HTMLElement).focus({ preventScroll: true });
   }
 
   private pick(i: number): void {
@@ -68,22 +78,26 @@ export class CareerScreen {
   }
 
   private visit(i: number): void {
-    const { career } = this.saved, total = starsOf(career);
     this.at = i;
+    this.draw();
+    const stop = this.line.children[i] as HTMLElement;
+    this.line.scrollTo({ left: stop.offsetLeft - (this.line.clientWidth - stop.offsetWidth) / 2, behavior: 'smooth' });
+    this.cards.scrollTop = 0;
+  }
+
+  private draw(): void {
+    const { career } = this.saved, total = starsOf(career);
     DISTRICTS.forEach(({ id }, k) => {
       const stop = this.line.children[k] as HTMLElement, gate = gateOf(id), open = total >= gate;
-      stop.ariaSelected = String(k === i);
-      stop.tabIndex = k === i ? 0 : -1;
+      stop.ariaSelected = String(k === this.at);
+      stop.tabIndex = k === this.at ? 0 : -1;
       stop.classList.toggle('shut', !open);
       stop.classList.toggle('done', held(career, id) === 6);
       stop.lastElementChild!.replaceChildren(icon(open ? 'star' : 'lock'), open ? `${held(career, id)}/6` : `${gate} ${gate === 1 ? 'star' : 'stars'}`);
     });
     this.line.style.setProperty('--reached', String(DISTRICTS.reduce((last, d, k) => total >= gateOf(d.id) ? k : last, 0) / (DISTRICTS.length - 1)));
-    const stop = this.line.children[i] as HTMLElement;
-    this.line.scrollTo({ left: stop.offsetLeft - (this.line.clientWidth - stop.offsetWidth) / 2, behavior: 'smooth' });
-    const { id, name, detail } = DISTRICTS[i]!;
+    const { id, name, detail } = DISTRICTS[this.at]!;
     this.cards.replaceChildren(h('div', { class: 'sign', data: { district: id } }, h('b', { text: name }), h('span', { text: detail })), this.trap(id), this.rival(id, total >= gateOf(id)), ...pair(id).map((c) => this.card(c, total)), this.records());
-    this.cards.scrollTop = 0;
   }
 
   /** The district's speed trap: the driver's record there, or the speed it takes to set it off. */
