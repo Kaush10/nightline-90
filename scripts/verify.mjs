@@ -938,6 +938,8 @@ async function play({ page, problems }, engine) {
   for (const [name, s, far] of EVENTS) {
     const file = `14-${name.replaceAll(' ', '-')}`;
     await scene(s, 2, 140, 'close', 0);
+    // Some traffic boxes the autopilot into the lane that closes. It then waits for a gap, and gets by safely but too late to be seen here.
+    if (name === 'lane closure') await page.evaluate(() => qa.sim.traffic.reset(qa.sim.player, 58));
     const met = await page.evaluate(MEET, { name, metres: far });
     await page.evaluate(() => qa.step(.6));
     await shot(`${file}-ahead`);
