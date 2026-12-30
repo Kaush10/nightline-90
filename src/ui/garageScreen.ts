@@ -83,7 +83,6 @@ export class GarageScreen {
   private tab: Tab = 'car';
   /** What is being tried on. */
   private style: Style;
-  /** Whether the pick on this shelf is something the driver does not have on the road. */
   private trying = false;
   /** A deliberate hover can temporarily take over from keyboard focus. */
   private hovered?: PartId;
@@ -179,11 +178,9 @@ export class GarageScreen {
     this.turn('car');
   }
 
-  /** The save has changed under a driver in the garage. Show it as it now stands, with what they are trying on still on the car, and leave them where they were. */
   refresh(): void {
     const { tab, style, trying } = this, held = document.activeElement as HTMLButtonElement;
     this.try(trying && tab !== 'parts' ? { ...this.worn, [tab]: style[tab] } : this.worn);
-    // A part can be as good as it gets now, and a car out of reach.
     if (held.disabled || (!held.isConnected && document.activeElement === document.body)) element(`#shelves [data-tab=${tab}]`).focus({ preventScroll: true });
   }
 
@@ -195,7 +192,6 @@ export class GarageScreen {
     this.actions.preview(this.saved);
   }
 
-  /** What the car wears on the road. */
   private get worn(): Style {
     const { car, paint, wheels, glow, accent } = this.saved;
     return { car, paint, wheels, glow, accent };

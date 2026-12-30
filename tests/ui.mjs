@@ -2903,7 +2903,6 @@ async function checkCloud(url, engine) {
   console.log(engine, 'passed cloud saves');
 }
 
-/** A newer save comes down on somebody in the garage, who keeps the shelf, the car, the view and the button they were on. */
 async function checkGarageSync(url, engine) {
   for (const [width, height, touch] of [[1440, 900, false], [390, 844, true]]) {
     const api = account(), career = { credits: 30_000, rep: 9000, owned: [], stages: {}, stars: {}, marks: {} }, stock = { turbo: 0, tyres: 2, brakes: 0, aero: 0, tank: 0 };
@@ -2912,7 +2911,6 @@ async function checkGarageSync(url, engine) {
     const { browser, page, problems } = await openGame(url, { engine, width, height, touch, held: true, api, prepare: (page) => page.addInitScript(() => { localStorage['kslop.sync.nightline90'] ??= '{}'; }) });
     const press = (selector) => touch ? page.tap(selector) : page.click(selector), step = (seconds) => page.evaluate((seconds) => qa.step(seconds), seconds);
     const settled = (credits) => page.waitForFunction((credits) => qa.game.saved.career.credits === credits, credits);
-    /** Back on the network, the page asks for the newer save by itself. It has not been hidden, so nothing else lets go of the car. */
     const sync = async (change) => {
       store(api, { ...api.save.payload, ...change, career: { ...api.save.payload.career, ...change.career } }, 2);
       await page.evaluate(() => dispatchEvent(new Event('online')));
@@ -2933,7 +2931,6 @@ async function checkGarageSync(url, engine) {
     await press('#hub [data-go=garage]');
     await step(2);
 
-    // Reading up on an upgrade, with the car turned round by hand.
     await press('[data-tab=parts]');
     await step(2);
     await page.evaluate(() => {
@@ -2950,7 +2947,6 @@ async function checkGarageSync(url, engine) {
     await sync({ career: { credits: 28_000, stages: { gt90: { ...stock, tyres: 3 } } } });
     assert.deepEqual(await place(), { ...reader, on: 'parts' }, at + 'with its button gone, the keyboard goes to the shelf');
 
-    // A paint tried on stays on through a change of car, and is worn once the save says so.
     await press('[data-tab=paint]');
     await press('#shelf [data-ware=ember]');
     await step(2);
@@ -2961,13 +2957,11 @@ async function checkGarageSync(url, engine) {
     await sync({ paint: 'lake', career: { credits: 25_000, owned: ['car:halsted', 'paint:ember', 'paint:lake'] } });
     assert.deepEqual(await shown(), { car: 'halsted', paint: 'lake', picked: 'lake', tag: 'On', deal: 'On the car' }, at + 'with nothing tried on, the car follows the save');
 
-    // A car being looked over from its seat is unlocked elsewhere, and then goes out of reach.
     await press('[data-tab=car]');
     await press('#shelf [data-ware=calumet]');
     await press('#seen-from label:last-child');
     await step(2);
     await page.focus('#deal');
-    // The shelf rolls to the card on the browser's own time.
     await page.waitForTimeout(900);
     const seated = await place();
     assert.ok(seated.seen === 'inside' && seated.shot === 'cabin' && seated.on === 'deal', at + JSON.stringify(seated));
@@ -2978,7 +2972,6 @@ async function checkGarageSync(url, engine) {
     assert.deepEqual(await place(), { ...seated, on: 'car' }, at + 'with nothing left to press, the keyboard goes to the shelf');
     assert.equal((await shown()).deal, '6,600 credits short');
 
-    // A hand on the car keeps hold of it.
     await press('#seen-from label:first-child');
     await step(2);
     if (!touch) {
@@ -2994,7 +2987,6 @@ async function checkGarageSync(url, engine) {
       await page.mouse.up();
     }
 
-    // Leaving and coming back starts afresh.
     await press('#garage .back');
     await step(.5);
     await press('#hub [data-go=garage]');
@@ -3831,7 +3823,6 @@ async function checkWorkshop(url, engine) {
       await page.focus('[data-tab=accent]');
       const held = () => page.evaluate(() => document.activeElement.dataset.ware ?? null);
       await page.keyboard.press('Tab');
-      // On a Mac, WebKit's Tab stops at buttons only with the system's keyboard navigation on, and Option+Tab only with it off.
       const option = engine === 'webkit' && await held() === null ? 'Alt+' : '';
       if (option) {
         await page.focus('[data-tab=accent]');

@@ -284,7 +284,6 @@ async function measure(url, sizes) {
   for (const [i, leg] of legs.entries()) {
     const from = at(`from-${i}`), to = at(`to-${i}`), times = (of) => of.filter((e) => e.ts > from && e.ts < to).map((e) => e.tdur / 1000);
     const cpu = times(scripts), pauses = times(collections);
-    // The longest any frame's script stood still without running: waiting on the graphics process, or for a processor.
     const blocked = Math.max(...scripts.filter((e) => e.ts > from && e.ts < to).map((e) => (e.dur - e.tdur) / 1000));
     // Script time of each frame that collected garbage. A collection between two frames counts towards the first.
     const collecting = collections.filter((e) => e.ts > from && e.ts < to).map((e) => {
