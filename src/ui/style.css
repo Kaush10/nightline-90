@@ -799,7 +799,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .pedals button { min-height: 0; padding: 0; border-radius: 10px; text-shadow: 0 1px 3px #000c; transition: none; }
   :is(#touch-camera, #touch-flash, #touch-brake, #touch-gas) {
     --edge: #ffffff80;
-    background: linear-gradient(168deg, #323b49d9, #10151cd9 55%); box-shadow: inset 0 0 0 1.5px var(--edge), inset 0 2px #ffffff40, 0 4px 14px #0008;
+    background: linear-gradient(168deg, #323b49, #10151c 55%); box-shadow: inset 0 0 0 1.5px var(--edge), inset 0 2px #ffffff40, 0 4px 14px #0008;
   }
   .pedals :is(#touch-camera, #touch-flash) { flex-direction: column; gap: 2px; font-size: 13px; }
   #touch-camera { grid-area: camera; }

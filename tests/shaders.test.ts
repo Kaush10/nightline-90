@@ -42,8 +42,8 @@ it('puts the colour of the high beams in the rain they light, as bright as it wa
 });
 
 it('has a light for every model that carries its own, and leaves the codes above them to the walls', () => {
-  const solid = shaders['../src/render/glsl/solid.frag.glsl']!, { wall, trench, ...models } = LIT;
-  const codes = Object.values(models);
+  const solid = shaders['../src/render/glsl/solid.frag.glsl']!, { wall, trench, barrel, ...models } = LIT;
+  const codes = [barrel, ...Object.values(models)];
   expect(new Set(codes).size).toBe(codes.length);
   expect(Math.max(...codes)).toBeLessThan(wall);
   for (const name of Object.keys(models)) expect(solid, name).toContain(`case LIT_${name.toUpperCase()}:`);
@@ -81,6 +81,21 @@ it('gives the wet road back what the lens took from a coloured lamp, and nothing
   expect(lamplight(40, 38, 30, smoothstep)).toBe(5);
   // At the cap a reflected arrow board is still amber.
   expect(lamplight(4.25, 1.8, .075, smoothstep, 1.8)).toBeCloseTo(5 * 1.8 / 4.25, 5);
+});
+
+it('rounds a barrel off by lighting its sides less than its middle, by street lamps and by our own, and leaves the paint on bridges alone', () => {
+  const solid = shaders['../src/render/glsl/solid.frag.glsl']!, sq = (x: number) => x * x;
+  const [, drum, lamps] = solid.match(/if \((.+)\) lit \*= mix\(1\., (.+), retro\);/)!, [, back, own] = solid.match(/back = head .+ \* (smoothstep\(.+?, facingUs\));\s+color \+= (.+) \* beamTint\(\);/)!;
+  const smoothstep = (low: number, high: number, x: number) => { const t = Math.min(1, Math.max(0, (x - low) / (high - low))); return t * t * (3 - 2 * t); };
+  const street = new Function('facing', 'sq', `const { max } = Math, N = 0, V = 0, dot = () => facing; return ${lamps}`);
+  const ours = new Function('facingUs', 'smoothstep', `const { max } = Math, diffuse = 1, base = 1, retro = 1, head = 1, back = 7 * ${back}; return ${own}`);
+  // Four fifths of the way out to the edge of a drum it has turned 53 degrees from the eye.
+  for (const light of [(facing: number) => street(facing, sq), (facing: number) => ours(facing, smoothstep)]) {
+    expect(light(.6) / light(1)).toBeLessThan(.7);
+    expect(light(1)).toBeGreaterThan(1);
+  }
+  const rounded = new Function('vTint', 'LIT_FLARE', 'LIT_BARREL', `const float = Number; return ${drum}`);
+  expect(Object.entries({ plain: 0, ...LIT }).filter(([, x]) => rounded({ x }, LIT.flare, LIT.barrel)).map(([name]) => name)).toEqual(['flare', 'taper', 'barrel']);
 });
 
 it('lights the lens on each barrel of the taper in time with the lamp over it', () => {

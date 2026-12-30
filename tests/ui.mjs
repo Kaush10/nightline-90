@@ -2134,6 +2134,27 @@ async function checkThumbs(url, engine) {
   }
   assert.deepEqual(edge, ['brake'], 'The bottom edge of Brake also works when sliding off Gas');
 
+  // In the cockpit the pads are over the car's own screen, whose words must not run through theirs.
+  for (const pad of ['camera', 'flash', 'brake', 'gas']) {
+    const { x, y, width, height } = await page.locator(`#touch-${pad}`).boundingBox(), over = [];
+    for (const filter of ['brightness(0)', 'brightness(0) invert(1)']) {
+      await page.evaluate((filter) => { document.querySelector('#view').style.filter = filter; }, filter);
+      over.push((await page.screenshot({ clip: { x: x + 12, y: y + 12, width: width - 24, height: height - 24 } })).toString('base64'));
+    }
+    const through = await page.evaluate(async (over) => {
+      const [dark, light] = await Promise.all(over.map(async (shot) => {
+        const image = Object.assign(new Image(), { src: `data:image/png;base64,${shot}` });
+        await image.decode();
+        const pen = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }).getContext('2d');
+        pen.drawImage(image, 0, 0);
+        return pen.getImageData(0, 0, image.width, image.height).data;
+      }));
+      document.querySelector('#view').style.filter = '';
+      return dark.reduce((most, v, i) => Math.max(most, Math.abs(v - light[i])), 0);
+    }, over);
+    assert.ok(through < 10, `The picture shows through ${pad}, by ${through} of 255`);
+  }
+
   // Every way in to the loupe, the callout, a selection or a zoom is shut, on the surfaces and on what is drawn over them.
   assert.deepEqual(await page.evaluate(() => {
     const open = [];
