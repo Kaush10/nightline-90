@@ -284,12 +284,14 @@ async function measure(url, sizes) {
   for (const [i, leg] of legs.entries()) {
     const from = at(`from-${i}`), to = at(`to-${i}`), times = (of) => of.filter((e) => e.ts > from && e.ts < to).map((e) => e.tdur / 1000);
     const cpu = times(scripts), pauses = times(collections);
+    // The longest any frame's script stood still without running: waiting on the graphics process, or for a processor.
+    const blocked = Math.max(...scripts.filter((e) => e.ts > from && e.ts < to).map((e) => (e.dur - e.tdur) / 1000));
     // Script time of each frame that collected garbage. A collection between two frames counts towards the first.
     const collecting = collections.filter((e) => e.ts > from && e.ts < to).map((e) => {
       const frame = scripts.findLast((f) => f.ts <= e.ts);
       return (frame.tdur + (e.ts < frame.ts + frame.dur ? 0 : e.tdur)) / 1000;
     });
-    Object.assign(leg, { js50: ms(quantile(cpu, 0.5)), js95: ms(quantile(cpu, 0.95)), js99: ms(quantile(cpu, 0.99)), gcs: pauses.length, gcWorst: ms(Math.max(0, ...pauses)), gcFrame: ms(Math.max(0, ...collecting)) });
+    Object.assign(leg, { blocked: ms(blocked), js50: ms(quantile(cpu, 0.5)), js95: ms(quantile(cpu, 0.95)), js99: ms(quantile(cpu, 0.99)), gcs: pauses.length, gcWorst: ms(Math.max(0, ...pauses)), gcFrame: ms(Math.max(0, ...collecting)) });
   }
   console.table(legs);
   const worst = (k, of = legs) => Math.max(...of.map((l) => l[k]));
@@ -299,6 +301,8 @@ async function measure(url, sizes) {
     const fps = Math.min(...of.map((l) => l.fps));
     check(`${label}: ${BUDGET.fps} frames a second or more, stalls included`, fps >= BUDGET.fps, `${fps} in the slowest district`);
   }
+  const slowest = legs.reduce((a, b) => b.worst > a.worst ? b : a);
+  console.log(`slowest frame ${slowest.worst} ms at ${slowest.size} ${slowest.name}, where the longest wait inside a script was ${slowest.blocked} ms`);
   check(`JavaScript p95 within ${BUDGET.cpuMs} ms`, worst('js95') <= BUDGET.cpuMs, `${worst('js95')} ms`);
   check(`draw calls within ${BUDGET.calls}`, worst('calls') <= BUDGET.calls, worst('calls'));
   check('no shader compiled after the start', compiles === 0 && links === 0, `${compiles} compiles, ${links} links`);
@@ -416,10 +420,10 @@ async function measureWebKit(url) {
           : game.replay.active ? game.replay.playing : game.phase === 'drive' && !game.paused) && shown.traffic.count > 0 };
     }, { show: !!show, weather: weather ?? null });
     const fps = ms(1000 * gaps.length / gaps.reduce((a, b) => a + b, 0)), frame95 = quantile(gaps, .95);
-    legs.push({ name, mode, fps, frame95, calls, drawn, error, metres: moved });
+    legs.push({ name, mode, fps, frame95, worst: ms(Math.max(...gaps)), calls, drawn, error, metres: moved });
     check(`WebKit 1080p ${name}: completed frames`, driving && moved > 0 && drawn.join('x') === '1920x1080' && !error &&
       fps >= BUDGET.fps && frame95 <= BUDGET.frameMs && calls > 0 && calls <= BUDGET.calls && weatherOk(weather?.sky, skyGot),
-      `${fps}/s, p95 ${frame95} ms, ${calls} calls, GL ${error}${weatherText(skyGot)}`);
+      `${fps}/s, p95 ${frame95} ms, worst ${legs.at(-1).worst} ms, ${calls} calls, GL ${error}${weatherText(skyGot)}`);
   }
   const { links, compiles } = await page.evaluate(() => ({ links: window.links, compiles: window.compiles }));
   check('WebKit: no shader compilation, links or page problems', compiles === 0 && links === 0 && !problems.length, problems.slice(0, 5).join(' | '));
