@@ -1244,6 +1244,72 @@ async function checkStarts(url, engine) {
   console.log(engine, 'passed all eight starting districts, Play after a long wait and a best run raced from its own start');
 }
 
+/** The wet road is lit by the last frame's picture. At speed, what it shows still has to be where this frame would put it. */
+async function checkReflections(url, engine) {
+  const { browser, page, problems } = await openGame(url, { engine, width: 960, height: 600, held: true });
+  await page.waitForSelector('#hub.on');
+  await page.click('#play');
+  await page.evaluate(() => qa.step(1));
+  for (const [what, s, mode, [left, top, right, bottom], rival] of [
+    ['lit windows from behind the car', 1700, 'close', [800, 300, 930, 400]],
+    ['lit windows from the driver\'s seat', 1700, 'cockpit', [720, 250, 930, 330]],
+    ['a barrel beside the car', 1749, 'close', [70, 336, 125, 385]],
+    ['our own tail lamps', 1700, 'close', [370, 550, 575, 600]],
+    ['the tail lamps of a car at our speed', 1700, 'close', [280, 318, 345, 370], { ahead: 12, speed: 65 }],
+    ['the tail lamps of a slower car', 1700, 'close', [300, 318, 365, 370], { ahead: 14, speed: 44 }],
+  ]) {
+    const { across, up, match } = await page.evaluate(({ s, mode, rival, left, top, right, bottom }) => {
+      const { game, stage, sim } = qa, { traffic, player } = sim, { probe } = stage.scenery, { uMirror } = stage.ramp.material.uniforms, gl = stage.renderer.getContext(), REACH = 32;
+      game.setCamera(mode);
+      sim.reset(s, 2, 65, .78);
+      stage.rig.cut(sim);
+      game.driver = (controls) => Object.assign(controls, { steer: 0, throttle: .6, brake: 0, boost: false, stabilise: false });
+      for (let i = 89; i >= 0; i--) {
+        traffic.count = 0;
+        if (rival && i < 9) traffic.send(0, player, rival.ahead - (rival.speed - player.v) * i / 60, rival.speed);
+        game.frame(1 / 60);
+      }
+      const grab = () => {
+        const data = new Uint8Array(960 * 600 * 4);
+        gl.readPixels(0, 0, 960, 600, gl.RGBA, gl.UNSIGNED_BYTE, data);
+        return data;
+      };
+      const again = () => { stage.update(0); stage.render(); return grab(); };
+      const { capture, drawPending } = probe, mirror = uMirror.value;
+      const moving = grab();
+      // The road also reflects a probe that is brought up to date a face at a time. Leave it as that frame saw it.
+      probe.capture = probe.drawPending = () => {};
+      const still = again();
+      uMirror.value = new mirror.constructor();
+      const bare = again();
+      uMirror.value = mirror;
+      Object.assign(probe, { capture, drawPending });
+      /** What the mirror adds to the road, which is all that differs between the three. */
+      const shown = (data, x, y) => {
+        if (x < 0 || x > 959 || y < 0 || y > 599) return 0;
+        const i = ((599 - y) * 960 + x) * 4;
+        return Math.abs(data[i] - bare[i]) + Math.abs(data[i + 1] - bare[i + 1]) + Math.abs(data[i + 2] - bare[i + 2]);
+      };
+      const best = { match: -1 };
+      for (let up = -REACH; up <= REACH; up++) for (let across = -REACH; across <= REACH; across++) {
+        let ab = 0, aa = 0, bb = 0;
+        for (let y = top; y < bottom; y += 2) for (let x = left; x < right; x += 2) {
+          const a = shown(still, x, y), b = shown(moving, x + across, y - up);
+          ab += a * b; aa += a * a; bb += b * b;
+        }
+        const match = ab / Math.sqrt(aa * bb + 1);
+        if (match > best.match) Object.assign(best, { match, across, up });
+      }
+      return best;
+    }, { s, mode, rival, left, top, right, bottom });
+    const off = Math.hypot(across, up);
+    assert.ok(off <= 4 && match > .8, `The reflection of ${what} is ${off.toFixed(1)} px out at speed, and ${match.toFixed(2)} like it`);
+  }
+  assert.deepEqual(problems, []);
+  await browser.close();
+  console.log(engine, 'passed reflections in place at speed');
+}
+
 /** The weather picked on the hub: it blows in over the cruising car, a quick run keeps it, and nothing else is given it. */
 async function checkWeather(url, engine) {
   for (const { width, height, touch } of [{ width: 1440, height: 900, touch: false }, { width: 390, height: 844, touch: true }]) {
@@ -3873,7 +3939,7 @@ async function checkLifecycle(url, engine) {
 const server = await preview({ logLevel: 'warn' });
 try {
   // Name one to run it alone: node tests/ui.mjs checkCloud
-  const checks = [checkUI, checkThumbs, checkWords, checkLayout, checkViews, checkShowroom, checkStarts, checkWeather, checkTraffic, checkShowCar, checkFleet, checkRivals, checkTraps, checkReplayBoost, checkPhoto, checkWorkshop, checkCloud, checkStartup, checkLifecycle].filter(({ name }) => !process.argv[2] || name === process.argv[2]).flatMap((check) => ENGINES.map((engine) => () => check(server.resolvedUrls.local[0], engine)));
+  const checks = [checkUI, checkThumbs, checkWords, checkLayout, checkViews, checkShowroom, checkStarts, checkReflections, checkWeather, checkTraffic, checkShowCar, checkFleet, checkRivals, checkTraps, checkReplayBoost, checkPhoto, checkWorkshop, checkCloud, checkStartup, checkLifecycle].filter(({ name }) => !process.argv[2] || name === process.argv[2]).flatMap((check) => ENGINES.map((engine) => () => check(server.resolvedUrls.local[0], engine)));
   await Promise.all(checks.map((check) => withSlot(check)));
 } finally {
   await closeGames();

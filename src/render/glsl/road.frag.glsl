@@ -14,9 +14,12 @@ in vec4 vSide;
 
 uniform sampler2D uStreaks;
 uniform sampler2D uMirror;
+uniform sampler2D uImage;
+uniform vec3 uBefore[6];
 layout(location = 0) out vec4 outColor;
 
 const float LANE = 3.7;
+const int GUESSES = 4;
 
 float line(float x, float centre, float halfWidth, float aa) {
   return 1. - smoothstep(halfWidth - aa, halfWidth + aa, abs(x - centre));
@@ -38,6 +41,36 @@ float arrow(float u, float x, float turned, float aa) {
   float shaft = step(0., u) * step(u, 5.) * line(x, 0., .11, aa);
   float head = step(4.6, u) * step(u, 7.) * (1. - smoothstep((7. - u) * .30 - aa, (7. - u) * .30 + aa, abs(x)));
   return max(shaft, head);
+}
+
+vec2 shifted(vec3 way, vec3 shift) { return way.xy / way.z * (1. - shift.z) + shift.xy; }
+/* If what the last mirror holds at `at` is seen along `way` now, where it would have been, and one over how far off it was. */
+vec3 origin(vec3 way, vec2 at) {
+  vec4 image = textureLod(uImage, at, 1.);
+  image /= max(image.a, 1e-5);
+  return vec3(shifted(way, uBefore[3] * image.r - uBefore[4] * image.g - uBefore[5] * image.b), image.r);
+}
+/* Where the last frame's mirror holds what the road should show at `screen` now, and how sure that is. A reflection moves like its
+ * source sunk below the road, by how far off that is and how much it and the lens have moved since. The mirror knows both, but only
+ * where the source was. So start from the places it can have been, from right at the road to at rest on the screen, go where each
+ * leads, and take the nearest that ends up here. */
+vec3 before(vec2 screen) {
+  vec3 way = mat3(uBefore[0], uBefore[1], uBefore[2]) * vec3(screen, 1.);
+  vec2 grain = vec2(textureSize(uImage, 1)), best = screen;
+  float off = 1e9, near = -1.;
+  for (int i = GUESSES; i >= 0; i--) {
+    vec2 at = i > 0 ? shifted(way, uBefore[3] * gl_FragCoord.w * float(i) / float(GUESSES)) : screen;
+    at = origin(way, at).xy;
+    vec3 from = origin(way, at);
+    float miss = length((from.xy - at) * grain);
+    if (miss < 1. ? from.z > near : miss < off && near < 0.) {
+      best = from.xy;
+      off = miss;
+      if (miss < 1.) near = from.z;
+    }
+  }
+  vec2 from = origin(way, best).xy;
+  return vec3(from, 1. - smoothstep(.5, 2., length((from - best) * grain)));
 }
 
 void main() {
@@ -203,8 +236,12 @@ void main() {
   vec2 screen = gl_FragCoord.xy * uInvSize;
   vec3 horizon = skyColor(R);
   vec3 seen = horizon * (.15 + .85 * openSky);
-  vec4 image = paved || plaza ? textureLod(uMirror, screen + ripple * vec2(.10, .34), 2.6 * rough * (1. - .4 * water)) : vec4(0.);
-  image *= uHistory;
+  vec4 image = vec4(0.);
+  if (uHistory > 0. && (paved || plaza)) {
+    vec3 last = before(screen);
+    vec2 off = smoothstep(vec2(.5), vec2(.53), abs(last.xy - .5));
+    image = textureLod(uMirror, last.xy + ripple * vec2(.10, .34), 2.6 * rough * (1. - .4 * water)) * last.z * (1. - off.x) * (1. - off.y);
+  }
   if (image.a < .97 && dist < 94. && (paved || plaza)) {
     seen = mix(environment(vWorld, R, rough, horizon), seen, smoothstep(55., 94., dist));
   }

@@ -22,7 +22,7 @@ import { AutoQuality, displayInterval, largeOutput, LEVELS } from './quality';
 import { type RoadSurface, showRoad } from './roadMesh';
 import { Rush } from './rush';
 import { BACK, MAX_RANGE, Scenery } from './scenery';
-import { materialUniforms, packFrame, plainMesh, resetSpill, routeDefines, shader, shared } from './shaders';
+import { addMover, materialUniforms, mover, packFrame, plainMesh, resetMovers, resetSpill, routeDefines, shader, shared } from './shaders';
 import { Sc, ShowCar } from './showCar';
 import { signAtlas } from './signAtlas';
 import { View } from './stream';
@@ -136,7 +136,7 @@ export class Stage {
       this.scenery.probe.drawPending(renderer);
       this.pipeline.beginWorld();
     };
-    const pavement = { vert: 'road', defines: routeDefines, doubleSided: true, uniforms: { uStreaks: this.pipeline.roadLight, uMirror: this.pipeline.roadMirror } };
+    const pavement = { vert: 'road', defines: routeDefines, doubleSided: true, uniforms: { uStreaks: this.pipeline.roadLight, ...this.pipeline.reflections } };
     const ramp = shader({ ...pavement, onTop: true });
     this.ramp = plainMesh(kits.ramp, ramp, 21);
     this.upper = plainMesh(kits.upper, ramp, 21);
@@ -338,6 +338,16 @@ export class Stage {
     const { data } = this.lights;
     let slot = this.lights.start;
     resetSpill(hero.body.position);
+    resetMovers();
+    const { last } = this.pipeline;
+    last.drive(dt, hero.body.position);
+    if (!rig.seated || sim.wrecked) {
+      const { position, fwd } = hero.body, { length, width } = sim.player.tune;
+      mover[0] = position.x - camera.position.x; mover[1] = position.z - camera.position.z; mover[2] = fwd.x; mover[3] = fwd.z;
+      mover[4] = length; mover[5] = width; mover[6] = 1.6;
+      mover[7] = last.velocity.x; mover[8] = last.velocity.z;
+      addMover();
+    }
     this.decals.begin();
     this.spray.begin();
     const forward = !rig.photo.active && rig.settled;
