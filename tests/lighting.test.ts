@@ -248,9 +248,9 @@ describe('light that events throw around them', () => {
     const barrels = layout.placements.filter(({ asset }) => asset === 'barrel');
     for (const barrel of barrels) {
       const { lamp } = HAZARDS[barrel.hazard!]!;
-      expect(barrel.variant).toBe(lamp === undefined ? 0 : lamp === 'flare' ? LIT.flare : LIT.taper);
+      expect(barrel.variant).toBe(lamp === undefined ? LIT.barrel : lamp === 'flare' ? LIT.flare : LIT.taper);
       if (barrel.variant === LIT.taper) expect(barrel.seed).toBe(lamp);
     }
-    expect(new Set(barrels.map(({ variant }) => variant))).toEqual(new Set([0, LIT.flare, LIT.taper]));
+    expect(new Set(barrels.map(({ variant }) => variant))).toEqual(new Set([LIT.barrel, LIT.flare, LIT.taper]));
   });
 });

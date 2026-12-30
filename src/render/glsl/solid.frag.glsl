@@ -1103,6 +1103,8 @@ void main() {
   vec3 lit = ambient(N.y);
 #ifdef STATIC
   lit += uLampColor * lamps * (.34 + .66 * max(N.y, 0.)) + near;
+  // Reflective sheeting sends less back the further it turns away, which is what makes a barrel look round.
+  if (vTint.x >= float(LIT_FLARE) && vTint.x <= float(LIT_BARREL)) lit *= mix(1., .2 + .95 * sq(max(dot(N, V), 0.)), retro);
 #else
   vec3 lampDir = normalize(vLamp.xyz);
 #ifndef VEHICLE
@@ -1165,8 +1167,8 @@ void main() {
     float head = headlights(dot(beam, cross(uHeadRight, uHeadDir)), reach, dot(beam, uHeadRight));
     vec3 toLamp = -beam / max(length(beam), .01);
     // Tape and plates send the light back the way it came, and the camera is never far from the headlights. Right in front of them it levels off, so a plate stays readable.
-    float facingUs = dot(N, toLamp), back = head * (1.1 + 6. * smoothstep(.75, .98, dot(V, toLamp))) * smoothstep(.1, .5, facingUs);
-    color += (diffuse * max(facingUs, 0.) * 1.5 * head + base * retro * back / (1. + .5 * back)) * beamTint();
+    float facingUs = max(dot(N, toLamp), 0.), back = head * (1.1 + 6. * smoothstep(.75, .98, dot(V, toLamp))) * smoothstep(.1, .5, facingUs);
+    color += (diffuse * 1.5 * head + base * retro * back / (1. + .5 * back)) * facingUs * beamTint();
   }
 #endif
   /* Everything is soaked, so even matte surfaces carry a thin reflective film on top. */

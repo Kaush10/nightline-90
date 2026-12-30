@@ -97,6 +97,28 @@ export function spillLight(lights: Float32Array, o: number, gain: number, fade: 
   v[SPILL + 4] = lights[o + 4]! * gain; v[SPILL + 5] = lights[o + 5]! * gain; v[SPILL + 6] = lights[o + 6]! * gain; v[SPILL + 7] = here;
 }
 
+export const MOVERS = 24;
+/**
+ * The cars near enough on our side to show in the wet road, so that their reflections go with them. Two vec4 to a car: x and z from the lens
+ * and the way it points over half its length, then its width as a share of its length, its height, and its velocity in x and z.
+ */
+export const movers = { value: new Float32Array(MOVERS * 8) };
+/** The next of them, unboxed: x and z from the lens, the way it points in x and z, its length, width and height, and its velocity in x and z. */
+export const mover = new Float64Array(9);
+let moving = 0;
+
+export function resetMovers(): void {
+  movers.value.fill(0);
+  moving = 0;
+}
+
+export function addMover(): void {
+  if (moving === MOVERS) return;
+  const v = movers.value, m = mover, o = moving++ * 8, slack = .4, half = m[4]! / 2 + slack;
+  v[o] = m[0]!; v[o + 1] = m[1]!; v[o + 2] = m[2]! / half; v[o + 3] = m[3]! / half;
+  v[o + 4] = (m[5]! / 2 + slack) / half; v[o + 5] = m[6]! + slack; v[o + 6] = m[7]!; v[o + 7] = m[8]!;
+}
+
 /** Numbers from the route that shaders work light and paint out from. */
 const float = (x: number) => x.toFixed(2);
 export const routeDefines: Record<string, string> = {

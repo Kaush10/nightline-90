@@ -15,7 +15,7 @@ import type { LampField } from './lamps';
 import { LIGHT_LOOKS, LIGHT_STRIDE, OMNI } from './lightRecord';
 import { materialIndex } from './materials';
 import { RivalCar } from './rivalCar';
-import { materialDefines, materialUniforms, plainMesh, shader, spillLight } from './shaders';
+import { addMover, materialDefines, materialUniforms, mover, plainMesh, shader, spillLight } from './shaders';
 import { InstanceStream, type View } from './stream';
 import type { Decals, Spray } from './weather';
 
@@ -275,6 +275,12 @@ export class Vehicles {
       }
       if (hidden) continue;
 
+      if (way > 0 && Math.abs(rel) < LOD_FAR) {
+        mover[0] = ox; mover[1] = oz; mover[2] = fx; mover[3] = fz;
+        mover[4] = length; mover[5] = width; mover[6] = height;
+        mover[7] = v * fx; mover[8] = v * fz;
+        addMover();
+      }
       const b = racing && !distant ? undefined : distant ? this.distant[heavy]! : (Math.abs(rel) < LOD_FAR ? this.near : this.far)[kind]!;
       const out = b ? b.buffer.array as Float32Array : alone, o = b ? b.count++ * b.buffer.stride : 0;
       if (!b) {

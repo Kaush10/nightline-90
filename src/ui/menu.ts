@@ -164,7 +164,7 @@ export class Menu {
     }
     const over = this.under[0], frame = FRAMES[screen] ?? (over && DRAWN[over.screen]);
     if (frame) this.actions.frame(frame);
-    this.refresh();
+    this.refresh(true);
     if (screen === 'radio') {
       const volume = element<HTMLInputElement>('#radio-volume');
       volume.value = String(this.saved.music);
@@ -176,12 +176,15 @@ export class Menu {
     (sheet.querySelector<HTMLElement>('article .slab') ?? sheet.querySelector<HTMLElement>('.slab:enabled') ?? sheet.querySelector<HTMLElement>('.back'))?.focus({ preventScroll: true });
   }
 
-  /** Show the driver's progress as it stands. */
-  refresh(): void {
+  /** Show the driver's progress as it stands, to someone just `arriving` at the screen or in the middle of it. */
+  refresh(arriving = false): void {
     if (!this.current) return;
     this.wallet();
     if (this.current === 'hub') this.showHub();
-    if (this.current === 'career') this.career.open();
+    if (this.current === 'career') {
+      if (arriving) this.career.open();
+      else this.career.refresh();
+    }
     if (this.current === 'garage') this.garage.open();
     if (this.current === 'pause') this.showStanding();
     if (this.current === 'results') this.resultButtons();
