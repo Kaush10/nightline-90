@@ -41,7 +41,9 @@ vec2 project(vec3 p) { return .5 + .5 * p.xy / (-p.z * uLens); }
 
 void main() {
   // A quarter-size pixel is centred between depth texels. Stand on the one that is read, or rounding tilts the road from row to row.
-  vec2 grid = vec2(textureSize(uDepth, 0)), here = (floor(vUv * grid) + .5) / grid;
+  highp ivec2 grid = textureSize(uDepth, 0);
+  highp ivec2 texel = ivec2(gl_FragCoord.xy * 2.) * grid / (2 * textureSize(uSoft, 0));
+  vec2 here = (vec2(min(texel, grid - 1)) + .5) / vec2(grid);
   float z = depthAt(here);
   outColor = outImage = vec4(0.);
   vec3 p = vec3((here * 2. - 1.) * uLens, -1.) * z;

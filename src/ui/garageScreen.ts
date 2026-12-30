@@ -88,7 +88,7 @@ export class GarageScreen {
   private hovered?: PartId;
   private focused?: PartId;
   private readonly shelf = element('#shelf');
-  private readonly deal = element<HTMLButtonElement>('#deal');
+  private deal = element<HTMLButtonElement>('#deal');
   private readonly seats = document.querySelectorAll<HTMLInputElement>('[name=seen-from]');
   private readonly gas = element('#rev');
   private readonly stalk = element('#beams');
@@ -104,7 +104,6 @@ export class GarageScreen {
       button.role = 'tab';
       element('#shelves').append(button);
     }
-    this.deal.addEventListener('click', () => this.agree());
     for (const seat of this.seats) seat.addEventListener('change', () => {
       actions.press();
       const { shot } = TABS.find((t) => t.id === this.tab)!;
@@ -179,9 +178,8 @@ export class GarageScreen {
   }
 
   refresh(): void {
-    const { tab, style, trying } = this, held = document.activeElement as HTMLButtonElement;
+    const { tab, style, trying } = this;
     this.try(trying && tab !== 'parts' ? { ...this.worn, [tab]: style[tab] } : this.worn);
-    if (held.disabled || (!held.isConnected && document.activeElement === document.body)) element(`#shelves [data-tab=${tab}]`).focus({ preventScroll: true });
   }
 
   /** Put back what the driver owns, on the way out, with the car as quiet and as dark as it was. */
@@ -232,13 +230,17 @@ export class GarageScreen {
   }
 
   private draw(): void {
-    const { tab, shelf, style, saved } = this, focused = (document.activeElement as HTMLElement | null)?.dataset.ware;
+    const { tab, shelf, style, saved } = this, active = document.activeElement as HTMLElement | null;
+    const ware = active?.dataset.ware, onDeal = active === this.deal;
     this.trying = tab !== 'parts' && style[tab] !== saved[tab];
     shelf.className = tab === 'car' ? 'cars' : tab === 'parts' ? 'parts' : tab === 'wheels' ? 'chips' : 'swatches';
     if (tab === 'parts') shelf.replaceChildren(...PARTS.map((part) => this.part(part)));
     else shelf.replaceChildren(...this.wares(tab));
-    if (focused) shelf.querySelector<HTMLElement>(`[data-ware="${focused}"]`)?.focus({ preventScroll: true });
     this.describe();
+    if (ware || onDeal) {
+      const button = onDeal ? this.deal : shelf.querySelector<HTMLButtonElement>(`[data-ware="${ware}"]`);
+      (button && !button.disabled && !button.hidden ? button : element(`#shelves [data-tab=${tab}]`)).focus({ preventScroll: true });
+    }
   }
 
   private wares(shelf: Shelf): HTMLElement[] {
@@ -287,7 +289,7 @@ export class GarageScreen {
 
   /** The strip under the shelf: what is picked, what it does and what it costs to keep. */
   private describe(): void {
-    const { tab, style, saved, deal, eyed } = this, { career } = saved;
+    const { tab, style, saved, eyed } = this, { career } = saved;
     const car = carOf(style.car), stages = eyed ? stagesWith(career, style.car, eyed) : stagesOf(career, style.car);
     element('#offer').classList.toggle('brief', tab !== 'car' && tab !== 'parts');
     element('#ware').textContent = car.name;
@@ -303,13 +305,23 @@ export class GarageScreen {
         h('em', { class: gain > 0 ? 'up' : 'down', text: gain ? `${gain > 0 ? '+' : '−'}${Math.abs(gain).toFixed(digits)}` : '' }),
         h('i', { class: 'bar', style: `--now:${share(now)};--then:${share(then)}` }));
     }));
-    deal.hidden = tab === 'parts';
+    this.deal.hidden = tab === 'parts';
     if (tab === 'parts') return;
     const id = style[tab], ware = wareOf(tab, id), state = offer(career, tab, id), worn = saved[tab] === id;
     if (tab !== 'car') {
       element('#ware').textContent = ware.name;
       element('#ware-line').textContent = state === 'rival' ? `Not for sale. The race is on ${road(ware.prize!)}.` : '';
     }
+    const action = `${tab}:${id}:${worn ? 'worn' : state}`;
+    if (this.deal.value !== action) {
+      const next = this.deal.cloneNode(false) as HTMLButtonElement;
+      next.value = action;
+      next.ontouchend = (e) => { if (e.cancelable && !next.isConnected) e.preventDefault(); };
+      next.onclick = () => this.agree();
+      this.deal.replaceWith(next);
+      this.deal = next;
+    }
+    const { deal } = this;
     deal.disabled = worn || state === 'level' || state === 'credits' || state === 'rival';
     deal.replaceChildren(h('span', {}, ...worn ? [tab === 'car' ? 'Your car' : 'On the car']
       : state === 'owned' ? [tab === 'car' ? 'Drive this car' : 'Put it on']

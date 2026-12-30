@@ -1,13 +1,21 @@
 /** Headless, silent browsers on the real GPU, and a page that reports every problem it hits. */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { chromium, webkit } from 'playwright';
+import { withSlot } from './gate.mjs';
 import { connect } from './cloud.mjs';
 
 /** VERIFY_ENGINES=chromium leaves out WebKit, on a machine whose copy of it cannot play sound. */
 export const ENGINES = (process.env.VERIFY_ENGINES ?? 'chromium,webkit').split(',');
-const browsers = new Set();
+const groups = new AsyncLocalStorage(), shared = new Set();
 
 export async function closeGames() {
-  for (const browser of browsers) await browser.close();
+  for (const browser of groups.getStore() ?? shared) await browser.close();
+}
+
+export function withBrowserSlot(run) {
+  return withSlot(() => groups.run(new Set(), async () => {
+    try { return await run(); } finally { await closeGames(); }
+  }));
 }
 
 const FLAGS = ['--ignore-gpu-blocklist', '--enable-gpu', '--mute-audio', '--autoplay-policy=no-user-gesture-required'];
@@ -34,6 +42,7 @@ export async function openGame(url, { engine = 'chromium', width = 1920, height 
     channel: 'chromium', executablePath: process.env.CHROMIUM_EXECUTABLE_PATH, headless: true,
     args: uncapped ? [...FLAGS, '--disable-gpu-vsync', '--disable-frame-rate-limit'] : FLAGS,
   });
+  const browsers = groups.getStore() ?? shared;
   browsers.add(browser);
   browser.on('disconnected', () => browsers.delete(browser));
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, hasTouch: touch, isMobile: touch });

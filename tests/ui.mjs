@@ -1,9 +1,8 @@
 /** Run with node tests/ui.mjs after building. Exercise the shipped controls in both engines. UI_SHOTS names a folder for pictures of the replay. */
 import assert from 'node:assert/strict';
 import { preview } from 'vite';
-import { closeGames, ENGINES, openGame, watchShaders } from '../scripts/browser.mjs';
+import { ENGINES, openGame, watchShaders, withBrowserSlot } from '../scripts/browser.mjs';
 import { account, store } from '../scripts/cloud.mjs';
-import { withSlot } from '../scripts/gate.mjs';
 
 /** A driver a few runs in: money to spend, level 6, nothing bought and no stars. */
 const seed = () => {
@@ -1242,6 +1241,45 @@ async function checkStarts(url, engine) {
   assert.deepEqual(problems, []);
   await browser.close();
   console.log(engine, 'passed all eight starting districts, Play after a long wait and a best run raced from its own start');
+}
+
+async function checkMirrorGrid(url, engine) {
+  for (const scale of [1, 1.5, 2, 3]) {
+    const { browser, page, problems } = await openGame(url, { engine, width: 640, height: 400, scale, held: true });
+    await page.evaluate(() => {
+      const { mirrorPass } = qa.stage.pipeline;
+      mirrorPass.fragmentShader = mirrorPass.fragmentShader.replace('float z = depthAt(here);', `
+        vec2 sampleAt = here * vec2(textureSize(uDepth, 0));
+        float d = texelFetch(uDepth, ivec2(sampleAt), 0).r;
+        outColor = vec4(floor(sampleAt), length(fract(sampleAt) - .5), float(textureLod(uDepth, here, 0.).r == d));
+        outImage = vec4(0.);
+        return;
+        float z = depthAt(here);`);
+      mirrorPass.needsUpdate = true;
+    });
+    for (const [width, height] of [[639, 401], [400, 640], [643, 402], [390, 604]]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForFunction(() => qa.stage.width === Math.round(innerWidth * devicePixelRatio) && qa.stage.height === Math.round(innerHeight * devicePixelRatio));
+      const result = await page.evaluate(() => {
+        const { pipeline, renderer } = qa.stage, { mirror, width: w, height: h } = pipeline, gl = renderer.getContext();
+        const { width, height } = mirror, data = new Float32Array(width * height * 4);
+        qa.step(1 / 60);
+        renderer.setRenderTarget(mirror);
+        gl.readPixels(0, 0, width, height, gl.RGBA, gl.FLOAT, data);
+        renderer.setRenderTarget(null);
+        if (gl.getError() !== gl.NO_ERROR) return 'mirror readback failed';
+        for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+          const i = 4 * (y * width + x), u = Math.floor((x + .5) * w / width), v = Math.floor((y + .5) * h / height);
+          if (data[i] !== u || data[i + 1] !== v || data[i + 2] > .001 || data[i + 3] !== 1) return { x, y, u, v, got: [...data.subarray(i, i + 4)] };
+        }
+        return [devicePixelRatio, width, height];
+      });
+      assert.deepEqual(result, [scale, Math.round(width * scale) >> 2, Math.round(height * scale) >> 2], `${engine} at ${width}×${height} and ${scale}x`);
+    }
+    assert.deepEqual(problems, []);
+    await browser.close();
+  }
+  console.log(engine, 'passed mirror depth sampling across pixel densities and rotations');
 }
 
 /** The wet road is lit by the last frame's picture. At speed, what it shows still has to be where this frame would put it. */
@@ -2758,15 +2796,16 @@ async function checkCloud(url, engine) {
   const tab = await page.context().newPage();
   await tab.goto(new URL('audio/radio/manifest.json', page.url()).href);
   await page.bringToFront();
-  const bank = (credits, etag) => tab.evaluate(({ credits, etag }) => {
+  const bank = (credits, etag, paint) => tab.evaluate(({ credits, etag, paint }) => {
     const save = JSON.parse(localStorage.nightline90);
     save.career.credits = credits;
+    if (paint) save.paint = paint;
     localStorage.nightline90 = JSON.stringify(save);
     if (etag) {
       const key = 'kslop.sync.nightline90';
       localStorage[key] = JSON.stringify({ ...JSON.parse(localStorage[key]), etag, sent: etag });
     }
-  }, { credits, etag });
+  }, { credits, etag, paint });
   await bank(6400);
   await page.tap('[data-go=garage]');
   await page.tap('[data-tab=parts]');
@@ -2850,13 +2889,41 @@ async function checkCloud(url, engine) {
   store(api, { ...api.save.payload, career: { ...(await saved()).career, credits: 77_500 } }, 2);
   await bank(77_500, api.save.etag);
   await page.waitForFunction(() => qa.game.saved.career.credits === 77_500);
-  await tab.close();
   await page.tap('[data-go=garage]');
   await page.tap('[data-tab=parts]');
   await page.tap('#shelf [data-ware=tyres]');
   await away();
   await until('the next purchase settled', async () => api.save.payload.career.credits === 77_000 || await chooser.isVisible());
   assert.equal(api.save.payload.career.credits, 77_000, 'A purchase on top of an imported save can sync without a conflict');
+  await page.tap('[data-tab=paint]');
+  store(api, { ...api.save.payload, paint: 'graphite' }, 2);
+  await bank(77_000, api.save.etag, 'graphite');
+  await page.waitForFunction(() => qa.stage.style.paint === 'graphite');
+  await page.tap('[data-ware=factory]');
+  await page.focus('#deal');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.tab), 'paint', 'Equipping by keyboard keeps focus in the garage');
+  await away();
+  await until('the paint choice settled', async () => api.save.payload.paint === 'factory' || (await saved()).paint === 'graphite' || await chooser.isVisible());
+  assert.equal(api.save.payload.paint, 'factory', 'Switching back after a synced change in another tab still uploads');
+
+  const upload = Promise.withResolvers(), start = api.log.length;
+  const sending = page.waitForRequest(request => request.method() === 'PUT');
+  await page.route('**/api/saves/*', async route => {
+    if (route.request().method() === 'PUT') await upload.promise;
+    await route.fallback();
+  });
+  await page.tap('[data-ware=graphite]');
+  await page.tap('#deal');
+  await away(async () => {
+    await sending;
+    await bank(77_000, undefined, 'factory');
+    await page.waitForFunction(() => qa.stage.style.paint === 'factory');
+    upload.resolve();
+  });
+  await until('the delayed upload settled', async () => api.log.slice(start).filter(line => line.startsWith('PUT')).length === 2 || (await saved()).paint === 'graphite' || await chooser.isVisible());
+  assert.equal(api.save.payload.paint, 'factory', 'A delayed upload cannot undo a newer choice in another tab');
+  await tab.close();
   await page.tap('#garage .back');
 
   // A newer save comes down while the driver reads up on the Loop, with one star to go back for on the Kennedy.
@@ -2880,7 +2947,10 @@ async function checkCloud(url, engine) {
   assert.ok(reader.stop === 'The Loop' && reader.down === 150 && reader.along > 0 && reader.held === 'loop-trap', JSON.stringify(reader));
   await sync({ ...complete, stars: { ...complete.stars, 'rush-hour': 2, 'loop-trap': 1 } }, 'Start');
   assert.deepEqual(await reading(), reader, 'A sync leaves the driver at the stop they are reading');
+  await page.keyboard.press('Enter');
   await sync({ ...complete, stars: { 'first-shift': 1 } }, 'more stars to open');
+  await page.evaluate(() => qa.step(.3));
+  assert.equal(await page.isVisible('#career.on'), true, 'A pending start cannot launch a newly locked challenge');
   assert.deepEqual({ ...await reading(), down: 0 }, { ...reader, down: 0, held: 'The Loop' }, 'With the challenges here locked again, the keyboard goes to their stop');
   await sync({ ...complete, stars: { ...complete.stars, 'rush-hour': 2 } }, 'Run it again');
   await page.tap('#career .back');
@@ -2897,6 +2967,30 @@ async function checkCloud(url, engine) {
   await page.waitForTimeout(500);
   assert.equal(await badge(/./).count(), 0);
   assert.match(await page.textContent('#hub .wallet'), /77,000/);
+  const refused = page.waitForEvent('requestfailed', request => request.url().endsWith('/auth/session'));
+  await page.evaluate(() => dispatchEvent(new Event('online')));
+  await refused;
+  api.online = true;
+  await away();
+  await badge('Player One').waitFor({ timeout: 5000 });
+  await page.locator('#account [data-status=synced]').waitFor();
+  const before = api.save.etag;
+  await page.evaluate(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'nightline90') {
+        window.full = true;
+        throw new DOMException('Full', 'QuotaExceededError');
+      }
+      set.call(this, key, value);
+    };
+  });
+  await away(() => elsewhere(78_000));
+  await page.waitForFunction(() => window.full);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage['kslop.sync.nightline90']).etag), before, 'A failed write must not acknowledge a newer cloud save');
+  await reload();
+  await until('reload keeps the new balance', async () => (await saved()).career.credits === 78_000);
+  assert.equal(api.save.payload.career.credits, 78_000);
   // The browser itself reports the refused upload and the missing API. Nothing else went wrong.
   assert.deepEqual(problems.filter((problem) => !/kslop-api|Failed to load resource|access control checks/.test(problem)), []);
   await browser.close();
@@ -2904,7 +2998,7 @@ async function checkCloud(url, engine) {
 }
 
 async function checkGarageSync(url, engine) {
-  for (const [width, height, touch] of [[1440, 900, false], [390, 844, true]]) {
+  for (const [width, height, touch] of [[1440, 900, false], [390, 844, true], [820, 1180, true]]) {
     const api = account(), career = { credits: 30_000, rep: 9000, owned: [], stages: {}, stars: {}, marks: {} }, stock = { turbo: 0, tyres: 2, brakes: 0, aero: 0, tank: 0 };
     api.signedIn = true;
     store(api, { version: 2, car: 'gt90', paint: 'factory', wheels: 'factory', glow: 'none', accent: 'magenta', best: null, career }, 2);
@@ -2968,25 +3062,71 @@ async function checkGarageSync(url, engine) {
     await sync({ career: { credits: 24_000, owned: ['car:halsted', 'paint:lake', 'car:calumet'] } });
     assert.deepEqual(await place(), seated, at + 'the driver keeps the seat');
     assert.deepEqual(await shown(), { car: 'calumet', paint: 'lake', picked: 'calumet', tag: 'Owned', deal: 'Drive this car' });
+    const glass = touch && engine === 'chromium' ? await fingers(page, engine) : null;
+    const finger = glass && width === 390;
+    if (finger) {
+      const box = await page.locator('#deal').boundingBox();
+      await glass.land(1, { x: box.x + box.width / 2, y: box.y + box.height / 2 });
+    } else if (touch) await page.keyboard.down('Space');
+    else {
+      await page.hover('#deal');
+      await page.mouse.down();
+    }
+    await sync({ career: { credits: 23_000, owned: ['car:halsted', 'paint:lake'] } });
+    assert.equal((await shown()).deal, 'Buy for 7,500');
+    if (finger) await glass.lift(1);
+    else if (touch) await page.keyboard.up('Space');
+    else await page.mouse.up();
+    assert.equal(await page.evaluate(() => qa.game.saved.career.credits), 23_000, at + 'a held equip action cannot turn into a purchase');
+    await page.focus('#deal');
     await sync({ career: { credits: 900, owned: ['car:halsted', 'paint:lake'] } });
     assert.deepEqual(await place(), { ...seated, on: 'car' }, at + 'with nothing left to press, the keyboard goes to the shelf');
     assert.equal((await shown()).deal, '6,600 credits short');
 
     await press('#seen-from label:first-child');
     await step(2);
-    if (!touch) {
-      await page.mouse.move(1000, 420);
+    const x = width * .72, y = touch ? 190 : 420;
+    const move = (x) => glass ? glass.slide(1, { x, y }) : page.mouse.move(x, y, { steps: 4 });
+    if (glass) await glass.land(1, { x, y });
+    else {
+      await move(x);
       await page.mouse.down();
-      await page.mouse.move(940, 420, { steps: 4 });
-      const hold = await place();
-      assert.ok(hold.held);
-      await sync({ career: { credits: 901 } });
-      assert.deepEqual(await place(), hold, at + 'a drag goes on through a sync');
-      await page.mouse.move(880, 420, { steps: 4 });
-      assert.ok(Math.abs((await place()).hand[0] - hold.hand[0]) > .4);
-      await page.mouse.up();
+    }
+    await move(x - 60);
+    const hold = await place();
+    assert.ok(hold.held);
+    const updates = [901, 902, 903];
+    await page.route('**/api/saves/*', route => {
+      store(api, { ...api.save.payload, career: { ...api.save.payload.career, credits: updates.shift() } }, 2);
+      return route.fallback();
+    }, { times: updates.length });
+    await page.evaluate(() => {
+      for (let i = 0; i < 3; i++) dispatchEvent(new Event('online'));
+    });
+    await settled(903);
+    assert.deepEqual(await place(), hold, at + 'a drag goes on through queued saves');
+    await move(x - 120);
+    assert.ok(Math.abs((await place()).hand[0] - hold.hand[0]) > .4);
+    if (glass) await glass.lift(1);
+    else await page.mouse.up();
+
+    for (const [tab, id] of [['wheels', 'mesh'], ['glow', 'violet']]) {
+      await press(`[data-tab=${tab}]`);
+      await press(`#shelf [data-ware=${id}]`);
+      for (const [credits, rep, locked] of [[5000, 0, true], [5001, 9000, false], [5002, 0, true]]) {
+        await sync({ career: { credits, rep } });
+        assert.deepEqual(await page.evaluate(tab => [qa.stage.style[tab], document.querySelector('#deal').disabled], tab), [id, locked], at + tab);
+        if (!locked) await page.focus('#deal');
+      }
+      assert.equal((await place()).on, tab, at + 'relocking returns focus to the active shelf');
     }
 
+    await page.evaluate(() => {
+      for (let i = 0; i < 3; i++) {
+        document.querySelector('#garage .back').click();
+        document.querySelector('#hub [data-go=garage]').click();
+      }
+    });
     await press('#garage .back');
     await step(.5);
     await press('#hub [data-go=garage]');
@@ -3994,7 +4134,8 @@ async function checkStartup(url, engine) {
 }
 
 async function checkLifecycle(url, engine) {
-  const { browser, page, problems } = await openGame(url, { engine, held: true });
+  const api = account();
+  const { browser, page, problems } = await openGame(url, { engine, held: true, api });
   const silent = engine === 'webkit' && await page.evaluate(() => typeof AudioContext === 'undefined');
   if (silent) {
     await page.click('#weather label:has-text("Squall")');
@@ -4045,7 +4186,9 @@ async function checkLifecycle(url, engine) {
     qa.stage.renderer.forceContextLoss();
   });
   await page.waitForSelector('#failure.on');
+  const requests = api.log.length;
   const lost = await page.evaluate(async () => {
+    dispatchEvent(new Event('online'));
     qa.clear();
     qa.hold(false);
     document.dispatchEvent(new Event('visibilitychange'));
@@ -4053,6 +4196,7 @@ async function checkLifecycle(url, engine) {
     const { mixer } = qa.game;
     return [audioContext?.state, mixer.radio.playing, !!mixer.radio.deck, mixer.radio.fading.size, qa.samples().cpu.length];
   });
+  assert.equal(api.log.length, requests, 'A stopped game cannot sync on reconnect');
   assert.deepEqual(lost, [silent ? undefined : 'closed', false, false, 0, 0]);
   assert.equal(await page.isVisible('#photo'), false, 'A disposed renderer cannot take photos');
   const afterLoss = await page.evaluate(() => {
@@ -4093,9 +4237,10 @@ async function checkLifecycle(url, engine) {
 const server = await preview({ logLevel: 'warn' });
 try {
   // Name one to run it alone: node tests/ui.mjs checkCloud
-  const checks = [checkUI, checkThumbs, checkWords, checkLayout, checkViews, checkShowroom, checkStarts, checkReflections, checkWeather, checkTraffic, checkShowCar, checkFleet, checkRivals, checkTraps, checkReplayBoost, checkPhoto, checkWorkshop, checkCloud, checkGarageSync, checkStartup, checkLifecycle].filter(({ name }) => !process.argv[2] || name === process.argv[2]).flatMap((check) => ENGINES.map((engine) => () => check(server.resolvedUrls.local[0], engine)));
-  await Promise.all(checks.map((check) => withSlot(check)));
+  const checks = [checkUI, checkThumbs, checkWords, checkLayout, checkViews, checkShowroom, checkStarts, checkMirrorGrid, checkReflections, checkWeather, checkTraffic, checkShowCar, checkFleet, checkRivals, checkTraps, checkReplayBoost, checkPhoto, checkWorkshop, checkCloud, checkGarageSync, checkStartup, checkLifecycle].filter(({ name }) => !process.argv[2] || name === process.argv[2]).flatMap((check) => ENGINES.map((engine) => () => check(server.resolvedUrls.local[0], engine)));
+  const results = await Promise.allSettled(checks.map(withBrowserSlot));
+  const failures = results.filter(result => result.status === 'rejected');
+  if (failures.length) throw new AggregateError(failures.map(result => result.reason), 'UI checks failed');
 } finally {
-  await closeGames();
   await server.close();
 }

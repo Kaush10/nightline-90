@@ -292,7 +292,7 @@ function O(t) {
 		let a = await e(note.schemaVersion, r);
 		if (N || V() !== r) return G(n);
 		if (a === n.etag) return B(n.etag, r), L({ status: "synced" });
-		if (a === z()) return K(n);
+		if (a === z() && n.etag !== imported) return K(n);
 		if (n.etag === z() || n.etag === note.sent || n.etag === imported) return W(r, n.etag);
 		if (t.combines) return K(n), W(V(), n.etag);
 		_ = n, L({ status: "conflict" }), n.etag !== note.deferred && $.conflict() && (F ??= x($));
@@ -331,7 +331,7 @@ function O(t) {
 		return clearTimeout(b), b = void 0, U(async () => {
 			let e = V();
 			if (g.user && g.status !== "conflict" && g.status !== "newer" && e !== null) {
-				if (e === y) return L({ status: "synced" });
+				if (e === y && !imported) return L({ status: "synced" });
 				await W(e, imported ?? z());
 			}
 		});
@@ -355,7 +355,7 @@ function O(t) {
 		} catch {}
 	}
 	let X = () => void q(), Z = () => {
-		document.visibilityState === "visible" ? g.user && q() : (b && J(), k && Y(), k = !1);
+		document.visibilityState === "visible" ? (g.user || g.status === "offline") && q() : (b && J(), k && Y(), k = !1);
 	};
 	addEventListener("online", X), addEventListener("visibilitychange", Z);
 	let Q = (e, t, n) => ({
@@ -414,6 +414,12 @@ function O(t) {
 			}
 			U(async () => {
 				imported = g.user && local !== null ? await e(i, local) : null;
+				let disk = l(p);
+				if (imported && disk?.userId === g.user?.id && disk.etag === imported) {
+					note = disk;
+					y = local;
+					imported = null;
+				}
 			});
 		},
 		sync: () => g.user && b ? J() : q(),
