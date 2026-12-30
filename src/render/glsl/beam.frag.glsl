@@ -1,4 +1,5 @@
 #include common
+#include headlight
 in vec3 vAt;
 layout(location = 0) out vec4 outColor;
 void main() {
@@ -13,5 +14,5 @@ void main() {
     vec2 q = vec2(abs(dot(off, uHeadRight)) - .72, dot(off, up)) / (.10 + reach * vec2(.105, .052));
     sum += exp(-dot(q, q)) * (1. - k) * k;
   }
-  outColor = vec4(vec3(1.08, .94, .72) * sum * (.6 + .8 * drops) * (uHeadPower - 1.25) * .024, 0.);
+  outColor = vec4(beamTint() * .892 * sum * (.6 + .8 * drops) * (uHeadPower - 1.25) * .024, 0.);
 }

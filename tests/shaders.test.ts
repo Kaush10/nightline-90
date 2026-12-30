@@ -24,6 +24,23 @@ it('keeps the runway chase off the two arrow trucks and the jet', () => {
   expect(lit(-19, 0)).toBe(1);
 });
 
+it('puts the colour of the high beams in the rain they light, as bright as it was', () => {
+  const [, tint] = shaders['../src/render/glsl/headlight.glsl']!.match(/vec3 beamTint\(\) \{ return ([^}]+);/)!;
+  const [, air] = shaders['../src/render/glsl/beam.frag.glsl']!.match(/outColor = vec4\((.+?) \* sum/)!;
+  const vec3 = (r: number, g = r, b = r) => [r, g, b];
+  const mix = (a: number[], b: number[], t: number) => a.map((v, i) => v + (b[i]! - v) * t);
+  const clamp = (x: number, low: number, high: number) => Math.min(high, Math.max(low, x));
+  const beam = (uHeadPower: number): number[] => {
+    const at = (code: string) => new Function('uHeadPower', 'vec3', 'mix', 'clamp', 'beamTint', `return ${code}`)(uHeadPower, vec3, mix, clamp, () => at(tint!));
+    const [colour, gain = '1'] = air!.split(' * ');
+    return at(colour!).map((v: number) => v * Number(gain));
+  };
+  const luma = ([r, g, b]: number[]) => .25 * r! + .65 * g! + .1 * b!;
+  const low = beam(2), high = beam(10.25);
+  expect(high[0]! / high[2]!).toBeGreaterThan(low[0]! / low[2]! + .4);
+  expect(Math.abs(luma(high) / luma([1.08, .94, .72]) - 1)).toBeLessThan(.01);
+});
+
 it('has a light for every model that carries its own, and leaves the codes above them to the walls', () => {
   const solid = shaders['../src/render/glsl/solid.frag.glsl']!, { wall, trench, ...models } = LIT;
   const codes = Object.values(models);

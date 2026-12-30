@@ -22,7 +22,7 @@ import { distanceText, element, figures, speedText } from './ui/dom';
 import { dial, type Hud } from './ui/hud';
 import type { Action, Input } from './ui/input';
 import { bindPhoto, savePhoto } from './ui/photo';
-import type { Menu, Screen } from './ui/menu';
+import type { Menu, Screen, Standing } from './ui/menu';
 import { ReplayDeck } from './ui/replayDeck';
 import type { Outcome } from './ui/results';
 import { type BestRun, keep, type Saved, store } from './ui/settings';
@@ -220,17 +220,19 @@ export class Game {
     this.input.release();
     // Out of a photograph of the replay, the clip waits on the same frame.
     if (this.replay.active) return this.menu.show('replay');
-    if (paused) {
-      const { challenge, saved: { metric }, sim: { pose, scoring } } = this;
-      this.menu.pause(challenge ? `${challenge.name}. ${taskText(challenge, metric)}.` : routeDistrict(pose.s, pose.d).name,
-        [['Score', figures(scoring.score)], ['Distance', distanceText(scoring.distance, metric)], ['Top speed', speedText(scoring.topSpeed * MPH, metric)]]);
-    }
-    else {
-      this.hud.show(true);
-      this.menu.show(null);
-    }
+    if (!paused) this.hud.show(true);
+    this.menu.show(paused ? 'pause' : null);
     this.mixer.setScene(paused ? 'paused' : 'drive');
     if (!paused) void this.mixer.unlock();
+  }
+
+  /** The run so far for the pause sheet, in the units picked now. */
+  standing(): Standing {
+    const { challenge, saved: { metric }, sim: { pose, scoring } } = this;
+    return {
+      note: challenge ? `${challenge.name}. ${taskText(challenge, metric)}.` : routeDistrict(pose.s, pose.d).name,
+      run: [['Score', figures(scoring.score)], ['Distance', distanceText(scoring.distance, metric)], ['Top speed', speedText(scoring.topSpeed * MPH, metric)]],
+    };
   }
 
   setCamera(mode: CameraMode): void {

@@ -26,6 +26,7 @@ const menu = new Menu(saved, {
   duel: ({ id, district }) => game?.dip(() => game?.duel(id, district)),
   raceBest: () => game?.dip(() => game?.raceBest()),
   resume: () => game?.setPaused(false),
+  standing: () => game!.standing(),
   restart: () => game?.dip(() => game?.restart()),
   replay: () => game?.dip(() => game?.watch()),
   title: (s, screen) => game?.dip(() => game?.title(s, screen)),

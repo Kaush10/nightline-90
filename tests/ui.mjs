@@ -154,6 +154,8 @@ async function checkUI(url, engine) {
     await housed();
     await tap('[data-go=garage]');
     await housed();
+    // The narrowest phone on its side is too short of room beside the car's own buttons. Its tabs are only as tall as a thumb.
+    if (width !== 568) assert.deepEqual(await page.locator('#shelves button, #seen-from label').evaluateAll((choices) => choices.filter((choice) => choice.getBoundingClientRect().width < 44).map((choice) => choice.textContent)), [], `Room for a thumb on every tab at ${width}×${height}`);
     await tap('#garage .back');
     await tap('#hub [data-open=settings]');
     await housed();
@@ -396,6 +398,15 @@ async function checkUI(url, engine) {
   await shown('#results');
   await fits('#result-score, #result-pay, #results button');
   assert.match(await text('#result-lines'), / km/);
+  // Six lines with a trap among them, which is a good run, leave every button on the glass of the smallest phone.
+  await page.evaluate(() => {
+    const list = document.querySelector('#result-lines');
+    while (list.children.length < 6) list.prepend(list.firstElementChild.cloneNode(true));
+  });
+  const phone = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 568 });
+  await fits('.ledger, #results button');
+  await page.setViewportSize(phone);
   await tap('#result-replay');
   await dip();
   assert.equal(await text('#replay-moments .trap'), 'Trap 233 km/h');
@@ -635,6 +646,20 @@ async function checkUI(url, engine) {
   assert.match(await text('#goal-value'), /^−1[01]\.\d$/);
   await shown('#goal-value.ahead');
   assert.deepEqual([await text('#goal-next'), await page.locator('#goal-stars .held').count()], ['62 s', 3]);
+  // Units picked over the pause sheet are on it when the settings close, in the length of the sprint and in the run so far.
+  await key('Escape');
+  const sheet = () => page.locator('#pause-note, #pause-run dd').allTextContents();
+  const run = await sheet();
+  assert.match(run.join(' | '), /Sprint 3\.0 km.* \| 1\.5 km \| \d+ km\/h$/);
+  await tap('#pause [data-open=settings]');
+  await tap('#units [value=mph]');
+  await tap('#settings .back');
+  assert.match((await sheet()).join(' | '), /Sprint 1\.9 mi.* \| 0\.9 mi \| \d+ mph$/, 'The pause sheet follows the units');
+  await tap('#pause [data-open=settings]');
+  await tap('#units [value=kmh]');
+  await tap('#settings .back');
+  assert.deepEqual(await sheet(), run);
+  await key('Escape');
   await page.evaluate(() => {
     qa.sim.recording.ticks = 46 * 120 - 1;
     qa.sim.scoring.distance = 2999.9;
@@ -819,11 +844,14 @@ async function checkViews(url, engine) {
     assert.deepEqual(clash, [], `The camera switch has its own space at ${width}×${height}`);
   }
   // Look up at the dining hall on approach, then at the two rows of slots directly overhead.
-  const [hall, slots] = await page.evaluate(() => {
+  const [hall, slots, arrows] = await page.evaluate(() => {
     const { stage: { scenery: { probe }, renderer, camera, hero }, sim } = qa, gl = renderer.getContext();
-    const column = (s, face) => {
+    const look = (s) => {
       const f = sim.track.sample(s, hero.frame), origin = camera.position.clone().set(f.px + 5.55 * f.rx, f.py + 1.15 + 5.55 * f.ry, f.pz + 5.55 * f.rz);
       probe.capture(renderer, s, origin, hero.body.fwd, 0);
+    };
+    const column = (s, face) => {
+      look(s);
       const pixels = new Float32Array(128 * 8);
       renderer.setRenderTarget(probe.current, face);
       gl.readPixels(63, 0, 2, 128, gl.RGBA, gl.FLOAT, pixels);
@@ -831,13 +859,27 @@ async function checkViews(url, engine) {
       return Array.from({ length: 128 }, (_, i) => Math.max(pixels[8 * i], pixels[8 * i + 4]));
     };
     const glass = column(4340, 5), keel = column(4390, 2);
-    return [Math.min(...glass.slice(48, 54)), [Math.max(...keel.slice(15, 40)), keel[64], Math.max(...keel.slice(88, 113))]];
+    /** Pixels of the whole reflection in the green of an open lane. */
+    const open = (s) => {
+      look(s);
+      const pixels = new Float32Array(128 * 128 * 4);
+      let green = 0;
+      for (let face = 0; face < 6; face++) {
+        renderer.setRenderTarget(probe.current, face);
+        gl.readPixels(0, 0, 128, 128, gl.RGBA, gl.FLOAT, pixels);
+        for (let i = 0; i < pixels.length; i += 4) if (pixels[i + 1] > 1 && pixels[i] + pixels[i + 2] < .5 * pixels[i + 1]) green++;
+      }
+      renderer.setRenderTarget(null);
+      return green;
+    };
+    return [Math.min(...glass.slice(48, 54)), [Math.max(...keel.slice(15, 40)), keel[64], Math.max(...keel.slice(88, 113))], [open(1220), open(1250)]];
   });
   assert.ok(hall > .3, `Unbroken light behind the Oasis glass (${hall})`);
   assert.ok(slots[0] > slots[1] + 1 && slots[2] > slots[1] + 1, `Both rows reflected over the car (${slots})`);
+  assert.ok(arrows[0] > 0 && arrows[1] === 0, `Lane arrows are reflected on the way up to them, and their backs are dark (${arrows})`);
   assert.deepEqual(problems, []);
   await browser.close();
-  console.log(engine, 'passed the camera switch and Oasis reflections');
+  console.log(engine, 'passed the camera switch, and the Oasis and the lane arrows in reflections');
 }
 
 /** The car in the garage under a mouse and under fingers: turned, brought nearer, sat in, looked round, and left to turn by itself. */
@@ -1413,6 +1455,77 @@ async function checkWeather(url, engine) {
         return [parked, contrast()];
       });
       assert.deepEqual(fan, [false, true], 'On leaving shelter the first wipe leaves a trace only after the motor starts');
+      // Beacons, an arrow board, a trap's flash and lightning light the water on the glass, and the first three the rain in the air.
+      const lit = await page.evaluate(() => {
+        const { stage, sim } = qa, { rig, pipeline, renderer, rain: { mesh } } = stage, gl = renderer.getContext();
+        const frame = stage.lights.halos.material.uniforms.uFrame.value, data = new Uint8Array(960 * 640 * 4);
+        const grab = () => { gl.readPixels(0, 0, 960, 640, gl.RGBA, gl.UNSIGNED_BYTE, data); return data.slice(); };
+        // A blue beacon `ahead` metres up the road, over the bonnet.
+        const beacon = (ahead) => {
+          const { position: p, fwd: f } = stage.hero.body;
+          frame.set([p.x + f.x * ahead, p.y + 2.5, p.z + f.z * ahead, .045, .12, .44, 3.39, 1], 76);
+        };
+        const dark = () => frame.fill(0, 76);
+        const glass = () => { renderer.render(pipeline.postScene, pipeline.lens); return grab(); };
+        /** Share of the picture that got bluer. */
+        const bluer = (a, b) => {
+          let count = 0;
+          for (let i = 2; i < a.length; i += 4) if (b[i] - a[i] > 2) count++;
+          return count / (a.length / 4);
+        };
+        /** How many pixels stand out from all four of their neighbours. */
+        const specks = (a) => {
+          let count = 0;
+          for (let y = 300; y < 639; y++) for (let x = 1; x < 959; x++) {
+            const i = (y * 960 + x) * 4 + 1;
+            const over = [i - 4, i + 4, i - 3840, i + 3840].map((j) => a[i] - a[j]);
+            if (Math.min(...over) > 24 || Math.max(...over) < -24) count++;
+          }
+          return count;
+        };
+        stage.update(0);
+        stage.render();
+        dark();
+        frame[19] = 0;
+        const calm = glass();
+        beacon(9);
+        const blue = bluer(calm, glass());
+        dark();
+        frame[19] = .66;
+        const bolt = bluer(calm, glass());
+        frame[19] = 0;
+        const after = bluer(calm, glass());
+        // The same glass with no water on it.
+        frame[69] = 0;
+        const clear = glass();
+        beacon(9);
+        const dry = bluer(clear, glass());
+
+        rig.mode = 'far';
+        rig.cut(sim, 'drive');
+        stage.update(0);
+        // The rain alone, over the sky, where nothing else is near enough to be lit.
+        const drops = (on) => {
+          if (on) beacon(4); else dark();
+          const sum = [true, false].map((shown) => {
+            mesh.visible = shown;
+            stage.render();
+            stage.render();
+            let blue = 0;
+            for (let i = 2 + 960 * 480 * 4, a = grab(); i < a.length; i += 4) blue += a[i];
+            return blue;
+          });
+          return (sum[0] - sum[1]) / (960 * 160);
+        };
+        const air = [drops(false), drops(true)];
+        mesh.visible = true;
+        return { blue, bolt, after, dry, air, specks: [specks(clear), specks(calm)] };
+      });
+      assert.ok(lit.blue > .01 && lit.blue < .2, `The beads catch a beacon, and the glass between them does not: ${lit.blue}`);
+      assert.ok(lit.bolt > .01, `The glass catches a bolt: ${lit.bolt}`);
+      assert.deepEqual([lit.after, lit.dry], [0, 0], 'Nothing is left behind, and dry glass shows nothing');
+      assert.ok(lit.specks[1] < lit.specks[0] + 400, `Signs and paint stay in one piece behind the fine beads: ${lit.specks}`);
+      assert.ok(lit.air[0] > 0 && lit.air[1] > lit.air[0] * 1.15, `Rain falls through the light of a beacon: ${lit.air}`);
     }
     assert.deepEqual(problems, []);
     await browser.close();
@@ -2171,6 +2284,27 @@ async function checkLayout(url, engine) {
         return bad;
       }, stop), [], `Targets and rival have their own space at stop ${stop + 1} ${at}`);
       await goesOn('#cards', ':scope > *');
+      // The next district opens at its own top, and the last button in the list can take the keyboard without going under the fade.
+      assert.deepEqual(await page.evaluate(async (stop) => {
+        const cards = document.querySelector('#cards'), bad = [], stops = document.querySelectorAll('#line button');
+        cards.scrollTop = cards.scrollHeight;
+        const { bottom } = cards.lastElementChild.getBoundingClientRect(), shade = parseFloat(getComputedStyle(document.querySelector('#career'), '::after').height) || 0;
+        const clear = Math.min(cards.getBoundingClientRect().bottom - parseFloat(getComputedStyle(cards).paddingBottom), shade ? innerHeight - shade : Infinity) + 1;
+        if (bottom > clear) bad.push(`the last card is ${(bottom - clear).toFixed(1)} px into the fade`);
+        const from = cards.scrollTop;
+        stops[(stop + 1) % 8].click();
+        if (cards.scrollTop) bad.push(`opened ${cards.scrollTop} px down`);
+        stops[stop].click();
+        // Coming up on it from above is the case the browser has to make room for.
+        cards.scrollTop = 0;
+        const low = [...cards.querySelectorAll('article button')].at(-1);
+        low?.focus();
+        // WebKit scrolls to it on the next frame.
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        if (low && from && low.getBoundingClientRect().bottom > clear) bad.push('focus goes under the fade');
+        cards.scrollTop = 0;
+        return bad;
+      }, stop), [], `Stop ${stop + 1} of the career opens at the top and scrolls clear ${at}`);
       const last = await page.locator('.rival p').evaluateAll((lines) => lines.filter((line) => line.getClientRects().length).map((line) => {
         const words = document.createRange();
         words.selectNodeContents(line);

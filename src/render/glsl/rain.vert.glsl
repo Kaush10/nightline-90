@@ -30,6 +30,9 @@ void main() {
   vec3 radial = beam - uHeadDir * reach;
   float cone = uHeadPower * exp(-dot(radial, radial) / sq(1.4 + reach * .22)) * step(.5, reach) * exp(-reach * .05);
   float near = smoothstep(.5, 2.2, dist) * (1. - smoothstep(9., 17., dist));
-  vColor = (uFogLow * 1.1 + uFlash * vec3(.22,.32,.54) + uLampColor * .045 + cone * vec3(.26, .28, .31)) * near * (.45 + .8 * iSeed.w) / (1. + len * .22);
+  vec3 light = uFogLow * 1.1 + uFlash * vec3(.22,.32,.54) + uLampColor * .045 + cone * vec3(.26, .28, .31);
+  // Drops light up as they fall past beacons, an arrow board or a trap's flash.
+  if (uSpill.w > 0.) light += min(2. * spillLight(p, vec3(0.)), vec3(1.));
+  vColor = light * near * (.45 + .8 * iSeed.w) / (1. + len * .22);
   gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * (at - uCam), 1.);
 }

@@ -35,7 +35,7 @@ void main() {
       float gap = abs(abs(vUv.y) - OASIS_SLOT), lane = abs(mod(vUv.x, 3.7) - 1.85);
       c += vec3(7.2, 6.4, 5.) * step(gap, .08) * step(lane, 1.33);
     }
-  } else if (vFx == FX_SIGNAL) {
+  } else if (vFx == FX_SIGNAL && gl_FrontFacing) {
     c = vVariant < 1. ? vec3(.07, 2., .46) : vVariant < 2. ? vec3(3., .04, .02) : vec3(2., .8, .04);
   } else if (vFx == FX_TUBE) {
     c = tubeLight(floor(vVariant));

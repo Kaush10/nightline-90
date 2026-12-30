@@ -83,6 +83,7 @@ export class CareerScreen {
     this.line.scrollTo({ left: stop.offsetLeft - (this.line.clientWidth - stop.offsetWidth) / 2, behavior: 'smooth' });
     const { id, name, detail } = DISTRICTS[i]!;
     this.cards.replaceChildren(h('div', { class: 'sign', data: { district: id } }, h('b', { text: name }), h('span', { text: detail })), this.trap(id), this.rival(id, total >= gateOf(id)), ...pair(id).map((c) => this.card(c, total)), this.records());
+    this.cards.scrollTop = 0;
   }
 
   /** The district's speed trap: the driver's record there, or the speed it takes to set it off. */
