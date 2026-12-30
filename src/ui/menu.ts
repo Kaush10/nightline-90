@@ -151,7 +151,7 @@ export class Menu {
   show(screen: Screen | null): void {
     if (screen === this.current) return;
     if (this.current === 'hub') this.actions.leaveHub();
-    if (this.current === 'garage' && screen !== 'settings') this.garage.close();
+    if (this.current === 'garage') this.garage.close();
     this.current = screen;
     // Hiding the page pauses from inside a drawer, and what that one was opened over is then behind nobody.
     if (!this.inSettings) this.under.length = 0;
@@ -185,7 +185,10 @@ export class Menu {
       if (arriving) this.career.open();
       else this.career.refresh();
     }
-    if (this.current === 'garage') this.garage.open();
+    if (this.current === 'garage') {
+      if (arriving) this.garage.open();
+      else this.garage.refresh();
+    }
     if (this.current === 'pause') this.showStanding();
     if (this.current === 'results') this.resultButtons();
   }
