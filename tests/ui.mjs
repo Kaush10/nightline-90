@@ -3829,31 +3829,37 @@ async function checkWorkshop(url, engine) {
 
       // From the keyboard, which keeps its place through a purchase and past the last one there is money for.
       await page.focus('[data-tab=accent]');
-      await page.keyboard.press('Tab');
       const held = () => page.evaluate(() => document.activeElement.dataset.ware ?? null);
+      await page.keyboard.press('Tab');
+      // On a Mac, WebKit's Tab stops at buttons only with the system's keyboard navigation on, and Option+Tab only with it off.
+      const option = engine === 'webkit' && await held() === null ? 'Alt+' : '';
+      if (option) {
+        await page.focus('[data-tab=accent]');
+        await page.keyboard.press('Alt+Tab');
+      }
       assert.deepEqual([await held(), await gains()], ['tyres', TYRES]);
       await page.keyboard.press('Enter');
       assert.deepEqual([await credits(), await held(), await gains()], [600, 'tyres', TYRES]);
       assert.equal(await page.getAttribute(fit('tyres'), 'aria-disabled'), 'true');
       await page.keyboard.press('Enter');
       assert.deepEqual([await credits(), await gains()], [600, TYRES], 'Out of reach, it can still be looked at');
-      await page.keyboard.press('Tab');
+      await page.keyboard.press(`${option}Tab`);
       assert.deepEqual([await held(), await gains()], ['brakes', ['Brakes +']]);
       // Tabbing scrolls the shelf under a stationary mouse.
       await page.hover(card('tyres', 'small'));
-      await page.keyboard.press('Tab');
-      await page.keyboard.press('Tab');
+      await page.keyboard.press(`${option}Tab`);
+      await page.keyboard.press(`${option}Tab`);
       await page.waitForFunction(() => document.querySelector('#shelf').scrollTop > 0);
       assert.deepEqual([await held(), await gains()], ['tank', ['Boost +']]);
-      await page.keyboard.press('Shift+Tab');
-      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press(`${option}Shift+Tab`);
+      await page.keyboard.press(`${option}Shift+Tab`);
       // The mouse takes over while it is on a card, and hands back.
       await page.hover(card('tank', 'b'));
       assert.deepEqual(await gains(), ['Boost +']);
       await away();
       assert.deepEqual(await gains(), ['Brakes +']);
-      await page.keyboard.press('Shift+Tab');
-      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press(`${option}Shift+Tab`);
+      await page.keyboard.press(`${option}Shift+Tab`);
       assert.deepEqual(await gains(), []);
 
       // Leave the mouse in place while switching shelves and leaving the garage.
@@ -3862,7 +3868,7 @@ async function checkWorkshop(url, engine) {
       await page.focus('[data-tab=car]');
       await page.keyboard.press('Enter');
       assert.deepEqual(await gains(), []);
-      await page.keyboard.press('Tab');
+      await page.keyboard.press(`${option}Tab`);
       await page.keyboard.press('Enter');
       assert.deepEqual(await gains(), []);
       await page.hover(card('aero', 'small'));
