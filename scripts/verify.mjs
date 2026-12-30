@@ -7,8 +7,8 @@ import { readFileSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'n
 import os from 'node:os';
 import { join } from 'node:path';
 import { build, preview } from 'vite';
-import { closeGames, ENGINES, openGame, watchShaders } from './browser.mjs';
-import { withSlot } from './gate.mjs';
+import { ENGINES, openGame, watchShaders, withBrowserSlot } from './browser.mjs';
+import { ms, quantile, scriptTimings } from './timing.mjs';
 
 const BUDGET = { frameMs: 8.33, fps: 120, cpuMs: 3.5, calls: 86, distMb: 80 };
 /** Where the timing run drives, and through which camera. */
@@ -89,8 +89,6 @@ const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail === '' ? '' : `: ${detail}`}`);
 };
 const checks = (engine) => (name, ...rest) => check(`${engine}: ${name}`, ...rest);
-const quantile = (list, q) => [...list].sort((a, b) => a - b)[Math.min(list.length - 1, Math.floor(list.length * q))];
-const ms = (x) => Number(x.toFixed(2));
 const weatherOk = (sky, w) => {
   if (!sky) return true;
   if (sky === 'fronts') return w.held === null && w.maxRain - w.minRain > .12 && w.maxJump < .06 && w.maxDrops > w.minDrops + 1000;
@@ -277,21 +275,7 @@ async function measure(url, sizes) {
   const { traceEvents } = JSON.parse((await browser.stopTracing()).toString());
   await browser.close();
 
-  const { pid, tid } = traceEvents.find((e) => e.name === 'FireAnimationFrame');
-  const main = traceEvents.filter((e) => e.pid === pid), at = (name) => main.find((e) => e.name === name).ts;
-  const scripts = main.filter((e) => e.name === 'FireAnimationFrame' && e.tid === tid && e.tdur !== undefined);
-  const collections = main.filter((e) => e.tid === tid && (e.name === 'MinorGC' || e.name === 'MajorGC') && e.tdur !== undefined);
-  for (const [i, leg] of legs.entries()) {
-    const from = at(`from-${i}`), to = at(`to-${i}`), times = (of) => of.filter((e) => e.ts > from && e.ts < to).map((e) => e.tdur / 1000);
-    const cpu = times(scripts), pauses = times(collections);
-    const blocked = Math.max(...scripts.filter((e) => e.ts > from && e.ts < to).map((e) => (e.dur - e.tdur) / 1000));
-    // Script time of each frame that collected garbage. A collection between two frames counts towards the first.
-    const collecting = collections.filter((e) => e.ts > from && e.ts < to).map((e) => {
-      const frame = scripts.findLast((f) => f.ts <= e.ts);
-      return (frame.tdur + (e.ts < frame.ts + frame.dur ? 0 : e.tdur)) / 1000;
-    });
-    Object.assign(leg, { blocked: ms(blocked), js50: ms(quantile(cpu, 0.5)), js95: ms(quantile(cpu, 0.95)), js99: ms(quantile(cpu, 0.99)), gcs: pauses.length, gcWorst: ms(Math.max(0, ...pauses)), gcFrame: ms(Math.max(0, ...collecting)) });
-  }
+  scriptTimings(traceEvents, legs);
   console.table(legs);
   const worst = (k, of = legs) => Math.max(...of.map((l) => l[k]));
   for (const [label] of sizes) {
@@ -301,7 +285,9 @@ async function measure(url, sizes) {
     check(`${label}: ${BUDGET.fps} frames a second or more, stalls included`, fps >= BUDGET.fps, `${fps} in the slowest district`);
   }
   const slowest = legs.reduce((a, b) => b.worst > a.worst ? b : a);
-  console.log(`slowest frame ${slowest.worst} ms at ${slowest.size} ${slowest.name}, where the longest wait inside a script was ${slowest.blocked} ms`);
+  const stalled = legs.reduce((a, b) => b.blocked > a.blocked ? b : a);
+  console.log(`slowest frame interval ${slowest.worst} ms at ${slowest.size} ${slowest.name}`);
+  console.log(`longest script wait ${stalled.blocked} ms off CPU during a ${stalled.wall} ms callback at ${stalled.size} ${stalled.name}`);
   check(`JavaScript p95 within ${BUDGET.cpuMs} ms`, worst('js95') <= BUDGET.cpuMs, `${worst('js95')} ms`);
   check(`draw calls within ${BUDGET.calls}`, worst('calls') <= BUDGET.calls, worst('calls'));
   check('no shader compiled after the start', compiles === 0 && links === 0, `${compiles} compiles, ${links} links`);
@@ -1326,13 +1312,10 @@ const url = server.resolvedUrls.local[0];
 try {
   const sizes = [['1080p', 1920, 1080]];
   if (!process.env.VERIFY_1080_ONLY) sizes.push(['4K', 3840, 2160]);
-  await withSlot(() => measure(url, sizes));
-  if (ENGINES.includes('webkit')) await withSlot(() => measureWebKit(url));
+  await withBrowserSlot(() => measure(url, sizes));
+  if (ENGINES.includes('webkit')) await withBrowserSlot(() => measureWebKit(url));
   // Nothing past here is timed, so the rest share the machine.
-  const run = (test, options) => withSlot(async () => {
-    const game = await openGame(url, options);
-    try { await test(game, options.engine); } finally { await game.browser.close(); }
-  });
+  const run = (test, options) => withBrowserSlot(async () => test(await openGame(url, options), options.engine));
   const desktop = ENGINES.map(engine => run(play, { engine, width: 1920, height: 1080, scale: 2, prepare: page => page.addInitScript(SEED) }));
   const mobile = run(phone, { width: 390, height: 844, scale: 2, touch: true, prepare: async (page) => {
     await page.addInitScript(SEED);
@@ -1343,9 +1326,8 @@ try {
 } catch (error) {
   check('the run completed', false, error.message);
 } finally {
-  await closeGames();
   await server.close();
 }
 writeFileSync(join(out, 'receipts.json'), JSON.stringify(receipts, null, 2));
 console.log(`\n${receipts.checks.length - receipts.failures.length} of ${receipts.checks.length} checks passed in ${((performance.now() - started) / 1000).toFixed(0)} s`);
-process.exit(receipts.failures.length ? 1 : 0);
+process.exitCode = receipts.failures.length ? 1 : 0;

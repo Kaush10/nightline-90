@@ -36,7 +36,7 @@ export function levelOf(rep: number): number {
 }
 
 export const starsOf = (career: Career): number => Object.values(career.stars).reduce((sum, n) => sum + n, 0);
-export const isOpen = (career: Career, challenge: Challenge): boolean => starsOf(career) >= gateOf(challenge.district);
+export const isOpen = (career: Career, { district }: Pick<Challenge, 'district'>): boolean => starsOf(career) >= gateOf(district);
 
 export const hasBeaten = (career: Career, rival: RivalId): boolean => career.rivals?.includes(rival) ?? false;
 

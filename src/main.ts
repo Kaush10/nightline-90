@@ -1,5 +1,6 @@
 import './ui/style.css';
 import { Mixer } from './audio/mixer';
+import { isOpen } from './career/career';
 import { ACCENTS } from './career/shop';
 import { connect } from './cloud';
 import { Game } from './game';
@@ -22,8 +23,8 @@ const menu = new Menu(saved, {
     void mixer.unlock();
     game?.play(s);
   },
-  challenge: (challenge) => game?.dip(() => game?.attempt(challenge)),
-  duel: ({ id, district }) => game?.dip(() => game?.duel(id, district)),
+  challenge: (challenge) => game?.dip(() => { if (isOpen(saved.career, challenge)) game?.attempt(challenge); }),
+  duel: (rival) => game?.dip(() => { if (isOpen(saved.career, rival)) game?.duel(rival.id, rival.district); }),
   raceBest: () => game?.dip(() => game?.raceBest()),
   resume: () => game?.setPaused(false),
   standing: () => game!.standing(),
@@ -56,7 +57,7 @@ connect(saved, () => {
   // On the road the driver finishes in the car they are in. The run then counts on top of the newer save.
   if (game?.phase === 'title') game.dress(saved);
   menu.refresh();
-}, signal).mountAccountBadge(document.querySelector<HTMLElement>('#account')!, { accent: '#ff5fa2', align: 'right' });
+}, signal);
 
 function applySettings(): void {
   mixer.setVolume(saved.volume, saved.music);

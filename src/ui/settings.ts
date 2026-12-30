@@ -179,12 +179,13 @@ function write(saved: Saved, banking: boolean): boolean {
   }
 }
 
-function save(saved: Saved, banking: boolean): void {
-  const disk = readSaved(), data = { ...saved };
+function save(saved: Saved, banking: boolean, incoming?: Progress): void {
+  const disk = readSaved(), data = { ...saved, ...incoming };
   // Leave another tab's traffic alone unless this driver has an unsaved pick.
   if (saved.crowd === localCrowd.get(saved)) data.crowd = parseCrowd(disk?.crowd) ?? saved.crowd;
   if (!banking && disk) Object.assign(data, parseProgress(disk));
   if (write(data, banking)) localCrowd.set(saved, saved.crowd);
+  else if (incoming && disk) throw new Error('Could not replace local progress');
 }
 
 /** A setting must not replace progress banked in another tab or evict a ghost to make room. */
@@ -230,6 +231,6 @@ export function progressOf(saved: Saved): Progress | null {
 export function takeProgress(saved: Saved, progress: Progress): void {
   const incoming = cloudProgress(progress);
   keepGhost(saved, incoming);
+  save(saved, true, incoming);
   Object.assign(saved, incoming);
-  save(saved, true);
 }

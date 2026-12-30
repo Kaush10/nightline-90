@@ -20,5 +20,10 @@ export function connect(saved: Saved, onCloudSave: () => void, signal: AbortSign
     client.refreshLocal();
     onCloudSave();
   }, { signal });
-  return client;
+  const unmount = client.mountAccountBadge(document.querySelector<HTMLElement>('#account')!, { accent: '#ff5fa2', align: 'right' });
+  signal.addEventListener('abort', () => {
+    onStore(() => {});
+    unmount();
+    client.destroy();
+  });
 }
