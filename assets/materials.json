@@ -91,5 +91,6 @@
   { "name": "beacon_red",      "color": [0.34, 0.012, 0.012], "rough": 0.12, "metal": 0.0, "emit": [15.0, 0.3, 0.2], "fx": "turn_l" },
   { "name": "beacon_blue",     "color": [0.012, 0.04, 0.36], "rough": 0.12, "metal": 0.0, "emit": [0.4, 1.8, 16.0], "fx": "turn_r" },
   { "name": "crane_steel",     "color": [0.110, 0.050, 0.028], "rough": 0.7, "metal": 0.3, "fx": "weathered" },
-  { "name": "pylon_concrete",  "color": [0.185, 0.175, 0.165], "rough": 0.72, "metal": 0.0, "fx": "pylon" }
+  { "name": "pylon_concrete",  "color": [0.185, 0.175, 0.165], "rough": 0.72, "metal": 0.0, "fx": "pylon" },
+  { "name": "exhaust",         "color": [0.140, 0.145, 0.155], "rough": 0.18, "metal": 1.0, "fx": "gloss" }
 ]

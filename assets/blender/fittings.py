@@ -299,7 +299,7 @@ class Car:
         for x in xs:
             self.parts.append(slab([(tail + .09, high), (tail - .02, low + .09), (tail, low + .04), (tail + deep, low), (tail + deep, low + .05), (tail + deep * .55, high)], x - .004, x + .004, material, .002))
 
-    def pipes(self, at, r=.045, flat=1.0, out=.03, y=None, material="chrome"):
+    def pipes(self, at, r=.045, flat=1.0, out=.03, y=None, material="exhaust"):
         """Exhaust tips: a rolled lip, then a bore deep enough to go dark."""
         for x, z in at:
             y0 = (self.rear.at(x)[1] if y is None else y) - out

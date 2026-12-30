@@ -2903,6 +2903,102 @@ async function checkCloud(url, engine) {
   console.log(engine, 'passed cloud saves');
 }
 
+async function checkGarageSync(url, engine) {
+  for (const [width, height, touch] of [[1440, 900, false], [390, 844, true]]) {
+    const api = account(), career = { credits: 30_000, rep: 9000, owned: [], stages: {}, stars: {}, marks: {} }, stock = { turbo: 0, tyres: 2, brakes: 0, aero: 0, tank: 0 };
+    api.signedIn = true;
+    store(api, { version: 2, car: 'gt90', paint: 'factory', wheels: 'factory', glow: 'none', accent: 'magenta', best: null, career }, 2);
+    const { browser, page, problems } = await openGame(url, { engine, width, height, touch, held: true, api, prepare: (page) => page.addInitScript(() => { localStorage['kslop.sync.nightline90'] ??= '{}'; }) });
+    const press = (selector) => touch ? page.tap(selector) : page.click(selector), step = (seconds) => page.evaluate((seconds) => qa.step(seconds), seconds);
+    const settled = (credits) => page.waitForFunction((credits) => qa.game.saved.career.credits === credits, credits);
+    const sync = async (change) => {
+      store(api, { ...api.save.payload, ...change, career: { ...api.save.payload.career, ...change.career } }, 2);
+      await page.evaluate(() => dispatchEvent(new Event('online')));
+      await settled(api.save.payload.career.credits);
+    };
+    const place = () => page.evaluate(() => {
+      const { rig } = qa.stage, shelf = document.querySelector('#shelf'), at = document.activeElement;
+      return { tab: document.querySelector('#shelves [aria-selected=true]').dataset.tab, down: shelf.scrollTop, along: shelf.scrollLeft, on: at.dataset.ware ?? at.dataset.tab ?? at.id,
+        seen: document.querySelector('[name=seen-from]:checked').value, shot: rig.shot, swing: rig.f[0], hand: [...rig.show.f], held: rig.show.held };
+    });
+    const shown = () => page.evaluate(() => {
+      const { car, paint } = qa.stage.style, picked = document.querySelector('#shelf [aria-pressed=true]');
+      return { car, paint, picked: picked.dataset.ware, tag: picked.querySelector('.tag, .price').textContent, deal: document.querySelector('#deal').textContent };
+    });
+    const at = `${engine} at ${width}×${height}: `;
+    await settled(30_000);
+    await step(.5);
+    await press('#hub [data-go=garage]');
+    await step(2);
+
+    await press('[data-tab=parts]');
+    await step(2);
+    await page.evaluate(() => {
+      qa.stage.rig.show.turn(-90, 20);
+      document.querySelector('#shelf').scrollTop = 40;
+      document.querySelector('#shelf [data-ware=tyres]').focus({ preventScroll: true });
+      qa.step(.2);
+    });
+    const reader = await place();
+    assert.ok(reader.tab === 'parts' && reader.on === 'tyres' && reader.shot === 'tail' && Math.abs(reader.hand[0]) > .5 && (touch || reader.down > 0), at + JSON.stringify(reader));
+    await sync({ career: { credits: 29_000, stages: { gt90: stock } } });
+    assert.deepEqual(await place(), reader, at + 'an upgrade is still being read after a sync');
+    assert.equal(await page.locator('#shelf [data-part=tyres] .lit').count(), 2, at + 'and shows what was fitted elsewhere');
+    await sync({ career: { credits: 28_000, stages: { gt90: { ...stock, tyres: 3 } } } });
+    assert.deepEqual(await place(), { ...reader, on: 'parts' }, at + 'with its button gone, the keyboard goes to the shelf');
+
+    await press('[data-tab=paint]');
+    await press('#shelf [data-ware=ember]');
+    await step(2);
+    await sync({ car: 'halsted', career: { credits: 27_000, owned: ['car:halsted'] } });
+    assert.deepEqual(await shown(), { car: 'halsted', paint: 'ember', picked: 'ember', tag: '400', deal: 'Buy for 400' }, at + 'paint being tried on');
+    await sync({ paint: 'ember', career: { credits: 26_000, owned: ['car:halsted', 'paint:ember'] } });
+    assert.deepEqual(await shown(), { car: 'halsted', paint: 'ember', picked: 'ember', tag: 'On', deal: 'On the car' }, at + 'paint bought elsewhere');
+    await sync({ paint: 'lake', career: { credits: 25_000, owned: ['car:halsted', 'paint:ember', 'paint:lake'] } });
+    assert.deepEqual(await shown(), { car: 'halsted', paint: 'lake', picked: 'lake', tag: 'On', deal: 'On the car' }, at + 'with nothing tried on, the car follows the save');
+
+    await press('[data-tab=car]');
+    await press('#shelf [data-ware=calumet]');
+    await press('#seen-from label:last-child');
+    await step(2);
+    await page.focus('#deal');
+    await page.waitForTimeout(900);
+    const seated = await place();
+    assert.ok(seated.seen === 'inside' && seated.shot === 'cabin' && seated.on === 'deal', at + JSON.stringify(seated));
+    await sync({ career: { credits: 24_000, owned: ['car:halsted', 'paint:lake', 'car:calumet'] } });
+    assert.deepEqual(await place(), seated, at + 'the driver keeps the seat');
+    assert.deepEqual(await shown(), { car: 'calumet', paint: 'lake', picked: 'calumet', tag: 'Owned', deal: 'Drive this car' });
+    await sync({ career: { credits: 900, owned: ['car:halsted', 'paint:lake'] } });
+    assert.deepEqual(await place(), { ...seated, on: 'car' }, at + 'with nothing left to press, the keyboard goes to the shelf');
+    assert.equal((await shown()).deal, '6,600 credits short');
+
+    await press('#seen-from label:first-child');
+    await step(2);
+    if (!touch) {
+      await page.mouse.move(1000, 420);
+      await page.mouse.down();
+      await page.mouse.move(940, 420, { steps: 4 });
+      const hold = await place();
+      assert.ok(hold.held);
+      await sync({ career: { credits: 901 } });
+      assert.deepEqual(await place(), hold, at + 'a drag goes on through a sync');
+      await page.mouse.move(880, 420, { steps: 4 });
+      assert.ok(Math.abs((await place()).hand[0] - hold.hand[0]) > .4);
+      await page.mouse.up();
+    }
+
+    await press('#garage .back');
+    await step(.5);
+    await press('#hub [data-go=garage]');
+    const { tab, down, along, seen, shot, hand } = await place();
+    assert.deepEqual([tab, down, seen, shot, hand[0]], ['car', 0, 'outside', 'garage', 0], at + `a new visit opens on the cars, ${along} along`);
+    assert.deepEqual(await shown(), { car: 'halsted', paint: 'lake', picked: 'halsted', tag: 'Driving', deal: 'Your car' });
+    assert.deepEqual(problems, []);
+    await browser.close();
+  }
+  console.log(engine, 'passed the garage through a cloud save');
+}
+
 /** A rival from its place on the line to its paint on the car: the race, the display, the pay, the save and the replay. */
 async function checkRivals(url, engine) {
   const { browser, page, problems } = await openGame(url, { engine, width: 390, height: 844, touch: true, scale: 2, prepare: (page) => page.addInitScript(seed) });
@@ -3725,31 +3821,36 @@ async function checkWorkshop(url, engine) {
 
       // From the keyboard, which keeps its place through a purchase and past the last one there is money for.
       await page.focus('[data-tab=accent]');
-      await page.keyboard.press('Tab');
       const held = () => page.evaluate(() => document.activeElement.dataset.ware ?? null);
+      await page.keyboard.press('Tab');
+      const option = engine === 'webkit' && await held() === null ? 'Alt+' : '';
+      if (option) {
+        await page.focus('[data-tab=accent]');
+        await page.keyboard.press('Alt+Tab');
+      }
       assert.deepEqual([await held(), await gains()], ['tyres', TYRES]);
       await page.keyboard.press('Enter');
       assert.deepEqual([await credits(), await held(), await gains()], [600, 'tyres', TYRES]);
       assert.equal(await page.getAttribute(fit('tyres'), 'aria-disabled'), 'true');
       await page.keyboard.press('Enter');
       assert.deepEqual([await credits(), await gains()], [600, TYRES], 'Out of reach, it can still be looked at');
-      await page.keyboard.press('Tab');
+      await page.keyboard.press(`${option}Tab`);
       assert.deepEqual([await held(), await gains()], ['brakes', ['Brakes +']]);
       // Tabbing scrolls the shelf under a stationary mouse.
       await page.hover(card('tyres', 'small'));
-      await page.keyboard.press('Tab');
-      await page.keyboard.press('Tab');
+      await page.keyboard.press(`${option}Tab`);
+      await page.keyboard.press(`${option}Tab`);
       await page.waitForFunction(() => document.querySelector('#shelf').scrollTop > 0);
       assert.deepEqual([await held(), await gains()], ['tank', ['Boost +']]);
-      await page.keyboard.press('Shift+Tab');
-      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press(`${option}Shift+Tab`);
+      await page.keyboard.press(`${option}Shift+Tab`);
       // The mouse takes over while it is on a card, and hands back.
       await page.hover(card('tank', 'b'));
       assert.deepEqual(await gains(), ['Boost +']);
       await away();
       assert.deepEqual(await gains(), ['Brakes +']);
-      await page.keyboard.press('Shift+Tab');
-      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press(`${option}Shift+Tab`);
+      await page.keyboard.press(`${option}Shift+Tab`);
       assert.deepEqual(await gains(), []);
 
       // Leave the mouse in place while switching shelves and leaving the garage.
@@ -3758,7 +3859,7 @@ async function checkWorkshop(url, engine) {
       await page.focus('[data-tab=car]');
       await page.keyboard.press('Enter');
       assert.deepEqual(await gains(), []);
-      await page.keyboard.press('Tab');
+      await page.keyboard.press(`${option}Tab`);
       await page.keyboard.press('Enter');
       assert.deepEqual(await gains(), []);
       await page.hover(card('aero', 'small'));
@@ -3992,7 +4093,7 @@ async function checkLifecycle(url, engine) {
 const server = await preview({ logLevel: 'warn' });
 try {
   // Name one to run it alone: node tests/ui.mjs checkCloud
-  const checks = [checkUI, checkThumbs, checkWords, checkLayout, checkViews, checkShowroom, checkStarts, checkReflections, checkWeather, checkTraffic, checkShowCar, checkFleet, checkRivals, checkTraps, checkReplayBoost, checkPhoto, checkWorkshop, checkCloud, checkStartup, checkLifecycle].filter(({ name }) => !process.argv[2] || name === process.argv[2]).flatMap((check) => ENGINES.map((engine) => () => check(server.resolvedUrls.local[0], engine)));
+  const checks = [checkUI, checkThumbs, checkWords, checkLayout, checkViews, checkShowroom, checkStarts, checkReflections, checkWeather, checkTraffic, checkShowCar, checkFleet, checkRivals, checkTraps, checkReplayBoost, checkPhoto, checkWorkshop, checkCloud, checkGarageSync, checkStartup, checkLifecycle].filter(({ name }) => !process.argv[2] || name === process.argv[2]).flatMap((check) => ENGINES.map((engine) => () => check(server.resolvedUrls.local[0], engine)));
   await Promise.all(checks.map((check) => withSlot(check)));
 } finally {
   await closeGames();

@@ -83,6 +83,7 @@ export class GarageScreen {
   private tab: Tab = 'car';
   /** What is being tried on. */
   private style: Style;
+  private trying = false;
   /** A deliberate hover can temporarily take over from keyboard focus. */
   private hovered?: PartId;
   private focused?: PartId;
@@ -177,12 +178,23 @@ export class GarageScreen {
     this.turn('car');
   }
 
+  refresh(): void {
+    const { tab, style, trying } = this, held = document.activeElement as HTMLButtonElement;
+    this.try(trying && tab !== 'parts' ? { ...this.worn, [tab]: style[tab] } : this.worn);
+    if (held.disabled || (!held.isConnected && document.activeElement === document.body)) element(`#shelves [data-tab=${tab}]`).focus({ preventScroll: true });
+  }
+
   /** Put back what the driver owns, on the way out, with the car as quiet and as dark as it was. */
   close(): void {
     this.eye();
     this.still();
     this.light(false);
     this.actions.preview(this.saved);
+  }
+
+  private get worn(): Style {
+    const { car, paint, wheels, glow, accent } = this.saved;
+    return { car, paint, wheels, glow, accent };
   }
 
   private get eyed(): PartId | undefined {
@@ -201,8 +213,7 @@ export class GarageScreen {
     this.tab = tab;
     this.hovered = this.focused = undefined;
     // Anything tried on another shelf and not bought comes off again.
-    const { car, paint, wheels, glow, accent } = this.saved;
-    this.try({ car, paint, wheels, glow, accent });
+    this.try(this.worn);
     // Each shelf opens on the view that shows what it sells.
     const { shot } = TABS.find((t) => t.id === tab)!;
     for (const seat of this.seats) seat.checked = (seat.value === 'inside') === (shot === 'cabin');
@@ -221,7 +232,8 @@ export class GarageScreen {
   }
 
   private draw(): void {
-    const { tab, shelf } = this, focused = (document.activeElement as HTMLElement | null)?.dataset.ware;
+    const { tab, shelf, style, saved } = this, focused = (document.activeElement as HTMLElement | null)?.dataset.ware;
+    this.trying = tab !== 'parts' && style[tab] !== saved[tab];
     shelf.className = tab === 'car' ? 'cars' : tab === 'parts' ? 'parts' : tab === 'wheels' ? 'chips' : 'swatches';
     if (tab === 'parts') shelf.replaceChildren(...PARTS.map((part) => this.part(part)));
     else shelf.replaceChildren(...this.wares(tab));
