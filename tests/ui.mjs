@@ -366,6 +366,21 @@ async function checkUI(url, engine) {
     await tap('#auto-gas [value=off]');
     assert.equal((await saved()).autoGas, false);
     await key('Escape');
+    await tap('#pause [data-restart]');
+    await page.evaluate(() => {
+      qa.step(1 / 60);
+      Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      delete document.hidden;
+    });
+    await dip();
+    assert.deepEqual(await page.evaluate(() => [qa.game.phase, qa.game.paused, qa.sim.recording.ticks]), ['drive', true, 0], 'Leaving as a restart fades out comes back to the new run, paused');
+    await shown('#pause');
+    assert.equal(await page.evaluate(() => {
+      const { stage } = qa, lens = () => stage.camera.matrixWorld.elements.join(), drawn = lens();
+      stage.update(0);
+      return lens() === drawn;
+    }), true, 'The pause sheet is over the start of the new run');
     await tap('#pause [data-title]');
     await dip();
     await shown('#hub');
@@ -436,9 +451,35 @@ async function checkUI(url, engine) {
   }
   // Play without moving focus. A blur or restart would clear the drag on its own.
   const stopped = await page.evaluate(() => qa.game.replay.at);
-  await page.evaluate(() => document.querySelector('#replay-play').click());
-  await page.evaluate(() => qa.step(.4));
+  await page.evaluate(() => {
+    qa.game.replay.play(true);
+    qa.step(.4);
+  });
   assert.ok(await bar.evaluate((b, from) => b.valueAsNumber > from + .3 && Math.abs(b.valueAsNumber - qa.game.replay.at) < .04, stopped), 'The thumb follows playback after interruption');
+  if (engine === 'chromium') {
+    const finger = await fingers(page, engine);
+    const scrub = async (playing, press) => {
+      await page.evaluate((playing) => {
+        qa.game.replay.play(playing);
+        document.querySelector('#replay-play').focus();
+      }, playing);
+      await finger.land(1, { x: middle.x, y: middle.y });
+      await finger.slide(1, { x: middle.x + box.width * .1, y: middle.y });
+      await press();
+      await finger.lift(1);
+      return page.evaluate(() => qa.game.replay.playing);
+    };
+    const nudge = () => finger.slide(1, { x: middle.x + box.width * .12, y: middle.y });
+    assert.equal(await scrub(true, () => {}), true, 'A clip runs on after a scrub');
+    assert.equal(await scrub(false, () => {}), false, 'A stopped clip stays stopped after a scrub');
+    assert.equal(await scrub(false, async () => { await key('Enter'); await nudge(); }), true, 'Play pressed during a scrub counts once the finger lifts');
+    assert.equal(await scrub(true, async () => { await key('Enter'); await key('Enter'); }), false, 'Pause pressed during a scrub counts once the finger lifts');
+    assert.equal(await scrub(false, async () => {
+      await page.evaluate(() => document.querySelector('#replay-moments .trap').click());
+      await nudge();
+    }), true, 'A moment picked during a scrub plays once the finger lifts');
+    await page.evaluate(() => qa.game.replay.play(false));
+  }
   await tap('#replay-moments .trap');
   assert.equal(await page.evaluate(() => qa.game.replay.at), 0);
   await tap('#replay-hide');
@@ -2016,6 +2057,47 @@ async function checkThumbs(url, engine) {
   });
   assert.deepEqual(await held(), ['gas'], 'Losing the steering pointer leaves the other thumb on the gas');
   await glass.cancel();
+  await glass.land(1, { x: 59, y: narrow.y + 50 });
+  await glass.slide(1, { x: 111, y: narrow.y + 50 });
+  const turned = await page.evaluate(() => qa.game.input.touch.steer);
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await page.waitForFunction(() => qa.stage.camera.aspect > 1);
+  const near = async (steer, message) => {
+    const now = await page.evaluate(() => qa.game.input.touch.steer);
+    assert.ok(Math.abs(now - steer) < 1e-9, `${message}: ${now}`);
+  };
+  await near(turned, 'A still thumb keeps its turn as the window grows');
+  await glass.slide(1, { x: 0, y: wide.y + 50 });
+  await near(-1, 'Full left is still within reach after the window grows');
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await page.waitForFunction(() => qa.stage.camera.aspect < 1);
+  await near(-1, 'A thumb at the edge of the glass stays at full left through a rotation');
+  await glass.lift(1);
+  await page.setViewportSize({ width: 1180, height: 820 });
+  const slid = async (x) => {
+    await glass.slide(1, { x, y: wide.y + 50 });
+    return page.evaluate(() => qa.game.input.touch.steer);
+  };
+  await glass.land(1, { x: 180, y: wide.y + 50 });
+  const before = await slid(240);
+  await slid(210);
+  for (const [width, height] of [[375, 667], [1180, 820]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForFunction((wide) => qa.stage.camera.aspect > 1 === wide, width > height);
+  }
+  assert.ok(Math.abs(await slid(240) - before) < 1e-9, 'The wheel feels the same once the window is back to its size');
+  await glass.lift(1);
+  if (engine === 'chromium') {
+    assert.equal(await page.evaluate(() => {
+      const [thumb, finger] = ['#steer-pad', '#touch-pause'].map((selector, identifier) => {
+        const target = document.querySelector(selector), { x, y, width, height } = target.getBoundingClientRect();
+        return new Touch({ identifier, target, clientX: x + width / 2, clientY: y + height / 2 });
+      });
+      for (const { target } of [thumb, finger]) target.dispatchEvent(new TouchEvent('touchend', { bubbles: true, cancelable: true, changedTouches: [thumb, finger] }));
+      return qa.game.paused;
+    }), true, 'Pause answers a finger that lifts together with a thumb');
+    await page.evaluate(() => qa.game.setPaused(false));
+  }
 
   for (const [width, height] of [[390, 844], [844, 390], [820, 1180], [744, 1133], [768, 1024], [1180, 820]]) {
     await page.setViewportSize({ width, height });
