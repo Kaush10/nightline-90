@@ -16,8 +16,9 @@ export function seal(surfaces: readonly HTMLElement[], but = '', signal?: AbortS
 /** Seal buttons a thumb may rest on. The seal holds back the browser's click, so a finger that lifts off the button it landed on makes one. */
 export function sealButtons(surface: HTMLElement, signal?: AbortSignal): void {
   seal([surface], '', signal);
-  surface.addEventListener('touchend', ({ target, changedTouches: [finger] }) => {
-    if (target === document.elementFromPoint(finger!.clientX, finger!.clientY)) (target as HTMLElement).click();
+  surface.addEventListener('touchend', ({ target, changedTouches }) => {
+    const pressed = [...changedTouches].some((finger) => finger.target === target && document.elementFromPoint(finger.clientX, finger.clientY) === target);
+    if (pressed) (target as HTMLElement).click();
   }, { signal });
 }
 
@@ -72,8 +73,9 @@ export function bindTouch(input: Input, act: (action: Action) => void, signal: A
   addEventListener('resize', () => {
     if (wheel === null) return;
     // Fit the drawing to the new pad but keep the same turn under a stationary thumb.
-    const turn = (thumb - origin) / reach;
+    const held = reach, turn = (thumb - origin) / held;
     place(origin);
+    if (turn > -1) reach = Math.min(reach, Math.max(held, thumb / (1 + turn)));
     origin = thumb - turn * reach;
     steer(thumb);
   }, { signal });

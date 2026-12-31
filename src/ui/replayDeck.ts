@@ -95,6 +95,7 @@ export class ReplayDeck {
     }));
     this.jumps.replaceChildren(...moments(notes).map((moment) => h('button', {
       class: `card ${moment.kind}`, onclick: () => {
+        this.cancelScrub();
         replay.seek(moment.at - RUN_UP);
         replay.play(true);
       },

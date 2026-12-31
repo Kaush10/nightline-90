@@ -209,6 +209,12 @@ export class Game {
   }
 
   setPaused(paused: boolean): void {
+    const { pending } = this;
+    if (paused && pending) return this.dip(() => {
+      pending();
+      this.setPaused(true);
+      this.stage.update(0);
+    });
     if (this.phase === 'title' || (this.phase !== 'drive' && paused)) return;
     if (this.stage.rig.photo.active) {
       if (paused) return;
@@ -269,7 +275,7 @@ export class Game {
   /** The keys and buttons of the replay, which reuse the ones on the road that mean much the same. */
   private direct(action: Exclude<Action, Preset>): void {
     const { replay } = this;
-    if (action === 'photo' || action === 'pause' || action === 'restart') this.deck.cancelScrub();
+    if (action === 'photo' || action === 'pause' || action === 'restart' || action === 'confirm') this.deck.cancelScrub();
     switch (action) {
       case 'pause':
         if (document.body.classList.contains('clean')) return this.restoreControls();
