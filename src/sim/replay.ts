@@ -60,6 +60,10 @@ export class Recorder {
     this.speed = player.v;
     this.ticks = 0;
     this.write(player, 0);
+    this.rewind();
+  }
+
+  rewind(): void {
     this.steps = this.frames = this.noted = 0;
     this.last = Infinity;
   }

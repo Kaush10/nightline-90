@@ -5,6 +5,7 @@ import { settle, stagesOf } from './career/career';
 import { type Challenge, type ChallengeId, judge, type Reading, type Verdict } from './career/challenges';
 import { dayOf } from './career/daily';
 import type { Style } from './career/shop';
+import type { Ads, Deals } from './platform/adapter';
 import { CAMERA_MODES, type CameraMode, REPLAY_VIEWS } from './render/cameraRig';
 import { Director } from './render/director';
 import { CLOSE } from './render/effects';
@@ -71,6 +72,10 @@ export class Game {
   /** Unboxed per-frame scalars: 0=cpu, 1=handing, 2=overT, 3=judgeT, 4=last, 5=tempo. */
   private readonly f = new Float64Array([0, 0, 0, 0, 0, 1]);
   private outcome: Outcome | null = null;
+  private deals: Deals = {};
+  private runs = 0;
+  private revived = false;
+  private away = false;
   /** What to do once the picture has dipped to black. */
   private pending: (() => void) | null = null;
   /** The pause sheet was open when photo mode started, so photo mode goes back to it. */
@@ -83,6 +88,7 @@ export class Game {
 
   constructor(
     readonly sim: Sim, readonly stage: Stage, private readonly input: Input, private readonly hud: Hud, private readonly menu: Menu, private readonly mixer: Mixer, private readonly saved: Saved,
+    private readonly ads?: Ads,
   ) {
     stage.rig.mode = saved.camera;
     this.restoreControls = bindPhoto(stage, () => this.act('photo'), () => this.act('confirm'));
@@ -162,6 +168,35 @@ export class Game {
     this.launch();
   }
 
+  async retry(): Promise<void> {
+    if (this.ads && this.phase === 'wrecked') await this.ads.interlude(this.runs);
+    this.dip(() => this.restart());
+  }
+
+  hold(on: boolean): void {
+    this.away = on;
+  }
+
+  get playing(): boolean {
+    return this.phase === 'drive' && !this.paused && this.input.active;
+  }
+
+  private revive(): void {
+    const { sim, stage } = this;
+    this.revived = true;
+    sim.revive(START_SPEED);
+    this.refresh();
+    stage.rig.cut(sim, 'grid');
+    stage.rig.go('drive', 1.5);
+    this.drive();
+  }
+
+  private double(credits: number): void {
+    this.saved.career.credits += credits;
+    store(this.saved);
+    this.menu.bonus(credits);
+  }
+
   private launch(): void {
     const { challenge, sim, stage: { rig, hero: { replay } } } = this;
     this.paused = false;
@@ -178,16 +213,22 @@ export class Game {
 
   /** The road is the player's from here. */
   private begin(): void {
-    this.phase = 'drive';
+    this.runs++;
+    this.revived = false;
     this.runFrom = this.sim.pose.s;
     this.f[3] = 0;
     this.held = this.challenge ? this.saved.career.stars[this.challenge.id as ChallengeId] ?? 0 : 0;
     this.toBeat = this.challenge ? Infinity : this.saved.best?.score ?? Infinity;
-    this.input.release();
     this.hud.reset();
     dial(LOOKS[this.stage.style.car].red);
     this.hud.setGoal(this.challenge);
     this.coach.begin(!this.saved.best && !this.saved.career.rep);
+    this.drive();
+  }
+
+  private drive(): void {
+    this.phase = 'drive';
+    this.input.release();
     this.hud.show(true);
     this.menu.show(null);
     this.mixer.setScene('drive');
@@ -320,7 +361,7 @@ export class Game {
   }
 
   act(action: Action): void {
-    if (action === 'photo' && this.pending) return;
+    if (this.away || action === 'photo' && this.pending) return;
     if (this.stage.rig.photo.active) {
       if (action === 'photo' || action === 'pause' || action === 'back') this.setPaused(false);
       if (action === 'confirm') savePhoto(this.stage, (message) => this.menu.toast(message));
@@ -350,7 +391,7 @@ export class Game {
         return;
       case 'restart':
         if (this.phase === 'title') this.menu.rev(true);
-        else this.dip(() => this.restart());
+        else void this.retry();
         return;
       case 'pause':
         if (!this.menu.back()) this.setPaused(!this.paused);
@@ -361,7 +402,7 @@ export class Game {
       case 'confirm':
         if (this.paused || this.phase === 'title') this.menu.confirm();
         else if (this.phase !== 'drive' && this.f[2]! >= RESULTS_AFTER) this.menu.confirm();
-        else if (this.phase !== 'drive') this.dip(() => this.restart());
+        else if (this.phase !== 'drive') void this.retry();
         return;
     }
     const _exhaustive: never = action;
@@ -380,7 +421,7 @@ export class Game {
         change();
       }
     } else postData[6] = Math.min(1, postData[6]! + gap * 3.4);
-    if (this.paused) {
+    if (this.paused || this.away) {
       const { photo } = stage.rig;
       if (photo.active) {
         const right = this.input.stick(0), down = this.input.stick(1);
@@ -438,7 +479,10 @@ export class Game {
     if (over) {
       const before = f[2]!;
       const after = f[2] = before + gap;
-      if (before < RESULTS_AFTER && after >= RESULTS_AFTER) this.menu.results(this.outcome!);
+      if (before < RESULTS_AFTER && after >= RESULTS_AFTER) {
+        this.menu.results(this.outcome!);
+        this.ads?.offer(this.runs, this.deals);
+      }
     }
     // Stop on the finish tick. A long display frame must not cost a sprint star
     // or buy extra time in a timed challenge.
@@ -471,9 +515,13 @@ export class Game {
     sim.traffic.crowd = quick ? saved.crowd : challenge?.crowd ?? 1;
     sim.reset(s, lane, v, quick ? saved.rain : challenge?.storm);
     stage.movers.resetFlights();
+    this.refresh();
+  }
+
+  private refresh(): void {
     this.mixer.resetThrottle();
-    stage.resetPicture();
-    stage.pipeline.fade.value = 0;
+    this.stage.resetPicture();
+    this.stage.pipeline.fade.value = 0;
     this.f[5] = 1;
     this.f[2] = 0;
   }
@@ -585,7 +633,16 @@ export class Game {
 
   private over(phase: 'wrecked' | 'finish', verdict: Verdict | null): void {
     this.sim.recording.wrap();
+    const { saved, revived } = this, before = this.ads && { career: structuredClone(saved.career), best: saved.best };
     this.outcome = this.bank(phase === 'wrecked', verdict);
+    const { credits } = this.outcome.settlement, paid = saved.career;
+    this.deals = {
+      double: credits ? () => this.double(credits) : undefined,
+      revive: before && phase === 'wrecked' && !revived ? () => this.dip(() => {
+        if (saved.career === paid) Object.assign(saved, before);
+        this.revive();
+      }) : undefined,
+    };
     this.phase = phase;
     this.f[2] = 0;
     this.hud.show(false);
