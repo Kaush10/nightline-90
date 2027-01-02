@@ -9,13 +9,13 @@ const FAR = 4000;
 
 /** Which lanes can be driven where. Traffic, spawning, the gap solver and the lane signals all read this. */
 export class LaneSchedule {
-  private readonly open: Float32Array;
+  private readonly open: Uint16Array;
   private readonly openMask: Uint8Array;
   private readonly cells: number;
 
   constructor(private readonly track: Track) {
     this.cells = Math.ceil(track.length / CELL);
-    this.open = new Float32Array(this.cells * MAX_LANES);
+    this.open = new Uint16Array(this.cells * MAX_LANES);
     this.openMask = new Uint8Array(this.cells);
     const section = makeSection(), shut = new Uint8Array(this.cells);
     for (let lane = 0; lane < MAX_LANES; lane++) {
@@ -49,14 +49,22 @@ export class LaneSchedule {
   openAhead(lane: number, s: number): number {
     if (lane < 0 || lane >= MAX_LANES) return 0;
     const L = this.track.length;
-    const w = s >= 0 && s < L ? s : this.track.wrap(s);
-    return this.open[lane * this.cells + Math.floor(w / CELL)]!;
+    let w = s;
+    if (w < 0 || w >= L) {
+      w %= L;
+      if (w < 0) w += L;
+    }
+    return this.open[lane * this.cells + ((w * 0.1) | 0)]!;
   }
 
   maskAt(s: number): number {
     const L = this.track.length;
-    const w = s >= 0 && s < L ? s : this.track.wrap(s);
-    return this.openMask[Math.floor(w / CELL)]!;
+    let w = s;
+    if (w < 0 || w >= L) {
+      w %= L;
+      if (w < 0) w += L;
+    }
+    return this.openMask[(w * 0.1) | 0]!;
   }
 }
 

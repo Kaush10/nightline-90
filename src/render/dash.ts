@@ -1,11 +1,11 @@
 import { CanvasTexture, Color, LinearMipmapLinearFilter, SRGBColorSpace, Vector2, Vector3, Vector4 } from 'three';
 import type { CarId } from '../sim/cars';
 import { FLEET, PATROL, RIVAL } from '../sim/fleet';
-import { MPH } from '../sim/player';
-import { GORE_HALF, routeDistrict, splitAt, tunnelAt } from '../world/fork';
-import type { Sim } from '../sim/sim';
+import { MPH, Pl } from '../sim/player';
+import { DECK, GORE_HALF, KENNEDY_SPLIT, routeDistrict, splitAt, tunnelAt } from '../world/fork';
+import { Po, type Sim } from '../sim/sim';
 import { type District, LANE } from '../world/corridor';
-import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
+import { Fr, makeFrame, makeSection, Sec, sectionAt, type Track } from '../world/track';
 import { type Look, LOOKS } from './garage';
 import { shared } from './shaders';
 import { Sc, type ShowCar } from './showCar';
@@ -78,22 +78,42 @@ const BEHIND = 220;
 /** What they know of each: metres across from us, back to its near end and its far one, and its width, then its height, how bright its lamps are (below zero for the red ones), its signals and its beacon. */
 export const enum B { Across, Near, Far, Width, Tall, Lamps, Signals, Beacon, Stride }
 
+const FLEET_DIM = new Float32Array(FLEET.length * 3);
+for (let i = 0; i < FLEET.length; i++) {
+  FLEET_DIM[i * 3] = FLEET[i]!.length;
+  FLEET_DIM[i * 3 + 1] = FLEET[i]!.height;
+  FLEET_DIM[i * 3 + 2] = FLEET[i]!.width;
+}
+
 /** Find what the mirrors show: the nearest vehicles following, then the nearest going away on the other carriageway. The road bends by `kappa`. */
-export function fillMirrors({ pose, traffic, oncoming, track, time, alpha }: Sim, kappa: number, out: Float32Array): void {
+export function fillMirrors(sim: Sim, kappa: number, out: Float32Array): void {
+  const { pose, traffic, oncoming, track, f: sf } = sim, pf = pose.f;
+  const ps = pf[Po.S]!, pd = pf[Po.D]!, ppsi = pf[Po.Psi]!, alpha = sf[0]!, time = sf[2]!;
+  const L = track.length, half = L * .5, raySlope = .69 + (ppsi < 0 ? -ppsi : ppsi);
   out.fill(0);
   for (let side = 0; side < 2; side++) {
     const cars = side ? oncoming : traffic, count = side ? oncoming.s.length : traffic.count, first = side * SHOWN * B.Stride;
+    const { kind: kinds, prevS, s: cs, d: cd } = cars;
     for (let i = 0; i < count; i++) {
-      const kind = cars.kind[i]!, { length, height, width } = FLEET[kind]!;
-      const prev = cars.prevS[i]!, gap = track.delta(prev, pose.s) - alpha * track.delta(prev, cars.s[i]!);
+      const kind = kinds[i]!, fi = kind * 3, length = FLEET_DIM[fi]!;
+      const prev = prevS[i]!;
+      let d0 = ps - prev;
+      if (d0 > half) d0 -= L;
+      else if (d0 < -half) d0 += L;
+      let d1 = cs[i]! - prev;
+      if (d1 > half) d1 -= L;
+      else if (d1 < -half) d1 += L;
+      const gap = d0 - alpha * d1;
       // One drawing level still shows until its tail has gone by.
-      if (gap + length / 2 < 1 || gap > BEHIND) continue;
-      const d = side ? cars.d[i]! : traffic.prevD[i]! + alpha * (traffic.d[i]! - traffic.prevD[i]!);
-      const split = splitAt(pose.s - gap);
-      if (split && (d > split.divider) !== (pose.d > split.divider)) continue;
-      const near = gap - length / 2, far = gap + length / 2, across = d - pose.d + .5 * kappa * gap * gap;
+      if (gap + length * .5 < 1 || gap > BEHIND) continue;
+      const d = side ? cd[i]! : traffic.prevD[i]! + alpha * (cd[i]! - traffic.prevD[i]!);
+      const sBehind = ps - gap;
+      const split = sBehind > KENNEDY_SPLIT.from && sBehind < DECK.to ? splitAt(sBehind) : undefined;
+      if (split && (d > split.divider) !== (pd > split.divider)) continue;
+      const height = FLEET_DIM[fi + 1]!, width = FLEET_DIM[fi + 2]!;
+      const near = gap - length * .5, far = gap + length * .5, across = d - pd + .5 * kappa * gap * gap;
       // Even the outermost door mirror ray (slope .69 from 1 m out) must reach the flank or the 1.5 m halo.
-      if (Math.abs(across) > 2.5 + width / 2 + far * (.69 + Math.abs(pose.psi))) continue;
+      if ((across < 0 ? -across : across) > 2.5 + width * .5 + far * raySlope) continue;
       let o = first + (SHOWN - 1) * B.Stride;
       if (out[o + B.Width] && near >= out[o + B.Near]!) continue;
       for (; o > first && (!out[o - B.Stride + B.Width] || near < out[o - B.Stride + B.Near]!); o -= B.Stride) out.copyWithin(o, o - B.Stride, o);
@@ -132,13 +152,9 @@ export class Dash {
     uSpeedAt: { value: new Vector3() }, uGearAt: { value: new Vector3() }, uTurnAt: { value: new Vector3() },
     uBars: { value: new Vector2() }, uBand: { value: new Vector2() }, uRed: { value: 1 },
   };
-  /** Read by the windshield as well. Speed, gear, lit bars, and boost, negative while it burns. */
-  private readonly gauges = shared.uGauges.value;
   private readonly ink = new Color();
   private readonly glass = new Vector4();
-  /** Pull to the right and forward in g, or the share of the motors' torque, then which of the two the glass shows. */
-  private readonly force = shared.uForce.value;
-  private clock = 0;
+  private readonly feelState = new Float64Array(3);
   private district?: District;
   private car?: CarId;
   private accent = '';
@@ -166,7 +182,8 @@ export class Dash {
   update(sim: Sim, { f: show }: ShowCar, car: CarId, accent: string, metric: boolean): void {
     wetGlass(sim.windshield);
     this.reflect(sim);
-    const { player, pose, scoring } = sim, rpm = show[Sc.Rpm]!, district = routeDistrict(pose.s, pose.d), panel = PANELS[car], { uniforms } = this;
+    const { player, pose, scoring } = sim, pf = pose.f, plf = player.f, ps = pf[Po.S]!, pd = pf[Po.D]!, pv = pf[Po.V]!;
+    const rpm = show[Sc.Rpm]!, district = routeDistrict(ps, pd), panel = PANELS[car], { uniforms } = this;
     const styleChanged = car !== this.car || accent !== this.accent || metric !== this.metric;
     if (styleChanged) {
       this.district = district;
@@ -185,18 +202,29 @@ export class Dash {
         this.texture.needsUpdate = true;
       }
     }
-    const split = splitAt(pose.s, 1150), dash = uniforms.uDash.value;
-    const at = this.track.sample(pose.s, this.here), { x, z, k } = this.bounds, speed = pose.v * (metric ? 3.6 : MPH);
-    this.gauges.set(Math.round(speed), player.gear,
-      Math.floor(Math.min(1, rpm) * (BARS - 1)), player.boosting ? -player.boost : player.boost);
+    const split = splitAt(ps, 1150), dash = uniforms.uDash.value, frame = shared.uFrame.value;
+    const hd = this.here.f, L = this.track.length;
+    let ws = ps;
+    if (ws < 0 || ws >= L) {
+      ws %= L;
+      if (ws < 0) ws += L;
+    }
+    hd[Fr.S] = ws;
+    hd[Fr.D] = 0;
+    this.track.resolve(this.here);
+    const { x, z, k } = this.bounds, speed = pv * (metric ? 3.6 : MPH);
+    frame[64] = Math.round(speed);
+    frame[65] = player.gear;
+    frame[66] = Math.floor((rpm < 1 ? rpm : 1) * (BARS - 1));
+    frame[67] = player.boosting ? -plf[Pl.Boost]! : plf[Pl.Boost]!;
     this.feel(sim, show, panel);
-    dash[4] = panel.centre === 'map' ? MAP_X + (at.px - x) * k : -99;
-    dash[5] = MAP_Y + (at.pz - z) * k;
-    dash[6] = sim.time;
+    dash[4] = panel.centre === 'map' ? MAP_X + (hd[Fr.Px]! - x) * k : -99;
+    dash[5] = MAP_Y + (hd[Fr.Pz]! - z) * k;
+    dash[6] = sim.f[2]!;
     dash[7] = scoring.combo;
     dash[8] = speed / (metric ? TOP.kph : TOP.mph);
     dash[9] = rpm * .94;
-    dash[10] = split && pose.s < split.from ? (pose.d > split.divider ? 1 : -1) : 0;
+    dash[10] = split && ps < split.from ? (pd > split.divider ? 1 : -1) : 0;
   }
 
   /** Tell the shader where this car's live readings go. */
@@ -217,27 +245,42 @@ export class Dash {
   }
 
   /** What the windshield shows of the forces on the car, settling as a weight on a spring would. */
-  private feel({ player, pose, time }: Sim, show: Float64Array, { force }: Panel): void {
-    const { tune, braking } = player, throttle = show[Sc.Throttle]!, near = 1 - Math.exp((this.clock - time) * 11);
-    this.clock = time;
-    const torque = throttle * Math.min(1, tune.power / (tune.traction * Math.max(pose.v, 8))) - Math.max(braking, throttle < .05 ? tune.coast / tune.brakes : 0);
-    this.force.x += (player.ay / 9.81 - this.force.x) * near;
-    this.force.y += ((force === 'torque' ? torque : player.ax / 9.81) - this.force.y) * near;
-    this.force.z = force === 'torque' ? 2 : force === 'pull' ? 1 : 0;
+  private feel(sim: Sim, show: Float64Array, { force }: Panel): void {
+    const { player, pose, f: sf } = sim, plf = player.f, pf = pose.f, time = sf[2]!;
+    const { tune } = player, braking = plf[Pl.Braking]!, throttle = show[Sc.Throttle]!, st = this.feelState, near = 1 - Math.exp((st[0]! - time) * 11);
+    st[0] = time;
+    const v = pf[Po.V]!, v8 = v > 8 ? v : 8, pr = tune.power / (tune.traction * v8);
+    const coast = throttle < .05 ? tune.coast / tune.brakes : 0;
+    const torque = throttle * (pr < 1 ? pr : 1) - (braking > coast ? braking : coast);
+    const fx = st[1] = st[1]! + (plf[Pl.Ay]! / 9.81 - st[1]!) * near;
+    const fy = st[2] = st[2]! + ((force === 'torque' ? torque : plf[Pl.Ax]! / 9.81) - st[2]!) * near;
+    const frame = shared.uFrame.value;
+    frame[72] = fx;
+    frame[73] = fy;
+    frame[74] = force === 'torque' ? 2 : force === 'pull' ? 1 : 0;
   }
 
   /** What is behind us, and where the road it is on ends either side of the car. */
   private reflect(sim: Sim): void {
-    const { pose, track } = sim, dash = this.uniforms.uDash.value;
-    const { kappa } = track.sampleAt(pose.s, pose.d, this.here);
-    const { shoulderL, shoulderR, lanes } = sectionAt(pose.s, this.section);
-    const split = splitAt(pose.s) ?? splitAt(pose.s - BEHIND);
-    dash[0] = pose.s; dash[1] = pose.d / LANE; dash[2] = pose.psi; dash[3] = tunnelAt(pose.s, pose.d);
-    dash[12] = -shoulderL - pose.d; dash[13] = lanes * LANE + shoulderR - pose.d; dash[14] = kappa;
+    const { pose, track } = sim, pf = pose.f, ps = pf[Po.S]!, pd = pf[Po.D]!, dash = this.uniforms.uDash.value;
+    const hd = this.here.f, L = track.length;
+    let ws = ps;
+    if (ws < 0 || ws >= L) {
+      ws %= L;
+      if (ws < 0) ws += L;
+    }
+    hd[Fr.S] = ws;
+    hd[Fr.D] = pd;
+    track.resolve(this.here);
+    const kappa = hd[Fr.Kappa]!;
+    const sf = sectionAt(ps, this.section).f, shoulderL = sf[Sec.ShoulderL]!, shoulderR = sf[Sec.ShoulderR]!, lanes = sf[Sec.Lanes]!;
+    const split = splitAt(ps) ?? splitAt(ps - BEHIND);
+    dash[0] = ps; dash[1] = pd / LANE; dash[2] = pf[Po.Psi]!; dash[3] = tunnelAt(ps, pd);
+    dash[12] = -shoulderL - pd; dash[13] = lanes * LANE + shoulderR - pd; dash[14] = kappa;
     // Sign the road coordinate by which edge it bounds, even as we cross the old divider after a merge.
-    dash[11] = split ? pose.d > split.divider ? -split.divider - GORE_HALF : split.divider - GORE_HALF : 0;
+    dash[11] = split ? pd > split.divider ? -split.divider - GORE_HALF : split.divider - GORE_HALF : 0;
     // A positive length runs back to the entrance. After the merge, a negative one locates the far end.
-    dash[15] = split ? pose.s < split.to ? pose.s - split.from : split.to - pose.s : 0;
+    dash[15] = split ? ps < split.to ? ps - split.from : split.to - ps : 0;
     fillMirrors(sim, kappa, this.uniforms.uBehind.value);
   }
 

@@ -1,19 +1,18 @@
-import { BufferAttribute, BufferGeometry, InstancedBufferAttribute, InstancedBufferGeometry, InterleavedBufferAttribute, type IUniform, type Mesh, Vector3, Vector4 } from 'three';
+import { BufferAttribute, BufferGeometry, InstancedBufferAttribute, InstancedBufferGeometry, InterleavedBufferAttribute, type IUniform, type Mesh } from 'three';
 import { FLEET } from '../sim/fleet';
 import { rng } from '../sim/rng';
 import { Sc } from '../sim/scoring';
 import { Po, type Sim } from '../sim/sim';
 import { CREST } from '../sim/storm';
 import { LANE } from '../world/corridor';
-import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
+import { Fr, makeFrame, makeSection, sectionAt, type Track } from '../world/track';
+
+const FLEET_H = Float32Array.from(FLEET, (f) => f.height);
 import type { CarBody, Hero } from './hero';
 import type { RivalCar } from './rivalCar';
 import type { Rush } from './rush';
 import { plainMesh, shader, shared } from './shaders';
 import { InstanceStream } from './stream';
-
-/** The way the wreck is going, which by now need not be the way it is pointing. */
-const road = new Vector3(), aside = new Vector3();
 
 /** A strip `rows` quads long: x runs -1 to 1 across it and y 0 to 1 along it. */
 function strip(rows: number): InstancedBufferGeometry {
@@ -65,7 +64,8 @@ class Pool {
   }
 
   flush(now: number, dirty: boolean): void {
-    this.mesh.visible = now < this.until[0]!;
+    const show = now < this.until[0]!;
+    if (this.mesh.visible !== show) this.mesh.visible = show;
     if (dirty) this.buffer.upload(this.size);
   }
 }
@@ -92,10 +92,8 @@ export class Effects {
   private readonly air: Mesh;
   private readonly beam: Mesh;
   private readonly aura: Mesh;
-  /** Seconds since the last near miss on each side of the car, and how close it was. */
-  private readonly gusts: Vector4;
-  /** Tail of the car being drafted, and how firmly the slipstream holds. */
-  private readonly lead = new Vector4();
+  private readonly gusts: Float32Array;
+  private readonly lead = new Float64Array(4);
   /** Light under the player's car and then a rival's, how far the boost has swelled and where its pipes are, and the road each lies on. */
   private readonly glow = new Float32Array(12);
   private readonly roads = new Float32Array(32);
@@ -121,7 +119,7 @@ export class Effects {
   }
 
   constructor(private readonly track: Track, private readonly hero: Hero, private readonly rival: RivalCar, private readonly rush: Rush) {
-    this.gusts = hero.glint.value;
+    this.gusts = hero.heroData;
     this.shards = new Pool(112, 5, 'shard', 'over', 71, { uTint: { value: hero.paint } });
     const ribbons = strip(8), seeds = new Float32Array(RIBBONS * 4), random = rng(23);
     for (let i = 0; i < RIBBONS; i++) {
@@ -155,7 +153,7 @@ export class Effects {
     this.sparks.clear();
     this.smoke.clear();
     this.shards.clear();
-    this.gusts.set(9, 0, 9, 0);
+    this.gusts[4] = 9; this.gusts[5] = 0; this.gusts[6] = 9; this.gusts[7] = 0;
     this.rush.clear();
     // The same crash throws the same pieces every time it is watched.
     this.seed[0] = 5;
@@ -165,8 +163,8 @@ export class Effects {
   /** Something went past close on one side. Lines of rain and light tear straight back through the gap, more and tighter the closer it was. */
   gust(sim: Sim, { position: p, right, fwd }: CarBody, side: -1 | 1, close: number): void {
     const { gusts } = this;
-    if (side < 0) gusts.set(0, close, gusts.z, gusts.w);
-    else gusts.set(gusts.x, gusts.y, 0, close);
+    if (side < 0) { gusts[4] = 0; gusts[5] = close; }
+    else { gusts[6] = 0; gusts[7] = close; }
     this.rush.startle(close);
     const now = sim.time % 3600, v = sim.pose.v, floor = p.y + .02;
     const data = this.sparks.data;
@@ -243,16 +241,16 @@ export class Effects {
   /** Bits of the car, thrown clear. */
   break(sim: Sim, { position: p, right, fwd }: CarBody, side: number, along: number, n: number, force: number): void {
     const now = sim.time % 3600, { v, slip } = sim.player, floor = p.y + .02, data = this.shards.data, r = this.rnd;
-    // The wreck may be sideways by now. Its pieces go the way it is going.
-    road.copy(fwd).multiplyScalar(Math.cos(sim.pose.psi)).addScaledVector(right, -Math.sin(sim.pose.psi));
-    aside.copy(right).multiplyScalar(Math.cos(sim.pose.psi)).addScaledVector(fwd, Math.sin(sim.pose.psi));
+    const cp = Math.cos(sim.pose.psi), sp = Math.sin(sim.pose.psi);
+    const roadX = fwd.x * cp - right.x * sp, roadZ = fwd.z * cp - right.z * sp;
+    const asideX = right.x * cp + fwd.x * sp, asideZ = right.z * cp + fwd.z * sp;
     for (let k = 0; k < n; k++) {
       this.draw(10);
       const what = r[0]! < .42 ? 2 : r[1]! < .5 ? 0 : 1, x = side ? side * (.95 + .1 * r[2]!) : (r[2]! - .5) * 1.7, z = along + (r[3]! - .5) * .7;
       const onward = v * (.55 + .65 * r[4]!), wide = slip + (r[5]! - .5) * 11 * force - side * 3 * r[6]!;
       const o = this.shards.slot();
       data[o] = p.x + right.x * x + fwd.x * z; data[o + 1] = p.y + .35 + .6 * r[7]!; data[o + 2] = p.z + right.z * x + fwd.z * z; data[o + 3] = now;
-      data[o + 4] = road.x * onward + aside.x * wide; data[o + 5] = .8 + 5.2 * r[8]! * force; data[o + 6] = road.z * onward + aside.z * wide;
+      data[o + 4] = roadX * onward + asideX * wide; data[o + 5] = .8 + 5.2 * r[8]! * force; data[o + 6] = roadZ * onward + asideZ * wide;
       this.draw(4);
       data[o + 7] = what === 2 ? .016 + .03 * r[0]! : .03 + .1 * r[0]! * r[1]!;
       data[o + 8] = floor; data[o + 9] = 2.4 + 2.4 * r[2]!; data[o + 10] = what; data[o + 11] = r[3]!;
@@ -265,8 +263,8 @@ export class Effects {
     const { player } = sim, now = sim.time % 3600, speed = Math.sqrt(player.v * player.v + player.slip * player.slip), f = this.f;
     const burnt = f[E.Burnt] = f[E.Burnt]! + dt;
     if (burnt > SMOULDER) return;
-    road.copy(fwd).multiplyScalar(Math.cos(sim.pose.psi)).addScaledVector(right, -Math.sin(sim.pose.psi));
-    const rvx = road.x * player.v, rvz = road.z * player.v;
+    const cp = Math.cos(sim.pose.psi), sp = Math.sin(sim.pose.psi);
+    const rvx = (fwd.x * cp - right.x * sp) * player.v, rvz = (fwd.z * cp - right.z * sp) * player.v;
     const spData = this.sparks.data, smData = this.smoke.data, r = this.rnd;
     let embers = f[E.Embers]! + dt * Math.min(170, speed * 4.2);
     for (; embers >= 1; embers--) {
@@ -335,15 +333,13 @@ export class Effects {
   update(sim: Sim, body: CarBody, dt: number, driving: boolean, flush = true): void {
     const { player, scoring } = sim, pf = sim.pose.f, { gusts, lead, glow, f, rush } = this, now = sim.f[2]! % 3600;
     const poseV = pf[Po.V]!;
-    gusts.x += dt;
-    gusts.z += dt;
+    const gx = gusts[4] = gusts[4]! + dt;
+    const gz = gusts[6] = gusts[6]! + dt;
     glow[3] = 1 + 1.3 * rush.thrill;
-    // A car without pipes boosts on its motors, and lights nothing behind it.
     const { pipes } = this.hero, left = pipes[0], right = pipes[pipes.length - 1];
     glow[8] = left ? rush.surge : 0;
     if (left && right) { glow[9] = left[0]; glow[10] = right[0]; glow[11] = -left[2]; }
     if (sim.wrecked) this.smoulder(sim, body, dt);
-    // Grinding along a wall sheds a steady stream.
     let scraped = player.contact.side && poseV > 8 && !sim.wrecked ? f[E.Scraped]! + dt * 90 : 0;
     for (; scraped >= 1; scraped--) {
       this.draw(1);
@@ -351,10 +347,10 @@ export class Effects {
     }
     f[E.Scraped] = scraped;
 
-    const draft = scoring.f[Sc.Draft]!;
-    lead.w = driving && !sim.wrecked ? Math.max(0, draft - .06) : 0;
-    if (lead.w) this.tail(sim);
-    const showAir = lead.w > 0 || rush.surge > .004 || gusts.x < GUST || gusts.z < GUST;
+    const draft = scoring.f[Sc.Draft]!, rawLead = draft - .06;
+    lead[3] = driving && !sim.wrecked && rawLead > 0 ? rawLead : 0;
+    if (lead[3]!) this.tail(sim);
+    const showAir = lead[3]! > 0 || rush.surge > .004 || gx < GUST || gz < GUST;
     this.air.visible = showAir;
     if (showAir && flush) {
       const a = this.airData;
@@ -362,8 +358,8 @@ export class Effects {
       a[0] = p.x; a[1] = p.y; a[2] = p.z; a[3] = poseV;
       a[4] = fwd.x; a[5] = fwd.y; a[6] = fwd.z;
       a[8] = right.x; a[9] = right.y; a[10] = right.z;
-      a[12] = driving ? gusts.x : GUST; a[13] = gusts.y; a[14] = driving ? gusts.z : GUST; a[15] = gusts.w;
-      a[16] = lead.x; a[17] = lead.y; a[18] = lead.z; a[19] = lead.w;
+      a[12] = driving ? gx : GUST; a[13] = gusts[5]!; a[14] = driving ? gz : GUST; a[15] = gusts[7]!;
+      a[16] = lead[0]!; a[17] = lead[1]!; a[18] = lead[2]!; a[19] = lead[3]!;
       const lift = pf[Po.Heave]!;
       a[23] = driving ? rush.wind : 0;
       a[27] = pipes.length ? rush.burn : 0;
@@ -381,31 +377,55 @@ export class Effects {
     glow.set(this.rival.glow, 4);
     this.aura.visible = glow[0]! + glow[1]! + glow[2]! + glow[7]! > 0 || glow[8]! > .004;
     if (this.aura.visible) {
-      this.hero.wheels.toArray(this.roads);
+      this.roads.set(this.hero.wheels.elements, 0);
       this.roads.set(this.rival.road, 16);
     }
-    this.sparks.flush(now, this.dirty);
-    this.smoke.flush(now, this.dirty);
-    this.shards.flush(now, this.dirty);
+    if (this.dirty || this.sparks.mesh.visible) this.sparks.flush(now, this.dirty);
+    if (this.dirty || this.smoke.mesh.visible) this.smoke.flush(now, this.dirty);
+    if (this.dirty || this.shards.mesh.visible) this.shards.flush(now, this.dirty);
     this.dirty = false;
   }
 
   /** Find the tail the lines run back from: the nearest vehicle dead ahead. */
-  private tail({ traffic, pose, alpha, player: { tune } }: Sim): void {
+  private tail(sim: Sim): void {
+    const { traffic, pose, player: { tune }, f: sf } = sim, pf = pose.f;
+    const ps = pf[Po.S]!, pd = pf[Po.D]!, pLen = tune.length;
+    const L = this.track.length, half = L * .5;
+    const ts = traffic.s, td = traffic.d, tLen = traffic.length, count = traffic.count;
     let nearest = 34, best = -1;
-    for (let i = 0; i < traffic.count; i++) {
-      const gap = this.track.delta(pose.s, traffic.s[i]!) - (traffic.length[i]! + tune.length) / 2;
-      if (gap > 0 && gap < nearest && Math.abs(traffic.d[i]! - pose.d) < 1.6) {
-        nearest = gap;
-        best = i;
+    for (let i = 0; i < count; i++) {
+      let gap = ts[i]! - ps;
+      if (gap > half) gap -= L;
+      else if (gap < -half) gap += L;
+      gap -= (tLen[i]! + pLen) * .5;
+      if (gap > 0 && gap < nearest) {
+        const dd = td[i]! - pd;
+        if (dd > -1.6 && dd < 1.6) {
+          nearest = gap;
+          best = i;
+        }
       }
     }
     if (best < 0) {
-      this.lead.w = 0;
+      this.lead[3] = 0;
       return;
     }
-    const prev = traffic.prevS[best]!, s = prev + this.track.delta(prev, traffic.s[best]!) * alpha - traffic.length[best]! / 2;
-    const f = this.track.sampleAt(this.track.wrap(s), traffic.d[best]!, this.frame), d = traffic.d[best]!, h = Math.min(1.5, FLEET[traffic.kind[best]!]!.height * .62);
-    this.lead.set(f.px + f.rx * d + f.ux * h, f.py + f.ry * d + f.uy * h, f.pz + f.rz * d + f.uz * h, this.lead.w);
+    const prev = traffic.prevS[best]!;
+    let ds = ts[best]! - prev;
+    if (ds > half) ds -= L;
+    else if (ds < -half) ds += L;
+    let s = prev + ds * sf[0]! - tLen[best]! * .5;
+    if (s < 0 || s >= L) {
+      s %= L;
+      if (s < 0) s += L;
+    }
+    const d = td[best]!, fd = this.frame.f;
+    fd[Fr.S] = s;
+    fd[Fr.D] = d;
+    this.track.resolve(this.frame);
+    const ch = FLEET_H[traffic.kind[best]!]! * .62, h = ch < 1.5 ? ch : 1.5;
+    this.lead[0] = fd[Fr.Px]! + fd[Fr.Rx]! * d + fd[Fr.Ux]! * h;
+    this.lead[1] = fd[Fr.Py]! + fd[Fr.Ry]! * d + fd[Fr.Uy]! * h;
+    this.lead[2] = fd[Fr.Pz]! + fd[Fr.Rz]! * d + fd[Fr.Uz]! * h;
   }
 }

@@ -51,11 +51,6 @@ const ASK = { every: 2.6, lit: .25 } as const;
 /** What a driver is doing about lanes. */
 export const enum Move { Cruise, Signal, Change }
 
-function headwayRatio(v: number, headway: number, strong: number, gap: number, leadV: number): number {
-  const want = 4 + v * headway + (v * (v - leadV)) / (2 * Math.sqrt(strong * 3.2));
-  return Math.max(0, want) / Math.max(0.6, gap);
-}
-
 /** The rightmost of `lanes` that is wide enough to drive in. */
 const laneAtEdge = (lanes: number) => Math.floor(lanes + 0.03) - 1;
 
@@ -198,8 +193,8 @@ export class Traffic {
       } else if (mi === Move.Signal) {
         moveT[i] = moveT[i]! + dt;
       } else {
-        const time = this.crossing(i);
-        const t = Math.min(1, moveT[i]! / time + dt / time);
+        const ki = kind[i]!, time = ki === RIVAL ? RIVALS[this.rival]!.weave : FLEET_HVY[ki] === 1 ? 3.4 : yielding[i]! > 0 ? 1.42 : 2.3;
+        const rawT = moveT[i]! / time + dt / time, t = rawT < 1 ? rawT : 1;
         moveT[i] = t * time;
         const from = (lane[i]! + 0.5) * LANE, to = (target[i]! + 0.5) * LANE;
         const goal = from + (to - from) * (t * t * (3 - 2 * t));
@@ -209,7 +204,7 @@ export class Traffic {
           move[i] = Move.Cruise;
           yielding[i] = 0;
           cruise[i] = this.settle(i, lane[i]!);
-          patience[i] = kind[i] === RIVAL ? 0 : 4 + this.random() * 9;
+          patience[i] = ki === RIVAL ? 0 : 4 + this.random() * 9;
         }
       }
       const rv = rockV[i]! - (rock[i]! * 58 + rockV[i]! * 2.6) * dt;
@@ -219,8 +214,9 @@ export class Traffic {
       if (ns > 11480 && ns < 22612) {
         const split = splitAt(ns);
         if (split) {
-          const room = GORE_HALF + this.width[i]! / 2;
-          nd = di > split.divider ? Math.max(nd, split.divider + room) : Math.min(nd, split.divider - room);
+          const room = GORE_HALF + this.width[i]! * 0.5;
+          if (di > split.divider) { const lim = split.divider + room; if (nd < lim) nd = lim; }
+          else { const lim = split.divider - room; if (nd > lim) nd = lim; }
         }
       }
       dd[i] = nd;
@@ -293,8 +289,11 @@ export class Traffic {
     this.prepareGaps(player);
     for (let rank = 0; rank < this.count; rank++) {
       const i = order[rank]!;
-      this.accel[i] = this.struck[i] ? -6.5 : this.follow(i, rank, player);
-      if (this.struck[i]) continue;
+      if (this.struck[i]) {
+        this.accel[i] = -6.5;
+        continue;
+      }
+      this.follow(i, rank, player);
       if (this.move[i] === Move.Cruise) this.considerLane(i, player);
       else if (this.move[i] === Move.Signal && this.moveT[i]! >= this.lead(i)) this.finishSignal(i, player);
     }
@@ -314,35 +313,49 @@ export class Traffic {
     return this.lane[i] === lane || (this.move[i] !== Move.Cruise && this.target[i] === lane);
   }
 
-  /** Intelligent-driver model against the nearest vehicle, the player and the end of an open lane. */
-  private follow(i: number, rank: number, player: PlayerView): number {
-    if (this.kind[i] === RIVAL) return this.chase(i, player);
+  private follow(i: number, rank: number, player: PlayerView): void {
+    const ki = this.kind[i]!;
+    if (ki === RIVAL) {
+      this.accel[i] = this.chase(i, player);
+      return;
+    }
     const v = this.v[i]!, lane = this.lane[i]!;
-    const heavy = isHeavy(this.kind[i]!);
+    const heavy = FLEET_HVY[ki] === 1;
     const nudge = this.nudge[i]!;
-    // A sustained brake request must not keep ratcheting the target speed down.
     const wish = this.cruise[i]! * (nudge > 0 ? 1.42 : nudge < 0 ? .84 : 1);
     const strong = nudge > 0 ? 5.5 : heavy ? 1.1 : 2.2;
-    // A patrol car keeps close to what it is escorting.
-    const headway = nudge > 0 || this.kind[i] === PATROL ? 0.6 : 1.5;
-    let worst = 0;
-    let seen = 0;
-    for (let k = rank + 1; k < this.count && seen < 2; k++) {
-      const j = this.order[k]!;
-      const gap = this.rel[j]! - this.rel[i]! - (this.length[j]! + this.length[i]!) / 2;
+    const headway = nudge > 0 || ki === PATROL ? 0.6 : 1.5;
+    const inv2Sqrt = 1 / (2 * Math.sqrt(strong * 3.2)), baseWant = 4 + v * headway;
+    const { order, rel, length, v: vv, count, move, target } = this;
+    const relI = rel[i]!, lenI = length[i]!, changing = move[i] === Move.Change, tgtI = target[i]!;
+    let worst = 0, seen = 0;
+    for (let k = rank + 1; k < count && seen < 2; k++) {
+      const j = order[k]!;
+      const gap = rel[j]! - relI - (length[j]! + lenI) * 0.5;
       if (gap > 160) break;
-      const same = this.occupies(j, lane) || (this.move[i] === Move.Change && this.occupies(j, this.target[i]!));
+      const same = this.occupies(j, lane) || (changing && this.occupies(j, tgtI));
       if (!same) continue;
-      worst = Math.max(worst, headwayRatio(v, headway, strong, gap, this.v[j]!));
+      const want = baseWant + v * (v - vv[j]!) * inv2Sqrt;
+      const r = want > 0 ? want / (gap > 0.6 ? gap : 0.6) : 0;
+      if (r > worst) worst = r;
       seen++;
     }
     const p = this.p;
-    const toPlayer = -this.rel[i]! - (this.length[i]! + p[4]!) / 2;
-    if (toPlayer > -2 && toPlayer < 120 && Math.abs(p[1]! - this.d[i]!) < 1.9 + p[3]!) worst = Math.max(worst, headwayRatio(v, headway, strong, toPlayer, p[2]!));
+    const toPlayer = -relI - (lenI + p[4]!) * 0.5;
+    if (toPlayer > -2 && toPlayer < 120 && Math.abs(p[1]! - this.d[i]!) < 1.9 + p[3]!) {
+      const want = baseWant + v * (v - p[2]!) * inv2Sqrt;
+      const r = want > 0 ? want / (toPlayer > 0.6 ? toPlayer : 0.6) : 0;
+      if (r > worst) worst = r;
+    }
     const open = this.lanes.openAhead(lane, this.s[i]!);
-    if (open < 170 && this.move[i] !== Move.Change) worst = Math.max(worst, headwayRatio(v, headway, strong, Math.max(1, open - 25), 0));
-    const a = strong * (1 - (v / wish) ** 4 - worst * worst);
-    return Math.max(-8.5, a);
+    if (open < 170 && !changing) {
+      const want = baseWant + v * v * inv2Sqrt;
+      const og = open - 25, r = want > 0 ? want / (og > 1 ? og : 1) : 0;
+      if (r > worst) worst = r;
+    }
+    const vw = v / wish, vw2 = vw * vw;
+    const a = strong * (1 - vw2 * vw2 - worst * worst);
+    this.accel[i] = a > -8.5 ? a : -8.5;
   }
 
   /** A rival drives what its own engine, brakes and tyres allow, and never harder for being behind. */
@@ -913,7 +926,7 @@ export class Oncoming {
   readonly v = new Float32Array(MAX_ONCOMING);
   readonly kind = new Uint8Array(MAX_ONCOMING);
   readonly seed = new Float32Array(MAX_ONCOMING);
-  private readonly lane = new Uint8Array(MAX_ONCOMING);
+  readonly lane = new Uint8Array(MAX_ONCOMING);
 
   constructor(private readonly track: Track, seed: number) {
     const random = rng(seed);
@@ -938,7 +951,7 @@ export class Oncoming {
   }
 
   step(dt: number, playerS: number): void {
-    const { s: ss, prevS, v, d, lane } = this, L = this.track.length, half = L * 0.5;
+    const { s: ss, prevS, v, d, lane } = this, L = this.track.length, half = L * 0.5, med = this.track.median;
     for (let i = 0; i < MAX_ONCOMING; i++) {
       const prev = ss[i]!;
       prevS[i] = prev;
@@ -954,7 +967,8 @@ export class Oncoming {
         prevS[i] = s;
       }
       ss[i] = s;
-      d[i] = 2 * this.track.medianAt(s) - (lane[i]! + .5) * LANE;
+      const j = s | 0, m = med[j]!;
+      d[i] = 2 * (m + (med[j + 1]! - m) * (s - j)) - (lane[i]! + .5) * LANE;
     }
   }
 }

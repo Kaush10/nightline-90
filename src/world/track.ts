@@ -111,8 +111,8 @@ export class Track {
   readonly length: number;
   readonly count: number;
   readonly spacing: number;
+  readonly median: Float32Array;
   private readonly data: Float32Array;
-  private readonly median: Float32Array;
 
   /** Transfer the sampled loop with the scenery built against it. */
   get table(): TrackTable {

@@ -1,11 +1,14 @@
+import { LANE } from '../world/corridor';
 import type { Track } from '../world/track';
 import type { CarId } from './cars';
 import { FLEET, RIVAL } from './fleet';
-import { type Player, STATE } from './player';
-import { COMBO_TIME } from './scoring';
+import { Pl, type Player, STATE } from './player';
+import { COMBO_TIME, Sc } from './scoring';
 import type { Sim, SimEvent } from './sim';
 import { SKY } from './storm';
 import { MAX_ONCOMING, MAX_TRAFFIC } from './traffic';
+
+const FLEET_LEN = Float32Array.from(FLEET, (f) => f.length);
 
 /** Steps per second. */
 const RATE = 120;
@@ -171,23 +174,33 @@ export class Recorder {
     const last = this.held - 1, u = Math.max(0, Math.min(last, seconds / FRAME));
     const k = Math.floor(u + 1e-10), t = Math.max(0, u - k);
     const a = (this.frames - this.held + k) % FRAMES, b = k === last ? a : (a + 1) % FRAMES, { marks, body, sky, cars, oncoming } = this;
-    const { player, storm, traffic, track } = sim, m = a * M.Count, n = b * M.Count;
-    sim.time = marks[m + M.Time]! + (marks[n + M.Time]! - marks[m + M.Time]!) * t;
-    sim.raced = marks[m + M.Ticks]! + (marks[n + M.Ticks]! - marks[m + M.Ticks]!) * t;
+    const { player, storm, traffic, track, f: sf } = sim, plf = player.f, stf = storm.f, m = a * M.Count, n = b * M.Count;
+    const L = track.length, half = L * .5;
+    sf[2] = marks[m + M.Time]! + (marks[n + M.Time]! - marks[m + M.Time]!) * t;
+    sf[1] = marks[m + M.Ticks]! + (marks[n + M.Ticks]! - marks[m + M.Ticks]!) * t;
     sim.wrecked = marks[m + M.Wrecked]! > 0;
     player.boosting = this.boostingAt(k);
     player.contact.side = marks[m + M.Side]! as -1 | 0 | 1;
-    for (let i = 0, p = a * STATE, q = b * STATE; i < STATE; i++) player.f[i] = body[p + i]! + (body[q + i]! - body[p + i]!) * t;
-    for (let i = 0, p = a * SKY, q = b * SKY; i < SKY; i++) storm.f[i] = sky[p + i]! + (sky[q + i]! - sky[p + i]!) * t;
+    for (let i = 0, p = a * STATE, q = b * STATE; i < STATE; i++) plf[i] = body[p + i]! + (body[q + i]! - body[p + i]!) * t;
+    for (let i = 0, p = a * SKY, q = b * SKY; i < SKY; i++) stf[i] = sky[p + i]! + (sky[q + i]! - sky[p + i]!) * t;
     // The next wave rears up somewhere else altogether. There is nothing to see half way to it.
-    if (sky[b * SKY + 8]! < sky[a * SKY + 8]!) for (let i = 7; i < 9; i++) storm.f[i] = sky[a * SKY + i]!;
-    sim.scoring.draft = player.draft;
+    if (sky[b * SKY + 8]! < sky[a * SKY + 8]!) for (let i = 7; i < 9; i++) stf[i] = sky[a * SKY + i]!;
+    sim.scoring.f[Sc.Draft] = plf[Pl.Draft]!;
     // The first number in the state is the way along the loop, which starts again at its end.
-    const from = body[a * STATE]!, moved = track.delta(from, body[b * STATE]!);
-    player.s = track.wrap(from + moved * t);
+    const from = body[a * STATE]!;
+    let moved = body[b * STATE]! - from;
+    if (moved > half) moved -= L;
+    else if (moved < -half) moved += L;
+    let ps = from + moved * t;
+    if (ps < 0 || ps >= L) {
+      ps %= L;
+      if (ps < 0) ps += L;
+    }
+    plf[Pl.S] = ps;
 
     // Between displayed frames only the rival needs a pose, for the light moving across its paint.
     const count = marks[m + M.Traffic]!, after = marks[n + M.Traffic]!;
+    const { s: ts, prevS: tPrevS, d: td, prevD: tPrevD, v: tv, accel: tAccel, rock: tRock, startled: tStartled, moveT: tMoveT, seed: tSeed, kind: tKind, length: tLen, move: tMove, lane: tLane, target: tTarget, yielding: tYield, struck: tStruck } = traffic;
     traffic.count = 0;
     for (let car = 0, p = a * MAX_TRAFFIC * C.Count, q = b * MAX_TRAFFIC * C.Count; car < count; car++, p += C.Count, q += C.Count) {
       const bits = cars[p + C.Bits]!, kind = bits & 15;
@@ -196,33 +209,46 @@ export class Recorder {
       // When a vehicle leaves, another takes its place in the list. Let this one roll on for the rest of the frame.
       const same = car < after && cars[q + C.Seed] === cars[p + C.Seed];
       const along = same ? moved + cars[q + C.Rel]! - cars[p + C.Rel]! : v * FRAME, aside = same ? cars[q + C.D]! - cars[p + C.D]! : 0;
-      traffic.s[i] = traffic.prevS[i] = track.wrap(from + cars[p + C.Rel]! + along * t);
-      traffic.d[i] = cars[p + C.D]! + aside * t;
+      let cs = from + cars[p + C.Rel]! + along * t;
+      if (cs < 0 || cs >= L) {
+        cs %= L;
+        if (cs < 0) cs += L;
+      }
+      ts[i] = tPrevS[i] = cs;
+      const cd = td[i] = cars[p + C.D]! + aside * t;
       // One step's worth, which is what turns the nose into a lane change.
-      traffic.prevD[i] = traffic.d[i]! - aside / FILM_EVERY;
-      traffic.v[i] = v;
-      traffic.accel[i] = cars[p + C.Accel]!;
-      traffic.rock[i] = cars[p + C.Rock]! + (same ? cars[q + C.Rock]! - cars[p + C.Rock]! : 0) * t;
-      traffic.startled[i] = cars[p + C.Startled]!;
-      traffic.moveT[i] = cars[p + C.MoveT]!;
-      traffic.seed[i] = cars[p + C.Seed]!;
-      traffic.kind[i] = kind;
-      traffic.length[i] = FLEET[kind]!.length;
+      tPrevD[i] = cd - aside / FILM_EVERY;
+      tv[i] = v;
+      tAccel[i] = cars[p + C.Accel]!;
+      tRock[i] = cars[p + C.Rock]! + (same ? cars[q + C.Rock]! - cars[p + C.Rock]! : 0) * t;
+      tStartled[i] = cars[p + C.Startled]!;
+      tMoveT[i] = cars[p + C.MoveT]!;
+      tSeed[i] = cars[p + C.Seed]!;
+      tKind[i] = kind;
+      tLen[i] = FLEET_LEN[kind]!;
       if (kind === RIVAL) {
         traffic.rival = bits >> 14 & 7;
         traffic.beams = bits >> 17 & 1;
       }
-      traffic.move[i] = bits >> 4 & 3;
-      traffic.lane[i] = bits >> 6 & 7;
-      traffic.target[i] = bits >> 9 & 7;
-      traffic.yielding[i] = bits >> 12 & 1;
-      traffic.struck[i] = bits >> 13 & 1;
+      tMove[i] = bits >> 4 & 3;
+      tLane[i] = bits >> 6 & 7;
+      tTarget[i] = bits >> 9 & 7;
+      tYield[i] = bits >> 12 & 1;
+      tStruck[i] = bits >> 13 & 1;
     }
     if (!full) return;
+    const { s: onS, prevS: onPrevS, d: onD, lane: onLane } = sim.oncoming, med = track.median;
     for (let i = 0, p = a * MAX_ONCOMING, q = b * MAX_ONCOMING; i < MAX_ONCOMING; i++) {
       const rel = oncoming[p + i]!, step = moved + oncoming[q + i]! - rel;
       // One that has gone by comes round again far up the road.
-      sim.oncoming.put(i, track.wrap(from + rel + (Math.abs(step) < 10 ? step : 0) * t));
+      let os = from + rel + (step > -10 && step < 10 ? step : 0) * t;
+      if (os < 0 || os >= L) {
+        os %= L;
+        if (os < 0) os += L;
+      }
+      onS[i] = onPrevS[i] = os;
+      const j = os | 0, mv = med[j]!;
+      onD[i] = 2 * (mv + (med[j + 1]! - mv) * (os - j)) - (onLane[i]! + .5) * LANE;
     }
   }
 }

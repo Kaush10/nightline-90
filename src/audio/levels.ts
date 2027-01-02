@@ -43,13 +43,37 @@ export interface MixLevels {
   motor: number; rateMotor: number;
 }
 
-const enum ML {
+export const enum MI {
+  Speed, Rpm, Throttle, Slide, Cabin, Open, Rain, Draft, Crossing, Tunnel, Presence, Rev, Count,
+}
+
+export class MixData implements MixInput {
+  readonly f = new Float64Array([0, 0.2, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0]);
+  boosting = false;
+  scraping = false;
+  get speed() { return this.f[MI.Speed]!; } set speed(v: number) { this.f[MI.Speed] = v; }
+  get rpm() { return this.f[MI.Rpm]!; } set rpm(v: number) { this.f[MI.Rpm] = v; }
+  get throttle() { return this.f[MI.Throttle]!; } set throttle(v: number) { this.f[MI.Throttle] = v; }
+  get slide() { return this.f[MI.Slide]!; } set slide(v: number) { this.f[MI.Slide] = v; }
+  get cabin() { return this.f[MI.Cabin]!; } set cabin(v: number) { this.f[MI.Cabin] = v; }
+  get open() { return this.f[MI.Open]!; } set open(v: number) { this.f[MI.Open] = v; }
+  get rain() { return this.f[MI.Rain]!; } set rain(v: number) { this.f[MI.Rain] = v; }
+  get draft() { return this.f[MI.Draft]!; } set draft(v: number) { this.f[MI.Draft] = v; }
+  get crossing() { return this.f[MI.Crossing]!; } set crossing(v: number) { this.f[MI.Crossing] = v; }
+  get tunnel() { return this.f[MI.Tunnel]!; } set tunnel(v: number) { this.f[MI.Tunnel] = v; }
+  get presence() { return this.f[MI.Presence]!; } set presence(v: number) { this.f[MI.Presence] = v; }
+  get rev() { return this.f[MI.Rev]!; } set rev(v: number) { this.f[MI.Rev] = v; }
+}
+
+export const makeMixInput = (): MixData => new MixData();
+
+export const enum ML {
   EngineLow, EngineMid, EngineHigh, RateLow, RateMid, RateHigh,
   RainOutside, RainCabin, Windshield, TyreHiss, Scrape, OutsideCutoff,
   Echo, Rush, Lope, LopeHz, Whine, RateWhine, Motor, RateMotor, Count,
 }
 
-class LevelsData implements MixLevels {
+export class LevelsData implements MixLevels {
   readonly f = new Float64Array(ML.Count);
   constructor() {
     this.f[ML.RateLow] = this.f[ML.RateMid] = this.f[ML.RateHigh] = this.f[ML.RateWhine] = this.f[ML.RateMotor] = 1;
@@ -117,44 +141,63 @@ export const ENGINES = {
 
 /** Turn game state into mix levels. Engine layers cross-fade at equal power, so loudness stays level through the revs. */
 export function mixLevels(input: MixInput, out: MixLevels, car: CarId = 'gt90', spray = 0): MixLevels {
-  const { rpm, cabin, presence } = input;
-  const pace = clamp(input.speed / 95);
-  const load = 0.42 + 0.58 * clamp(input.throttle) + (input.boosting ? 0.12 : 0);
+  const inf = 'f' in input ? (input as MixData).f : null;
+  const speed = inf ? inf[MI.Speed]! : input.speed;
+  const rpm = inf ? inf[MI.Rpm]! : input.rpm;
+  const throttleIn = inf ? inf[MI.Throttle]! : input.throttle;
+  const slide = inf ? inf[MI.Slide]! : input.slide;
+  const cabin = inf ? inf[MI.Cabin]! : input.cabin;
+  const openIn = inf ? inf[MI.Open]! : input.open;
+  const rain = inf ? inf[MI.Rain]! : input.rain;
+  const draft = inf ? inf[MI.Draft]! : input.draft;
+  const crossing = inf ? inf[MI.Crossing]! : input.crossing;
+  const tunnelIn = inf ? inf[MI.Tunnel]! : input.tunnel;
+  const presence = inf ? inf[MI.Presence]! : input.presence;
+  const rev = inf ? inf[MI.Rev]! : input.rev;
+  const paceRaw = speed / 95, pace = paceRaw < 0 ? 0 : paceRaw > 1 ? 1 : paceRaw;
+  const thr = throttleIn < 0 ? 0 : throttleIn > 1 ? 1 : throttleIn;
+  const loadRaw = 0.42 + 0.58 * thr + (input.boosting ? 0.12 : 0), load = loadRaw < 0 ? 0 : loadRaw > 1 ? 1 : loadRaw;
   const { pitch, crossover, lope, whine, shrill, electric }: Engine = ENGINES[car];
-  const power = clamp(load) * (0.35 + 0.65 * presence) * (1 - 0.35 * cabin), engine = electric ? 0 : power;
-  const toMid = clamp((rpm - LAYER.low) / (crossover - LAYER.low)), toHigh = clamp((rpm - crossover) / (LAYER.high - crossover));
+  const power = load * (0.35 + 0.65 * presence) * (1 - 0.35 * cabin), engine = electric ? 0 : power;
+  const midRaw = (rpm - LAYER.low) / (crossover - LAYER.low), toMid = midRaw < 0 ? 0 : midRaw > 1 ? 1 : midRaw;
+  const highRaw = (rpm - crossover) / (LAYER.high - crossover), toHigh = highRaw < 0 ? 0 : highRaw > 1 ? 1 : highRaw;
   const f = (out as LevelsData).f;
-  f[ML.EngineLow] = engine * Math.cos((toMid * Math.PI) / 2);
-  f[ML.EngineMid] = engine * Math.sin((toMid * Math.PI) / 2) * Math.cos((toHigh * Math.PI) / 2);
-  f[ML.EngineHigh] = engine * Math.sin((toHigh * Math.PI) / 2);
-  f[ML.RateLow] = Math.max(0.5, Math.min(2, rpm * pitch / LAYER.low));
-  f[ML.RateMid] = Math.max(0.5, Math.min(2, rpm * pitch / LAYER.mid));
-  f[ML.RateHigh] = Math.max(0.5, Math.min(2, rpm * pitch / LAYER.high));
-  // The beat smooths out as the revs come up.
-  f[ML.Lope] = lope * clamp(1.25 - rpm * 1.6);
+  const midA = toMid * Math.PI * 0.5, highA = toHigh * Math.PI * 0.5;
+  f[ML.EngineLow] = engine * Math.cos(midA);
+  f[ML.EngineMid] = engine * Math.sin(midA) * Math.cos(highA);
+  f[ML.EngineHigh] = engine * Math.sin(highA);
+  const rp = rpm * pitch;
+  const rl = rp / LAYER.low, rm = rp / LAYER.mid, rh = rp / LAYER.high;
+  f[ML.RateLow] = rl < 0.5 ? 0.5 : rl > 2 ? 2 : rl;
+  f[ML.RateMid] = rm < 0.5 ? 0.5 : rm > 2 ? 2 : rm;
+  f[ML.RateHigh] = rh < 0.5 ? 0.5 : rh > 2 ? 2 : rh;
+  const lopeRaw = 1.25 - rpm * 1.6;
+  f[ML.Lope] = lope * (lopeRaw < 0 ? 0 : lopeRaw > 1 ? 1 : lopeRaw);
   f[ML.LopeHz] = 4 + 16 * rpm;
-  // Exhaust gas spins a turbo. Road speed turns the gears, whatever the throttle does.
-  f[ML.Whine] = shrill * presence * (1 - .3 * cabin) * (whine === 'gears' ? pace : clamp(input.throttle) * clamp(rpm * 1.5 - .4));
+  const rpmWhine = rpm * 1.5 - .4;
+  f[ML.Whine] = shrill * presence * (1 - .3 * cabin) * (whine === 'gears' ? pace : thr * (rpmWhine < 0 ? 0 : rpmWhine > 1 ? 1 : rpmWhine));
   f[ML.RateWhine] = whine === 'gears' ? .22 + .62 * pace : .55 + .75 * rpm;
 
-  // Torque makes the motors loud and the road turns them, so the note climbs without a break. Revved on show, they spin up by themselves.
-  const spin = pace + .45 * input.rev;
-  f[ML.Motor] = electric ? power * (.45 + .55 * Math.min(1, spin * 2.5)) : 0;
+  const spin = pace + .45 * rev, spin25 = spin * 2.5;
+  f[ML.Motor] = electric ? power * (.45 + .55 * (spin25 < 1 ? spin25 : 1)) : 0;
   f[ML.RateMotor] = .30 + 1.55 * spin;
 
-  // A bridge leaves the rain falling either side. In the tunnel there is none to hear.
-  const tunnel = clamp(input.tunnel), shelter = (0.35 + 0.65 * clamp(input.open)) * (1 - tunnel);
-  const swell = shelter * Math.min(1, input.rain / .2) * (.44 + .56 * input.rain ** 2);
+  const tunnel = tunnelIn < 0 ? 0 : tunnelIn > 1 ? 1 : tunnelIn;
+  const open = openIn < 0 ? 0 : openIn > 1 ? 1 : openIn;
+  const shelter = (0.35 + 0.65 * open) * (1 - tunnel);
+  const rainNorm = rain / .2, swell = shelter * (rainNorm < 1 ? rainNorm : 1) * (.44 + .56 * rain * rain);
   f[ML.RainOutside] = (1 - cabin) * swell * (.66 + .34 * pace);
   f[ML.RainCabin] = cabin * swell * (.70 + .28 * pace);
-  f[ML.Windshield] = cabin * (1 - tunnel) * clamp((.12 + .48 * pace) * input.rain * input.open + spray * .73);
-  const rush = f[ML.Rush] = input.crossing * pace * (1 - tunnel);
-  // The wake of a lead car cuts the wind until the driver pulls out.
-  const wind = 1 - .32 * input.draft;
-  f[ML.TyreHiss] = clamp(Math.pow(pace, .8) * .78 * wind + input.slide * .35 + rush * .65) * (1 - 0.45 * cabin);
-  f[ML.Scrape] = input.scraping ? clamp(0.4 + pace) : 0;
+  const wsRaw = (.12 + .48 * pace) * rain * openIn + spray * .73;
+  f[ML.Windshield] = cabin * (1 - tunnel) * (wsRaw < 0 ? 0 : wsRaw > 1 ? 1 : wsRaw);
+  const rush = f[ML.Rush] = crossing * pace * (1 - tunnel);
+  const wind = 1 - .32 * draft;
+  const hissRaw = Math.pow(pace, .8) * .78 * wind + slide * .35 + rush * .65;
+  f[ML.TyreHiss] = (hissRaw < 0 ? 0 : hissRaw > 1 ? 1 : hissRaw) * (1 - 0.45 * cabin);
+  const scrRaw = 0.4 + pace;
+  f[ML.Scrape] = input.scraping ? (scrRaw > 1 ? 1 : scrRaw) : 0;
   f[ML.OutsideCutoff] = (20000 - 8700 * tunnel - 5400 * rush) * Math.pow(.075, cabin);
-  f[ML.Echo] = .71 * Math.sin((tunnel * Math.PI) / 2) + .23 * rush;
+  f[ML.Echo] = .71 * Math.sin(tunnel * Math.PI * 0.5) + .23 * rush;
   return out;
 }
 

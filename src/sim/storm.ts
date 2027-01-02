@@ -33,18 +33,21 @@ export const SKY = St.Count;
 const INITIAL = new Float64Array([.78, 0, 0, 0, 36, 10, 0, 0, WASH, 3, 1, 0]);
 export class Storm {
   /** Rain stuck at one strength, or null to let the fronts come and go. */
-  private hold: number | null = null;
+  private readonly holdVal = new Float64Array([NaN]);
   private turning = false;
-  get held(): number | null { return this.hold; }
+  get held(): number | null {
+    const h = this.holdVal[0]!;
+    return h === h ? h : null;
+  }
   set held(rain: number | null) {
-    this.hold = rain;
+    this.holdVal[0] = rain === null ? NaN : rain;
     this.intensity = rain ?? rainAt(this.phase);
     this.settle();
   }
   private settle(): void {
     this.turning = false;
-    const rain = this.hold;
-    if (rain === null) return;
+    const rain = this.holdVal[0]!;
+    if (rain !== rain) return;
     // Once the lighter weather has arrived, nothing from the old squall can still break or sound.
     const { f } = this;
     if (rain < (this.far ? SHEET : BOLT)) {
@@ -67,7 +70,7 @@ export class Storm {
 
   /** Hold the rain, or let it go, and get there gradually. */
   turn(rain: number | null): void {
-    this.hold = rain;
+    this.holdVal[0] = rain === null ? NaN : rain;
     this.turning = true;
   }
 
@@ -110,13 +113,12 @@ export class Storm {
    * steered round. Returns true as it breaks.
    */
   lake(dt: number, s: number, v: number): boolean {
-    const f = this.f, before = f[8]!, after = f[8] = Math.min(WASH, before + dt);
+    const f = this.f, before = f[8]!, sum = before + dt, after = f[8] = sum < WASH ? sum : WASH;
     if (after === WASH && f[0]! > SURGE && s > SHORE.from && v > 15) {
       const calm = f[9] = f[9]! - dt, at = s + v * (REAR + LEAD);
       if (calm <= 0 && at < SHORE.to) {
         f[7] = at;
         f[8] = -REAR;
-        // Where it broke is as good as a roll of the dice for when the next one will.
         f[9] = 8 + 5 * Math.sin(at);
       }
     }
@@ -127,16 +129,16 @@ export class Storm {
     const f = this.f;
     const previous = f[4]!;
     const t = f[4] = (previous + dt + metres * PERIOD / 5000) % PERIOD;
-    // Keep both branches numeric so changing fronts don't box rain on every tick.
-    let rain = this.hold === null ? rainAt(t) : +this.hold;
+    const hold = this.holdVal[0]!;
+    let rain = hold === hold ? hold : rainAt(t);
     if (this.turning) {
-      // Approach the current front, even when it is moving towards us.
       const before = f[St.Intensity]!, change = rain - before;
       if (Math.abs(change) <= TURN * dt) this.settle();
-      else rain = before + Math.sign(change) * TURN * dt;
+      else rain = before + (change < 0 ? -1 : change > 0 ? 1 : 0) * TURN * dt;
     }
     f[St.Intensity] = rain;
-    const gust = Math.max(0, Math.min(1, (t - 32) / 10, (58 - t) / 7));
+    const g1 = (t - 32) / 10, g2 = (58 - t) / 7, gm = g1 < g2 ? g1 : g2;
+    const gust = gm <= 0 ? 0 : gm >= 1 ? 1 : gm;
     f[2] = sky * gust * (7 * Math.sin(t * 1.37) + 4 * Math.sin(t * .63));
     let a = f[5]! + dt;
     for (let i = 0; i < STRIKES.length; i++) {
@@ -148,12 +150,11 @@ export class Storm {
       f[6] = sky > 0 ? (power < 1 ? 3.1 : 1.65) + Math.abs(bearing) * (power < 1 ? 1 : 3) : 0;
     }
     f[5] = a;
-    // The bolt is two hard pulses. A sheet swells and flickers as it runs through the cloud.
-    f[1] = sky * (this.far ? (a > 1.4 ? 0 : f[10]! * Math.sin(Math.PI * a / 1.4) * (.85 + .15 * Math.sin(a * 13)))
+    const far = f[10]! < 1;
+    f[1] = sky * (far ? (a > 1.4 ? 0 : f[10]! * Math.sin(Math.PI * a / 1.4) * (.85 + .15 * Math.sin(a * 13)))
       : a > 1 ? 0 : a < .18 ? .46 * Math.exp(-a * 15) : .66 * Math.exp(-8 * (a - .18)));
-    // Record the low swell used for reduced motion so a paused seek has the same light as playback.
-    const glow = f[St.Glow]!;
-    const next = glow + (.35 * f[St.Flash]! - glow) * Math.min(1, dt * 4);
+    const glow = f[St.Glow]!, k = dt * 4;
+    const next = glow + (.35 * f[St.Flash]! - glow) * (k < 1 ? k : 1);
     f[St.Glow] = next < .002 && !f[St.Flash] ? 0 : next;
     if (!f[6]! || a < f[6]!) return false;
     f[6] = 0;
@@ -191,28 +192,30 @@ export class Windshield {
 
   step(dt: number, rain: number, speed: number, wake: number): void {
     const f = this.f;
-    const spray = f[1] = f[1]! + (wake * rain - f[1]!) * Math.min(1, dt * (wake > f[1]! ? 11 : 3));
-    const flux = rain * (.48 + Math.min(speed, 85) * .012) + spray * 2.5;
+    const w0 = f[1]!, wk = dt * (wake > w0 ? 11 : 3);
+    const spray = f[1] = w0 + (wake * rain - w0) * (wk < 1 ? wk : 1);
+    const s85 = speed < 85 ? speed : 85;
+    const flux = rain * (.48 + s85 * .012) + spray * 2.5;
     const deposit = flux * dt * 1.65, drain = dt * (.48 + .006 * speed);
-    const water = f[0] = f[0]! + (1 - f[0]!) * deposit - f[0]! * drain;
+    const w = f[0]!, water = f[0] = w + (1 - w) * deposit - w * drain;
     const { film } = this, retained = 1 - drain - deposit;
     for (let i = 0; i < SECTORS; i++) film[i] = film[i]! * retained + deposit;
 
-    // Finish the return stroke under cover. In mist the motor rests between passes.
     const wait = f[5] = f[5]! - dt;
     let phase = f[2]!;
     if (!phase && (flux < .05 || water < .12 || (wait > 0 && flux < .65))) return;
-    const target = .52 + .53 * Math.min(1, flux * .82);
-    const rate = f[4] = f[4]! + (target - f[4]!) * Math.min(1, dt * 6);
+    const fl = flux * .82, target = .52 + .53 * (fl < 1 ? fl : 1), rk = dt * 6;
+    const rate = f[4] = f[4]! + (target - f[4]!) * (rk < 1 ? rk : 1);
     const next = phase + rate * dt;
     phase = f[2] = next >= 1 ? 0 : next;
     const previous = f[3]!;
     const sweep = f[3] = .5 - .5 * Math.cos(2 * Math.PI * phase);
-    const lo = Math.floor(Math.min(previous, sweep) * SECTORS);
-    const hi = Math.ceil(Math.max(previous, sweep) * SECTORS);
+    const lo = Math.floor((previous < sweep ? previous : sweep) * SECTORS);
+    const hi = Math.ceil((previous > sweep ? previous : sweep) * SECTORS);
     film.fill(0, lo, hi);
     if (!phase) {
-      f[5] = Math.max(0, .65 - flux) * 3.6;
+      const rem = .65 - flux;
+      f[5] = (rem > 0 ? rem : 0) * 3.6;
       f[4] = 0;
     }
   }

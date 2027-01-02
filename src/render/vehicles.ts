@@ -5,9 +5,10 @@ import {
 import { coatOf } from '../career/shop';
 import { FLEET, PATROL, RIVAL } from '../sim/fleet';
 import { RIVALS } from '../sim/rivals';
-import { type Sim } from '../sim/sim';
+import { Po, type Sim } from '../sim/sim';
 import { Move, MAX_ONCOMING, MAX_TRAFFIC, type Traffic } from '../sim/traffic';
-import { tunnelAt, upperDeck } from '../world/fork';
+import { TUNNEL } from '../world/corridor';
+import { DECK } from '../world/fork';
 import { Fr, makeFrame } from '../world/track';
 import { type CarData, type Emitter, need, type Model } from './assets';
 import { Forge } from './forge';
@@ -163,7 +164,11 @@ export class Vehicles {
     const trackLen = track.length, half = trackLen * 0.5;
     const { eye, forward: vf, right: vr } = this.view;
     const ex = eye.x, ey = eye.y, ez = eye.z, vfx = vf.x, vfy = vf.y, vfz = vf.z, vrx = vr.x, vry = vr.y, vrz = vr.z;
-    const playerUpper = upperDeck(sim.pose.s, sim.pose.d);
+    const pf = sim.pose.f, ps = pf[Po.S]!, pd = pf[Po.D]!;
+    const playerUpper = ps > DECK.from && ps < DECK.to && pd > DECK.divider && pd < 21;
+    const beaconPhase = simTime * BEACON * TURN;
+    const patrolTurn = Math.sin(beaconPhase - .5) > 0 ? -1 : 1;
+    const hazardOn = (simTime * 1.55) % 1 < .5 ? HAZARDS : 0;
     const f = this.frame, fd = f.f;
     for (let car = 0; car < countCars; car++) {
       const prev = cars.prevS[car]!;
@@ -188,11 +193,15 @@ export class Vehicles {
         brake = traffic.accel[car]! < -1.1 ? 1 : 0;
         yields = traffic.yielding[car]! > 0 ? 1 : 0;
         rock = traffic.rock[car]!;
-        // A driver passed within a hair's breadth stabs at the brakes.
         startled = traffic.startled[car]!;
-        if (startled || traffic.struck[car]) brake = 1;
-        // The beacons on a patrol car's roof are wired to its signals.
-        turn = kind === PATROL && !traffic.struck[car] ? beacon(simTime) > 0 ? -1 : 1 : signals(traffic, car, simTime);
+        const struck = traffic.struck[car]!;
+        if (startled || struck) brake = 1;
+        if (kind === PATROL && !struck) turn = patrolTurn;
+        else if (struck) turn = hazardOn;
+        else if (traffic.move[car] !== Move.Cruise && (traffic.moveT[car]! * (yields ? 2.3 : 1.55)) % 1 < .5) {
+          const diff = traffic.target[car]! - traffic.lane[car]!;
+          turn = diff > 0 ? 1 : diff < 0 ? -1 : 0;
+        }
       }
       fd[Fr.S] = s;
       fd[Fr.D] = d;
@@ -243,19 +252,24 @@ export class Vehicles {
       const { data, n: count } = racing ? this.rivalLamps[traffic.rival]! : this.lamps[kind]!;
       const rearVisible = (ex - x) * fx + (ez - z) * fz < 0;
       let heading = 0, headingSet = false;
-      const spill = .44 + .42 * Math.min(1, Math.abs(rel) / 85);
+      const absRel = rel < 0 ? -rel : rel;
+      const spillNorm = absRel / 85, spill = .44 + .42 * (spillNorm < 1 ? spillNorm : 1);
       for (let i = 0; i < count; i++) {
         const k = i * L.Stride, lampKind = data[k + L.Kind]!;
         if (hidden && lampKind < 5) continue;
         if (lampKind === 0 ? rearVisible && !beams : !rearVisible && lampKind < 4) continue;
         if (lampKind === 2 && turn !== -1 && turn !== HAZARDS) continue;
         if (lampKind === 3 && turn <= 0) continue;
-        if (lampKind === 4 && Math.abs(rel) > 420) continue;
+        if (lampKind === 4 && absRel > 420) continue;
         const right = data[k]!, up = data[k + L.Up]!, fwd = data[k + L.Fwd]!;
         const lx = x + rx * right + fx * fwd, ly = y + ry * right + fy * fwd, lz = z + rz * right + fz * fwd;
         const lo = lampKind * 5;
         const answer = lampKind === 2 || lampKind === 3 ? yields : 0;
-        const swing = lampKind > 4 ? Math.max(0, beacon(simTime, Math.abs(right) * 1.6) * (lampKind === 5 ? 1 : -1)) : 0;
+        let swing = 0;
+        if (lampKind > 4) {
+          const rawSwing = Math.sin(beaconPhase - (right < 0 ? -right : right) * 1.6) * (lampKind === 5 ? 1 : -1);
+          if (rawSwing > 0) swing = rawSwing;
+        }
         const stop = up > 3 ? 0 : brake;
         const power = lampKind > 4 ? .1 + 12 * swing : spill * (lampKind === 1 ? .88 + stop * (1.45 + startled * 5) : 1 + 1.6 * answer + (lampKind ? 0 : 7 * beams));
         const size = lampKind > 4 ? 2.2 : 1 + .5 * (data[k + L.Width]! - 1);
@@ -274,17 +288,17 @@ export class Vehicles {
           }
           lights[j + 11] = heading;
         }
-        if (swing && upperDeck(s, d) === playerUpper) spillLight(lights, j, .04, .045);
+        if (swing && (s > DECK.from && s < DECK.to && d > DECK.divider && d < 21) === playerUpper) spillLight(lights, j, .04, .045);
       }
       if (hidden) continue;
 
-      if (way > 0 && Math.abs(rel) < LOD_FAR) {
+      if (way > 0 && absRel < LOD_FAR) {
         mover[0] = ox; mover[1] = oz; mover[2] = fx; mover[3] = fz;
         mover[4] = length; mover[5] = width; mover[6] = height;
         mover[7] = v * fx; mover[8] = v * fz;
         addMover();
       }
-      const b = racing && !distant ? undefined : distant ? this.distant[heavy]! : (Math.abs(rel) < LOD_FAR ? this.near : this.far)[kind]!;
+      const b = racing && !distant ? undefined : distant ? this.distant[heavy]! : (absRel < LOD_FAR ? this.near : this.far)[kind]!;
       const out = b ? b.buffer.array as Float32Array : alone, o = b ? b.count++ * b.buffer.stride : 0;
       if (!b) {
         const a = traffic.accel[car]!;
@@ -311,12 +325,19 @@ export class Vehicles {
       out[o + 19] = kind === PATROL ? seed - 1 : seed;
 
       if (rel < 260 && rel > -40) {
-        const pool = way > 0 ? (rel < 200 ? .047 : 0) : (rel < 240 ? .034 : 0);
-        decals.traffic(out, o, kind, pool);
+        decals.traffic(out, o, kind, way > 0 ? (rel < 200 ? 1 : 0) : (rel < 240 ? 2 : 0));
       }
       if (rel < 130 && rel > -30 && v > 14) {
-        const strength = (heavy ? 2.1 : 1.35) * (1 - tunnelAt(s, d));
-        spray.traffic(out, o, kind, v, strength, way > 0 ? 1 + 1.45 * brake : 0);
+        let tunnel = 0;
+        if (s > TUNNEL.from && s < TUNNEL.to && !(d > DECK.divider && d < 21)) {
+          const a = s - TUNNEL.from, c = TUNNEL.to - s, u = (a < c ? a : c) / 30;
+          tunnel = u < 1 ? u : 1;
+        }
+        const sp = spray.params;
+        sp[0] = v;
+        sp[1] = (heavy ? 2.1 : 1.35) * (1 - tunnel);
+        sp[2] = way > 0 ? 1 + 1.45 * brake : 0;
+        spray.traffic(out, o, kind);
       }
       // Buffeted sideways on its springs, after its shadow is laid, so that stays with the road.
       if (rock) {

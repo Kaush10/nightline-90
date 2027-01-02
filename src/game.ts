@@ -1,6 +1,6 @@
-import { routeDistrict, tunnelAt, upperDeck } from './world/fork';
+import { DECK, routeDistrict } from './world/fork';
 import type { Mixer } from './audio/mixer';
-import type { MixInput } from './audio/levels';
+import { makeMixInput, MI } from './audio/levels';
 import { settle, stagesOf } from './career/career';
 import { type Challenge, type ChallengeId, judge, type Reading, type Verdict } from './career/challenges';
 import type { Style } from './career/shop';
@@ -16,7 +16,7 @@ import { afterFinish } from './sim/replay';
 import { autopilot, Po, type Sim, type SimEvent, STEP } from './sim/sim';
 import { St } from './sim/storm';
 import type { RivalId } from './sim/rivals';
-import { type DistrictId, DISTRICTS, districtAt, LANE } from './world/corridor';
+import { type DistrictId, DISTRICTS, districtAt, LANE, TUNNEL } from './world/corridor';
 import { taskText } from './ui/careerScreen';
 import { distanceText, element, figures, speedText } from './ui/dom';
 import { dial, type Hud } from './ui/hud';
@@ -74,9 +74,9 @@ export class Game {
   private sheet = false;
   private readonly manual = makeControls();
   private readonly auto = makeControls();
-  private readonly mix: MixInput = { speed: 0, rpm: 0.2, throttle: 0, slide: 0, boosting: false, scraping: false, cabin: 0, open: 1, crossing: 0, rain: 1, draft: 0, tunnel: 0, presence: 0, rev: 0 };
-  private readonly train = { distance: Infinity, pan: 0 };
-  private readonly jet = { distance: Infinity, pan: 0 };
+  private readonly mix = makeMixInput();
+  private readonly train = new Float64Array([Infinity, 0]);
+  private readonly jet = new Float64Array([Infinity, 0]);
 
   constructor(
     readonly sim: Sim, readonly stage: Stage, private readonly input: Input, private readonly hud: Hud, private readonly menu: Menu, private readonly mixer: Mixer, private readonly saved: Saved,
@@ -366,7 +366,7 @@ export class Game {
 
   /** One display frame. `gap` is the time since the last one, seconds. */
   frame(gap: number): void {
-    const begun = performance.now(), { stage } = this, { postData, impact, shock } = stage.pipeline;
+    const begun = performance.now(), { stage } = this, { postData, fx } = stage.pipeline;
     this.input.poll(gap);
     if (this.pending) {
       const f = postData[6] = Math.max(0, postData[6]! - gap * 7.5);
@@ -397,8 +397,14 @@ export class Game {
     const dt = scrub ? 0 : active ? this.replay.advance(gap) : this.live(gap);
     // A replay runs on its own clock, and everything in the picture stops with it.
     const clock = active ? dt : gap;
-    shock.value *= Math.exp(-clock * 3.2);
-    impact.value.z *= Math.exp(-clock * 5.5);
+    if (fx[3]! > 0) {
+      const next = fx[3]! * Math.exp(-clock * 3.2);
+      fx[3] = next > 1e-6 ? next : 0;
+    }
+    if (fx[2]! > 0) {
+      const next = fx[2]! * Math.exp(-clock * 5.5);
+      fx[2] = next > 1e-6 ? next : 0;
+    }
     const show = active ? 0 : this.phase === 'title' ? 1 : this.phase === 'finish' ? .7 : 0;
     const hd = stage.hero.heroData;
     hd[23] = hd[23]! + (show - hd[23]!) * Math.min(1, gap * 2.4);
@@ -588,27 +594,32 @@ export class Game {
 
   /** Point the microphones: where trains and jets are relative to the camera, and what is overhead. */
   private listen(gap: number): void {
-    const { stage, mix, mixer } = this, { shown: sim, rig, movers, hero } = stage, { player } = sim, pf = sim.pose.f, plf = player.f;
+    const { stage, mix, mixer } = this, { shown: sim, rig, movers, hero } = stage, { player } = sim, pf = sim.pose.f, plf = player.f, mf = mix.f;
     const poseS = pf[Po.S]!, poseD = pf[Po.D]!, poseV = pf[Po.V]!;
-    mix.speed = poseV;
-    const show = stage.showCar.f, rev = mix.rev = show[Sc.Rev]!;
-    mix.rpm = show[Sc.Rpm]!;
-    mix.throttle = plf[Pl.ShiftT]! > 0 && !rev ? .1 : show[Sc.Throttle]!;
-    mix.slide = plf[Pl.Slide]!;
+    mf[MI.Speed] = poseV;
+    const show = stage.showCar.f, rev = mf[MI.Rev] = show[Sc.Rev]!;
+    mf[MI.Rpm] = show[Sc.Rpm]!;
+    mf[MI.Throttle] = plf[Pl.ShiftT]! > 0 && !rev ? .1 : show[Sc.Throttle]!;
+    mf[MI.Slide] = plf[Pl.Slide]!;
     mix.boosting = player.boosting;
     mix.scraping = player.contact.side !== 0 && poseV > 4;
-    mix.cabin = rig.cabin;
-    mix.open = upperDeck(poseS, poseD) ? 1 : stage.field.open(poseS, poseD);
-    mix.crossing = stage.field.crossing(poseS);
-    mix.tunnel = tunnelAt(poseS, poseD);
-    mix.rain = sim.storm.f[St.Intensity]!;
-    mix.draft = plf[Pl.Draft]!;
-    // Behind the menus the engine keeps its voice down, until somebody revs it.
-    mix.presence = this.phase === 'drive' || this.replay.active ? 1 : .35 + .65 * rev;
-    this.train.distance = movers.train.distance;
-    this.train.pan = movers.train.pan(hero.body.right);
-    this.jet.distance = movers.jet.distance;
-    this.jet.pan = movers.jet.pan(hero.body.right);
+    mf[MI.Cabin] = rig.cabin;
+    const upper = poseS > DECK.from && poseS < DECK.to && poseD > DECK.divider && poseD < 21;
+    mf[MI.Open] = upper ? 1 : stage.field.open(poseS, poseD);
+    mf[MI.Crossing] = stage.field.crossing(poseS);
+    let tunnel = 0;
+    if (!upper && poseS > TUNNEL.from && poseS < TUNNEL.to) {
+      const a = poseS - TUNNEL.from, b = TUNNEL.to - poseS, u = (a < b ? a : b) / 30;
+      tunnel = u < 1 ? u : 1;
+    }
+    mf[MI.Tunnel] = tunnel;
+    mf[MI.Rain] = sim.storm.f[St.Intensity]!;
+    mf[MI.Draft] = plf[Pl.Draft]!;
+    mf[MI.Presence] = this.phase === 'drive' || this.replay.active ? 1 : .35 + .65 * rev;
+    this.train[0] = movers.train.distance;
+    this.train[1] = movers.train.pan(hero.body.right);
+    this.jet[0] = movers.jet.distance;
+    this.jet[1] = movers.jet.pan(hero.body.right);
     mixer.update(mix, this.train, this.jet, stage.style.car, sim.windshield, gap);
   }
 

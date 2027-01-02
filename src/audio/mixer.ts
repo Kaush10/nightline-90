@@ -3,7 +3,7 @@ import type { Windshield } from '../sim/storm';
 import type { SimEvent } from '../sim/sim';
 import { chime, crackle, dump, graze, motor, slice, stalkClick, tunnelEcho, whip, whistle } from './effects';
 import { synthesise } from './fallback';
-import { doppler, ENGINES, makeLevels, mixLevels, passSound, type MixInput, type PassSound } from './levels';
+import { doppler, ENGINES, type LevelsData, makeLevels, MI, type MixData, type MixInput, mixLevels, ML, passSound, type PassSound } from './levels';
 import { Radio } from './radio';
 import stems from './stems.json';
 
@@ -117,6 +117,7 @@ export class Mixer {
   private underpass = false;
   /** Unboxed per-frame scalars: 0=jetWait, 1=lastMix, 2=load, 3=lifted, 4=pass. */
   private readonly f = new Float64Array([0, -1, 0, 0, 0]);
+  private readonly sent = new Float64Array(27).fill(NaN);
   private wiperPhase = 0;
   /** The engine heard last. */
   private car: CarId = 'gt90';
@@ -134,6 +135,7 @@ export class Mixer {
       this.resumeId++;
       void this.context?.close();
       this.context = null;
+      this.sent.fill(NaN);
       this.loops.clear();
       this.buffers.clear();
     });
@@ -193,6 +195,7 @@ export class Mixer {
       return; // No audio device. The game is fully playable in silence.
     }
     this.context = context;
+    this.sent.fill(NaN);
     const limiter = new DynamicsCompressorNode(context, { threshold: -9, knee: 8, ratio: 9, attack: 0.003, release: 0.18 });
     this.master = new GainNode(context, { gain: 0 });
     this.world = new GainNode(context, { gain: 1 });
@@ -290,85 +293,118 @@ export class Mixer {
   }
 
   /** Follow the game. Called once per frame. */
-  update(input: MixInput, train: { distance: number; pan: number }, jet: { distance: number; pan: number }, car: CarId, glass: Windshield, dt: number): void {
+  update(input: MixInput | MixData, train: Float64Array | { distance: number; pan: number }, jet: Float64Array | { distance: number; pan: number }, car: CarId, glass: Windshield, dt: number): void {
     const { context, f } = this;
     if (!context || !this.loops.size) return;
-    const now = context.currentTime, m = mixLevels(input, this.levels, car, glass.spray), { traffic, bay } = SCENES[this.scene];
-    const overhead = m.rush > .18;
+    const now = context.currentTime, { traffic, bay } = SCENES[this.scene];
+    mixLevels(input, this.levels, car, glass.spray);
+    const mf = (this.levels as LevelsData).f, inf = 'f' in input ? input.f : null;
+    const rush = mf[ML.Rush]!, overhead = rush > .18;
+    const throttle = inf ? inf[MI.Throttle]! : input.throttle;
     if (context.state !== 'running' || this.scene === 'paused') {
-      // Follow changes during a seek or suspension without sounding them on resume.
-      f[2] = input.throttle;
+      f[2] = throttle;
       this.boosted = input.boosting;
       this.underpass = overhead;
       return;
     }
-    // The shortest continuous glide takes 35 ms. Schedule targets on the audio
-    // clock without queuing the same transition several times per physics tick.
+    const rev = inf ? inf[MI.Rev]! : input.rev, rpm = inf ? inf[MI.Rpm]! : input.rpm;
+    const speed = inf ? inf[MI.Speed]! : input.speed, cabin = inf ? inf[MI.Cabin]! : input.cabin;
     if (now - f[1]! >= 1 / 120) {
       f[1] = now;
-      const sky = (1 - input.tunnel) * (1 - .52 * input.cabin);
-      if (this.storm.gain.value !== sky) this.storm.gain.value = sky;
-      this.bay.gain.setTargetAtTime(bay * Math.min(1, input.rev * 2), now, .05);
-      this.intake.frequency.setTargetAtTime(ENGINES[car].hz * (.53 + input.rpm), now, .048);
-      this.intake.gain.setTargetAtTime(1 + 4 * input.throttle + 2 * input.tunnel, now, .06);
-      this.glassRain.gain.setTargetAtTime(m.windshield * .48, now, .048);
-      this.loopRainCabin.source.playbackRate.setTargetAtTime(.86 + .19 * input.rain + .001 * input.speed, now, .2);
-      this.loopEngineLow.gain.gain.setTargetAtTime(m.engine_low * TRIM.engine_low, now, FADE);
-      this.loopEngineMid.gain.gain.setTargetAtTime(m.engine_mid * TRIM.engine_mid, now, FADE);
-      this.loopEngineHigh.gain.gain.setTargetAtTime(m.engine_high * TRIM.engine_high, now, FADE);
-      this.loopRainOutside.gain.gain.setTargetAtTime(m.rain_outside * TRIM.rain_outside, now, FADE);
-      this.loopRainCabin.gain.gain.setTargetAtTime(m.rain_cabin * TRIM.rain_cabin, now, FADE);
-      this.loopTyreHiss.gain.gain.setTargetAtTime(m.tyre_hiss * TRIM.tyre_hiss, now, .045);
-      this.loopScrape.gain.gain.setTargetAtTime(m.scrape * TRIM.scrape, now, FADE);
-      this.beat.gain.setTargetAtTime(m.lope, now, .05);
-      this.cam.frequency.setTargetAtTime(m.lopeHz, now, .05);
-      // Slow to spin up, like the blades.
-      this.whine.gain.gain.setTargetAtTime(m.whine * .05, now, .22);
-      this.whine.source.playbackRate.setTargetAtTime(m.rateWhine, now, .18);
-      this.motor.gain.gain.setTargetAtTime(m.motor * .23, now, .06);
-      this.motor.source.playbackRate.setTargetAtTime(m.rateMotor, now, .05);
-      this.loopEngineLow.source.playbackRate.setTargetAtTime(m.rateLow, now, 0.04);
-      this.loopEngineMid.source.playbackRate.setTargetAtTime(m.rateMid, now, 0.04);
-      this.loopEngineHigh.source.playbackRate.setTargetAtTime(m.rateHigh, now, 0.04);
-      this.outside.frequency.setTargetAtTime(m.outsideCutoff, now, 0.08);
-      this.echo.gain.setTargetAtTime(m.echo, now, m.rush > 0 ? .035 : FADE);
-      const trainLevel = Math.min(1, 18 / Math.max(train.distance, 12)) * (train.distance < 260 ? 1 : 0);
-      this.loopTrain.gain.gain.setTargetAtTime(trainLevel * TRIM.train, now, FADE);
-      this.trainPan.pan.setTargetAtTime(train.pan, now, 0.1);
+      const sent = this.sent, tunnel = inf ? inf[MI.Tunnel]! : input.tunnel, rain = inf ? inf[MI.Rain]! : input.rain;
+      const sky = (1 - tunnel) * (1 - .52 * cabin);
+      if (sent[0] !== sky) { sent[0] = sky; this.storm.gain.value = sky; }
+      const rev2 = rev * 2;
+      let v = bay * (rev2 < 1 ? rev2 : 1);
+      if (sent[26] !== v) { sent[26] = v; this.bay.gain.setTargetAtTime(v, now, .05); }
+      v = ENGINES[car].hz * (.53 + rpm);
+      if (sent[1] !== v) { sent[1] = v; this.intake.frequency.setTargetAtTime(v, now, .048); }
+      v = 1 + 4 * throttle + 2 * tunnel;
+      if (sent[2] !== v) { sent[2] = v; this.intake.gain.setTargetAtTime(v, now, .06); }
+      v = mf[ML.Windshield]! * .48;
+      if (sent[3] !== v) { sent[3] = v; this.glassRain.gain.setTargetAtTime(v, now, .048); }
+      v = .86 + .19 * rain + .001 * speed;
+      if (sent[4] !== v) { sent[4] = v; this.loopRainCabin.source.playbackRate.setTargetAtTime(v, now, .2); }
+      v = mf[ML.EngineLow]! * TRIM.engine_low;
+      if (sent[5] !== v) { sent[5] = v; this.loopEngineLow.gain.gain.setTargetAtTime(v, now, FADE); }
+      v = mf[ML.EngineMid]! * TRIM.engine_mid;
+      if (sent[6] !== v) { sent[6] = v; this.loopEngineMid.gain.gain.setTargetAtTime(v, now, FADE); }
+      v = mf[ML.EngineHigh]! * TRIM.engine_high;
+      if (sent[7] !== v) { sent[7] = v; this.loopEngineHigh.gain.gain.setTargetAtTime(v, now, FADE); }
+      v = mf[ML.RainOutside]! * TRIM.rain_outside;
+      if (sent[8] !== v) { sent[8] = v; this.loopRainOutside.gain.gain.setTargetAtTime(v, now, FADE); }
+      v = mf[ML.RainCabin]! * TRIM.rain_cabin;
+      if (sent[9] !== v) { sent[9] = v; this.loopRainCabin.gain.gain.setTargetAtTime(v, now, FADE); }
+      v = mf[ML.TyreHiss]! * TRIM.tyre_hiss;
+      if (sent[10] !== v) { sent[10] = v; this.loopTyreHiss.gain.gain.setTargetAtTime(v, now, .045); }
+      v = mf[ML.Scrape]! * TRIM.scrape;
+      if (sent[11] !== v) { sent[11] = v; this.loopScrape.gain.gain.setTargetAtTime(v, now, FADE); }
+      v = mf[ML.Lope]!;
+      if (sent[12] !== v) { sent[12] = v; this.beat.gain.setTargetAtTime(v, now, .05); }
+      v = mf[ML.LopeHz]!;
+      if (sent[13] !== v) { sent[13] = v; this.cam.frequency.setTargetAtTime(v, now, .05); }
+      v = mf[ML.Whine]! * .05;
+      if (sent[14] !== v) { sent[14] = v; this.whine.gain.gain.setTargetAtTime(v, now, .22); }
+      v = mf[ML.RateWhine]!;
+      if (sent[15] !== v) { sent[15] = v; this.whine.source.playbackRate.setTargetAtTime(v, now, .18); }
+      v = mf[ML.Motor]! * .23;
+      if (sent[16] !== v) { sent[16] = v; this.motor.gain.gain.setTargetAtTime(v, now, .06); }
+      v = mf[ML.RateMotor]!;
+      if (sent[17] !== v) { sent[17] = v; this.motor.source.playbackRate.setTargetAtTime(v, now, .05); }
+      v = mf[ML.RateLow]!;
+      if (sent[18] !== v) { sent[18] = v; this.loopEngineLow.source.playbackRate.setTargetAtTime(v, now, 0.04); }
+      v = mf[ML.RateMid]!;
+      if (sent[19] !== v) { sent[19] = v; this.loopEngineMid.source.playbackRate.setTargetAtTime(v, now, 0.04); }
+      v = mf[ML.RateHigh]!;
+      if (sent[20] !== v) { sent[20] = v; this.loopEngineHigh.source.playbackRate.setTargetAtTime(v, now, 0.04); }
+      v = mf[ML.OutsideCutoff]!;
+      if (sent[21] !== v) { sent[21] = v; this.outside.frequency.setTargetAtTime(v, now, 0.08); }
+      v = mf[ML.Echo]!;
+      const echoTc = rush > 0 ? .035 : FADE;
+      if (sent[22] !== v || sent[25] !== echoTc) { sent[22] = v; sent[25] = echoTc; this.echo.gain.setTargetAtTime(v, now, echoTc); }
+      const tDist = train instanceof Float64Array ? train[0]! : train.distance;
+      let trainLevel = 0;
+      if (tDist < 260) {
+        const ratio = 18 / (tDist > 12 ? tDist : 12);
+        trainLevel = ratio < 1 ? ratio : 1;
+      }
+      v = trainLevel * TRIM.train;
+      if (sent[23] !== v) { sent[23] = v; this.loopTrain.gain.gain.setTargetAtTime(v, now, FADE); }
+      v = train instanceof Float64Array ? train[1]! : train.pan;
+      if (sent[24] !== v) { sent[24] = v; this.trainPan.pan.setTargetAtTime(v, now, 0.1); }
     }
-    // Off the throttle at high revs, for a corner or for the next gear. Another car has not been on it yet.
-    // A garage reset cuts straight to road RPM. A real lift leaves the revs falling.
-    const revving = input.rev > 0;
-    if (car === this.car && revving === this.revving && f[2]! > .6 && input.throttle < .2 && input.rpm > .5 && now - f[3]! > .5) {
+    const revving = rev > 0;
+    if (car === this.car && revving === this.revving && f[2]! > .6 && throttle < .2 && rpm > .5 && now - f[3]! > .5) {
       f[3] = now;
-      const engine = ENGINES[car];
-      this.sound(this.crackle, .15 * engine.crackle * input.presence, 0, .82 + .3 * engine.pitch * input.rpm, this.exhaust);
-      if (engine.whine === 'turbo') this.sound(this.dump, .20 * engine.shrill * input.presence, 0, .9 + .3 * input.rpm, this.drivetrain);
+      const engine = ENGINES[car], presence = inf ? inf[MI.Presence]! : input.presence;
+      this.sound(this.crackle, .15 * engine.crackle * presence, 0, .82 + .3 * engine.pitch * rpm, this.exhaust);
+      if (engine.whine === 'turbo') this.sound(this.dump, .20 * engine.shrill * presence, 0, .9 + .3 * rpm, this.drivetrain);
     }
-    f[2] = input.throttle;
+    f[2] = throttle;
     this.car = car;
     this.revving = revving;
     if (!this.underpass && overhead) {
-      if (traffic) this.play('pass_car_a', .32 * input.speed / 95, 0, 1.45 + .005 * input.speed);
+      if (traffic) this.play('pass_car_a', .32 * speed / 95, 0, 1.45 + .005 * speed);
       this.underpass = true;
     }
-    if (!m.rush) this.underpass = false;
+    if (!rush) this.underpass = false;
 
     const jetWait = f[0] = f[0]! - dt;
-    if (traffic && jet.distance < 420 && jetWait <= 0) {
+    const jDist = jet instanceof Float64Array ? jet[0]! : jet.distance;
+    if (traffic && jDist < 420 && jetWait <= 0) {
       f[0] = 12;
-      this.play('jet', 0.9, jet.pan * 0.5, 1);
+      this.play('jet', 0.9, (jet instanceof Float64Array ? jet[1]! : jet.pan) * 0.5, 1);
     }
     if (input.boosting && !this.boosted) this.play('surge', 0.8, 0, 1);
     this.boosted = input.boosting;
     const stroke = glass.phase;
-    const phase = input.cabin < .5 || stroke === 0 ? 0 : stroke < .5 ? 1 : 2;
+    const phase = cabin < .5 || stroke === 0 ? 0 : stroke < .5 ? 1 : 2;
     if (phase !== this.wiperPhase) {
       this.blade.gain.setTargetAtTime(phase ? 1 : 0, now, .014);
       if (phase) {
         const rate = .88 + .5 * glass.rate;
-        this.play('wiper', .36 + .15 * m.windshield, phase === 1 ? -.18 : .12, rate, this.blade);
-      } else if (input.cabin && this.wiperPhase === 2) {
+        this.play('wiper', .36 + .15 * mf[ML.Windshield]!, phase === 1 ? -.18 : .12, rate, this.blade);
+      } else if (cabin && this.wiperPhase === 2) {
         this.sound(this.click, .16, -.2, .66, this.world);
       }
       this.wiperPhase = phase;

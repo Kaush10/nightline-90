@@ -9,7 +9,7 @@ import { materialDefines, materialUniforms, plainMesh, shader, shared } from './
 /** Depth-tested local radiance. Linear mip levels integrate progressively wider
  * reflection cones. Alpha carries radial distance for parallax and occlusion. */
 export class DistrictProbe {
-  private readonly scene = new Scene();
+  readonly scene = new Scene();
   private current = new WebGLCubeRenderTarget(128, {
     type: HalfFloatType, generateMipmaps: true, minFilter: LinearMipmapLinearFilter,
   });
@@ -19,9 +19,7 @@ export class DistrictProbe {
   private readonly probeMesh: Mesh<BufferGeometry, RawShaderMaterial>;
   private face = 0;
   private pendingFace = -1;
-  private lastS: number | undefined;
-  private readonly f = new Float64Array(1);
-  private readonly lastOrigin = new Vector3();
+  private readonly f = new Float64Array([0, NaN, 0, 0, 0, 0, 0, 0]);
 
   private readonly geometry = new BufferGeometry();
   private readonly starts: Uint32Array;
@@ -54,37 +52,60 @@ export class DistrictProbe {
 
   /** A cut needs all directions immediately. On the road, integrate one face
    * per frame from one fixed origin, swapping only when all mips are ready. */
-  capture(renderer: WebGLRenderer, s: number, origin: Vector3, forward: Vector3, speed: number): void {
-    const cut = this.lastS === undefined || this.lastOrigin.distanceToSquared(origin) > 24 ** 2;
-    this.lastOrigin.copy(origin);
-    // Include the far bank in the initial shader warm-up.
-    this.shore.visible = this.lastS === undefined || (s > 22200 && s < 31500);
-    // Five more frames to complete this cube, then another 2.5 to its
-    // midpoint of use. Measure actual travel so the lead follows frame rate.
-    const travel = this.f[0] = cut ? speed / 120 : .8 * this.f[0]! + .2 * this.track.delta(this.lastS!, s);
-    this.lastS = s;
+  capture(renderer: WebGLRenderer, s: number, origin: Vector3 | Float64Array, forward: Vector3, speed: number): void {
+    const f = this.f;
+    let ox: number, oy: number, oz: number;
+    if (origin instanceof Float64Array) {
+      ox = origin[0]!; oy = origin[1]!; oz = origin[2]!;
+    } else {
+      ox = origin.x; oy = origin.y; oz = origin.z;
+    }
+    const lastS = f[1]!;
+    const dx = f[2]! - ox, dy = f[3]! - oy, dz = f[4]! - oz;
+    const firstRun = lastS !== lastS;
+    const cut = firstRun || dx * dx + dy * dy + dz * dz > 576;
+    f[2] = ox; f[3] = oy; f[4] = oz;
+    this.shore.visible = firstRun || (s > 22200 && s < 31500);
+    let travel: number;
+    if (cut) travel = speed / 120;
+    else {
+      const L = this.track.length, half = L * 0.5;
+      let ds = s - lastS;
+      if (ds > half) ds -= L;
+      else if (ds < -half) ds += L;
+      travel = .8 * f[0]! + .2 * ds;
+    }
+    f[0] = travel;
+    f[1] = s;
     if (cut || this.face === 0) {
-      if (!cut && shared.uProbe.value.distanceToSquared(origin) < .25) return;
-      const lead = cut ? 0 : Math.min(24, travel * 7.5);
-      const start = Math.floor(this.track.wrap(s + lead - RADIUS)), first = this.starts[start]!;
+      const px = f[5]! - ox, py = f[6]! - oy, pz = f[7]! - oz;
+      if (!cut && px * px + py * py + pz * pz < .25) return;
+      const lead = cut ? 0 : travel * 7.5 < 24 ? travel * 7.5 : 24;
+      const L = this.track.length;
+      let ws = s + lead - RADIUS;
+      if (ws < 0) ws += L;
+      else if (ws >= L) ws -= L;
+      const start = Math.floor(ws), first = this.starts[start]!;
       this.geometry.setDrawRange(first, this.starts[start + 2 * RADIUS]! - first);
-      this.camera.position.copy(origin);
       if (cut) {
-        this.camera.position.toArray(this.probeCam, 0);
+        this.camera.position.set(ox, oy, oz);
+        this.probeCam[0] = ox; this.probeCam[1] = oy; this.probeCam[2] = oz;
         this.camera.renderTarget = this.current;
         this.camera.update(renderer, this.scene);
         this.face = 0;
         this.pendingFace = -1;
-        shared.uProbe.value.copy(origin).toArray(shared.uFrame.value, 44);
+        f[5] = ox; f[6] = oy; f[7] = oz;
+        const frame = shared.uFrame.value;
+        frame[44] = ox; frame[45] = oy; frame[46] = oz;
         shared.uDistrict.value = this.current.texture;
         return;
       }
-      this.camera.position.addScaledVector(forward, lead);
-      this.camera.position.toArray(this.probeCam, 0);
+      const cx = ox + forward.x * lead, cy = oy + forward.y * lead, cz = oz + forward.z * lead;
+      this.camera.position.set(cx, cy, cz);
+      this.probeCam[0] = cx; this.probeCam[1] = cy; this.probeCam[2] = cz;
       this.camera.updateMatrixWorld();
     }
     if (this.face < 5) {
-      // Faces 0..4 need no mipmap generation; draw them via renderBufferDirect inside the world pass.
       this.pendingFace = this.face++;
       return;
     }
@@ -95,7 +116,10 @@ export class DistrictProbe {
     const old = this.current;
     this.current = this.next;
     this.next = old;
-    shared.uProbe.value.copy(this.camera.position).toArray(shared.uFrame.value, 44);
+    const cp = this.camera.position;
+    f[5] = cp.x; f[6] = cp.y; f[7] = cp.z;
+    const frame = shared.uFrame.value;
+    frame[44] = cp.x; frame[45] = cp.y; frame[46] = cp.z;
     shared.uDistrict.value = this.current.texture;
     this.face = 0;
   }

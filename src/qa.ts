@@ -31,7 +31,13 @@ export function attach(game: Game, stage: Stage, frame: (now: number) => void) {
       },
       samples: () => {
         const count = Math.min(n, RING);
-        return { cpu: [...cpu.subarray(0, count)], gaps: [...gaps.subarray(0, count)], calls: [...calls.subarray(0, count)] };
+        const c = new Array<number>(count), g = new Array<number>(count), l = new Array<number>(count);
+        for (let i = 0; i < count; i++) {
+          c[i] = cpu[i]!;
+          g[i] = gaps[i]!;
+          l[i] = calls[i]!;
+        }
+        return { cpu: c, gaps: g, calls: l };
       },
       clear: () => (n = 0),
     },

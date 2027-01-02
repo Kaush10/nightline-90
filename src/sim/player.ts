@@ -1,5 +1,5 @@
 import { LANE } from '../world/corridor';
-import { pavement } from '../world/fork';
+import { pavementInto } from '../world/fork';
 import { Fr, makeFrame, makeSection, Sec, sectionAt, type Track } from '../world/track';
 import { CARS, ROLLING, type Tune } from './cars';
 
@@ -116,7 +116,7 @@ export class Player {
 
   private readonly frame = makeFrame();
   private readonly section = makeSection();
-  private readonly edges = { left: 0, right: 0 };
+  private readonly edges = new Float64Array(2);
 
   constructor(private readonly track: Track) {
     this.f[P.Rpm] = 0.2;
@@ -186,58 +186,64 @@ export class Player {
 
   step(dt: number, input: Controls, rain = 1, crosswind = 0): void {
     const f = this.f;
-    const s0 = f[P.S]!, d0 = f[P.D]!;
-    const road = this.track.sampleAt(s0, d0, this.frame).f;
-    const cross = sectionAt(s0, this.section);
-    const rKappa = road[Fr.Kappa]!, rBank = road[Fr.Bank]!, rRun = road[Fr.Run]!, rGrade = road[Fr.Grade]!;
+    const s0 = f[P.S]!, d0 = f[P.D]!, L = this.track.length;
+    const fd = this.frame.f;
+    let ws0 = s0;
+    if (ws0 < 0 || ws0 >= L) { ws0 %= L; if (ws0 < 0) ws0 += L; }
+    fd[Fr.S] = ws0;
+    fd[Fr.D] = d0;
+    this.track.resolve(this.frame);
+    const cross = sectionAt(ws0, this.section);
+    const rKappa = fd[Fr.Kappa]!, rBank = fd[Fr.Bank]!, rRun = fd[Fr.Run]!, rGrade = fd[Fr.Grade]!;
     const v = f[P.V]!, { tune } = this;
-    // Count the last full step of immunity once, even with fractional seconds.
     const g0 = f[P.Grace]!;
     f[P.Grace] = g0 > 1.5 * dt ? g0 - dt : 0;
 
-    const st0 = f[P.Steer]!;
-    const quick = Math.sign(input.steer) !== Math.sign(st0) || Math.abs(input.steer) < Math.abs(st0);
-    const rack = dt * tune.turnIn * (quick ? .53 : .37);
-    const st = st0 + clamp(input.steer - st0, -rack, rack);
+    const st0 = f[P.Steer]!, inSteer = input.steer;
+    const quick = (inSteer > 0 ? 1 : inSteer < 0 ? -1 : 0) !== (st0 > 0 ? 1 : st0 < 0 ? -1 : 0) || Math.abs(inSteer) < Math.abs(st0);
+    const rack = dt * tune.turnIn * (quick ? .53 : .37), dSt = inSteer - st0;
+    const st = st0 + (dSt < -rack ? -rack : dSt > rack ? rack : dSt);
     f[P.Steer] = st;
 
     const right = cross.f[Sec.Lanes]! * LANE;
     const onShoulder = d0 < 0.4 || d0 > right - 0.4;
-    // The tread clears a thin film. At speed the deeper pools between
-    // wheel tracks lift one side first. Sample by road position for replays.
-    const fast = ramp(v, 50, 96);
-    const standing = f[P.Standing] = ramp(rain, .55, 1) * ramp(v, 26, 68);
+    const rf0 = (v - 50) / 46, fast = rf0 <= 0 ? 0 : rf0 >= 1 ? 1 : rf0;
+    const rr0 = (rain - .55) / .45, rv0 = (v - 26) / 42;
+    const standing = f[P.Standing] = (rr0 <= 0 ? 0 : rr0 >= 1 ? 1 : rr0) * (rv0 <= 0 ? 0 : rv0 >= 1 ? 1 : rv0);
     const pool = standing * (.5 + .5 * Math.sin(s0 * .37 + d0 * 1.8));
     const lift = tune.wetLoss * (standing * .48 + pool * .76);
     const contact = (1 - tune.wetLoss * rain - lift) * (onShoulder ? .86 : 1);
     const sinBank = Math.sin(rBank);
     const bankLoad = v * v * rKappa * sinBank / G;
-    const braking = f[P.Braking] = Math.max(input.brake, input.stabilise ? .35 : 0);
-    // ABS leaves steering authority. Cornering also reduces usable braking below.
-    const air = 1 + tune.downforce * (v / 89) ** 2;
-    const grip = tune.grip * air * (1 + bankLoad) * (.55 + .45 * contact) * (1 - .22 * braking ** 2);
+    const inBrake = input.brake, braking = f[P.Braking] = input.stabilise && inBrake < .35 ? .35 : inBrake;
+    const v89 = v / 89, air = 1 + tune.downforce * v89 * v89;
+    const grip = tune.grip * air * (1 + bankLoad) * (.55 + .45 * contact) * (1 - .22 * braking * braking);
 
-    // Steering lock shrinks with speed so full lock always asks for about the same cornering force.
-    const lock = Math.min(0.5, (WHEELBASE * Math.min(LOCK, LOOSE * tune.grip) * air) / Math.max(v * v, 1));
+    const looseGrip = LOOSE * tune.grip, lockCap = LOCK < looseGrip ? LOCK : looseGrip;
+    const v2 = v * v, rawLock = (WHEELBASE * lockCap * air) / (v2 > 1 ? v2 : 1);
+    const lock = rawLock < 0.5 ? rawLock : 0.5;
     const psi0 = f[P.Psi]!, slip0 = f[P.Slip]!, slide0 = f[P.Slide]!;
     const cosPsi = Math.cos(psi0), sinPsi = Math.sin(psi0);
     const along = v * cosPsi - slip0 * sinPsi;
     const ds = along / (rRun - rKappa * d0);
-    const hands = 1 - Math.min(1, Math.abs(input.steer) * 1.6);
-    // Steering into the slide, the way out of it. The nose comes back with the wheel instead of whipping past straight.
-    const counter = clamp(input.steer * slip0 * .55, 0, 1) * slide0;
-    const settle = (input.stabilise ? 4.6 : 1.5 + .42 * fast) * Math.max(hands, .12 * counter, input.stabilise ? 1 : 0);
-    // Drive to the rear wheels swings the tail out of a corner. Drive to the front pulls the nose wide of one.
-    const swing = tune.swing * input.throttle;
-    const wanted = (v * lock * shape(st) * (1 + swing)) / WHEELBASE + rKappa * ds * 0.93 - psi0 * settle;
-    const yawRate = f[P.YawRate]! + (wanted - f[P.YawRate]!) * Math.min(1, dt * tune.turnIn * (1 - .12 * fast));
+    const absInSteer = Math.abs(inSteer) * 1.6, hands = 1 - (absInSteer < 1 ? absInSteer : 1);
+    const rawCounter = inSteer * slip0 * .55, counter = (rawCounter <= 0 ? 0 : rawCounter >= 1 ? 1 : rawCounter) * slide0;
+    const c12 = .12 * counter, hc = hands > c12 ? hands : c12;
+    const settle = (input.stabilise ? 4.6 : 1.5 + .42 * fast) * (input.stabilise ? (hc > 1 ? hc : 1) : hc);
+    const inThrottle = input.throttle, swing = tune.swing * inThrottle;
+    const shaped = st * (0.62 + 0.38 * Math.abs(st));
+    const wanted = (v * lock * shaped * (1 + swing)) / WHEELBASE + rKappa * ds * 0.93 - psi0 * settle;
+    const yk = dt * tune.turnIn * (1 - .12 * fast);
+    const yawRate = f[P.YawRate]! + (wanted - f[P.YawRate]!) * (yk < 1 ? yk : 1);
     f[P.YawRate] = yawRate;
 
-    // Tyres regain bite as the driver unwinds the wheel after a slide, or turns into it.
-    const recovery = Math.max(hands, counter) * slide0 * (1 - .5 * input.throttle);
-    const stiffness = (input.stabilise ? Math.max(11, tune.bite) : tune.bite * (1 - Math.max(0, swing)) + 3.4 * recovery) * slip0 * (1 - lift * (1 - .6 * recovery));
+    const recovery = (hands > counter ? hands : counter) * slide0 * (1 - .5 * inThrottle);
+    const stabBite = tune.bite > 11 ? tune.bite : 11;
+    const stiffness = (input.stabilise ? stabBite : tune.bite * (1 - (swing > 0 ? swing : 0)) + 3.4 * recovery) * slip0 * (1 - lift * (1 - .6 * recovery));
     const side = -grip * Math.tanh(stiffness / grip);
-    f[P.Slide] = Math.max(slide0 - dt * 3, ramp(Math.abs(stiffness), grip * 0.85, grip * 1.6));
+    const rs0 = (Math.abs(stiffness) - grip * 0.85) / (grip * 0.75);
+    const slideRamp = rs0 <= 0 ? 0 : rs0 >= 1 ? 1 : rs0, slideDecay = slide0 - dt * 3;
+    f[P.Slide] = slideDecay > slideRamp ? slideDecay : slideRamp;
     const gravity = G * sinBank;
     const squirm = lift * 4 * Math.sin(s0 * .63 - d0);
     const slip = slip0 + (side - v * yawRate + gravity + squirm + crosswind * v * .0011) * dt;
@@ -246,34 +252,43 @@ export class Player {
     f[P.Psi] = psi;
     f[P.Ay] = side;
 
-    f[P.Throttle] = input.throttle;
+    f[P.Throttle] = inThrottle;
     const boost0 = f[P.Boost]!;
-    this.boosting = input.boost && input.throttle > 0.1 && boost0 > (this.boosting ? 0 : BOOST_READY);
-    f[P.Boost] = this.boosting ? Math.max(0, boost0 - dt / tune.tank) : Math.min(1, boost0 + dt / 26);
-    const shiftT = Math.max(0, f[P.ShiftT]! - dt);
+    const boosting = this.boosting = input.boost && inThrottle > 0.1 && boost0 > (this.boosting ? 0 : BOOST_READY);
+    const nextBoost = boosting ? boost0 - dt / tune.tank : boost0 + dt / 26;
+    f[P.Boost] = boosting ? (nextBoost > 0 ? nextBoost : 0) : (nextBoost < 1 ? nextBoost : 1);
+    const rawShift = f[P.ShiftT]! - dt, shiftT = rawShift > 0 ? rawShift : 0;
     f[P.ShiftT] = shiftT;
 
     let a = -tune.drag * v * v - ROLLING - G * rGrade;
     if (shiftT === 0) {
-      const pull = tune.low + (1 - tune.low) * Math.min(1, f[P.Rpm]! / FULL);
-      a += input.throttle * Math.min(tune.traction * (1 - .46 * (1 - contact)), tune.power * pull / Math.max(v, 8));
+      const rpmShare = f[P.Rpm]! / FULL, pull = tune.low + (1 - tune.low) * (rpmShare < 1 ? rpmShare : 1);
+      const tLim = tune.traction * (1 - .46 * (1 - contact)), pLim = tune.power * pull / (v > 8 ? v : 8);
+      a += inThrottle * (tLim < pLim ? tLim : pLim);
     }
-    if (input.throttle < 0.05) a -= tune.coast;
-    if (this.boosting) a += tune.overdrive;
-    const brakeLimit = tune.brakes * air * contact * Math.sqrt(1 - .56 * (side / grip) ** 2);
-    a += f[P.Draft]! * tune.drag * v * v * tune.tow - braking * Math.min(1, v / 4) * brakeLimit - f[P.Slide]! * 1.8;
-    if (onShoulder) a -= Math.min(v * 0.02, 1.3);
+    if (inThrottle < 0.05) a -= tune.coast;
+    if (boosting) a += tune.overdrive;
+    const sg = side / grip, brakeLimit = tune.brakes * air * contact * Math.sqrt(1 - .56 * sg * sg);
+    const v4 = v / 4;
+    a += f[P.Draft]! * tune.drag * v * v * tune.tow - braking * (v4 < 1 ? v4 : 1) * brakeLimit - f[P.Slide]! * 1.8;
+    if (onShoulder) { const sh = v * 0.02; a -= sh < 1.3 ? sh : 1.3; }
     f[P.Ax] = a;
-    const nv = Math.max(0, v + a * dt);
+    const rawNv = v + a * dt, nv = rawNv > 0 ? rawNv : 0;
     f[P.V] = nv;
 
-    const ns = this.track.wrap(s0 + ds * dt);
+    let ns = s0 + ds * dt;
+    if (ns >= L) ns -= L;
+    else if (ns < 0) ns += L;
+    if (ns < 0 || ns >= L) { ns %= L; if (ns < 0) ns += L; }
     f[P.S] = ns;
     const nd = d0 + (nv * Math.sin(psi) + slip * Math.cos(psi)) * dt;
     f[P.D] = nd;
     const { edges } = this;
-    pavement(ns, nd, cross, edges);
-    this.touchWalls(dt, edges.left + tune.width / 2 + 0.12, edges.right - tune.width / 2 - 0.12);
+    pavementInto(ns, nd, cross, edges);
+    const minW = edges[0]! + tune.width * 0.5 + 0.12, maxW = edges[1]! - tune.width * 0.5 - 0.12;
+    if (nd < minW || nd > maxW || this.contact.side !== 0 || this.contact.wall !== 0 || this.contact.hit !== 0) {
+      this.touchWalls(dt, minW, maxW);
+    }
 
     this.shiftGears(dt);
     this.spring(dt);
@@ -315,37 +330,31 @@ export class Player {
   }
 
   private shiftGears(dt: number): void {
-    const f = this.f, { gears, shift } = this.tune, v = f[P.V]!;
-    // The garage swaps cars on the move, and the next one may have fewer.
-    this.gear = Math.min(this.gear, gears.length);
-    if (v > gears[this.gear - 1]! * 0.97 && this.gear < gears.length) {
+    const f = this.f, { gears, shift } = this.tune, v = f[P.V]!, gLen = gears.length;
+    if (this.gear > gLen) this.gear = gLen;
+    if (v > gears[this.gear - 1]! * 0.97 && this.gear < gLen) {
       this.gear++;
       f[P.ShiftT] = shift;
     } else if (this.gear > 1 && v < gears[this.gear - 2]! * 0.8) this.gear--;
-    const goal = Math.max(0.16, Math.min(1.02, v / gears[this.gear - 1]!)) + (this.boosting ? 0.03 : 0);
-    f[P.Rpm] = f[P.Rpm]! + (goal - f[P.Rpm]!) * Math.min(1, dt * 14);
+    const r = v / gears[this.gear - 1]!, c = r < 0.16 ? 0.16 : r > 1.02 ? 1.02 : r;
+    const goal = c + (this.boosting ? 0.03 : 0), k = dt * 14;
+    f[P.Rpm] = f[P.Rpm]! + (goal - f[P.Rpm]!) * (k < 1 ? k : 1);
   }
 
   /** Critically-ish damped springs carry the weight transfer the camera and the body show. */
   spring(dt: number): void {
-    const f = this.f, { soft } = this.tune, damp = 13 / Math.sqrt(soft);
-    const pitchGoal = clamp(f[P.Ax]!, -13, 10) * .0039 * soft;
+    const f = this.f, { soft } = this.tune, rootSoft = Math.sqrt(soft), damp = 13 / rootSoft;
+    const ax = f[P.Ax]!, pitchGoal = (ax < -13 ? -13 : ax > 10 ? 10 : ax) * .0039 * soft;
     const pitchV = f[P.PitchV]! + ((pitchGoal - f[P.Pitch]!) * 110 / soft - f[P.PitchV]! * damp) * dt;
     f[P.PitchV] = pitchV;
     f[P.Pitch] = f[P.Pitch]! + pitchV * dt;
-    const rollGoal = clamp(f[P.Ay]!, -17, 17) * -.0041 * soft;
+    const ay = f[P.Ay]!, rollGoal = (ay < -17 ? -17 : ay > 17 ? 17 : ay) * -.0041 * soft;
     const rollV = f[P.RollV]! + ((rollGoal - f[P.Roll]!) * 93 / soft - f[P.RollV]! * damp) * dt;
     f[P.RollV] = rollV;
     f[P.Roll] = f[P.Roll]! + rollV * dt;
-    // Slab joints every 6 m come up through the suspension.
-    const joint = Math.max(0, Math.sin((f[P.S]! * Math.PI * 2) / 6) - 0.96) * 25;
-    const heaveV = f[P.HeaveV]! + (-f[P.Heave]! * 900 - f[P.HeaveV]! * 26 + joint * Math.min(f[P.V]!, 60) * 0.028 / Math.sqrt(soft)) * dt;
+    const s = Math.sin((f[P.S]! * Math.PI * 2) / 6) - 0.96, joint = s > 0 ? s * 25 : 0;
+    const pv = f[P.V]!, heaveV = f[P.HeaveV]! + (-f[P.Heave]! * 900 - f[P.HeaveV]! * 26 + joint * (pv < 60 ? pv : 60) * 0.028 / rootSoft) * dt;
     f[P.HeaveV] = heaveV;
     f[P.Heave] = f[P.Heave]! + heaveV * dt;
   }
 }
-
-const clamp = (x: number, lo: number, hi: number) => (x < lo ? lo : x > hi ? hi : x);
-const ramp = (x: number, lo: number, hi: number) => clamp((x - lo) / (hi - lo), 0, 1);
-/** Softer around centre, full authority at the stops. */
-const shape = (x: number) => x * (0.62 + 0.38 * Math.abs(x));

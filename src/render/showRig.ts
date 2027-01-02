@@ -67,7 +67,9 @@ export class ShowRig {
 
   /** Coast after a flick, then hand back to the turntable. In calm motion the car only moves while it is being moved. */
   glide(dt: number, calm: boolean): void {
-    const { f, held } = this, idle = f[Sh.Idle] = held ? 0 : f[Sh.Idle]! + dt, resting = this.on && !calm && idle >= REST;
+    const { f, held } = this, idle = f[Sh.Idle] = held ? 0 : f[Sh.Idle]! + dt;
+    if (!this.on && !held && !f[Sh.Yaw] && !f[Sh.Lift] && !f[Sh.LiftTo] && !f[Sh.Spin] && !f[Sh.Look] && !f[Sh.LookTo] && !f[Sh.Tilt] && !f[Sh.TiltTo] && f[Sh.Zoom] === 1 && f[Sh.ZoomTo] === 1 && f[Sh.Near] === 1 && f[Sh.NearTo] === 1) return;
+    const resting = this.on && !calm && idle >= REST;
     if (calm) f[Sh.Spin] = 0;
     else if (held) f[Sh.Spin] = f[Sh.Spin]! * Math.exp(-GRAB * dt);
     else {
