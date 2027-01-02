@@ -2,8 +2,8 @@ import './ui/style.css';
 import { Mixer } from './audio/mixer';
 import { isOpen } from './career/career';
 import { ACCENTS } from './career/shop';
-import { connect } from './cloud';
 import { Game } from './game';
+import { connect } from './platform';
 import { largeOutput, LEVELS } from './render/quality';
 import { Stage } from './render/stage';
 import { bindShow } from './ui/garageScreen';
@@ -28,7 +28,7 @@ const menu = new Menu(saved, {
   raceBest: () => game?.dip(() => game?.raceBest()),
   resume: () => game?.setPaused(false),
   standing: () => game!.standing(),
-  restart: () => game?.dip(() => game?.restart()),
+  restart: () => void game?.retry(),
   replay: () => game?.dip(() => game?.watch()),
   title: (s, screen) => game?.dip(() => game?.title(s, screen)),
   leaveHub: () => game?.dip(null),
@@ -54,11 +54,19 @@ let hud: Hud | null = null;
 let input: Input | null = null;
 let releaseShow: () => void;
 
-connect(saved, () => {
-  // On the road the driver finishes in the car they are in. The run then counts on top of the newer save.
-  if (game?.phase === 'title') game.dress(saved);
-  menu.refresh();
-}, signal);
+const platform = connect({
+  saved, signal,
+  refresh() {
+    // On the road the driver finishes in the car they are in. The run then counts on top of the newer save.
+    if (game?.phase === 'title') game.dress(saved);
+    menu.refresh();
+  },
+  mute: (on) => mixer.mute(on),
+  hold(on) {
+    document.querySelector('main')!.inert = on;
+    game?.hold(on);
+  },
+});
 
 function applySettings(): void {
   mixer.setVolume(saved.volume, saved.music, saved.effects);
@@ -83,7 +91,10 @@ function keepAwake(on: boolean): void {
   if (awake) void awake.then((lock) => lock?.release());
   awake = on ? Promise.resolve(navigator.wakeLock?.request('screen')).catch(() => undefined) : null;
 }
-signal.addEventListener('abort', () => keepAwake(false));
+signal.addEventListener('abort', () => {
+  keepAwake(false);
+  platform.playing(false);
+});
 
 let density = devicePixelRatio;
 function fit(): void {
@@ -115,12 +126,13 @@ async function boot(): Promise<void> {
     lifetime.abort();
     menu.fail('The graphics driver restarted', 'Reload the page to get back on the road. Your best run is saved.');
   }, { once: true, signal });
-  stage = await Stage.create(canvas, matchMedia('(pointer: coarse)').matches ? 2 : 0, signal);
+  stage = await Stage.create(canvas, matchMedia('(pointer: coarse)').matches ? 2 : 0, saved.car, signal);
+  stage.cars.lost = () => { if (!signal.aborted) menu.toast('That car did not load. Check your connection.'); };
   hud = new Hud(saved);
   input = new Input((action) => game?.act(action), () => game?.phase === 'drive' && !game.paused, signal);
   releaseShow = bindShow(stage.rig.show, signal);
   signal.addEventListener('abort', releaseShow);
-  game = new Game(stage.sim, stage, input, hud, menu, mixer, saved);
+  game = new Game(stage.sim, stage, input, hud, menu, mixer, saved, platform.ads);
   bindTouch(input, (action) => game?.act(action), signal);
   bindViews((mode) => game?.setCamera(mode));
   applySettings();
@@ -143,6 +155,7 @@ async function boot(): Promise<void> {
     if (!document.hidden) return void mixer.wake();
     // The browser takes the lock back and can stop drawing before the pause gets a frame.
     keepAwake(false);
+    platform.playing(false);
     quality.interrupt();
     game?.setPaused(true);
     input?.release();
@@ -157,6 +170,7 @@ async function boot(): Promise<void> {
     if (density !== devicePixelRatio || (auto && quality.sample(gap * 1000))) fit();
     game.frame(gap);
     keepAwake(game.phase === 'drive' && !game.paused && !document.hidden);
+    platform.playing(game.playing && !document.hidden);
   };
   const run = new URLSearchParams(location.search).has('qa') ? (await import('./qa')).attach(game, stage, frame) : frame;
   const spin = (now: number) => {
@@ -167,6 +181,7 @@ async function boot(): Promise<void> {
   requestAnimationFrame((now) => {
     spin(now);
     mixer.load();
+    platform.loaded();
   });
 }
 

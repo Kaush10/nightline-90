@@ -1,5 +1,8 @@
 node_modules/
 dist/
+dist-portal/
+portal-kit/*
+!portal-kit/README.md
 .audit/
 .cache/
 *.blend

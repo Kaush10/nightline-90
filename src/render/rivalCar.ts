@@ -3,9 +3,11 @@ import { coatOf, FINISHES, GLOWS } from '../career/shop';
 import { RIVALS } from '../sim/rivals';
 import type { Sim } from '../sim/sim';
 import { type Frame, makeFrame } from '../world/track';
-import type { CarData } from './assets';
+import type { CarKit } from './assets';
+import type { Cars } from './cars';
 import { WHEEL_RADIUS } from './garage';
 import { type LampField, Sweep } from './lamps';
+import { flatten, type Lamps } from './lightRecord';
 import { materialDefines, materialUniforms, plainMesh, shader } from './shaders';
 import { Slot } from './slot';
 
@@ -21,13 +23,14 @@ export class RivalCar {
   /** Where each wheel goes and how much taller it is than it was drawn, then how far round they all are. */
   private readonly hubs = new Float32Array(20);
   readonly sweep: Sweep;
+  lamps!: Lamps;
   private readonly frame = makeFrame();
   private wearing = -1;
 
-  constructor(private readonly cars: CarData, field: LampField, uniforms: Record<string, IUniform>) {
+  constructor(private readonly cars: Cars, field: LampField, uniforms: Record<string, IUniform>) {
     this.sweep = new Sweep(field);
     this.hero.set([0, 0, 0, 1, 9, 0, 9, 0, 0, 0, 0, 0]);
-    this.slot = new Slot(cars.rivals, RIVALS[0].id);
+    this.slot = new Slot(cars.kit.whole);
     this.mesh = plainMesh(this.slot.parts.car, shader({
       vert: 'solid', defines: materialDefines, doubleSided: true,
       uniforms: {
@@ -35,7 +38,13 @@ export class RivalCar {
       },
     }), 5);
     this.mesh.matrixWorldAutoUpdate = false;
-    this.dress(0);
+    this.fit(cars.kit);
+  }
+
+  private fit({ whole, fittings: { hubs, lamps } }: CarKit): void {
+    this.slot.fill(whole);
+    this.lamps = flatten(lamps);
+    hubs.forEach((hub, i) => this.hubs.set([hub[0]!, hub[1]!, hub[2]!, hub[1]! / WHEEL_RADIUS], i * 4));
   }
 
   /** Swap one rival's car for another in the same buffers. Only ever done far from the player. */
@@ -44,11 +53,10 @@ export class RivalCar {
     this.sweep.cut();
     this.wearing = rival;
     const { id, car } = RIVALS[rival]!, { color, finish, livery } = coatOf(id), h = this.hero;
-    this.slot.fill(id);
     h[12] = color[0]; h[13] = color[1]; h[14] = color[2]; h[15] = FINISHES.indexOf(finish) + .22;
     h[16] = livery![0]; h[17] = livery![1]; h[18] = livery![2]; h[19] = livery![3];
     h[20] = h[24] = color[0]; h[21] = h[25] = color[1]; h[22] = h[26] = color[2];
-    this.cars.fittings[car].hubs.forEach((hub, i) => this.hubs.set([hub[0]!, hub[1]!, hub[2]!, hub[1]! / WHEEL_RADIUS], i * 4));
+    this.cars.bring(car, (kit) => { if (this.wearing === rival) this.fit(kit); });
   }
 
   /** Keep the light moving even off camera, including the unseen frames of a seek. */

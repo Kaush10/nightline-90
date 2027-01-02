@@ -1,12 +1,12 @@
-import { readFileSync } from 'node:fs';
+import { globSync, readFileSync } from 'node:fs';
 import { Mesh } from 'three';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { afterEach, expect, it, vi } from 'vitest';
 import { pack } from '../scripts/pack.mjs';
 import { GLTFLoader, unpack } from '../src/packed';
 
-const KITS = ['architecture', 'highway', 'player', 'traffic'];
-const source = (kit) => readFileSync(`public/models/${kit}.glb`);
+const KITS = globSync('**/*.glb', { cwd: 'public/models' }).sort();
+const source = (kit) => readFileSync(`public/models/${kit}`);
 const STEPS = 127;
 
 async function load(bytes) {
@@ -43,5 +43,5 @@ it('leaves a model that is not packed alone, for the dev server and for a host t
 
 it('says which model is missing', async () => {
   vi.stubGlobal('fetch', async () => new Response(null, { status: 404 }));
-  await expect(new GLTFLoader().loadAsync('/embed/models/player.glb')).rejects.toThrow('player.glb answered 404');
+  await expect(new GLTFLoader().loadAsync('/embed/models/cars/gt90.glb')).rejects.toThrow('gt90.glb answered 404');
 });

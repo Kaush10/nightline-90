@@ -1,11 +1,12 @@
 import type { BufferGeometry } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Track } from '../world/track';
-import { need, type KitData, type MeshData } from './assets';
+import type { CarId } from '../sim/cars';
+import { need, type CarKit, type KitData, type MeshData } from './assets';
 import { scenery } from './bake';
 import { cityKit } from './cityKit';
 import { barrelLamp, fleetKit, lightBar, trailerTrim } from './fleetKit';
-import { garage } from './garage';
+import { carKit, rims } from './garage';
 import { loadKit } from './glb';
 import { materialIndex } from './materials';
 import { horizon } from './horizon';
@@ -20,9 +21,23 @@ function mesh(g: BufferGeometry): MeshData {
   };
 }
 
-async function prepare(base: string): Promise<KitData> {
-  const [player, traffic, architecture, highway] = await Promise.all([
-    loadKit(base + 'player.glb'), loadKit(base + 'traffic.glb'), loadKit(base + 'architecture.glb'), loadKit(base + 'highway.glb'),
+export interface Goods {
+  world: KitData;
+  car: CarKit;
+}
+
+export interface Order {
+  readonly make: keyof Goods;
+  readonly base: string;
+  readonly car: CarId;
+}
+
+const prepareCar = async ({ base, car }: Order): Promise<CarKit> => carKit(await loadKit(`${base}cars/${car}.glb`), car);
+
+async function prepare(order: Order): Promise<KitData> {
+  const { base } = order;
+  const [car, traffic, architecture, highway] = await Promise.all([
+    prepareCar(order), loadKit(base + 'traffic.glb'), loadKit(base + 'architecture.glb'), loadKit(base + 'highway.glb'),
   ]);
   const all = new Map([...cityKit(), ...shoreKit(), ...fleetKit(), ...traffic, ...architecture, ...highway]);
   const semi = need(all, 'semi'), barrel = need(all, 'barrel'), suv = need(all, 'suv'), bar = lightBar();
@@ -43,7 +58,7 @@ async function prepare(base: string): Promise<KitData> {
   const { scene, field } = scenery(track, all);
   const road = new RoadMesh(track, field);
   return {
-    track: track.table, cars: garage(player), scene, skyline: mesh(horizon(track)),
+    track: track.table, car, rims: rims(), scene, skyline: mesh(horizon(track)),
     road: { ...mesh(road.geometry), rowStarts: road.rowStarts }, ramp: mesh(road.ramp), upper: mesh(road.upper),
     noise: noiseTexture(), aggregate: aggregateTexture(), drops: drops(),
     models: [...all.values()].map(({ name, length, emitters, lod0, lod1, parts }) => ({
@@ -59,9 +74,9 @@ function collect(value: unknown, buffers: Set<Transferable>): void {
   else if (value && typeof value === 'object') for (const part of Object.values(value)) collect(part, buffers);
 }
 
-onmessage = async ({ data }: MessageEvent<string>) => {
+onmessage = async ({ data }: MessageEvent<Order>) => {
   try {
-    const kit = await prepare(data);
+    const kit = await (data.make === 'world' ? prepare(data) : prepareCar(data));
     const buffers = new Set<Transferable>();
     collect(kit, buffers);
     postMessage(kit, { transfer: [...buffers] });

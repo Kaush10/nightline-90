@@ -111,6 +111,7 @@ export class Mixer {
   private loopTrain!: Loop;
   private trainPan!: StereoPannerNode;
   private volume = 0.8;
+  private muted = false;
   private music = 0.6;
   private effects = 1;
   private boosted = false;
@@ -151,9 +152,14 @@ export class Mixer {
     this.music = music;
     this.effects = effects;
     if (!this.context) return;
-    this.master.gain.setTargetAtTime(volume * volume * 1.2, this.context.currentTime, 0.05);
+    this.master.gain.setTargetAtTime(this.muted ? 0 : volume * volume * 1.2, this.context.currentTime, 0.05);
     this.musicBus.gain.setTargetAtTime(music * music * RADIO, this.context.currentTime, 0.1);
     this.fx.gain.setTargetAtTime(effects * effects, this.context.currentTime, 0.05);
+  }
+
+  mute(on: boolean): void {
+    this.muted = on;
+    this.setVolume(this.volume, this.music, this.effects);
   }
 
   /** Rebalance the road and the radio for a new scene. */

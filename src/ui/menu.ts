@@ -15,7 +15,7 @@ import { DISTRICTS } from '../world/corridor';
 import { routeDistrict } from '../world/fork';
 import { CareerScreen, held, nextUp, starCount } from './careerScreen';
 import { dailyRows } from './dailies';
-import { choice, element, figures, h, icon, level, portrait } from './dom';
+import { choice, countUp, element, figures, h, icon, level, portrait } from './dom';
 import { GarageScreen } from './garageScreen';
 import type { Move } from './input';
 import { RadioScreen } from './radioScreen';
@@ -279,6 +279,13 @@ export class Menu {
     element('#result-back').textContent = this.attempt ? 'Career' : 'Hub';
     showResults(outcome, this.saved, (name) => this.actions.sound(name));
     this.show('results');
+  }
+
+  bonus(credits: number): void {
+    this.earned += credits;
+    countUp(element('#result-pay output'), this.earned);
+    this.actions.sound('buy');
+    this.refresh();
   }
 
   private resultButtons(): void {

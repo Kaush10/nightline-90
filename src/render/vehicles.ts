@@ -10,10 +10,11 @@ import { Move, MAX_ONCOMING, MAX_TRAFFIC, type Traffic } from '../sim/traffic';
 import { TUNNEL } from '../world/corridor';
 import { DECK } from '../world/fork';
 import { Fr, makeFrame } from '../world/track';
-import { type CarData, type Emitter, need, type Model } from './assets';
+import { need, type Model } from './assets';
+import type { Cars } from './cars';
 import { Forge } from './forge';
 import type { LampField } from './lamps';
-import { LIGHT_LOOKS, LIGHT_STRIDE, OMNI } from './lightRecord';
+import { flatten, L, LAMP_KINDS, type Lamps, LIGHT_LOOKS, LIGHT_STRIDE, OMNI } from './lightRecord';
 import { materialIndex } from './materials';
 import { RivalCar } from './rivalCar';
 import { addMover, materialDefines, materialUniforms, mover, plainMesh, shader, spillLight } from './shaders';
@@ -44,10 +45,6 @@ const FLEET_HVY = Uint8Array.from(FLEET, (f) => (f.heavy ? 1 : 0));
 
 interface Batch { readonly mesh: Mesh; readonly geometry: InstancedBufferGeometry; readonly buffer: InstanceStream; count: number }
 
-/** Emitters flattened per archetype, so the light loop touches no objects. */
-interface Lamps { readonly data: Float32Array; readonly n: number }
-const enum L { Right, Up, Fwd, Kind, Width, Stride }
-const LAMP_KINDS = ['head', 'tail', 'turn_l', 'turn_r', 'marker', 'red', 'blue'] as const;
 /** Flattened lamp look table indexed by lampKind (0..6): r, g, b, width, halo. */
 const LAMP_LOOK = new Float32Array(LAMP_KINDS.length * 5);
 for (let i = 0; i < LAMP_KINDS.length; i++) {
@@ -85,13 +82,6 @@ function batch(base: BufferGeometry, material: RawShaderMaterial, scaled = false
   return { mesh: plainMesh(geometry, material, 5), geometry, buffer, count: 0 };
 }
 
-function flatten(emitters: readonly Emitter[]): Lamps {
-  const lamps = emitters.filter((e) => (LAMP_KINDS as readonly string[]).includes(e.kind));
-  const data = new Float32Array(lamps.length * L.Stride);
-  lamps.forEach((e, i) => data.set([e.right, e.up, e.fwd, LAMP_KINDS.indexOf(e.kind as (typeof LAMP_KINDS)[number]), 1 + (e.count - 1) * 0.35], i * L.Stride));
-  return { data, n: lamps.length };
-}
-
 /** Both carriageways' vehicles: two draws per archetype, plus their lamps, shadows, beams and spray. */
 export class Vehicles {
   readonly meshes: Mesh[] = [];
@@ -100,14 +90,12 @@ export class Vehicles {
   private readonly distant: Batch[] = [];
   private readonly batches: Batch[] = [];
   private readonly lamps: Lamps[] = [];
-  /** The lamps of each rival's car, and the one car that is on the road. */
-  private readonly rivalLamps: Lamps[];
   readonly rival: RivalCar;
   private readonly frame = makeFrame();
   private view!: View;
   private subject!: Vector3;
 
-  constructor(kit: ReadonlyMap<string, Model>, cars: CarData, private readonly field: LampField, uniforms: Record<string, IUniform>) {
+  constructor(kit: ReadonlyMap<string, Model>, cars: Cars, private readonly field: LampField, uniforms: Record<string, IUniform>) {
     const material = shader({ vert: 'solid', uniforms: { ...materialUniforms, ...uniforms }, defines: { ...materialDefines, VEHICLE: 1, TRAILER: materialIndex.get('trailer')! }, doubleSided: true });
     // Beyond 225 m the ten vehicles share two silhouettes. Preserve each
     // vehicle's dimensions and lights, with one draw per silhouette.
@@ -121,7 +109,6 @@ export class Vehicles {
       this.batches.push(b);
     }
     this.rival = new RivalCar(cars, field, uniforms);
-    this.rivalLamps = RIVALS.map(({ car }) => flatten(cars.fittings[car].lamps));
     for (const { id } of FLEET) {
       if (id === 'rival') continue;
       const model = need(kit, id);
@@ -249,7 +236,7 @@ export class Vehicles {
 
       const racing = kind === RIVAL, beams = racing ? traffic.beams : 0, distant = rel > SILHOUETTE;
       // A patrol car outside the picture still casts light. Reuse the next free slot without drawing its lamps.
-      const { data, n: count } = racing ? this.rivalLamps[traffic.rival]! : this.lamps[kind]!;
+      const { data, n: count } = racing ? this.rival.lamps : this.lamps[kind]!;
       const rearVisible = (ex - x) * fx + (ez - z) * fz < 0;
       let heading = 0, headingSet = false;
       const absRel = rel < 0 ? -rel : rel;

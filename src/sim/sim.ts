@@ -61,6 +61,8 @@ const REWARD = {
 
 const FLEET_HVY = Uint8Array.from(FLEET, (f) => (f.heavy ? 1 : 0));
 
+const REFUGE = 500, DETOUR = 40;
+
 /** Player pose for one rendered frame, between two fixed steps. */
 export interface Pose {
   s: number; d: number; psi: number; pitch: number; roll: number; heave: number; v: number; steer: number;
@@ -120,6 +122,20 @@ export class Sim {
     this.storm.reset(rain);
     this.windshield.reset(this.storm.intensity * (1 - tunnelAt(s, this.player.d)));
     this.beginRun();
+    this.clear();
+  }
+
+  revive(v: number): void {
+    const { s, d } = this.player, reach = lanesInReach(s, d), here = d / LANE - .5;
+    const worth = (lane: number) => Math.min(REFUGE, this.lanes.openAhead(lane, s)) - DETOUR * Math.abs(lane - here);
+    const lanes = [...Array(MAX_LANES).keys()].filter((lane) => reach & 1 << lane);
+    this.player.reset(s, laneCentre(lanes.reduce((best, lane) => worth(lane) > worth(best) ? lane : best)), v);
+    this.recording.rewind();
+    this.clear();
+  }
+
+  private clear(): void {
+    const { s } = this.player;
     this.events.length = 0;
     this.hitBarrels.clear();
     this.wrecked = false;

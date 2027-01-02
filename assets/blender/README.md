@@ -18,14 +18,14 @@ the engine shades each face by its material name, so a mesh carries no colours o
   run to the right. The Kennedy section spans x = -37 (far wall) to x = 22 (near wall), with a rail median
   from x = -16 to x = -3.
 
-## `kit_player.py` -> `player.glb`
+## `kit_player.py` -> `cars/<car>.glb`
 
 | Asset | Content |
 | --- | --- |
 | `gt90`, `halsted`, `cybertruck`, `kspec`, `calumet`, `stateline`, `kinzie`, `interceptor`, `cicero`, `meridian`, `sheridan`, `zephyr` | Exterior of one car without its wheels, as long and wide as its `length` and `width` in `src/sim/cars.ts`. Marks `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr` at the hubs and `bonnet` for the hood camera, and `emit_*` lamps. |
 | `<car>_cabin` | The same car's interior, same origin. Nodes `steering` (origin at the hub, local Y along the column away from the driver), `wiper_l`, `wiper_r` (origin at the pivot, local Z along the outward glass normal, blade parked along local +X, extras `sweep` in radians). Marks `eye`, `dials`, `glass_bl`, `glass_br`, `glass_tl`, `glass_tr`. |
 
-The kit is split by job. `coach.py` skins a body and cuts trim lines into it, `fittings.py` holds lamps, grilles,
+Each car is a file of its own, so the game fetches only the ones it shows. The kit is split by job. `coach.py` skins a body and cuts trim lines into it, `fittings.py` holds lamps, grilles,
 wings and exhausts, `gt90.py` and `bodies.py` are the twelve bodies, `interior.py` holds dash, door, wheel and console
 parts, and `cabins.py` is the twelve interiors. On unmapped materials, uv.x is baked occlusion and uv.y light from the
 cabin's own strip.

@@ -1,3 +1,5 @@
+import type { Emitter } from './assets';
+
 /** Floats per light: position + half width, colour + halo (negative adds a rain cone), road foot + facing. */
 export const LIGHT_STRIDE = 12;
 export const OMNI = -9;
@@ -39,6 +41,17 @@ export const LIGHT_LOOKS: Readonly<Record<string, LightLook>> = {
   magenta: { color: [3.4, 0.2, 1.7], halo: 1.4, width: 0.5 },
   warm: { color: [2.6, 1.6, 0.8], halo: 1.8, width: 0.6 },
 };
+
+export interface Lamps { readonly data: Float32Array; readonly n: number }
+export const enum L { Right, Up, Fwd, Kind, Width, Stride }
+export const LAMP_KINDS = ['head', 'tail', 'turn_l', 'turn_r', 'marker', 'red', 'blue'] as const;
+
+export function flatten(emitters: readonly Emitter[]): Lamps {
+  const lamps = emitters.filter((e) => (LAMP_KINDS as readonly string[]).includes(e.kind));
+  const data = new Float32Array(lamps.length * L.Stride);
+  lamps.forEach((e, i) => data.set([e.right, e.up, e.fwd, LAMP_KINDS.indexOf(e.kind as (typeof LAMP_KINDS)[number]), 1 + (e.count - 1) * 0.35], i * L.Stride));
+  return { data, n: lamps.length };
+}
 
 /** Write one light record. Shared by baked scenery and moving vehicles so both look alike. */
 export function writeLight(

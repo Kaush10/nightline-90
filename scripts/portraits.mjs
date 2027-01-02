@@ -13,6 +13,7 @@ try {
     const data = await page.evaluate(async (car) => {
       const { game, stage, sim } = qa, { hero, rig, camera, renderer } = stage;
       stage.manual = 0;
+      await stage.cars.load(car);
       stage.wear({ car, paint: 'factory', wheels: 'factory', glow: 'none', accent: 'magenta' }, { turbo: 0, tyres: 0, brakes: 0, aero: 0, tank: 0 });
       game.place(17560, 0);
       sim.traffic.count = 0;

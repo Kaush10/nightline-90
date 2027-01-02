@@ -1,10 +1,12 @@
 import { BackSide, LineSegments, type BufferGeometry, type IUniform, Matrix4, type Mesh, type RawShaderMaterial, Vector3, Vector4 } from 'three';
 import { coatOf, FINISHES, type Style } from '../career/shop';
+import type { CarId } from '../sim/cars';
 import { replayAt, type Replay } from '../sim/replay';
 import { Pl } from '../sim/player';
 import { Po, type Sim } from '../sim/sim';
 import { Fr, makeFrame, type Track } from '../world/track';
-import type { CarData, Fittings } from './assets';
+import type { CarKit, Fittings } from './assets';
+import type { Cars } from './cars';
 import { headUp } from './dash';
 import { type Look, LOOKS, WHEEL_RADIUS, WHEELS } from './garage';
 import { type LampField, Sweep } from './lamps';
@@ -80,13 +82,14 @@ export class Hero {
   /** Of the tyres on this car, metres. */
   private radius = WHEEL_RADIUS;
   private chased?: Replay;
+  private worn?: Pick<Style, 'car' | 'paint' | 'wheels'>;
   private readonly frame = makeFrame();
   private readonly chassis = new Matrix4();
   readonly wheels = new Matrix4();
   private readonly turn = new Matrix4();
   private readonly roll = new Matrix4();
 
-  constructor(private readonly cars: CarData, private readonly track: Track, field: LampField, uniforms: Record<string, IUniform>) {
+  constructor(private readonly cars: Cars, private readonly track: Track, field: LampField, uniforms: Record<string, IUniform>) {
     this.sweep = new Sweep(field);
     this.heroData.set([0, 0, 0, 1, 9, 0, 9, 0, 0, 0, 0, 0]);
     // Three binds matrixWorld per draw. All the parts of each finish
@@ -99,8 +102,8 @@ export class Hero {
         uLamp: { value: inside ? this.cabinLamp : this.sweep.lamp },
       },
     });
-    const outside = () => ({ body: new Slot(cars.bodies, 'gt90'), rims: new Slot(cars.rims, 'split') });
-    this.slots = { ...outside(), cabin: new Slot(cars.cabins, 'gt90') };
+    const outside = () => ({ body: new Slot(cars.kit.body), rims: new Slot(cars.rims[LOOKS[cars.first].rim]) });
+    this.slots = { ...outside(), cabin: new Slot(cars.kit.cabin) };
     this.ghostSlots = outside();
     const add = (list: Hero['exterior'], name: string, geometry: BufferGeometry, material: RawShaderMaterial, order = 2) => {
       const mesh = plainMesh(geometry, material, order);
@@ -134,16 +137,22 @@ export class Hero {
     lines.renderOrder = 56;
     this.ghost.push(lines);
     for (const part of this.ghost) part.matrixWorldAutoUpdate = part.visible = false;
-    this.wear({ car: 'gt90', paint: 'factory', wheels: 'factory' });
+    this.haunt(cars.first, cars.kit);
+    this.wear({ car: cars.first, paint: 'factory', wheels: 'factory' });
+  }
+
+  wear(style: Pick<Style, 'car' | 'paint' | 'wheels'>): void {
+    this.worn = style;
+    this.cars.bring(style.car, (kit) => { if (this.worn === style) this.fit(style, kit); });
   }
 
   /** Change cars where they stand. The meshes, and so the draw calls, stay the same. */
-  wear({ car, paint, wheels }: Pick<Style, 'car' | 'paint' | 'wheels'>): void {
+  private fit({ car, paint, wheels }: Pick<Style, 'car' | 'paint' | 'wheels'>, { body, cabin, fittings }: CarKit): void {
     const look = LOOKS[car], factory = paint === 'factory', { color, finish } = factory ? look.body : coatOf(paint);
-    const { slots, windshield: { origin, x, y, wipers } } = this, fit = this.fittings = this.cars.fittings[car];
-    slots.body.fill(car);
-    slots.cabin.fill(car);
-    slots.rims.fill(wheels === 'factory' ? look.rim : wheels);
+    const { slots, windshield: { origin, x, y, wipers } } = this, fit = this.fittings = fittings;
+    slots.body.fill(body);
+    slots.cabin.fill(cabin);
+    slots.rims.fill(this.cars.rims[wheels === 'factory' ? look.rim : wheels]);
     for (const { name, rest } of this.parts) {
       const wheel = (WHEELS as readonly string[]).indexOf(name);
       if (wheel >= 0) this.mount(rest, fit.hubs[wheel]!);
@@ -180,10 +189,13 @@ export class Hero {
   get replay(): Replay | undefined { return this.chased; }
   set replay(replay: Replay | undefined) {
     this.chased = replay;
-    if (!replay) return;
-    this.ghostSlots.body.fill(replay.car);
-    this.ghostSlots.rims.fill(LOOKS[replay.car].rim);
-    this.ghostHubs.forEach((rest, i) => this.mount(rest, this.cars.fittings[replay.car].hubs[i]!));
+    if (replay) this.cars.bring(replay.car, (kit) => { if (this.chased === replay) this.haunt(replay.car, kit); });
+  }
+
+  private haunt(car: CarId, { body, fittings: { hubs } }: CarKit): void {
+    this.ghostSlots.body.fill(body);
+    this.ghostSlots.rims.fill(this.cars.rims[LOOKS[car].rim]);
+    this.ghostHubs.forEach((rest, i) => this.mount(rest, hubs[i]!));
   }
 
   /** A wheel on its axle, as tall as the axle is high. */

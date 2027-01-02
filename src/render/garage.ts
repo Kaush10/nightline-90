@@ -2,10 +2,9 @@ import { BufferAttribute, BufferGeometry, EdgesGeometry } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Finish, Livery } from '../career/shop';
 import type { CarId } from '../sim/cars';
-import { type RivalId, RIVALS } from '../sim/rivals';
-import { mapValues, need, type CarData, type Model } from './assets';
+import { mapValues, need, type CarKit, type Model, type Rims } from './assets';
 import { materialIndex } from './materials';
-import { stores } from './slot';
+import { type Room, roomOf, store } from './slot';
 
 /** Wheel designs. Every car can wear every set. */
 export const RIMS = ['split', 'sixer', 'turbine', 'mesh', 'disc', 'halo'] as const;
@@ -204,35 +203,33 @@ function whole(body: BufferGeometry, rim: RimId): BufferGeometry {
   return mergeGeometries([body, ...wheels]);
 }
 
-/** Every car and wheel set, ready for the slots they are shown from. */
-export function garage(kit: ReadonlyMap<string, Model>): CarData {
-  const ids = mapValues(LOOKS, (_, id) => id);
-  const cabins = mapValues(ids, (id) => need(kit, `${id}_cabin`));
+const ROOM = { body: [41000, 128000], cabin: [41000, 146000], whole: [63000, 220000] } as const satisfies Record<string, Room>;
+
+export function rims(): Rims {
+  const sets = mapValues(FACES, (_, id) => ({
+    wheel_fl: wheel(id, -1, .1275), wheel_fr: wheel(id, 1, .1275), wheel_rl: wheel(id, -1, .1425), wheel_rr: wheel(id, 1, .1425),
+  }));
+  const rooms = Object.values(sets).map(roomOf), most = (i: 0 | 1) => Math.max(...rooms.map((room) => room[i]));
+  return mapValues(sets, (set) => store(set, [most(0), most(1)]));
+}
+
+export function carKit(kit: ReadonlyMap<string, Model>, id: CarId): CarKit {
+  const body = need(kit, id), { lod0: cabin, parts } = need(kit, `${id}_cabin`), { shell, panes } = glazing(body.lod0);
+  const moving = (name: string) => parts.get(name)!.geometry!;
+  const at = (name: string) => Float64Array.from((parts.get(name) ?? body.parts.get(name))!.matrix.elements);
+  const point = (name: string) => at(name).slice(12, 15);
+  const wiper = (name: string) => {
+    const { geometry, extras } = parts.get(name)!;
+    geometry!.computeBoundingBox();
+    return { matrix: at(name), reach: geometry!.boundingBox!.max.x, sweep: extras.sweep as number };
+  };
   return {
-    bodies: stores(mapValues(ids, (id) => {
-      const { shell, panes } = glazing(need(kit, id).lod0);
-      return { shell, panes, outline: outline(panes) };
-    })),
-    cabins: stores(mapValues(cabins, ({ lod0, parts }) => {
-      const moving = (name: string) => parts.get(name)!.geometry!;
-      return { cabin: lod0, steering: moving('steering'), wiper_l: moving('wiper_l'), wiper_r: moving('wiper_r') };
-    })),
-    rims: stores(mapValues(FACES, (_, id) => ({
-      wheel_fl: wheel(id, -1, .1275), wheel_fr: wheel(id, 1, .1275), wheel_rl: wheel(id, -1, .1425), wheel_rr: wheel(id, 1, .1425),
-    }))),
-    rivals: stores(Object.fromEntries(RIVALS.map(({ id, car }) => [id, { car: whole(need(kit, car).lod0, LOOKS[car].rim) }])) as Record<RivalId, { car: BufferGeometry }>),
-    fittings: mapValues(cabins, ({ parts }, id) => {
-      const body = need(kit, id), at = (name: string) => Float64Array.from((parts.get(name) ?? body.parts.get(name))!.matrix.elements);
-      const point = (name: string) => at(name).slice(12, 15);
-      const wiper = (name: string) => {
-        const { geometry, extras } = parts.get(name)!;
-        geometry!.computeBoundingBox();
-        return { matrix: at(name), reach: geometry!.boundingBox!.max.x, sweep: extras.sweep as number };
-      };
-      return {
-        hubs: WHEELS.map(point), lamps: body.emitters, steering: at('steering'), wipers: [wiper('wiper_l'), wiper('wiper_r')],
-        eye: point('eye'), bonnet: point('bonnet'), dials: point('dials'), glass: [point('glass_bl'), point('glass_br'), point('glass_tl')],
-      };
-    }),
+    body: store({ shell, panes, outline: outline(panes) }, ROOM.body),
+    cabin: store({ cabin, steering: moving('steering'), wiper_l: moving('wiper_l'), wiper_r: moving('wiper_r') }, ROOM.cabin),
+    whole: store({ car: whole(body.lod0, LOOKS[id].rim) }, ROOM.whole),
+    fittings: {
+      hubs: WHEELS.map(point), lamps: body.emitters, steering: at('steering'), wipers: [wiper('wiper_l'), wiper('wiper_r')],
+      eye: point('eye'), bonnet: point('bonnet'), dials: point('dials'), glass: [point('glass_bl'), point('glass_br'), point('glass_tl')],
+    },
   };
 }
