@@ -1,7 +1,9 @@
 import type { MixScene, UiSound } from '../audio/mixer';
 import type { Radio } from '../audio/radio';
-import { buy, levelOf, nextStage, offer, repFor, starsOf, upgrade } from '../career/career';
+import { buy, levelOf, offer, repFor, starsOf, upgrade } from '../career/career';
+import { type Carrot, carrotOf, upgradeReady } from '../career/carrot';
 import { type Challenge, gateOf } from '../career/challenges';
+import { dayOf, standings } from '../career/daily';
 import { ACCENTS, type Style } from '../career/shop';
 import type { Shot } from '../render/cameraRig';
 import type { ShowCar } from '../render/showCar';
@@ -12,6 +14,7 @@ import { CROWDS } from '../sim/traffic';
 import { DISTRICTS } from '../world/corridor';
 import { routeDistrict } from '../world/fork';
 import { CareerScreen, held, nextUp, starCount } from './careerScreen';
+import { dailyRows } from './dailies';
 import { choice, element, figures, h, icon, level, portrait } from './dom';
 import { GarageScreen } from './garageScreen';
 import type { Move } from './input';
@@ -30,6 +33,13 @@ const SCENES: Partial<Record<Screen, MixScene>> = {
   hub: 'menu', career: 'career', garage: 'garage', radio: 'radio', settings: 'settings', pause: 'paused', results: 'results',
 };
 const NUDGE = .05;
+
+function carrotText(carrot: Carrot): (Node | string)[] {
+  const { kind, name } = carrot;
+  if (kind === 'rival') return ['Next rival: ', h('b', { text: name })];
+  const { short } = carrot;
+  return kind === 'credits' ? [h('b', { text: `${figures(short)} CR` }), ` to ${name}`] : [h('b', { text: `${short} ${short === 1 ? 'star' : 'stars'}` }), ` to unlock ${name}`];
+}
 
 /** Where a paused run stands: what is being driven, then its figures by name. */
 export interface Standing { readonly note: string; readonly run: readonly (readonly [name: string, figure: string])[] }
@@ -77,6 +87,8 @@ export class Menu {
   /** Where the next quick run starts. */
   private start = DISTRICTS[0]!.start;
   private attempt: Outcome['attempt'];
+  private earned = 0;
+  private between = false;
   /** Where the results send the driver from here. */
   private next?: Challenge;
   private readonly career: CareerScreen;
@@ -198,7 +210,8 @@ export class Menu {
 
   /** Open one of the screens off the hub, from the hub or from the results. */
   private visit(screen: Screen): void {
-    if (this.current === 'results') this.actions.title(this.start, screen);
+    this.between = this.current === 'results';
+    if (this.between) this.actions.title(this.start, screen);
     else this.show(screen);
   }
 
@@ -217,7 +230,7 @@ export class Menu {
     if (this.current !== 'career' && this.current !== 'garage' && this.current !== 'radio') return false;
     const from = this.current;
     this.show('hub');
-    element(`[data-go=${from}]`).focus({ preventScroll: true });
+    element(this.between ? '#play' : `[data-go=${from}]`).focus({ preventScroll: true });
     return true;
   }
 
@@ -260,6 +273,7 @@ export class Menu {
 
   results(outcome: Outcome): void {
     this.attempt = outcome.attempt;
+    this.earned = outcome.settlement.credits;
     element('#result-back').textContent = this.attempt ? 'Career' : 'Hub';
     showResults(outcome, this.saved, (name) => this.actions.sound(name));
     this.show('results');
@@ -277,12 +291,15 @@ export class Menu {
       button.classList.toggle('slab', button === lead);
       button.classList.toggle('card', button !== lead);
     }
-    const rest = element('#results .rest'), row = rest.parentElement!;
+    const rest = element('#results .rest');
     if (lead.parentElement === rest) {
-      rest.prepend(row.firstElementChild!);
-      row.prepend(lead);
+      rest.prepend(lead === again ? onward : again);
+      rest.before(lead);
     }
     if (moveFocus) lead.focus({ preventScroll: true });
+    const carrot = carrotOf(this.saved.career, this.saved.car, this.earned), line = element('#result-carrot');
+    line.hidden = !carrot;
+    line.replaceChildren(...carrot ? carrotText(carrot) : []);
   }
 
   private showStanding(): void {
@@ -317,6 +334,7 @@ export class Menu {
         h('i', { class: 'bar rep' }, h('i', { style: `transform:scaleX(${share})` })),
         h('span', { class: 'price', label: `${figures(credits)} Night Credits` }, icon('coin'), figures(credits)));
     }
+    element('#results .ready').hidden = !upgradeReady(this.saved.career, this.saved.car);
   }
 
   private showHub(): void {
@@ -325,9 +343,10 @@ export class Menu {
     const { career, best, car, accent } = this.saved, next = nextUp(career);
     element('#career-status').textContent = starsOf(career) && next ? `${starCount(career)}${career.rivals ? ` · ${career.rivals.length} of ${RIVALS.length} rivals` : ''}` : next ? `Start with ${next.name}` : 'Every star won';
     // Point at the nearest car the driver could be saving for.
-    const wanted = CARS.find(({ id }) => offer(career, 'car', id) !== 'owned'), part = nextStage(career, car, 'turbo');
-    element('#garage-status').textContent = !wanted ? 'Every car is yours' : offer(career, 'car', wanted.id) === 'ready' ? 'You can afford a new car'
-      : part !== null && career.credits >= part ? 'You can afford an upgrade' : `Next: ${wanted.name}`;
+    const wanted = CARS.find(({ id }) => offer(career, 'car', id) !== 'owned'), ready = upgradeReady(career, car), garage = element('#garage-status');
+    garage.textContent = ready ? 'Upgrade ready' : wanted ? `Next: ${wanted.name}` : 'Every car is yours';
+    garage.classList.toggle('ready', ready);
+    element('#hub-daily').replaceChildren(...dailyRows(standings(career.daily, dayOf(new Date())), this.saved.metric));
     element('#career-legs').replaceChildren(...DISTRICTS.map(({ id }) => h('i', { class: starsOf(career) >= gateOf(id) ? 'open' : '', style: `--won:${held(career, id) / 6}` })));
     element<HTMLImageElement>('#garage-car').src = portrait(wanted?.id ?? car);
     element('#plate-car').textContent = carOf(car).name;

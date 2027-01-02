@@ -3,6 +3,7 @@ import type { Mixer } from './audio/mixer';
 import type { MixInput } from './audio/levels';
 import { settle, stagesOf } from './career/career';
 import { type Challenge, type ChallengeId, judge, type Reading, type Verdict } from './career/challenges';
+import { dayOf } from './career/daily';
 import type { Style } from './career/shop';
 import { CAMERA_MODES, type CameraMode, REPLAY_VIEWS } from './render/cameraRig';
 import { Director } from './render/director';
@@ -21,6 +22,7 @@ import { taskText } from './ui/careerScreen';
 import { distanceText, element, figures, speedText } from './ui/dom';
 import { dial, type Hud } from './ui/hud';
 import { type Action, type Input, isMove, type Move } from './ui/input';
+import { Coach } from './ui/lesson';
 import { bindPhoto, loosen, savePhoto } from './ui/photo';
 import type { Menu, Screen, Standing } from './ui/menu';
 import { ReplayDeck } from './ui/replayDeck';
@@ -58,6 +60,7 @@ export class Game {
   /** The end of the last run, played back over its results. */
   readonly replay: Director;
   private readonly deck: ReplayDeck;
+  private readonly coach = new Coach();
   private readonly restoreControls: () => void;
   /** Stars already won at this challenge, and the score a quick run has to pass to be the best yet. */
   private held = 0;
@@ -184,6 +187,7 @@ export class Game {
     this.hud.reset();
     dial(LOOKS[this.stage.style.car].red);
     this.hud.setGoal(this.challenge);
+    this.coach.begin(!this.saved.best && !this.saved.career.rep);
     this.hud.show(true);
     this.menu.show(null);
     this.mixer.setScene('drive');
@@ -404,6 +408,7 @@ export class Game {
     hd[23] = hd[23]! + (show - hd[23]!) * Math.min(1, gap * 2.4);
     stage.update(dt, Math.min(clock, .1));
     stage.render();
+    if (this.phase === 'drive') this.teach(gap);
     if (this.phase === 'drive') this.hud.update(this.sim, gap, stage.rig.seated, stage.hero.lead);
     if (active) {
       this.deck.update();
@@ -475,6 +480,10 @@ export class Game {
     }
     if (this.phase === 'title' || this.phase === 'finish') return autopilot(sim, CRUISE, auto);
     this.input.read(manual);
+    if (this.coach.busy) {
+      if (Math.abs(manual.steer) > .3) this.coach.did('steer');
+      if (manual.throttle > .3) this.coach.did('gas');
+    }
     if (f[1]! > 0) {
       // Ease from autopilot to player over the sweep, or at once when they grab the wheel.
       const handing = f[1] = Math.max(0, f[1]! - gap / (this.input.active ? 0.35 : 2.6));
@@ -489,6 +498,15 @@ export class Game {
     return manual;
   }
 
+  private teach(gap: number): void {
+    const { coach, hud, input, sim: { player } } = this;
+    if (coach.busy) {
+      if (player.boosting) coach.did('boost');
+      coach.tick(gap);
+    }
+    hud.coach(coach.cue(input.device));
+  }
+
   private drainEvents(): void {
     const { sim, stage, hud, mixer } = this, { events } = sim;
     for (let i = 0; i < events.length; i++) {
@@ -499,6 +517,7 @@ export class Game {
         case 'near-miss': case 'needle': case 'slipstream': case 'tier': case 'flyover': case 'route':
         case 'overtake': case 'beaten': case 'challenge': case 'duel': case 'lost': case 'clear-lane': case 'trap':
           hud.event(e);
+          if (e.kind === 'near-miss') this.coach.did('weave');
           break;
         case 'wreck':
           this.over('wrecked', null);
@@ -581,7 +600,7 @@ export class Game {
     const best = saved.best, record = !challenge && run.score > (best?.score ?? 0);
     if (record) saved.best = { ...run, replay: this.sim.recording.save(this.stage.style.car) };
     const reading = this.reading(), attempt = challenge ? { challenge, verdict: verdict ?? judge(challenge, reading) } : undefined;
-    const settlement = settle(saved.career, reading, this.runFrom, attempt, this.sim.duel.beaten, scoring.clocked);
+    const settlement = settle(saved.career, reading, this.runFrom, attempt, this.sim.duel.beaten, scoring.clocked, dayOf(new Date()));
     store(saved);
     return { run, best, record, wrecked, looped: scoring.distance >= this.sim.track.length, settlement, attempt };
   }

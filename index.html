@@ -93,6 +93,7 @@
       </nav>
     </div>
     <aside class="plate">
+      <div id="hub-daily" class="daily"></div>
       <b id="plate-car"></b><span id="plate-make"></span><span id="plate-best"></span>
       <button id="race">Race your best</button>
     </aside>
@@ -240,14 +241,16 @@
     <ul id="result-lines"></ul>
     <p id="result-pay"><span>Night Credits</span><b><svg><use href="#coin"/></svg><output></output></b></p>
     <div id="result-rep"><i class="shield"><svg><use href="#shield"/></svg><b></b></i><i class="bar"><i></i></i><span></span></div>
+    <div id="result-daily" class="daily"></div>
     </div>
     <button id="result-news" class="card onward" data-go="garage" hidden></button>
     <div class="row">
+      <p id="result-carrot" hidden></p>
       <button id="result-again" class="slab small" data-restart><span>Drive again</span></button>
       <div class="rest">
         <button id="result-next" class="card small"><span></span></button>
         <button class="card" id="result-replay">Watch replay</button>
-        <button class="card" data-go="garage">Garage</button>
+        <button class="card" data-go="garage">Garage<span class="ready">Upgrade ready</span></button>
         <button class="card" id="result-back" data-title>Hub</button>
       </div>
     </div>
@@ -293,6 +296,7 @@
   <div id="district" class="sign">
     <i class="shield"><svg><use href="#shield"/></svg><b>90</b></i><b id="district-name"></b><span id="district-detail"></span>
   </div>
+  <div id="lesson"></div>
   <div id="fork">
     <div class="sign"><svg><use href="#fork-arrow"/></svg><b>The Loop</b><span>I-90/94 · Left</span></div>
     <div class="sign"><svg><use href="#fork-arrow"/></svg><b>Skyline Flyover</b><span>I-290 · Right</span></div>

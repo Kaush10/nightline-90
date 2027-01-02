@@ -1,5 +1,6 @@
 import { type Career, newCareer, owns } from '../career/career';
 import { CHALLENGES } from '../career/challenges';
+import { DAILY_COUNT, standings } from '../career/daily';
 import { isShelfItem, type Shelf, SHELVES, type Style } from '../career/shop';
 import { CAMERA_MODES, type CameraMode } from '../render/cameraRig';
 import { CARS, PARTS, STAGES, STOCK, type Stages } from '../sim/cars';
@@ -104,6 +105,13 @@ function parseCareer(x: unknown): Career {
   if (isRecord(x.traps)) for (const { id } of DISTRICTS) {
     const mph = x.traps[id];
     if (typeof mph === 'number' && Number.isFinite(mph) && mph > 0) (career.traps ??= {})[id] = mph;
+  }
+  if (isRecord(x.daily)) {
+    const { day, marks } = x.daily;
+    if (typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day) && Array.isArray(marks) && marks.length === DAILY_COUNT
+      && marks.every((mark) => typeof mark === 'number' && Number.isFinite(mark) && mark >= 0)) {
+      career.daily = { day, marks: standings({ day, marks }, day).map(({ value }) => value) };
+    }
   }
   return career;
 }

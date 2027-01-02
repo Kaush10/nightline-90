@@ -161,8 +161,10 @@ button.card { font-size: 1.45rem; }
   .segments label:has(:checked):hover { color: var(--lit); }
 }
 
-.screen { position: fixed; }
-.screen.on { display: flex; }
+.screen { position: fixed; opacity: 0; transition: opacity .16s, display .16s allow-discrete; }
+.screen:not(.on) { pointer-events: none; }
+.screen.on { display: flex; opacity: 1; }
+@starting-style { .screen.on, #lesson.on, .driving:not(.photograph) #hud.on { opacity: 0; } }
 :is(#hub, #career, #garage, #radio) { inset: 0; flex-direction: column; padding: var(--top) var(--right) var(--bottom) var(--left); }
 .bar-top { display: flex; align-items: center; gap: .9rem; min-height: 3.2rem; flex: none; }
 .bar-top .back { width: 3rem; padding: 0; margin-left: -.8rem; }
@@ -220,6 +222,20 @@ nav .eq { font-size: 1.9rem; }
 .plate span { color: var(--soft); font-size: 1.05rem; font-variant-numeric: tabular-nums; }
 .plate button { margin-top: .6rem; font: 700 1.45rem/1 var(--face); text-transform: uppercase; box-shadow: inset 0 0 0 1px var(--hair); background: #04060a66; }
 
+.daily { display: grid; grid-template-columns: auto 1fr; align-items: end; gap: 1.5rem; }
+.daily p b { display: block; margin-bottom: .3rem; font: 900 1.45rem/1 var(--face); text-transform: uppercase; }
+.daily span { font: 500 .95rem/1.25 Overpass, sans-serif; letter-spacing: 0; text-transform: none; white-space: nowrap; color: var(--soft); }
+.daily ol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.2rem; }
+.daily li { display: grid; gap: .25rem; }
+.daily li b { display: flex; align-items: center; gap: .2em; font: 700 1.3rem/1 var(--face); text-transform: uppercase; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.daily li svg { width: .9em; height: .9em; }
+.daily .bar { transform: skewX(var(--lean)); }
+.daily .done b { color: var(--amber); }
+.daily .done .bar i { background: var(--amber); }
+.plate .daily { width: 29rem; margin-bottom: 1rem; text-align: left; text-shadow: 0 0 10px #000, 0 1px 3px #000; }
+.ready { padding: .32em .5em .26em; border-radius: 3px; font: 900 1rem/1 var(--face); letter-spacing: .012em; text-transform: uppercase; white-space: nowrap; color: #1c1002; background: var(--amber); }
+#results .ready { position: absolute; top: -.95rem; right: 50%; translate: 50%; }
+
 /* Career: the strip map over the train doors, then the two runs at the stop you pick, on the same margins. */
 #career { gap: 1.2rem; background: linear-gradient(#04060ae0, #04060a8c 30%, #04060a59 50%, #04060ad9); }
 #line { position: relative; display: grid; grid-template-columns: repeat(8, 1fr); margin-top: 1.4rem; scrollbar-width: none; flex: none; }
@@ -259,6 +275,7 @@ nav .eq { font-size: 1.9rem; }
 .rival > :is(.price, .tag) { grid-area: 1 / 3 / span 2; font-size: 1.45rem; }
 .rival .slab { grid-area: 1 / 4 / span 2; min-width: 9rem; }
 /* Every record at once: a figure for each trap, and the three distances of the storm run. */
+.card.daily { grid-column: 1 / -1; padding: .9rem 1.6rem 1rem; }
 .records { grid-column: 1 / -1; display: grid; grid-template-columns: 3fr minmax(max-content, 1fr); gap: .8rem 2.4rem; padding: .9rem 1.6rem 1rem; }
 .records > div { display: grid; grid-template-columns: auto 1fr; align-content: start; align-items: baseline; gap: .6rem .9rem; }
 .records h3 { font-size: 1.6rem; }
@@ -491,6 +508,9 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 #result-next.slab { font-size: 2rem; }
 #result-score b { margin-right: .7em; font-weight: 650; color: var(--ink); }
 #result-score .beaten { color: var(--amber); font-weight: 750; }
+#result-daily { margin-top: .9rem; padding-top: .7rem; border-top: 1px solid var(--hair); }
+#result-carrot { flex: 1 0 100%; margin: 0 .4rem .3rem; font: 700 1.7rem/1.05 var(--face); letter-spacing: .012em; text-transform: uppercase; text-wrap: balance; text-shadow: 0 0 10px #000, 0 1px 3px #000; }
+#result-carrot b { font-weight: 900; color: var(--amber); }
 #failure p { margin-top: 1rem; max-width: 30em; font-size: 1.15rem; }
 
 /* The replay keeps to the foot of the picture. The bar has a mark for everything on it worth finding, and a button for the best of it. */
@@ -556,8 +576,8 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 }
 
 /* Instruments. No panels: a soft shade behind each corner keeps the figures clear of bright scenery. */
-.driving:not(.photograph) #hud.on { display: block; }
-#hud { position: fixed; inset: 0; contain: strict; pointer-events: none; text-shadow: 0 0 10px #000a, 0 1px 2px #000c; }
+.driving:not(.photograph) #hud.on { display: block; opacity: 1; }
+#hud { opacity: 0; transition: opacity .2s, display .2s allow-discrete; position: fixed; inset: 0; contain: strict; pointer-events: none; text-shadow: 0 0 10px #000a, 0 1px 2px #000c; }
 #hud > div { position: absolute; contain: layout style; }
 :where(.tally, .gauges, .drive, #pill)::before {
   content: ''; position: absolute; z-index: -1; inset: -7rem -9rem; background: radial-gradient(closest-side, #04060ab8 24%, #04060a88 54%, transparent);
@@ -709,8 +729,15 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 .sign .shield b { margin-top: .3em; font-size: 1em; letter-spacing: 0; }
 .sign b { font-weight: 800; font-size: 1.35em; letter-spacing: -.015em; }
 .sign span { font-size: .95em; }
-#district, #fork, #duel { top: var(--top); left: 50%; translate: -50%; }
+#district, #lesson, #fork, #duel { top: var(--top); left: 50%; translate: -50%; }
 #district { opacity: 0; }
+#lesson {
+  display: none; align-items: center; gap: .5em; padding: .55em .9em .5em; white-space: nowrap; font-size: 1.9rem; font-weight: 900; color: var(--amber); text-shadow: 0 0 .5em #ffb54573;
+  opacity: 0; transition: opacity .3s, display .3s allow-discrete; border-radius: .25em; box-shadow: inset 0 0 0 .1em #3b4149, inset 0 0 0 .16em #000, 0 .3em 1.2em #0008;
+  background: radial-gradient(circle, #ffb5451c 25%, transparent 30%) 0 0 / .22em .22em, #0b0b0c;
+}
+#lesson.on { display: flex; opacity: 1; }
+#lesson kbd { display: inline-grid; height: auto; padding: .28em .5em .22em; font: inherit; font-size: .78em; text-shadow: none; text-transform: uppercase; color: #140d02; background: var(--amber); border: 0; }
 #fork { display: none; grid-template-columns: 1fr 1fr; gap: 0 .9rem; padding-top: 1.5rem; }
 #fork.on { display: grid; }
 /* The gantry truss: two chords and a lattice. */
@@ -954,6 +981,32 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .meter { margin-top: .8rem; }
   article ul { margin-block: .5rem .9rem; }
 }
+@media (min-width: 744px) and (min-height: 561px) and (max-height: 920px) and (orientation: landscape) {
+  #result-score { margin: .3rem 0 .9rem; }
+  #result-score output { font-size: 6.4rem; }
+  #result-lines li { min-height: 2rem; }
+  #result-pay { padding: .5rem 0; }
+  #result-pay b { font-size: 2.7rem; }
+  #result-daily { margin-top: .6rem; padding-top: .6rem; }
+  #results .row { margin-top: 1.1rem; }
+}
+@media (max-width: 1120px) {
+  #result-daily { grid-template-columns: 1fr; gap: .5rem; }
+  #result-daily p { display: flex; align-items: baseline; justify-content: space-between; }
+  #result-daily p b { margin: 0; }
+  #result-daily ol { gap: .7rem; }
+  #result-daily span { font-size: .85rem; }
+  #result-daily li b { font-size: 1.15rem; }
+}
+@media (max-width: 1000px), (max-height: 560px), (orientation: portrait) {
+  .plate .daily { order: 1; width: auto; margin: 3px 0 0; }
+  .plate .daily, .plate .daily p { display: flex; align-items: center; gap: 8px; }
+  .plate .daily p b { margin: 0; }
+  .plate .daily ol { display: flex; gap: 4px; }
+  .plate .daily li { display: block; width: 26px; }
+  .plate .daily li > :not(.bar) { display: none; }
+  .plate .daily .bar { height: 6px; }
+}
 /* Phones */
 @media (max-width: 743px), (max-height: 560px) {
   :root { --pad: 16px; --top: max(12px, env(safe-area-inset-top)); --bottom: max(14px, env(safe-area-inset-bottom)); }
@@ -1034,6 +1087,16 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .touch-help b { margin-bottom: 3px; font-size: 19px; }
   #photo .card { padding-inline: 13px; }
   .records li { padding-left: 8px; }
+  #lesson { font-size: 20px; }
+  .daily p b { font-size: 18px; }
+  .daily span { font-size: 12.5px; }
+  .daily li b { font-size: 17px; }
+  .ready { font-size: 12.5px; }
+  nav .ready { display: block; position: absolute; grid-column: auto; top: -9px; right: 50%; translate: 50%; max-width: none; }
+  #results .ready { top: -11px; }
+  #result-carrot { margin: 0; font-size: 18px; text-align: center; }
+  .daily { gap: 14px; }
+  .daily ol { gap: 10px; }
   .records li b { font-size: min(3.9vw, 20px); }
 }
 /* Held upright, the car takes the top of the picture and the shelf the foot of it. */
@@ -1073,13 +1136,14 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .menu { grid-template-columns: 1fr 1fr; }
   .menu .slab { grid-column: 1 / -1; }
   /* The tally on the left, everything to press under the right thumb. */
-  #results.on { display: grid; grid-template: repeat(4, auto) / minmax(0, 1fr) min(34vw, 260px); column-gap: 28px; }
+  #results { grid-template: repeat(4, auto) / minmax(0, 1fr) min(34vw, 260px); column-gap: 28px; }
+  #results.on { display: grid; }
   #result-stars { grid-row: 2; }
   #result-score { grid-row: 3; }
   .ledger { grid-row: 4; }
   #results .row { grid-column: 2; display: grid; grid-template-columns: 1fr 1fr; align-self: end; margin: 0; }
   #results .rest { display: contents; }
-  #results .row :is(.slab, #result-next, #result-next:not(.slab) ~ #result-replay) { grid-column: 1 / -1; }
+  #results .row :is(#result-carrot, .slab, #result-next, #result-next:not(.slab) ~ #result-replay) { grid-column: 1 / -1; }
   #results .row .slab { white-space: normal; text-wrap: balance; }
 }
 /* Tablet upright */
@@ -1099,7 +1163,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #hud { --sign: calc(var(--top) + 148px); }
   #hud.trial { --sign: calc(var(--top) + 200px); }
   @media (pointer: fine) { #hud { --sign: calc(var(--top) + 200px); } }
-  #district, #fork, #duel { top: var(--sign); }
+  #district, #lesson, #fork, #duel { top: var(--sign); }
   #duel.on ~ #callouts { top: max(26vh, var(--sign) + 5.2rem); }
   #fork.on ~ #calls .call { font-size: min(1.6rem, 2.3vw); }
   #fork.on ~ #duel { top: calc(var(--sign) + 8.4rem); }
@@ -1113,7 +1177,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .menu .slab { grid-column: auto; min-height: 3.6rem; margin: 0 .4rem; }
   /* The car stands between the headline and the tally. */
   #results { background: linear-gradient(#04060ae0, #04060a94 calc(var(--top) + 14rem), transparent calc(var(--top) + 18rem), transparent calc(100% - var(--bottom) - 34rem), #04060ac4 calc(100% - var(--bottom) - 25rem), #04060af2); }
-  #results.on { grid-template: repeat(3, auto) 1fr auto / minmax(24rem, 1fr) minmax(19rem, 1fr); }
+  #results { grid-template: repeat(3, auto) 1fr auto / minmax(24rem, 1fr) minmax(19rem, 1fr); }
   #result-score { grid-column: 1 / -1; }
   #result-news { grid-area: 4 / 1 / auto / -1; align-self: end; margin-bottom: 1rem; }
   :is(.ledger, #results .row) { grid-row: 5; }
@@ -1235,13 +1299,13 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #results .row .card { flex: 1; }
   #results .row #result-next.card { flex: 1 0 100%; }
   .bindings { column-gap: 18px; font-size: 14px; }
-  #district, #fork, #duel { top: calc(var(--top) + 118px); }
+  #district, #lesson, #fork, #duel { top: calc(var(--top) + 118px); }
   #fork.on ~ #callouts { top: max(30vh, var(--top) + 218px); }
   .trial #fork.on ~ #callouts { top: max(30vh, var(--top) + 242px); }
   #fork.on ~ #duel { top: calc(var(--top) + 212px); }
   #fork.on ~ #duel.on ~ #callouts { top: max(30vh, var(--top) + 274px); }
   #fork.on ~ #duel.on ~ #calls { top: max(30vh + 88px, var(--top) + 362px); }
-  .trial :is(#district, #fork) { top: calc(var(--top) + 142px); }
+  .trial :is(#district, #lesson, #fork) { top: calc(var(--top) + 142px); }
   /* The figures of a challenge reach right across, so the sign goes under them. */
   .trial #trap-cue { top: calc(var(--top) + 88px); }
   /* These would run across the light of the boost on the road. */
@@ -1330,6 +1394,9 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #speed { font-size: 48px; }
   #unit { font-size: 14px; }
 }
+@media (max-width: 743px) and (min-height: 800px) and (max-height: 860px) and (orientation: portrait) {
+  #result-lines li { min-height: 30px; }
+}
 /* Give the longest car name one line without moving the shelf up over the car. */
 @media (max-width: 743px) and (min-height: 561px) and (max-height: 799px), (max-width: 743px) and (max-height: 799px) and (orientation: portrait) {
   #showcase { margin: 0 0 auto; }
@@ -1339,6 +1406,12 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .cars ~ #offer { padding-top: 6px; }
   .cars ~ #offer #ware { font-size: min(32px, 7vw); }
   .cars ~ #offer #specs { gap: 6px 12px; margin-block: 6px 10px; }
+  #result-score output { font-size: 74px; }
+  #result-lines li { min-height: 27px; font-size: 17px; }
+  #result-pay { padding-block: 6px; }
+  #result-pay b { font-size: 34px; }
+  #results .row .slab { min-height: 52px; font-size: 28px; }
+  #results .row .card { min-height: 44px; padding-inline: 6px; }
 }
 @media (max-width: 743px) and (max-height: 650px) and (orientation: portrait) {
   .cars ~ #offer #ware { display: none; }
@@ -1404,14 +1477,24 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #results .row .slab { min-height: 50px; font-size: 27px; }
   #results .row #result-next.slab { font-size: min(23px, 6.2vw); }
   #results .row .card { min-height: 44px; }
+  #result-daily { margin-top: 5px; padding-top: 5px; }
+  #result-carrot { font-size: 16px; }
+}
+@media (max-height: 560px) and (orientation: landscape), (max-width: 743px) and (max-height: 799px) and (orientation: portrait) {
+  #result-daily { display: flex; align-items: center; gap: 12px; }
+  #result-daily p { display: flex; align-items: baseline; gap: 8px; }
+  #result-daily p b { margin: 0; }
+  #result-daily ol { flex: 1; gap: 5px; }
+  #result-daily li > :not(.bar) { display: none; }
+  #result-daily .bar { height: 6px; }
 }
 /* Upright and short: a small phone with the browser's bars showing. */
 @media (max-width: 743px) and (max-height: 600px) and (orientation: portrait) {
   :root { --tall: min(104px, 100dvh - 456px); }
   /* A good run's tally, with every button still on the screen under it. */
-  #result-score output { font-size: 58px; }
-  #result-lines li { min-height: 25px; }
-  #result-pay { padding-block: 3px; }
+  #result-score output { font-size: 46px; }
+  #result-lines li { min-height: 22px; }
+  #result-pay { padding-block: 2px; }
   #results .row .card { padding-inline: 6px; }
   #play { min-height: 62px; }
   #play span { font-size: 50px; }
@@ -1419,14 +1502,14 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   nav button { min-height: 74px; padding-bottom: 9px; }
   /* A challenge pushes the shout down beside the rev counter, which leaves room for the points alone. */
   .trial #callouts i { display: none; }
-  #district, #fork, #duel { top: calc(var(--top) + 84px); }
+  #district, #lesson, #fork, #duel { top: calc(var(--top) + 84px); }
   #duel { margin-top: 4px; gap: 4px 3px; padding-block: 5px 6px; }
   #duel :is(b, output) { font-size: 18px; }
   #fork.on ~ #duel { top: calc(var(--top) + 172px); }
   #fork.on ~ #duel.on ~ #callouts { top: calc(var(--top) + 224px); }
   #fork.on ~ #duel.on ~ #calls { top: calc(var(--top) + 270px); }
   #fork.on ~ #duel.on ~ #calls .call:not(:last-child), .trial #fork.on ~ #calls .call:not(:last-child) { position: absolute; visibility: hidden; }
-  .trial :is(#district, #fork) { top: calc(var(--top) + 134px); }
+  .trial :is(#district, #lesson, #fork) { top: calc(var(--top) + 134px); }
   #callouts { inset: calc(var(--top) + 136px) 0 auto; }
   .trial #callouts { inset: calc(var(--top) + 180px) 0 auto; }
   #fork.on ~ #callouts { top: calc(var(--top) + 182px); }
@@ -1582,6 +1665,8 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #results { align-content: safe center; }
   #result-news { grid-area: 1 / 2 / 3; align-self: start; width: 100%; min-height: 44px; margin: 0 0 7px; padding: 6px 14px; }
   #results .row { grid-row: 1 / -1; gap: 7px; }
+  #result-carrot { font-size: 17px; }
+  #result-daily { margin-top: 5px; padding-top: 5px; }
   #result-news:not([hidden]) + .row { grid-row-start: 3; }
   #results .row .card { min-height: 44px; padding-inline: 6px; white-space: normal; }
   #results .row .slab { min-height: 54px; margin: 0 6px 4px; padding-inline: 14px; font-size: 26px; }
@@ -1644,6 +1729,10 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .slab.small { min-height: 40px; }
   #calls, .trial #calls { top: calc(var(--top) + 102px); }
   .call.tier { font-size: 19px; }
+  #result-score output { font-size: 40px; }
+  #result-lines li { min-height: 18px; }
+  #result-pay { padding: 2px 0; }
+  #result-pay b { font-size: 24px; }
 }
 @media (max-height: 560px) and (orientation: landscape) and (max-width: 600px) {
   #fork .sign { column-gap: .2em; padding-inline: .3em; }
@@ -1788,6 +1877,9 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #result-stars .lit:nth-child(2) { animation-delay: .55s; }
   #result-stars .lit:nth-child(3) { animation-delay: .8s; }
   #result-news, #results .row { animation-delay: .5s !important; }
+  .daily .fresh b { animation: stamp .42s calc(.9s + var(--i) * .2s) var(--out) backwards; }
+  #result-carrot b { display: inline-block; animation: stamp .42s .8s var(--out) backwards; }
+  #lesson.on { animation: drop .3s var(--out); }
   #fork.on, #duel.on { animation: drop .3s var(--out); }
   #trap-cue { transition: color .15s, background-color .15s, box-shadow .15s; }
   #trap-cue.on { animation: enter-right .3s var(--out); }

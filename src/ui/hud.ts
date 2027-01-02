@@ -9,6 +9,7 @@ import { routeDistrict, ROUTES, type Split, splitAt } from '../world/fork';
 import { clears, TRAPS, trapAhead } from '../world/traps';
 import { COUNTS, goalText } from './careerScreen';
 import { GLOWS } from '../career/shop';
+import type { Cue } from './lesson';
 import { clockText, element, h, icon, Readout, speedFigure, speedText, starRow } from './dom';
 import type { Saved } from './settings';
 
@@ -116,6 +117,8 @@ export class Hud {
   private readonly sign = element('#district');
   private readonly signName = new Readout(element('#district-name'));
   private readonly signDetail = new Readout(element('#district-detail'));
+  private readonly board = element('#lesson');
+  private cue: Cue | null = null;
   private readonly fork = element('#fork');
   private readonly choosing = new Flag('#fork');
   private readonly rightward = new Flag('#fork', 'right');
@@ -223,6 +226,15 @@ export class Hud {
     this.boosting.set(false);
     this.dueling.set(false);
     this.clearGhost();
+  }
+
+  coach(cue: Cue | null): void {
+    if (cue === this.cue) return;
+    this.cue = cue;
+    this.board.classList.toggle('on', !!cue);
+    if (!cue) return;
+    this.board.replaceChildren(...cue.keys.map((key) => h('kbd', { text: key })), h('b', { text: cue.text }));
+    replay(this.board, 'on');
   }
 
   /** Light the camera in use. */
@@ -344,7 +356,8 @@ export class Hud {
   private preview(s: number, d: number): void {
     const split = splitAt(s, FORK_NOTICE), toFork = split ? split.from - s : 0, choosing = toFork > 0;
     this.choosing.set(choosing);
-    const covered = choosing || this.dueled;
+    const taken = choosing || this.dueled, covered = taken || !!this.cue;
+    if (this.board.hidden !== taken) this.board.hidden = taken;
     if (this.sign.hidden !== covered) this.sign.hidden = covered;
     if (!choosing || !split) return;
     if (split !== this.upcoming) {
