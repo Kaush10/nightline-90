@@ -24,6 +24,7 @@ export interface Saved extends Style {
   camera: CameraMode;
   volume: number;
   music: number;
+  effects: number;
   metric: boolean;
   /** On a touch screen the car holds its own gas, in place of the pedal. */
   autoGas: boolean;
@@ -39,7 +40,7 @@ export interface Saved extends Style {
 
 const fallback = (): Saved => ({
   version: VERSION, quality: null, native4K: false, camera: 'close', car: 'gt90', paint: 'factory', wheels: 'factory', glow: 'none', accent: 'magenta',
-  volume: 0.8, music: 0.6, metric: false, autoGas: false, rain: null, crowd: 1, track: null, best: null, career: newCareer(),
+  volume: 0.8, music: 0.6, effects: 1, metric: false, autoGas: false, rain: null, crowd: 1, track: null, best: null, career: newCareer(),
 });
 
 /** The part of a save that belongs to the driver and not to this device. */
@@ -156,6 +157,7 @@ export function loadSaved(levels: number): Saved {
   if (camera) saved.camera = camera;
   if (isShare(raw.volume)) saved.volume = raw.volume;
   if (isShare(raw.music)) saved.music = raw.music;
+  if (isShare(raw.effects)) saved.effects = raw.effects;
   if (typeof raw.metric === 'boolean') saved.metric = raw.metric;
   if (raw.version === VERSION) saved.autoGas = raw.autoGas === true;
   saved.rain = WEATHERS.find(({ rain }) => rain === raw.rain)?.rain ?? null;

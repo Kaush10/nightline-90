@@ -38,16 +38,25 @@ export function seamless(source: AudioBuffer, overlap = 0.25): { readonly start:
 /** Bytes of one recording, or null when it is missing or the connection drops part way. */
 export const loadStem = (url: string, signal?: AbortSignal): Promise<ArrayBuffer | null> => fetch(url, { signal }).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
 
-/** How loud the road is and how loud and bright the radio, for whatever is on screen. */
+interface Scene { readonly world: number; readonly air: number; readonly traffic: boolean; readonly bay: number; readonly radio: number; readonly tone: number }
+const SHUT = { world: 0, air: 400, traffic: false, bay: 0 } as const;
+const ROAD = { world: 1, air: 24000, traffic: true, bay: 0 } as const;
 const SCENES = {
-  menu: { world: .55, radio: .9, tone: 18000 },
-  drive: { world: 1, radio: 1, tone: 18000 },
-  wreck: { world: 1, radio: .32, tone: 620 },
-  paused: { world: 0, radio: .5, tone: 850 },
-} as const;
+  menu: { world: .3, air: 1400, traffic: false, bay: 0, radio: .9, tone: 18000 },
+  radio: { ...SHUT, radio: 1, tone: 18000 },
+  garage: { ...SHUT, bay: .7, radio: .45, tone: 3200 },
+  career: { ...SHUT, radio: .6, tone: 2400 },
+  settings: { ...SHUT, radio: .75, tone: 3200 },
+  results: { ...SHUT, radio: .75, tone: 5000 },
+  paused: { ...SHUT, radio: .5, tone: 850 },
+  drive: { ...ROAD, radio: 1, tone: 18000 },
+  wreck: { ...ROAD, radio: .32, tone: 620 },
+} as const satisfies Record<string, Scene>;
 export type MixScene = keyof typeof SCENES;
 /** Rates that walk a bell up a pentatonic scale, one link of the chain at a time. */
 const CLIMB = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24].map((n) => 2 ** (n / 12));
+
+export type UiSound = 'press' | 'road' | 'buy' | 'star' | 'level' | 'deny';
 
 interface Loop { readonly source: AudioBufferSourceNode; readonly gain: GainNode }
 
@@ -63,6 +72,10 @@ export class Mixer {
   private readonly levels = makeLevels();
   private master!: GainNode;
   private world!: GainNode;
+  private air!: BiquadFilterNode;
+  private drivetrain!: GainNode;
+  private bay!: GainNode;
+  private fx!: GainNode;
   private musicBus!: GainNode;
   /** Between the radio and its volume: ducked and dulled when something else needs the ear. */
   private duck!: GainNode;
@@ -99,6 +112,7 @@ export class Mixer {
   private trainPan!: StereoPannerNode;
   private volume = 0.8;
   private music = 0.6;
+  private effects = 1;
   private boosted = false;
   private underpass = false;
   /** Unboxed per-frame scalars: 0=jetWait, 1=lastMix, 2=load, 3=lifted, 4=pass. */
@@ -129,12 +143,14 @@ export class Mixer {
     return this.context?.state === 'running';
   }
 
-  setVolume(volume: number, music: number): void {
+  setVolume(volume: number, music: number, effects: number): void {
     this.volume = volume;
     this.music = music;
+    this.effects = effects;
     if (!this.context) return;
     this.master.gain.setTargetAtTime(volume * volume * 1.2, this.context.currentTime, 0.05);
     this.musicBus.gain.setTargetAtTime(music * music * RADIO, this.context.currentTime, 0.1);
+    this.fx.gain.setTargetAtTime(effects * effects, this.context.currentTime, 0.05);
   }
 
   /** Rebalance the road and the radio for a new scene. */
@@ -147,8 +163,9 @@ export class Mixer {
   private applyScene(): void {
     if (!this.context) return;
     const { scene } = this;
-    const { world, radio, tone } = SCENES[scene], now = this.context.currentTime, over = scene === 'wreck' ? .05 : .22;
+    const { world, air, radio, tone } = SCENES[scene], now = this.context.currentTime, over = scene === 'wreck' ? .05 : .22;
     this.world.gain.setTargetAtTime(world, now, over);
+    this.air.frequency.setTargetAtTime(Math.min(air, this.context.sampleRate / 2), now, over);
     this.duck.gain.cancelScheduledValues(now);
     this.duck.gain.setTargetAtTime(radio, now, over);
     this.tone.frequency.setTargetAtTime(tone, now, over);
@@ -179,11 +196,17 @@ export class Mixer {
     const limiter = new DynamicsCompressorNode(context, { threshold: -9, knee: 8, ratio: 9, attack: 0.003, release: 0.18 });
     this.master = new GainNode(context, { gain: 0 });
     this.world = new GainNode(context, { gain: 1 });
+    this.air = new BiquadFilterNode(context, { type: 'lowpass', frequency: context.sampleRate / 2, Q: .4 });
+    this.fx = new GainNode(context, { gain: 1 });
+    this.bay = new GainNode(context, { gain: 0 });
+    this.drivetrain = new GainNode(context, { gain: 1 });
     this.musicBus = new GainNode(context, { gain: 0 });
     this.duck = new GainNode(context, { gain: 1 });
     this.tone = new BiquadFilterNode(context, { type: 'lowpass', frequency: 18000, Q: .4 });
     this.outside = new BiquadFilterNode(context, { type: 'lowpass', frequency: 20000, Q: 0.4 });
     this.outside.connect(this.world);
+    this.drivetrain.connect(this.outside);
+    this.drivetrain.connect(this.bay).connect(this.fx);
     this.echo = new GainNode(context, { gain: 0 });
     const reflections = new ConvolverNode(context, { buffer: tunnelEcho(context) });
     this.outside.connect(this.echo).connect(reflections).connect(this.world);
@@ -191,7 +214,7 @@ export class Mixer {
     this.echo.connect(new DelayNode(context, { delayTime: .031 }))
       .connect(new GainNode(context, { gain: .32 })).connect(this.world);
     this.intake = new BiquadFilterNode(context, { type: 'peaking', Q: 1.4, gain: 3 });
-    this.intake.connect(this.outside);
+    this.intake.connect(this.drivetrain);
     this.exhaust = new GainNode(context, { gain: 1 });
     this.exhaust.connect(this.intake);
     this.beat = new GainNode(context, { gain: 0 });
@@ -219,12 +242,12 @@ export class Mixer {
     this.chime = chime(context);
     this.dump = dump(context);
     this.crackle = crackle(context);
-    this.whine = this.loop(whistle(context), this.outside);
+    this.whine = this.loop(whistle(context), this.drivetrain);
     this.motor = this.loop(motor(context), this.intake);
-    this.world.connect(this.master);
+    this.world.connect(this.air).connect(this.fx).connect(this.master);
     this.tone.connect(this.duck).connect(this.musicBus).connect(this.master);
     this.applyScene();
-    this.setVolume(this.volume, this.music);
+    this.setVolume(this.volume, this.music, this.effects);
     this.radio.hold(context.state !== 'running');
     if (this.radio.held) void this.wake();
     void this.radio.connect(context, this.tone);
@@ -270,7 +293,7 @@ export class Mixer {
   update(input: MixInput, train: { distance: number; pan: number }, jet: { distance: number; pan: number }, car: CarId, glass: Windshield, dt: number): void {
     const { context, f } = this;
     if (!context || !this.loops.size) return;
-    const now = context.currentTime, m = mixLevels(input, this.levels, car, glass.spray);
+    const now = context.currentTime, m = mixLevels(input, this.levels, car, glass.spray), { traffic, bay } = SCENES[this.scene];
     const overhead = m.rush > .18;
     if (context.state !== 'running' || this.scene === 'paused') {
       // Follow changes during a seek or suspension without sounding them on resume.
@@ -285,6 +308,7 @@ export class Mixer {
       f[1] = now;
       const sky = (1 - input.tunnel) * (1 - .52 * input.cabin);
       if (this.storm.gain.value !== sky) this.storm.gain.value = sky;
+      this.bay.gain.setTargetAtTime(bay * Math.min(1, input.rev * 2), now, .05);
       this.intake.frequency.setTargetAtTime(ENGINES[car].hz * (.53 + input.rpm), now, .048);
       this.intake.gain.setTargetAtTime(1 + 4 * input.throttle + 2 * input.tunnel, now, .06);
       this.glassRain.gain.setTargetAtTime(m.windshield * .48, now, .048);
@@ -319,19 +343,19 @@ export class Mixer {
       f[3] = now;
       const engine = ENGINES[car];
       this.sound(this.crackle, .15 * engine.crackle * input.presence, 0, .82 + .3 * engine.pitch * input.rpm, this.exhaust);
-      if (engine.whine === 'turbo') this.sound(this.dump, .20 * engine.shrill * input.presence, 0, .9 + .3 * input.rpm, this.outside);
+      if (engine.whine === 'turbo') this.sound(this.dump, .20 * engine.shrill * input.presence, 0, .9 + .3 * input.rpm, this.drivetrain);
     }
     f[2] = input.throttle;
     this.car = car;
     this.revving = revving;
     if (!this.underpass && overhead) {
-      this.play('pass_car_a', .32 * input.speed / 95, 0, 1.45 + .005 * input.speed);
+      if (traffic) this.play('pass_car_a', .32 * input.speed / 95, 0, 1.45 + .005 * input.speed);
       this.underpass = true;
     }
     if (!m.rush) this.underpass = false;
 
     const jetWait = f[0] = f[0]! - dt;
-    if (jet.distance < 420 && jetWait <= 0) {
+    if (traffic && jet.distance < 420 && jetWait <= 0) {
       f[0] = 12;
       this.play('jet', 0.9, jet.pan * 0.5, 1);
     }
@@ -368,7 +392,8 @@ export class Mixer {
   }
 
   event(e: SimEvent): void {
-    if (!this.running) return;
+    const { world, traffic } = SCENES[this.scene];
+    if (!this.running || !world || (!traffic && e.kind !== 'thunder')) return;
     switch (e.kind) {
       case 'pass': {
         const seed = this.f[4] = (this.f[4]! + 0.618) % 1;
@@ -464,25 +489,26 @@ export class Mixer {
   }
 
   /** Bells one after another, `steps` semitones up. */
-  private peal(steps: readonly number[], gain: number): void {
+  private peal(steps: readonly number[], gain: number, to: AudioNode = this.fx): void {
     const { context } = this;
     if (!context) return;
     steps.forEach((n, i) => {
       const source = new AudioBufferSourceNode(context, { buffer: this.chime, playbackRate: 2 ** (n / 12) });
-      source.connect(new GainNode(context, { gain })).connect(this.master);
+      source.connect(new GainNode(context, { gain })).connect(to);
       source.start(context.currentTime + i * .075);
     });
   }
 
   /** Sounds of the menus. */
-  ui(sound: 'press' | 'buy' | 'star' | 'level' | 'deny'): void {
+  ui(sound: UiSound): void {
     if (!this.running) return;
     switch (sound) {
       case 'press': return this.sound(this.click, .2, 0, 1.5, this.master);
       case 'deny': return this.sound(this.click, .4, 0, .5, this.master);
-      case 'buy': return this.peal([0, 7, 12, 16], .16);
-      case 'star': return this.peal([7, 14], .17);
-      case 'level': return this.peal([0, 4, 7, 12, 16, 19], .16);
+      case 'road': return this.sound(this.whip, .5, 0, .96, this.fx);
+      case 'buy': return this.peal([0, 7, 12, 16], .16, this.master);
+      case 'star': return this.peal([7, 14], .17, this.master);
+      case 'level': return this.peal([0, 4, 7, 12, 16, 19], .16, this.master);
     }
     const _exhaustive: never = sound;
     return _exhaustive;

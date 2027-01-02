@@ -128,22 +128,23 @@ async function checkUI(url, engine) {
   await key('Escape');
 
   await tap('#hub [data-open=settings]');
-  await page.focus('#units input:checked');
-  await key('ArrowRight');
   await page.focus('[name=volume]');
   await key('ArrowLeft');
-  await tap('#settings [data-open=controls]');
-  await shown('#controls .touch-help');
-  await tap('#controls [value=pad]');
-  await shown('#controls .gamepad');
-  await tap('#controls [value=keys]');
-  await shown('#controls .keyboard');
-  await key('Escape');
-  await shown('#settings');
+  await page.focus('[name=effects]');
+  await key('ArrowLeft');
+  await tap('#sections [value=display]');
+  await page.focus('#units input:checked');
+  await key('ArrowRight');
+  await tap('#sections [value=controls]');
+  await shown('#settings .touch-help');
+  await tap('#device [value=pad]');
+  await shown('#settings .gamepad');
+  await tap('#device [value=keys]');
+  await shown('#settings .bindings.keyboard');
   await key('Escape');
   await shown('#hub');
-  const { volume, metric } = await saved();
-  assert.deepEqual([volume, metric], [.79, true]);
+  const { volume, effects, metric } = await saved();
+  assert.deepEqual([volume, effects, metric], [.79, .99, true]);
   assert.deepEqual(await page.evaluate(() => Object.keys(localStorage).sort()), ['kslop.sync.nightline90', 'nightline90']);
 
   // The narrowest phones, either way up, where a switch has the least room.
@@ -157,7 +158,11 @@ async function checkUI(url, engine) {
     if (width !== 568) assert.deepEqual(await page.locator('#shelves button, #seen-from label').evaluateAll((choices) => choices.filter((choice) => choice.getBoundingClientRect().width < 44).map((choice) => choice.textContent)), [], `Room for a thumb on every tab at ${width}×${height}`);
     await tap('#garage .back');
     await tap('#hub [data-open=settings]');
-    await housed();
+    for (const section of ['display', 'controls', 'audio']) {
+      await tap(`#sections [value=${section}]`);
+      await housed();
+      await apart('#settings h2, #sections, #settings .leaf');
+    }
     await tap('#settings .back');
   }
   // In either direction, the shelf ends part way through a car, so it is plain there are more.
@@ -180,16 +185,17 @@ async function checkUI(url, engine) {
     await fits('#hub button, #hub .wallet');
     await housed();
     await tap('#hub [data-open=settings]');
-    await housed();
-    if (tablet) assert.deepEqual(await page.evaluate(covered, '#settings .bar-top, #settings .leaf'), [], `The car stands clear of the settings at ${width}×${height}`);
-    await tap('#settings [data-open=controls]');
-    await tap('#controls [value=touch]');
-    if (tablet) assert.deepEqual(await page.evaluate(covered, '#controls .bar-top, #controls .tabs, #controls .leaf'), [], `and of the controls at ${width}×${height}`);
-    assert.ok(await page.locator('#controls .leaf').evaluate((leaf) => {
+    for (const section of ['audio', 'display', 'controls']) {
+      await tap(`#sections [value=${section}]`);
+      await housed();
+      await apart('#settings h2, #sections, #settings .leaf');
+      if (tablet) assert.deepEqual(await page.evaluate(covered, '#settings .bar-top, #sections, #settings .leaf'), [], `The car stands clear of the ${section} settings at ${width}×${height}`);
+    }
+    await tap('#device [value=touch]');
+    assert.ok(await page.locator('#settings .leaf').evaluate((leaf) => {
       leaf.scrollTop = leaf.scrollHeight;
       return leaf.querySelector('.touch-help :last-child').getBoundingClientRect().bottom < leaf.getBoundingClientRect().bottom - parseFloat(getComputedStyle(leaf).paddingBottom) + 1;
     }), `The last of the controls comes out of the fade at ${width}×${height}`);
-    await tap('#controls .back');
     await tap('#settings .back');
     for (const screen of ['career', 'garage', 'radio']) {
       await tap(`[data-go=${screen}]`);
@@ -351,6 +357,7 @@ async function checkUI(url, engine) {
     })), ['none', 'solid']);
     // The car holds its own gas for anyone who asks, and the brake takes the room the pedal leaves.
     await tap('#pause [data-open=settings]');
+    await tap('#sections [value=controls]');
     assert.equal(await page.isChecked('#auto-gas [value=off]'), true, 'The gas pedal is the way it comes');
     await tap('#auto-gas [value=on]');
     await key('Escape');
@@ -693,6 +700,7 @@ async function checkUI(url, engine) {
   const run = await sheet();
   assert.match(run.join(' | '), /Sprint 3\.0 km.* \| 1\.5 km \| \d+ km\/h$/);
   await tap('#pause [data-open=settings]');
+  await tap('#sections [value=display]');
   await tap('#units [value=mph]');
   await tap('#settings .back');
   assert.match((await sheet()).join(' | '), /Sprint 1\.9 mi.* \| 0\.9 mi \| \d+ mph$/, 'The pause sheet follows the units');
@@ -741,6 +749,7 @@ async function checkUI(url, engine) {
   await key('Escape');
   await tap('#pause [data-open=settings]');
   await page.setViewportSize({ width: 1920, height: 1080 });
+  await tap('#sections [value=display]');
   await tap('#quality [value="0"]');
   await shown('#render-size');
   const resolution = () => page.evaluate(() => {
@@ -2348,6 +2357,7 @@ async function checkThumbs(url, engine) {
   await page.tap('#radio .back');
   await page.setViewportSize({ width: 320, height: 460 });
   await page.tap('#hub [data-open=settings]');
+  await page.tap('#sections [value=controls]');
   await scrolls('#settings .leaf');
   assert.deepEqual(problems, []);
   await browser.close();
@@ -2392,13 +2402,14 @@ async function checkWords(url, engine) {
     await whole('Radio');
     await page.tap('#radio .back');
     await page.tap('#hub [data-open=settings]');
-    await whole('Settings');
-    await page.tap('#settings [data-open=controls]');
+    for (const section of ['audio', 'display', 'controls']) {
+      await page.tap(`#sections [value=${section}]`);
+      await whole(`Settings ${section}`);
+    }
     for (const device of ['keys', 'pad', 'touch']) {
-      await page.tap(`#controls [value=${device}]`);
+      await page.tap(`#device [value=${device}]`);
       await whole(`Controls ${device}`);
     }
-    await page.tap('#controls [data-back]');
     await page.tap('#settings [data-back]');
     await page.tap('#play');
     await page.evaluate(() => {
@@ -2464,8 +2475,11 @@ async function checkLayout(url, engine) {
     await roomy('#traffic', 6);
     await page.tap('#hub [data-open=settings]');
     // Six words for the graphics on the narrowest.
-    await roomy('#settings', 3.9);
-    assert.ok(await page.locator('#settings form').evaluate(form => form.scrollWidth <= form.clientWidth), `All switches fit ${at}`);
+    for (const section of ['audio', 'display', 'controls']) {
+      await page.tap(`#sections [value=${section}]`);
+      await roomy('#settings', 3.9);
+      assert.ok(await page.locator('#settings form').evaluate(form => form.scrollWidth <= form.clientWidth), `All ${section} switches fit ${at}`);
+    }
     await page.tap('#settings .back');
     await page.tap('[data-go=career]');
     assert.ok(await page.locator('#line button > span').evaluateAll((counts) => {
@@ -3542,6 +3556,7 @@ async function checkTraps(url, engine) {
       assert.deepEqual([await at(1240, 300, 143), await at(1240, 300, 144.5)], ['1000 ft PB 144 mph', '1000 ft PB 144 mph, lit']);
       await page.keyboard.press('Escape');
       await page.click('#pause [data-open=settings]');
+      await page.click('#sections [value=display]');
       await page.click('#units [value=kmh]');
       await page.keyboard.press('Escape');
       await page.keyboard.press('Escape');
@@ -4122,6 +4137,67 @@ async function checkWorkshop(url, engine) {
   console.log(engine, 'passed upgrade previews by mouse, keyboard and touch');
 }
 
+async function checkSettings(url, engine) {
+  const { browser, page, problems } = await openGame(url, { engine, width: 1440, height: 900, held: true, prepare: (page) => page.addInitScript(seed) });
+  await page.waitForSelector('#hub.on');
+  const step = (seconds) => page.evaluate((seconds) => qa.step(seconds), seconds);
+  await page.evaluate(() => {
+    const axes = [0, 0], buttons = Array.from({ length: 17 }, () => ({ value: 0 })), { mixer } = qa.game, { ui } = mixer;
+    Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [{ index: 0, connected: true, mapping: 'standard', axes, buttons }] });
+    dispatchEvent(new Event('gamepadconnected'));
+    window.heard = [];
+    mixer.ui = (name) => (heard.push(name), ui.call(mixer, name));
+    window.pad = (...names) => {
+      for (const name of names) for (const value of [1, 0]) {
+        buttons[{ a: 0, b: 1, menu: 9, up: 12, down: 13, left: 14, right: 15 }[name]].value = value;
+        qa.step(1 / 60);
+      }
+      const at = document.activeElement;
+      return [document.querySelector('.screen.on')?.id ?? null, mixer.scene, at.dataset.open ?? at.dataset.go ?? (at.name ? `${at.name} ${at.value}` : at.id || at.className)];
+    };
+  });
+  const pad = (...names) => page.evaluate((names) => pad(...names), names);
+
+  await page.evaluate(() => document.querySelector('#hub [data-open=settings]').focus());
+  assert.deepEqual(await pad('a'), ['settings', 'settings', 'back']);
+  assert.deepEqual(await pad('down'), ['settings', 'settings', 'section audio']);
+  assert.deepEqual(await pad('down'), ['settings', 'settings', 'volume 0.8']);
+  await page.evaluate(() => heard.length = 0);
+  assert.deepEqual(await pad('left', 'left'), ['settings', 'settings', 'volume 0.7']);
+  assert.deepEqual(await pad('down', 'down'), ['settings', 'settings', 'effects 1']);
+  assert.deepEqual(await pad('left', 'left', 'left'), ['settings', 'settings', 'effects 0.85']);
+  assert.deepEqual(await page.evaluate(() => [heard, JSON.parse(localStorage.nightline90).volume, JSON.parse(localStorage.nightline90).effects]),
+    [['press', 'press', 'road', 'road', 'road'], .7, .85], 'Each notch of a slider is heard and kept');
+  assert.deepEqual(await pad('up', 'up', 'up', 'right'), ['settings', 'settings', 'section display']);
+  assert.ok(await page.isVisible('#cameras'));
+  assert.deepEqual(await pad('down', 'right', 'right', 'right'), ['settings', 'settings', 'camera hood']);
+  assert.equal(await page.evaluate(() => qa.game.saved.camera), 'hood');
+  assert.deepEqual(await pad('b'), ['hub', 'menu', 'settings']);
+
+  for (const screen of ['career', 'garage', 'radio']) {
+    await page.click(`[data-go=${screen}]`);
+    assert.equal(await page.evaluate(() => qa.game.mixer.scene), screen);
+    assert.deepEqual((await pad('b')).slice(0, 2), ['hub', 'menu']);
+  }
+
+  await page.click('#play');
+  await step(2);
+  assert.deepEqual((await pad()).slice(0, 2), [null, 'drive']);
+  assert.deepEqual((await pad('b', 'down', 'left')).slice(0, 2), [null, 'drive'], 'The menu buttons do nothing on the road');
+  assert.deepEqual(await pad('menu'), ['pause', 'paused', 'resume']);
+  for (let i = 0; i < 6 && (await pad())[2] !== 'settings'; i++) await pad('down');
+  assert.deepEqual(await pad('a'), ['settings', 'settings', 'back']);
+  assert.deepEqual(await pad('b'), ['pause', 'paused', 'settings']);
+  assert.deepEqual((await pad('b')).slice(0, 2), [null, 'drive']);
+  await page.keyboard.press('Escape');
+  await page.click('#pause [data-open=settings]');
+  await page.keyboard.press('Escape');
+  assert.deepEqual((await pad()).slice(0, 2), ['pause', 'paused']);
+  assert.deepEqual(problems, []);
+  await browser.close();
+  console.log(engine, 'passed the settings by controller and the sound of every screen');
+}
+
 async function interruptAudio(page) {
   await page.evaluate(() => {
     const play = HTMLMediaElement.prototype.play;
@@ -4345,7 +4421,7 @@ async function checkLifecycle(url, engine) {
 const server = await preview({ logLevel: 'warn' });
 try {
   // Name one to run it alone: node tests/ui.mjs checkCloud
-  const checks = [checkUI, checkThumbs, checkWords, checkLayout, checkViews, checkShowroom, checkStarts, checkMirrorGrid, checkReflections, checkWeather, checkTraffic, checkShowCar, checkFleet, checkRivals, checkTraps, checkReplayBoost, checkPhoto, checkWorkshop, checkCloud, checkGarageSync, checkStartup, checkLifecycle].filter(({ name }) => !process.argv[2] || name === process.argv[2]).flatMap((check) => ENGINES.map((engine) => () => check(server.resolvedUrls.local[0], engine)));
+  const checks = [checkUI, checkSettings, checkThumbs, checkWords, checkLayout, checkViews, checkShowroom, checkStarts, checkMirrorGrid, checkReflections, checkWeather, checkTraffic, checkShowCar, checkFleet, checkRivals, checkTraps, checkReplayBoost, checkPhoto, checkWorkshop, checkCloud, checkGarageSync, checkStartup, checkLifecycle].filter(({ name }) => !process.argv[2] || name === process.argv[2]).flatMap((check) => ENGINES.map((engine) => () => check(server.resolvedUrls.local[0], engine)));
   const results = await Promise.allSettled(checks.map(withBrowserSlot));
   const failures = results.filter(result => result.status === 'rejected');
   if (failures.length) throw new AggregateError(failures.map(result => result.reason), 'UI checks failed');

@@ -33,6 +33,32 @@ it('drops a disconnected stick and accepts a fresh button press between polls', 
   expect(action.mock.calls).toEqual([['confirm'], ['confirm']]);
 });
 
+it('walks the menus with the D-pad, the stick and B, one step to a push, and leaves the road alone', () => {
+  const action = vi.fn(), pad = { index: 0, connected: true, mapping: 'standard', axes: [0, 0], buttons: Array.from({ length: 16 }, () => ({ value: 0 })) };
+  vi.stubGlobal('navigator', { getGamepads: () => [pad] });
+  let driving = false;
+  input = new Input(action, () => driving, seat.signal);
+  const tap = (button: number) => {
+    for (const value of [1, 1, 0]) {
+      pad.buttons[button]!.value = value;
+      input.poll();
+    }
+  };
+  for (const button of [12, 13, 14, 15, 1]) tap(button);
+  for (const [axis, tilt] of [[1, -1], [1, 1], [0, -1], [0, 1]] as const) {
+    pad.axes[axis] = tilt;
+    input.poll();
+    input.poll();
+    pad.axes[axis] = 0;
+    input.poll();
+  }
+  expect(action.mock.calls.flat()).toEqual(['up', 'down', 'left', 'right', 'back', 'up', 'down', 'left', 'right']);
+  action.mockClear();
+  driving = true;
+  for (const button of [12, 13, 14, 15]) tap(button);
+  expect(action).not.toHaveBeenCalled();
+});
+
 const key = (type: string, code: string) => window.dispatchEvent(Object.assign(new Event(type), { code }));
 /** Speed after three seconds on the controls as they are, from a steady 30 m/s. */
 const drive = () => {

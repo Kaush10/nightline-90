@@ -53,6 +53,7 @@ Press `P` on the road or pick **Photo mode** from the pause menu. Drag to walk r
 | Restart | `R` | View | Pause menu |
 | Rev, high beams in the garage | `R`, `H` | View, `X` | Rev, Beams |
 | Pause | `Esc` | Menu | Pause |
+| Menus, back | `Tab`, `Esc` | D-pad or left stick, `B` | Tap |
 | Photo Mode | `P` | | Photo |
 
 ## Run locally

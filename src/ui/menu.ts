@@ -1,9 +1,9 @@
+import type { MixScene, UiSound } from '../audio/mixer';
 import type { Radio } from '../audio/radio';
 import { buy, levelOf, nextStage, offer, repFor, starsOf, upgrade } from '../career/career';
 import { type Challenge, gateOf } from '../career/challenges';
 import { ACCENTS, type Style } from '../career/shop';
-import { CAMERA_MODES, CAMERA_NAMES, type Shot } from '../render/cameraRig';
-import { LEVELS } from '../render/quality';
+import type { Shot } from '../render/cameraRig';
 import type { ShowCar } from '../render/showCar';
 import { carOf, CARS } from '../sim/cars';
 import { RIVALS } from '../sim/rivals';
@@ -12,17 +12,24 @@ import { CROWDS } from '../sim/traffic';
 import { DISTRICTS } from '../world/corridor';
 import { routeDistrict } from '../world/fork';
 import { CareerScreen, held, nextUp, starCount } from './careerScreen';
-import { element, figures, h, icon, portrait } from './dom';
+import { choice, element, figures, h, icon, level, portrait } from './dom';
 import { GarageScreen } from './garageScreen';
+import type { Move } from './input';
 import { RadioScreen } from './radioScreen';
 import { type Outcome, showResults } from './results';
 import { keep, type Saved, store } from './settings';
+import { SettingsScreen } from './settingsScreen';
+import { nextFocus } from './focus';
 
-const SCREENS = ['loading', 'hub', 'career', 'garage', 'radio', 'pause', 'results', 'replay', 'settings', 'controls', 'failure'] as const;
+const SCREENS = ['loading', 'hub', 'career', 'garage', 'radio', 'pause', 'results', 'replay', 'settings', 'failure'] as const;
 export type Screen = (typeof SCREENS)[number];
 /** Where the camera goes for each screen, and for a drawer opened over one. The rest leave it alone. */
 const FRAMES: Partial<Record<Screen, Shot>> = { hub: 'hub', career: 'career', garage: 'garage', radio: 'radio' };
 const DRAWN: Partial<Record<Screen, Shot>> = { hub: 'drawer' };
+const SCENES: Partial<Record<Screen, MixScene>> = {
+  hub: 'menu', career: 'career', garage: 'garage', radio: 'radio', settings: 'settings', pause: 'paused', results: 'results',
+};
+const NUDGE = .05;
 
 /** Where a paused run stands: what is being driven, then its figures by name. */
 export interface Standing { readonly note: string; readonly run: readonly (readonly [name: string, figure: string])[] }
@@ -55,19 +62,13 @@ export interface MenuActions {
   frame(shot: Shot): void;
   /** The gas and the light stalk of the car in the garage. */
   showCar(): ShowCar;
-  sound(name: 'press' | 'buy' | 'star' | 'level' | 'deny'): void;
-}
-
-function choice(group: string, name: string, value: string, text: string): HTMLInputElement {
-  const input = Object.assign(h('input'), { type: 'radio', name, value });
-  element(group).append(h('label', {}, input, text));
-  return input;
+  sound(name: UiSound): void;
+  scene(scene: MixScene): void;
 }
 
 /** Every screen: the hub and what opens off it, the pause and settings drawers, and the results. Plain HTML over the live picture. */
 export class Menu {
   private readonly screens = new Map<Screen, HTMLElement>(SCREENS.map((name) => [name, element(`#${name}`)]));
-  private readonly form = element<HTMLFormElement>('#settings form');
   private readonly toastNode = element('#toast');
   private toastTimer = 0;
   private current: Screen | null = 'loading';
@@ -81,6 +82,7 @@ export class Menu {
   private readonly career: CareerScreen;
   private readonly garage: GarageScreen;
   private readonly jukebox: RadioScreen;
+  private readonly settings: SettingsScreen;
 
   constructor(private readonly saved: Saved, private readonly actions: MenuActions, radio: Radio) {
     const on = (selector: string, act: () => void) => {
@@ -106,10 +108,8 @@ export class Menu {
     for (const node of document.querySelectorAll<HTMLElement>('[data-open]')) node.addEventListener('click', () => {
       actions.sound('press');
       this.under.push({ screen: this.current!, opener: node });
-      if (node.dataset.open === 'settings') this.showSaved();
       this.show(node.dataset.open as Screen);
     });
-    if (matchMedia('(pointer: coarse)').matches) element<HTMLInputElement>('[name=device][value=touch]').checked = true;
 
     const click = () => actions.sound('press');
     this.career = new CareerScreen(saved, (challenge) => {
@@ -139,11 +139,11 @@ export class Menu {
     const volume = element<HTMLInputElement>('#radio-volume');
     volume.addEventListener('input', () => {
       saved.music = volume.valueAsNumber;
-      this.level(volume);
+      level(volume);
       keep(saved);
       actions.settings();
     });
-    this.fillForm();
+    this.settings = new SettingsScreen(saved, actions.settings, actions.sound);
     this.fillStops();
     this.fillRoad();
   }
@@ -162,13 +162,16 @@ export class Menu {
       (document.activeElement as HTMLElement | null)?.blur();
       return;
     }
+    const scene = SCENES[screen];
+    if (scene) this.actions.scene(scene);
     const over = this.under[0], frame = FRAMES[screen] ?? (over && DRAWN[over.screen]);
     if (frame) this.actions.frame(frame);
     this.refresh(true);
+    if (screen === 'settings') this.settings.open();
     if (screen === 'radio') {
       const volume = element<HTMLInputElement>('#radio-volume');
       volume.value = String(this.saved.music);
-      this.level(volume);
+      level(volume);
       this.jukebox.reveal();
     }
     // The main button takes the keyboard, so Enter works the moment a screen opens.
@@ -200,7 +203,7 @@ export class Menu {
   }
 
   get inSettings(): boolean {
-    return this.current === 'settings' || this.current === 'controls';
+    return this.current === 'settings';
   }
 
   /** One step back: out of a drawer to whatever it was opened over, or from a screen to the hub. True if there was somewhere to go. */
@@ -218,10 +221,25 @@ export class Menu {
     return true;
   }
 
-  /** The gamepad's main button, or Enter with nothing in focus. */
   confirm(): void {
-    if (this.current === 'hub') this.actions.play(this.start);
-    else if (document.activeElement instanceof HTMLButtonElement) document.activeElement.click();
+    const { activeElement } = document;
+    if (activeElement instanceof HTMLButtonElement) activeElement.click();
+    else if (this.current === 'hub') this.actions.play(this.start);
+    else if (this.current === 'pause') this.actions.resume();
+  }
+
+  move(way: Move): void {
+    const sheet = this.current && this.screens.get(this.current), { activeElement: from } = document;
+    if (!sheet) return;
+    if (from instanceof HTMLInputElement && from.type === 'range' && (way === 'left' || way === 'right')) {
+      from.valueAsNumber += way === 'left' ? -NUDGE : NUDGE;
+      from.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
+    const to = nextFocus(sheet, from, way);
+    if (!to) return sheet.querySelector('.leaf')?.scrollBy({ top: way === 'down' ? 120 : way === 'up' ? -120 : 0, behavior: 'smooth' });
+    to.focus();
+    if (to instanceof HTMLInputElement && from instanceof HTMLInputElement && to.type === 'radio' && to.name === from.name) to.click();
   }
 
   /** The restart and lights controls, which work the car in the garage. */
@@ -355,57 +373,6 @@ export class Menu {
     for (const { name, crowd } of CROWDS) pick('traffic', name, crowd === saved.crowd, () => {
       saved.crowd = crowd;
       actions.title(this.start, 'hub');
-    });
-  }
-
-  private field(name: string): HTMLInputElement | RadioNodeList {
-    return this.form.elements.namedItem(name) as HTMLInputElement | RadioNodeList;
-  }
-
-  /** Put the saved choices in the form. The camera and the music can change outside it, so this runs on every opening. */
-  private showSaved(): void {
-    const { saved } = this;
-    this.field('quality').value = saved.quality === null ? 'auto' : String(saved.quality);
-    this.field('renderSize').value = saved.native4K ? 'native' : 'reconstructed';
-    this.field('camera').value = saved.camera;
-    this.field('autoGas').value = saved.autoGas ? 'on' : 'off';
-    this.field('units').value = saved.metric ? 'kmh' : 'mph';
-    this.field('volume').value = String(saved.volume);
-    this.field('music').value = String(saved.music);
-    for (const input of this.form.querySelectorAll<HTMLInputElement>('input[type=range]')) this.level(input);
-  }
-
-  private level(input: HTMLInputElement): void {
-    const percent = `${Math.round(input.valueAsNumber * 100)}%`;
-    input.style.setProperty('--level', percent);
-    input.setAttribute('aria-valuetext', percent);
-    if (input.nextElementSibling) input.nextElementSibling.textContent = percent;
-  }
-
-  private fillForm(): void {
-    const { form, saved } = this;
-    choice('#quality', 'quality', 'auto', 'Auto');
-    LEVELS.forEach(({ name }, i) => choice('#quality', 'quality', String(i), name));
-    for (const mode of CAMERA_MODES) choice('#cameras', 'camera', mode, CAMERA_NAMES[mode]);
-    choice('#render-size', 'renderSize', 'reconstructed', 'Reconstructed');
-    choice('#render-size', 'renderSize', 'native', 'Native');
-    choice('#auto-gas', 'autoGas', 'off', 'Off');
-    choice('#auto-gas', 'autoGas', 'on', 'On');
-    choice('#units', 'units', 'mph', 'mph');
-    choice('#units', 'units', 'kmh', 'km/h');
-    form.addEventListener('submit', (e) => e.preventDefault());
-    form.addEventListener('input', () => {
-      for (const input of form.querySelectorAll<HTMLInputElement>('input[type=range]')) this.level(input);
-      const data = new FormData(form), quality = String(data.get('quality'));
-      saved.quality = quality === 'auto' ? null : Number(quality);
-      saved.native4K = data.get('renderSize') === 'native';
-      saved.camera = CAMERA_MODES.find((m) => m === data.get('camera'))!;
-      saved.autoGas = data.get('autoGas') === 'on';
-      saved.metric = data.get('units') === 'kmh';
-      saved.volume = Number(data.get('volume'));
-      saved.music = Number(data.get('music'));
-      keep(saved);
-      this.actions.settings();
     });
   }
 }

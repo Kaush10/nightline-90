@@ -46,6 +46,7 @@ const menu = new Menu(saved, {
   },
   showCar: () => stage!.showCar,
   sound: (name) => mixer.ui(name),
+  scene: (scene) => mixer.setScene(scene),
 }, mixer.radio);
 let game: Game | null = null;
 let stage: Stage | null = null;
@@ -60,7 +61,7 @@ connect(saved, () => {
 }, signal);
 
 function applySettings(): void {
-  mixer.setVolume(saved.volume, saved.music);
+  mixer.setVolume(saved.volume, saved.music, saved.effects);
   if (!stage || !hud || !input) return;
   stage.manual = saved.quality;
   stage.native4K = saved.native4K;
