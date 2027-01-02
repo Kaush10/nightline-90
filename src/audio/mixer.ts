@@ -124,12 +124,8 @@ export class Mixer {
   private resumeId = 0;
   readonly radio: Radio;
 
-  constructor(base: string, track: string | null, private readonly signal: AbortSignal) {
+  constructor(private readonly base: string, track: string | null, private readonly signal: AbortSignal) {
     this.radio = new Radio(`${base}audio/radio/`, track, signal);
-    // Bytes can load before the first click. Decoding needs the audio context, so it waits.
-    for (const name of NAMES) {
-      this.files.set(name, loadStem(`${base}audio/${name}.mp3`, signal));
-    }
     signal.addEventListener('abort', () => {
       this.resumeId++;
       void this.context?.close();
@@ -137,6 +133,11 @@ export class Mixer {
       this.loops.clear();
       this.buffers.clear();
     });
+  }
+
+  load(): void {
+    if (this.context || this.files.size) return;
+    for (const name of NAMES) this.files.set(name, loadStem(`${this.base}audio/${name}.mp3`, this.signal));
   }
 
   get running(): boolean {
@@ -192,6 +193,7 @@ export class Mixer {
     } catch {
       return; // No audio device. The game is fully playable in silence.
     }
+    this.load();
     this.context = context;
     const limiter = new DynamicsCompressorNode(context, { threshold: -9, knee: 8, ratio: 9, attack: 0.003, release: 0.18 });
     this.master = new GainNode(context, { gain: 0 });
