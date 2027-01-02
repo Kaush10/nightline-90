@@ -68,3 +68,23 @@ npm run verify
 ```
 
 `npm run verify` requires `npx playwright install chromium webkit` once. Set `VERIFY_ENGINES=chromium` to leave WebKit out.
+
+## Ship to a portal
+
+```sh
+npm run build:crazygames-basic
+npm run build:crazygames
+npm run build:poki
+npm run build:itch
+```
+
+Each command writes `dist-portal/nightline-90-<platform>.zip`, ready to upload. The build fails if any file leads off the portal or mentions the sign-in. The only address allowed is the portal's own SDK.
+
+| Build | Ads | Saves |
+| --- | --- | --- |
+| `web` (`npm run build`) | None | Browser and `kslop` account |
+| `crazygames-basic`, `itch` | None | Browser |
+| `crazygames` | 🎬 2× credits, 🎬 Revive after odd runs, a break after even ones | Browser and CrazyGames account |
+| `poki` | 🎬 2× credits, 🎬 Revive, a break from the second run on | Browser |
+
+With an ad blocker on, the ad buttons never appear and the game plays as usual.

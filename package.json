@@ -6,6 +6,10 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:crazygames-basic": "node scripts/build-portal.mjs crazygames-basic",
+    "build:crazygames": "node scripts/build-portal.mjs crazygames",
+    "build:poki": "node scripts/build-portal.mjs poki",
+    "build:itch": "node scripts/build-portal.mjs itch",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

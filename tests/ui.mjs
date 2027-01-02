@@ -1,10 +1,13 @@
 /** Run with node tests/ui.mjs after building. Exercise the shipped controls in both engines. UI_SHOTS names a folder for pictures of the replay. */
 import assert from 'node:assert/strict';
-import { stat } from 'node:fs/promises';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { preview } from 'vite';
 import { ENGINES, openGame, watchShaders, withBrowserSlot } from '../scripts/browser.mjs';
 import { account, store } from '../scripts/cloud.mjs';
+import { buildPortal, PORTALS } from '../scripts/portals.mjs';
 
 // https://sdk.poki.com/new-requirements.html
 const FIRST_LOAD = 8e6;
@@ -4546,6 +4549,119 @@ async function checkEmbed(_, engine) {
   }
 }
 
+const SDKS = {
+  poki: () => {
+    window.told = [];
+    const tell = (event) => () => void told.push(event);
+    window.PokiSDK = {
+      init: async () => {}, gameLoadingFinished: tell('loaded'), gameplayStart: tell('start'), gameplayStop: tell('stop'),
+      commercialBreak: async (before) => { before(); told.push('break'); },
+      rewardedBreak: async ({ onStart }) => { onStart(); told.push('reward'); return true; },
+    };
+  },
+  crazygames: () => {
+    window.told = [];
+    const tell = (event) => () => void told.push(event);
+    window.CrazyGames = { SDK: {
+      environment: 'crazygames', init: async () => {},
+      game: { settings: { muteAudio: false }, addSettingsChangeListener() {}, loadingStart() {}, loadingStop: tell('loaded'), gameplayStart: tell('start'), gameplayStop: tell('stop') },
+      ad: {
+        hasAdblock: async () => false,
+        requestAd: (type, { adStarted, adFinished }) => { adStarted(); told.push(type === 'midgame' ? 'break' : 'reward'); adFinished(); },
+      },
+      data: { getItem: (key) => localStorage.getItem(`cloud-${key}`), setItem: (key, value) => localStorage.setItem(`cloud-${key}`, value) },
+      user: { addAuthListener() {} },
+    } };
+  },
+};
+
+async function checkPortals(_, engine) {
+  const root = await mkdtemp(join(tmpdir(), 'nightline-portal-'));
+  try {
+    for (const [platform, sdks] of Object.entries(PORTALS)) {
+      const { outDir } = await buildPortal(platform, root), game = await preview({ logLevel: 'warn', build: { outDir }, preview: { host: '127.0.0.1' } });
+      const origin = game.resolvedUrls.local[0], [sdk] = sdks, asked = [];
+      const open = (answer, size) => openGame(origin, { engine, ...size, prepare: async (page) => {
+        page.on('request', (request) => asked.push(request.url()));
+        if (sdk) await page.route(sdk, answer);
+      } });
+      const { browser, page, problems } = await open((route) => route.fulfill({ contentType: 'text/javascript', body: `(${SDKS[platform]})()` }), { width: 390, height: 844, touch: true });
+      await page.waitForSelector('#hub.on');
+      assert.equal(await page.locator('#account').evaluate((node) => node.childElementCount), 0, `${platform} has no account badge`);
+      assert.equal(await page.locator('a[href]').count(), 0, `${platform} links nowhere`);
+      const wreck = async () => {
+        await page.waitForFunction(() => qa.game.phase === 'drive' && !qa.game.pending);
+        await page.keyboard.press('ArrowUp', { delay: 120 });
+        await page.evaluate(() => {
+          qa.sim.scoring.distance += 3000;
+          qa.sim.player.damage = 1;
+        });
+        await page.waitForSelector('#results.on');
+      };
+      const offers = () => page.locator('#offers button').allTextContents();
+      const credits = () => page.evaluate(() => JSON.parse(localStorage.nightline90).career.credits);
+      const told = () => page.evaluate(() => told);
+      await page.tap('#play');
+      if (sdk) assert.deepEqual(await told(), ['loaded'], `${platform} hears of play only once the driver steers`);
+      await wreck();
+      if (sdk) {
+        assert.deepEqual(await offers(), ['🎬 Revive', '🎬 2× credits']);
+        for (const [width, height] of [[390, 844], [360, 640], [844, 390], [820, 1180], [1180, 820], [1920, 1080]]) {
+          await page.setViewportSize({ width, height });
+          await page.waitForFunction((width) => innerWidth === width && document.querySelector('#results').getAnimations({ subtree: true })
+            .every((moving) => moving.playState === 'finished' || moving.effect.getComputedTiming().endTime === Infinity), width);
+          if (process.env.UI_SHOTS && engine === 'chromium') await page.screenshot({ path: `${process.env.UI_SHOTS}/offers-${platform}-${width}.png` });
+          const wrong = await page.locator('#results .row button').evaluateAll((nodes) => {
+            const seen = nodes.filter((node) => node.getClientRects().length).map((node) => [node.textContent, node.getBoundingClientRect()]), { height: again } = document.querySelector('#result-again').getBoundingClientRect();
+            return seen.flatMap(([name, a], i) => [
+              ...a.left < 0 || a.top < 0 || a.right > innerWidth || a.bottom > innerHeight ? [`${name} off the screen`] : [],
+              ...a.height > again + .5 ? [`${name} bigger than Drive again`] : [],
+              ...seen.slice(i + 1).filter(([, b]) => a.left < b.right - .5 && b.left < a.right - .5 && a.top < b.bottom - .5 && b.top < a.bottom - .5).map(([other]) => `${name} on ${other}`),
+            ]);
+          });
+          assert.deepEqual(wrong, [], `${platform} offers at ${width}×${height}`);
+        }
+        await page.setViewportSize({ width: 390, height: 844 });
+        const pay = await credits();
+        await page.tap('#offers button:last-child');
+        await page.waitForFunction(() => !document.querySelector('#offers'));
+        assert.equal(await credits(), pay * 2);
+        await page.tap('#result-again');
+        await wreck();
+        assert.deepEqual(await told(), ['loaded', 'start', 'stop', 'reward', 'start', 'stop'], `${platform} shows no ad on the first retry`);
+        await page.tap('#result-again');
+        await wreck();
+        assert.deepEqual((await told()).slice(6), ['break', 'start', 'stop']);
+        const score = await page.evaluate(() => qa.sim.scoring.score), earlier = await credits();
+        await page.tap('#offers button:first-child');
+        await page.waitForFunction(() => qa.game.phase === 'drive' && !qa.sim.wrecked);
+        assert.ok(await page.evaluate(() => qa.sim.scoring.score) >= score, 'A revived run goes on from the score it had');
+        await wreck();
+        assert.deepEqual(await offers(), ['🎬 2× credits'], 'One revive to a run');
+        assert.ok(await credits() > earlier);
+      } else assert.deepEqual(await offers(), []);
+      assert.deepEqual(problems, []);
+      assert.deepEqual(asked.filter((url) => /^https?:/.test(url) && !url.startsWith(origin) && url !== sdk), [], `${platform} asks no other site for anything`);
+      await browser.close();
+      if (sdk) {
+        const { browser, page } = await open((route) => route.abort('blockedbyclient'), { width: 1180, height: 820 });
+        await page.click('#play');
+        await page.waitForFunction(() => qa.game.phase === 'drive');
+        await page.evaluate(() => { qa.sim.player.damage = 1; });
+        await page.waitForSelector('#results.on');
+        assert.equal(await page.locator('#offers').count(), 0, `${platform} offers nothing behind an ad blocker`);
+        await page.click('#result-again');
+        await page.waitForFunction(() => qa.game.phase === 'drive' && !qa.sim.wrecked);
+        await browser.close();
+      }
+      await game.close();
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+  console.log(engine, `passed ${Object.keys(PORTALS).join(', ')} with no account and no outside requests, and with the ads on, paid for and blocked`);
+}
+
 async function checkLifecycle(url, engine) {
   const api = account();
   const { browser, page, problems } = await openGame(url, { engine, held: true, api });
@@ -4650,7 +4766,7 @@ async function checkLifecycle(url, engine) {
 const server = await preview({ logLevel: 'warn' });
 try {
   // Name one to run it alone: node tests/ui.mjs checkCloud
-  const checks = [checkUI, checkSettings, checkThumbs, checkWords, checkLayout, checkViews, checkShowroom, checkStarts, checkMirrorGrid, checkReflections, checkWeather, checkTraffic, checkShowCar, checkFleet, checkRivals, checkTraps, checkReplayBoost, checkPhoto, checkWorkshop, checkCloud, checkGarageSync, checkStartup, checkFirstRun, checkDaily, checkEmbed, checkLifecycle].filter(({ name }) => !process.argv[2] || name === process.argv[2]).flatMap((check) => ENGINES.map((engine) => () => check(server.resolvedUrls.local[0], engine)));
+  const checks = [checkUI, checkSettings, checkThumbs, checkWords, checkLayout, checkViews, checkShowroom, checkStarts, checkMirrorGrid, checkReflections, checkWeather, checkTraffic, checkShowCar, checkFleet, checkRivals, checkTraps, checkReplayBoost, checkPhoto, checkWorkshop, checkCloud, checkGarageSync, checkStartup, checkFirstRun, checkDaily, checkEmbed, checkPortals, checkLifecycle].filter(({ name }) => !process.argv[2] || name === process.argv[2]).flatMap((check) => ENGINES.map((engine) => () => check(server.resolvedUrls.local[0], engine)));
   const results = await Promise.allSettled(checks.map(withBrowserSlot));
   const failures = results.filter(result => result.status === 'rejected');
   if (failures.length) throw new AggregateError(failures.map(result => result.reason), 'UI checks failed');
