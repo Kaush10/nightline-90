@@ -163,6 +163,7 @@ export class Vehicles {
     const trackLen = track.length, half = trackLen * 0.5;
     const { eye, forward: vf, right: vr } = this.view;
     const ex = eye.x, ey = eye.y, ez = eye.z, vfx = vf.x, vfy = vf.y, vfz = vf.z, vrx = vr.x, vry = vr.y, vrz = vr.z;
+    const playerUpper = upperDeck(sim.pose.s, sim.pose.d);
     const f = this.frame, fd = f.f;
     for (let car = 0; car < countCars; car++) {
       const prev = cars.prevS[car]!;
@@ -240,14 +241,12 @@ export class Vehicles {
       const racing = kind === RIVAL, beams = racing ? traffic.beams : 0, distant = rel > SILHOUETTE;
       // A patrol car outside the picture still casts light. Reuse the next free slot without drawing its lamps.
       const { data, n: count } = racing ? this.rivalLamps[traffic.rival]! : this.lamps[kind]!;
-      /* Only one side of a vehicle faces the camera, so half its lamps never need a light. */
       const rearVisible = (ex - x) * fx + (ez - z) * fz < 0;
-      const heading = Math.atan2(fx, -fz) + (rearVisible ? Math.PI : 0);
+      let heading = 0, headingSet = false;
       const spill = .44 + .42 * Math.min(1, Math.abs(rel) / 85);
       for (let i = 0; i < count; i++) {
         const k = i * L.Stride, lampKind = data[k + L.Kind]!;
         if (hidden && lampKind < 5) continue;
-        // High beams on full light up the rain around the nose, so they can be seen from behind as well.
         if (lampKind === 0 ? rearVisible && !beams : !rearVisible && lampKind < 4) continue;
         if (lampKind === 2 && turn !== -1 && turn !== HAZARDS) continue;
         if (lampKind === 3 && turn <= 0) continue;
@@ -255,11 +254,8 @@ export class Vehicles {
         const right = data[k]!, up = data[k + L.Up]!, fwd = data[k + L.Fwd]!;
         const lx = x + rx * right + fx * fwd, ly = y + ry * right + fy * fwd, lz = z + rz * right + fz * fwd;
         const lo = lampKind * 5;
-        // A car that has been flashed answers with a signal nobody could miss.
         const answer = lampKind === 2 || lampKind === 3 ? yields : 0;
-        // Red and blue take turns, each sweeping out across the bar.
         const swing = lampKind > 4 ? Math.max(0, beacon(simTime, Math.abs(right) * 1.6) * (lampKind === 5 ? 1 : -1)) : 0;
-        // The roof clearance lamps stay steady when the lower brake lamps brighten.
         const stop = up > 3 ? 0 : brake;
         const power = lampKind > 4 ? .1 + 12 * swing : spill * (lampKind === 1 ? .88 + stop * (1.45 + startled * 5) : 1 + 1.6 * answer + (lampKind ? 0 : 7 * beams));
         const size = lampKind > 4 ? 2.2 : 1 + .5 * (data[k + L.Width]! - 1);
@@ -270,8 +266,15 @@ export class Vehicles {
         lights[j + 4] = LAMP_LOOK[lo]! * power; lights[j + 5] = LAMP_LOOK[lo + 1]! * power; lights[j + 6] = LAMP_LOOK[lo + 2]! * power;
         lights[j + 7] = lampKind > 4 ? LAMP_LOOK[lo + 4]! * (.6 + 2.2 * swing) : LAMP_LOOK[lo + 4]! * spill * (1 + stop * .45 + answer * .9 + (lampKind ? 0 : 1.8 * beams));
         lights[j + 8] = lx; lights[j + 9] = ly; lights[j + 10] = lz;
-        lights[j + 11] = lampKind >= 4 || (!lampKind && beams) ? OMNI : heading;
-        if (swing && upperDeck(s, d) === upperDeck(sim.pose.s, sim.pose.d)) spillLight(lights, j, .04, .045);
+        if (lampKind >= 4 || (!lampKind && beams)) lights[j + 11] = OMNI;
+        else {
+          if (!headingSet) {
+            heading = Math.atan2(fx, -fz) + (rearVisible ? Math.PI : 0);
+            headingSet = true;
+          }
+          lights[j + 11] = heading;
+        }
+        if (swing && upperDeck(s, d) === playerUpper) spillLight(lights, j, .04, .045);
       }
       if (hidden) continue;
 

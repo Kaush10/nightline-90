@@ -167,7 +167,8 @@ export class Dash {
     wetGlass(sim.windshield);
     this.reflect(sim);
     const { player, pose, scoring } = sim, rpm = show[Sc.Rpm]!, district = routeDistrict(pose.s, pose.d), panel = PANELS[car], { uniforms } = this;
-    if (district !== this.district || car !== this.car || accent !== this.accent || metric !== this.metric) {
+    const styleChanged = car !== this.car || accent !== this.accent || metric !== this.metric;
+    if (styleChanged) {
       this.district = district;
       this.car = car;
       this.accent = accent;
@@ -177,6 +178,12 @@ export class Dash {
       this.drawCentre(panel, district);
       this.drawDigits(panel);
       this.texture.needsUpdate = true;
+    } else if (district !== this.district) {
+      this.district = district;
+      if (panel.centre === 'map') {
+        this.drawCentre(panel, district);
+        this.texture.needsUpdate = true;
+      }
     }
     const split = splitAt(pose.s, 1150), dash = uniforms.uDash.value;
     const at = this.track.sample(pose.s, this.here), { x, z, k } = this.bounds, speed = pose.v * (metric ? 3.6 : MPH);

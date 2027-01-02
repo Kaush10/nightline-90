@@ -69,7 +69,6 @@ export class Ribbon {
     this.data = data;
   }
 
-  /** Copy every record between `from` and `to` metres (unwrapped, to - from below one loop). Returns how many. */
   copy(from: number, to: number, out: Float32Array, offset = 0): number {
     const L = this.track.length;
     const a = this.track.wrap(from), b = a + (to - from);
@@ -78,7 +77,14 @@ export class Ribbon {
     return written;
   }
 
-  /** Most records any window of `length` metres can hold. */
+  copyVisible(from: number, to: number, out: Float32Array, view: View, base: number): number {
+    const L = this.track.length;
+    const a = this.track.wrap(from), b = a + (to - from);
+    let written = this.spanVisible(a, Math.min(b, L), out, 0, view, base);
+    if (b > L) written += this.spanVisible(0, b - L, out, written, view, base);
+    return written;
+  }
+
   capacity(length: number): number {
     let most = 0;
     for (let i = 0, j = 0; i < this.count; i++) {
@@ -90,9 +96,26 @@ export class Ribbon {
 
   private span(from: number, to: number, out: Float32Array, offset: number): number {
     const a = this.lowerBound(from), b = this.lowerBound(to);
-    const end = b * this.stride;
-    for (let i = a * this.stride, j = offset * this.stride; i < end; i++) out[j++] = this.data[i]!;
+    if (a < b) out.set(this.data.subarray(a * this.stride, b * this.stride), offset * this.stride);
     return b - a;
+  }
+
+  private spanVisible(from: number, to: number, out: Float32Array, offset: number, view: View, base: number): number {
+    const a = this.lowerBound(from), b = this.lowerBound(to);
+    if (a >= b) return 0;
+    const src = this.data, stride = this.stride;
+    const { eye, forward: f, right: r } = view;
+    const ex = eye.x, ey = eye.y, ez = eye.z, fx = f.x, fy = f.y, fz = f.z, rx = r.x, ry = r.y, rz = r.z;
+    let dst = offset * stride, written = 0;
+    for (let i = a, j = a * stride; i < b; i++, j += stride) {
+      const dx = src[j]! - ex, dy = src[j + 1]! - ey, dz = src[j + 2]! - ez;
+      const travel = Math.abs(dx) + Math.abs(dy) + Math.abs(dz);
+      if (Math.abs(dx * rx + dy * ry + dz * rz) > dx * fx + dy * fy + dz * fz + base + .10 * travel) continue;
+      for (let k = 0; k < stride; k++) out[dst + k] = src[j + k]!;
+      dst += stride;
+      written++;
+    }
+    return written;
   }
 
   private lowerBound(s: number): number {

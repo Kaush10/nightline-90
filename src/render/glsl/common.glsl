@@ -110,12 +110,6 @@ float fogAmount(float dist) {
   return 1. - exp(-pow(dist * uFogDensity, 1.35));
 }
 
-vec3 applyFog(vec3 color, vec3 world) {
-  vec3 ray = world - uCam;
-  float dist = length(ray);
-  return mix(color, skyColor(ray / dist), fogAmount(dist));
-}
-
 vec3 shopBand(vec2 uv, float seed) {
   float shop = hash(vec2(floor(uv.x / 12.), seed * 23.));
   vec3 tint = shop > .66 ? vec3(1.9, .24, .75) : shop > .33 ? vec3(.24, 1.3, 1.65) : vec3(1.9, 1.05, .40);
