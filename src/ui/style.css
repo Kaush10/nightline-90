@@ -1099,7 +1099,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #duel.on ~ #callouts { top: max(26vh, var(--sign) + 5.2rem); }
   #fork.on ~ #calls .call { font-size: min(1.6rem, 2.3vw); }
   #fork.on ~ #duel { top: calc(var(--sign) + 8.4rem); }
-  #fork.on ~ #callouts { top: max(26vh, var(--sign) + 8rem); }
+  #fork.on ~ #callouts { top: max(26vh, var(--sign) + 9rem); }
   #fork.on ~ #duel.on ~ #callouts { top: calc(var(--sign) + 13.8rem); }
   /* The calls go by on its left, so it is as wide as they leave it. */
   #duel { --wide: min(25rem, 100vw - 470px); width: var(--wide); margin-top: 0; }
@@ -1605,6 +1605,13 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #fork .sign { font-size: clamp(9px, (100vw - 2 * var(--left) - 408px) / 29, 12px); }
   #callouts .needle b { font-size: clamp(16px, (100vw - 2 * (var(--right) + var(--feet) + 14px)) / 8.6, 40px); }
   #fork.on ~ #duel.on ~ #callouts b { font-size: min(40px, (100vw - 2 * (var(--left) + var(--rail) + 12px)) / 8.6); }
+  @media (min-width: 660px) {
+    :is(#fork, #duel, #trap-cue).on ~ #callouts > .on { display: flex; }
+    :is(#fork, #duel, #trap-cue).on ~ #callouts b { font-size: min(30px, (100vw - 2 * (var(--right) + var(--feet) + 14px)) / 12); }
+    :is(#fork, #duel, #trap-cue).on ~ #callouts :is(span, i) { font-size: 24px; }
+    :is(#fork, #duel, #trap-cue).on ~ #callouts b::before, :is(#fork, #duel, #trap-cue).on ~ #callouts b::after { content: none; }
+    #fork.on ~ #duel.on ~ #callouts b { font-size: min(30px, (100vw - 2 * (var(--left) + var(--rail) + 12px)) / 12); }
+  }
   /* Beside the pedals, clear of the car. */
   .drive { right: calc(var(--right) + var(--feet) + 18px); bottom: var(--bottom); width: 150px; }
   #speed { font-size: 57px; }

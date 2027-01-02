@@ -3342,11 +3342,13 @@ async function checkRivals(url, engine) {
       qa.game.hud.event({ kind: 'needle', points: 1800 });
       const shout = document.querySelector('#callouts .needle');
       shout.getAnimations()[0].currentTime = 700;
-      const overlap = [];
+      const overlap = [], { position, fwd } = qa.stage.hero.body;
+      const horizon = (1 - position.clone().addScaledVector(fwd, 400).project(qa.stage.camera).y) / 2 * innerHeight;
       for (const trial of [false, true]) {
         hud.classList.toggle('trial', trial);
         for (const part of shout.querySelectorAll('b, span')) {
           const plate = part.getBoundingClientRect();
+          if (innerWidth > 660 && plate.bottom > horizon) overlap.push('the traffic ahead');
           if (plate.left < 0 || plate.right > innerWidth) overlap.push('screen edge');
           for (const node of document.querySelectorAll('#fork, .call.on, #touch button, #steer-pad, .gauge')) {
             if (getComputedStyle(node).visibility === 'hidden') continue;
