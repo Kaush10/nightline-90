@@ -364,7 +364,7 @@ export class Stage {
     this.decals.end(hero, sim.player.tune);
     this.spray.end();
     this.lights.end(slot);
-    this.effects.update(sim, hero.body, dt, rig.driving);
+    this.effects.update(sim, hero.body, dt, rig.driving && !photo.active);
 
     this.surge.set(sf[St.Wave]! - SURF.start, sim.storm.crest);
     // In calm motion a strike is one low swell of light, with no flicker in it.
