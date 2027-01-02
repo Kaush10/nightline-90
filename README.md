@@ -87,4 +87,4 @@ Each command writes `dist-portal/nightline-90-<platform>.zip`, ready to upload. 
 | `crazygames` | 🎬 2× credits, 🎬 Revive after odd runs, a break after even ones | Browser and CrazyGames account |
 | `poki` | 🎬 2× credits, 🎬 Revive, a break from the second run on | Browser |
 
-With an ad blocker on, the ad buttons never appear and the game plays as usual.
+With an ad blocker on, the ad buttons never appear and the game plays as usual. `npm run portal-kit` photographs the covers and films the previews, as [portal-kit](portal-kit/README.md) describes.

@@ -15,6 +15,7 @@
     "test": "vitest run",
     "models": "node scripts/build-models.mjs",
     "portraits": "node scripts/portraits.mjs",
+    "portal-kit": "node scripts/capture-portal-kit.mjs",
     "audio": "node scripts/generate-audio.mjs",
     "verify": "node scripts/verify.mjs",
     "endurance": "node scripts/endurance.mjs"
