@@ -1,8 +1,13 @@
 /** Run with node tests/ui.mjs after building. Exercise the shipped controls in both engines. UI_SHOTS names a folder for pictures of the replay. */
 import assert from 'node:assert/strict';
+import { stat } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { preview } from 'vite';
 import { ENGINES, openGame, watchShaders, withBrowserSlot } from '../scripts/browser.mjs';
 import { account, store } from '../scripts/cloud.mjs';
+
+// https://sdk.poki.com/new-requirements.html
+const FIRST_LOAD = 9.5e6;
 
 /** A driver a few runs in: money to spend, level 6, nothing bought and no stars. */
 const seed = () => {
@@ -4317,6 +4322,226 @@ async function checkStartup(url, engine) {
   console.log(engine, 'passed retry after a failed first draw and keeping the screen lit');
 }
 
+async function checkFirstRun(url, engine) {
+  const cue = (page) => page.evaluate(() => {
+    const board = document.querySelector('#lesson');
+    return board.classList.contains('on') ? [...board.children].map((node) => node.textContent).join(' ') : null;
+  });
+  const facing = (page) => page.evaluate(() => [qa.game.phase, document.querySelectorAll('.screen.on, dialog[open]').length]);
+  const wreck = (page) => page.evaluate(() => { qa.sim.player.damage = 1; qa.step(3); });
+  const near = (page) => page.evaluate(() => { qa.sim.scoring.pass(.4, 30, 1, false); qa.step(.1); });
+
+  const { browser, page, problems } = await openGame(url, { engine, width: 1280, height: 720, held: true });
+  const step = (seconds) => page.evaluate((seconds) => qa.step(seconds), seconds);
+  const during = async (key, seconds = .2) => {
+    await page.keyboard.down(key);
+    await step(seconds);
+    await page.keyboard.up(key);
+    await step(1 / 60);
+  };
+  await step(.5);
+  assert.equal(await cue(page), null, 'The hub teaches nothing');
+  await page.keyboard.press('Enter');
+  await step(.4);
+  assert.deepEqual(await facing(page), ['drive', 0], 'The first press of the first visit is on the road with nothing in front of it');
+  assert.equal(await cue(page), 'A D Steer');
+  await during('KeyD');
+  assert.equal(await cue(page), 'W Gas', 'Steering puts the steering cue away');
+  await during('KeyW');
+  assert.equal(await cue(page), 'Shift Boost ready');
+  await page.keyboard.down('KeyW');
+  await during('ShiftLeft');
+  await page.keyboard.up('KeyW');
+  assert.equal(await cue(page), 'Pass close to refill boost');
+  await near(page);
+  assert.equal(await cue(page), null, 'The near miss ends the lesson');
+  await page.waitForSelector('#lesson', { state: 'hidden' });
+
+  await wreck(page);
+  await page.waitForSelector('#results.on');
+  assert.match(await page.textContent('#result-lines'), /First run\+300/);
+  assert.ok(await page.evaluate(() => JSON.parse(localStorage.nightline90).career.credits) >= 300);
+  assert.match(await page.textContent('#result-carrot'), /^(\d+ CR to |1 star to unlock Kennedy$|Next rival: Exact Change$)/);
+  assert.equal(await page.textContent('#results .ready'), 'Upgrade ready');
+  assert.equal(await page.isVisible('#results .ready'), true);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'result-again');
+  await page.keyboard.press('Enter');
+  await step(.4);
+  assert.deepEqual(await facing(page), ['drive', 0], 'One key drives again');
+  assert.equal(await cue(page), null, 'The second run teaches nothing');
+  await wreck(page);
+  await page.waitForSelector('#results.on');
+  assert.doesNotMatch(await page.textContent('#result-lines'), /First run/);
+  await page.click('#results .rest [data-go=garage]');
+  await step(.5);
+  assert.equal(await page.locator('#shelves [aria-selected=true]').count(), 1);
+  assert.notEqual(await page.getAttribute('#shelves [aria-selected=true]', 'data-tab'), 'car', 'The badge leads to something the driver can buy, and no car is');
+  await page.click('#garage .back');
+  await step(.5);
+  assert.equal(await page.textContent('#garage-status'), 'Upgrade ready');
+
+  const broke = () => page.evaluate(() => {
+    const { saved } = qa.game;
+    saved.career.credits = 0;
+    saved.career.stars = { 'first-shift': 3 };
+    qa.game.menu.refresh();
+    return document.querySelector('#garage-status').classList.contains('ready');
+  });
+  assert.equal(await broke(), false, 'An empty wallet has nothing ready');
+  await page.click('#play');
+  await wreck(page);
+  await page.waitForSelector('#results.on');
+  assert.equal(await page.isVisible('#results .ready'), false);
+  assert.match(await page.textContent('#result-carrot'), /^(\d+ CR to |\d+ stars? to unlock |Next rival: )/);
+  assert.deepEqual(problems, []);
+  await browser.close();
+
+  const pad = await openGame(url, { engine, width: 1280, height: 720, held: true, prepare: (page) => page.addInitScript(() => {
+    window.axes = [0, 0];
+    window.buttons = Array.from({ length: 17 }, () => ({ value: 0 }));
+    Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [{ index: 0, connected: true, mapping: 'standard', axes, buttons }] });
+  }) });
+  const press = (button, seconds = 1 / 60) => pad.page.evaluate(([button, seconds]) => {
+    for (const value of [1, 0]) {
+      buttons[button].value = value;
+      qa.step(value ? seconds : 1 / 30);
+    }
+  }, [button, seconds]);
+  await pad.page.evaluate(() => { dispatchEvent(new Event('gamepadconnected')); qa.step(.5); });
+  await press(0);
+  await pad.page.evaluate(() => qa.step(.4));
+  assert.deepEqual(await facing(pad.page), ['drive', 0]);
+  assert.equal(await cue(pad.page), 'Left stick Steer');
+  await pad.page.evaluate(() => { axes[0] = 1; qa.step(.2); axes[0] = 0; qa.step(.1); });
+  assert.equal(await cue(pad.page), 'RT Gas');
+  await press(7, .2);
+  assert.equal(await cue(pad.page), 'A Boost ready');
+  await pad.page.evaluate(() => { buttons[7].value = 1; });
+  await press(0, .2);
+  assert.equal(await cue(pad.page), 'Pass close to refill boost');
+  await wreck(pad.page);
+  await pad.page.waitForSelector('#results.on');
+  assert.equal(await cue(pad.page), null, 'A wreck takes the lesson down');
+  await press(0);
+  await pad.page.evaluate(() => qa.step(.4));
+  assert.deepEqual(await facing(pad.page), ['drive', 0], 'The A button drives again');
+  assert.deepEqual(pad.problems, []);
+  await pad.browser.close();
+
+  const hand = await openGame(url, { engine, width: 844, height: 390, touch: true, held: true });
+  await hand.page.tap('#play');
+  await hand.page.evaluate(() => qa.step(.4));
+  assert.deepEqual(await facing(hand.page), ['drive', 0]);
+  const seen = [await cue(hand.page)];
+  for (let i = 0; i < 4; i++) {
+    await hand.page.evaluate(() => qa.step(5));
+    seen.push(await cue(hand.page));
+  }
+  assert.deepEqual(seen, ['Slide left thumb to steer', 'Hold Gas', 'Boost ready. Tap Boost', 'Pass close to refill boost', null], 'A cue nobody answers leaves by itself, and the last is gone in 21 seconds');
+  assert.deepEqual(hand.problems, []);
+  await hand.browser.close();
+  console.log(engine, 'passed one press to the road, the first lesson by key, pad and thumb, and one press to drive again');
+}
+
+async function checkDaily(url, engine) {
+  const { browser, page, problems } = await openGame(url, { engine, width: 1280, height: 720, held: true, prepare: async (page) => {
+    await page.clock.setFixedTime(new Date(2027, 2, 12, 23, 50));
+    await page.addInitScript(() => {
+      localStorage.nightline90 ??= JSON.stringify({ career: { credits: 0, rep: 500, owned: [], stages: {}, stars: {}, daily: { day: '2027-03-11', marks: [4, 12, 5000] } } });
+    });
+  } });
+  const read = (box) => page.evaluate((box) => [document.querySelector(`${box} p span`).textContent,
+    ...[...document.querySelectorAll(`${box} li`)].map((row) => `${row.children[0].textContent} ${row.children[1].textContent}${row.classList.contains('fresh') ? ' now' : ''}`)], box);
+  const run = (counts) => page.evaluate((counts) => {
+    qa.step(.5);
+    Object.assign(qa.sim.scoring, counts);
+    qa.sim.player.damage = 1;
+    qa.step(3);
+  }, counts);
+  const daily = () => page.evaluate(() => JSON.parse(localStorage.nightline90).career.daily);
+  await page.evaluate(() => qa.step(.5));
+  assert.deepEqual(await read('#hub-daily'), ['0 of 3', 'Distance 0/3.1 mi', 'Top speed 0/140', 'Gaps threaded 0/1'], 'Yesterday does not count towards today');
+
+  await page.click('#play');
+  await run({ needles: 1, distance: 3000 });
+  await page.waitForSelector('#results.on');
+  const [count, distance, , gaps] = await read('#result-daily');
+  assert.deepEqual([count, gaps], ['1 of 3', 'Gaps threaded 1 now']);
+  assert.match(distance, /^Distance 1\.[89]\/3\.1 mi$/);
+  assert.match(await page.textContent('#result-lines'), /Daily objective1\+250/);
+  const { day, marks } = await daily();
+  assert.deepEqual([day, marks[2]], ['2027-03-12', 1]);
+
+  await page.click('#result-again');
+  await run({ needles: 1, distance: 2500 });
+  await page.waitForSelector('#results.on');
+  const second = await read('#result-daily');
+  assert.deepEqual([second[0], second[1], second[3]], ['2 of 3', 'Distance 3.1 mi now', 'Gaps threaded 1'], 'Two runs add up, and an objective is paid for once');
+  assert.match(await page.textContent('#result-lines'), /Daily objective1\+250/);
+
+  await page.reload();
+  await page.waitForFunction(() => window.qa);
+  await page.evaluate(() => qa.step(.5));
+  assert.equal((await read('#hub-daily'))[0], '2 of 3', 'The day so far is saved');
+  await page.click('[data-go=career]');
+  await page.evaluate(() => qa.step(.5));
+  assert.equal((await read('#career .daily'))[0], '2 of 3');
+
+  await page.clock.setFixedTime(new Date(2027, 2, 13, 0, 5));
+  await page.click('#career .back');
+  await page.evaluate(() => qa.step(.5));
+  assert.deepEqual(await read('#hub-daily'), ['0 of 3', 'Distance 0/3.1 mi', 'Best chain 0/8', 'Top speed 0/155'], 'Midnight deals three new ones without a reload');
+  assert.deepEqual((await daily()).day, '2027-03-12', 'Looking at a new day writes nothing');
+  await page.click('#play');
+  await run({ distance: 1000 });
+  await page.waitForSelector('#results.on');
+  assert.equal((await daily()).day, '2027-03-13');
+  assert.deepEqual(problems, []);
+  await browser.close();
+  console.log(engine, 'passed the daily objectives across two runs, a reload and midnight');
+}
+
+async function checkEmbed(_, engine) {
+  const home = '/embed/nightline90/', game = await preview({ base: home, logLevel: 'warn', preview: { host: '127.0.0.1' } });
+  const origin = `http://127.0.0.1:${new URL(game.resolvedUrls.local[0]).port}`, portal = createServer((_, answer) => answer.setHeader('Content-Type', 'text/html').end(`<!doctype html><link rel="icon" href="data:,">
+    <style>body { margin: 0 } iframe { border: 0; width: 100vw; height: 100vh }</style><script>window.qa = true</script><iframe src="${origin}${home}?qa" allow="autoplay; gamepad; fullscreen; screen-wake-lock"></iframe>`));
+  await new Promise((ready) => portal.listen(0, 'localhost', ready));
+  try {
+    const asked = [];
+    const { browser, page, problems } = await openGame(`http://localhost:${portal.address().port}/`, { engine, width: 1180, height: 820, prepare: async (page) => {
+      await page.route('https://kslop-api.kaushrajesh.com/**', (route) => route.fulfill({ headers: { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Credentials': 'true' }, json: { authenticated: false } }));
+      await page.addInitScript(() => {
+        const ask = requestAnimationFrame.bind(window);
+        window.requestAnimationFrame = (draw) => ask((now) => {
+          draw(now);
+          if (!window.playable && document.querySelector('#hub.on')) window.playable = performance.now();
+        });
+      });
+      page.on('request', (request) => asked.push(request));
+    } });
+    const frame = await (await page.waitForSelector('iframe')).contentFrame();
+    await frame.waitForFunction(() => window.playable && window.qa);
+    await frame.waitForFunction(() => performance.getEntriesByType('resource').filter(({ name }) => name.endsWith('.mp3')).length >= 17);
+    const early = await frame.evaluate(() => performance.getEntriesByType('resource').filter(({ name, startTime }) => name.endsWith('.mp3') && startTime < playable).map(({ name }) => name));
+    assert.deepEqual(early, [], 'No sound is fetched before the first picture');
+    const paths = asked.map((request) => new URL(request.url())).filter((to) => to.origin === origin).map(({ pathname }) => pathname);
+    assert.deepEqual(paths.filter((path) => !path.startsWith(home)), [], 'Every file is found from the folder the game is in');
+    assert.equal(paths.filter((path) => path.endsWith('.glb')).length, 4);
+    const first = [...new Set(paths)].filter((path) => !path.endsWith('.mp3')), sizes = await Promise.all(first.map(async (path) => (await stat(`dist/${path.slice(home.length) || 'index.html'}`)).size));
+    const total = sizes.reduce((sum, size) => sum + size, 0);
+    assert.ok(total < FIRST_LOAD, `${(total / 1e6).toFixed(2)} MB before the first picture`);
+    await frame.click('#play');
+    await frame.waitForFunction(() => qa.game.phase === 'drive' && qa.sim.scoring.distance > 20);
+    assert.deepEqual(asked.filter((request) => new URL(request.url()).origin === origin && !new URL(request.url()).pathname.startsWith(home)).map((request) => request.url()), []);
+    assert.deepEqual(problems, []);
+    await browser.close();
+    console.log(engine, `passed the road from a folder inside another site, ${(total / 1e6).toFixed(2)} MB before the first picture`);
+  } finally {
+    portal.close();
+    await game.close();
+  }
+}
+
 async function checkLifecycle(url, engine) {
   const api = account();
   const { browser, page, problems } = await openGame(url, { engine, held: true, api });
@@ -4421,7 +4646,7 @@ async function checkLifecycle(url, engine) {
 const server = await preview({ logLevel: 'warn' });
 try {
   // Name one to run it alone: node tests/ui.mjs checkCloud
-  const checks = [checkUI, checkSettings, checkThumbs, checkWords, checkLayout, checkViews, checkShowroom, checkStarts, checkMirrorGrid, checkReflections, checkWeather, checkTraffic, checkShowCar, checkFleet, checkRivals, checkTraps, checkReplayBoost, checkPhoto, checkWorkshop, checkCloud, checkGarageSync, checkStartup, checkLifecycle].filter(({ name }) => !process.argv[2] || name === process.argv[2]).flatMap((check) => ENGINES.map((engine) => () => check(server.resolvedUrls.local[0], engine)));
+  const checks = [checkUI, checkSettings, checkThumbs, checkWords, checkLayout, checkViews, checkShowroom, checkStarts, checkMirrorGrid, checkReflections, checkWeather, checkTraffic, checkShowCar, checkFleet, checkRivals, checkTraps, checkReplayBoost, checkPhoto, checkWorkshop, checkCloud, checkGarageSync, checkStartup, checkFirstRun, checkDaily, checkEmbed, checkLifecycle].filter(({ name }) => !process.argv[2] || name === process.argv[2]).flatMap((check) => ENGINES.map((engine) => () => check(server.resolvedUrls.local[0], engine)));
   const results = await Promise.allSettled(checks.map(withBrowserSlot));
   const failures = results.filter(result => result.status === 'rejected');
   if (failures.length) throw new AggregateError(failures.map(result => result.reason), 'UI checks failed');

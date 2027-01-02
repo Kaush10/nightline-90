@@ -148,3 +148,30 @@ describe('the sliders', () => {
     expect(half!.loudness / whole!.loudness).toBeCloseTo(.25, 3);
   });
 });
+
+describe('the sounds of the road', () => {
+  const urls: string[] = [];
+  const stems = () => urls.filter((url) => url.endsWith('.mp3')).length;
+
+  beforeEach(() => {
+    urls.length = 0;
+    const answer = fetch;
+    vi.stubGlobal('fetch', (url: string) => (urls.push(url), answer(url)));
+    mixer = new Mixer('./', null, lifetime.signal);
+  });
+
+  it('wait until the first picture is up, then arrive once', async () => {
+    expect(stems()).toBe(0);
+    mixer.load();
+    expect(stems()).toBe(17);
+    await mixer.unlock();
+    mixer.load();
+    expect(stems()).toBe(17);
+    expect(urls.every((url) => url.startsWith('./audio/'))).toBe(true);
+  });
+
+  it('come with the first press when that beats the first picture', async () => {
+    await mixer.unlock();
+    expect(stems()).toBe(17);
+  });
+});

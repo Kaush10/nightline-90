@@ -3,6 +3,7 @@ import { type RivalId, RIVALS } from '../sim/rivals';
 import { type DistrictId, DISTRICTS, LOOP_LENGTH } from '../world/corridor';
 import { trapMph } from '../world/traps';
 import { type Challenge, CHALLENGES, type ChallengeId, gateOf, type Reading, type Verdict } from './challenges';
+import { advance, type Daily, DAILY_PAY, DAILY_REP, type DailyState, standings } from './daily';
 import { type Shelf, type Style, wareOf } from './shop';
 
 /** What a driver has earned and bought. Changed only by the functions here. */
@@ -19,6 +20,7 @@ export interface Career {
   rivals?: RivalId[];
   /** Fastest pass through each district's speed trap, mph. Left out in the same way. */
   traps?: Traps;
+  daily?: Daily;
 }
 export type Traps = Partial<Record<DistrictId, number>>;
 
@@ -120,6 +122,8 @@ const REMATCH = .2, RIVAL_REP = 300;
 /** What a speed trap pays each run, and on top for a new record there. */
 const TRAP_PAY = 150, TRAP_RECORD = 250;
 
+export const FIRST_RUN_PAY = 300;
+
 const STAR_PAY = [300, 600, 1200] as const, STAR_REP = 250;
 /** Prize for reaching each star the first time. Later districts pay better. */
 export const starPay = (challenge: Challenge, star: number): number =>
@@ -138,13 +142,19 @@ export interface Settlement {
   readonly beaten: boolean;
   /** Rivals beaten for the first time. */
   readonly newRivals: readonly RivalId[];
+  readonly dailies: readonly DailyResult[];
 }
+export interface DailyResult extends DailyState { readonly fresh: boolean }
 
 /** Bank a finished run: pay it, count new stars, keep a new best, and report what changed. */
-export function settle(career: Career, run: Reading, start: number, attempt?: Attempt, beatenRivals: readonly RivalId[] = [], clocked: Traps = {}): Settlement {
+export function settle(career: Career, run: Reading, start: number, attempt?: Attempt, beatenRivals: readonly RivalId[] = [], clocked: Traps = {}, day?: string): Settlement {
   const lines = tally(run, start), before = { rep: career.rep, level: levelOf(career.rep) };
   const earned = lines.reduce((sum, line) => sum + line.pay, 0);
   let prize = 0, newStars = 0, mark: number | undefined, beaten = false;
+  if (!career.rep && earned) {
+    lines.push({ label: 'First run', count: 0, pay: FIRST_RUN_PAY });
+    prize += FIRST_RUN_PAY;
+  }
   if (attempt) {
     const { challenge, verdict: { stars, value, over } } = attempt, id = challenge.id as ChallengeId, held = career.stars[id] ?? 0;
     mark = career.marks[id];
@@ -174,10 +184,21 @@ export function settle(career: Career, run: Reading, start: number, attempt?: At
     lines.push({ label: 'Speed traps', count: passes.length, pay, passes });
     prize += pay;
   }
-  const rep = earned + newStars * STAR_REP + newRivals.length * RIVAL_REP;
+  let dailies: DailyResult[] = [];
+  if (day) {
+    const held = standings(career.daily, day), daily = advance(career.daily, day, run);
+    if (daily) career.daily = daily;
+    dailies = standings(daily, day).map((now, i) => ({ ...now, fresh: now.done && !held[i]!.done }));
+  }
+  const met = dailies.filter(({ fresh }) => fresh).length;
+  if (met) {
+    lines.push({ label: met > 1 ? 'Daily objectives' : 'Daily objective', count: met, pay: met * DAILY_PAY });
+    prize += met * DAILY_PAY;
+  }
+  const rep = earned + newStars * STAR_REP + newRivals.length * RIVAL_REP + met * DAILY_REP;
   career.credits += earned + prize;
   career.rep += rep;
-  return { lines, credits: earned + prize, rep, before, level: levelOf(career.rep), newStars, mark, beaten, newRivals };
+  return { lines, credits: earned + prize, rep, before, level: levelOf(career.rep), newStars, mark, beaten, newRivals, dailies };
 }
 
 export const MOST_STARS = CHALLENGES.length * 3;

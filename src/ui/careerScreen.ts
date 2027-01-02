@@ -1,16 +1,19 @@
 import { type Career, hasBeaten, isOpen, MOST_STARS, starPay, starsOf } from '../career/career';
 import { type Challenge, CHALLENGES, type ChallengeId, gateOf } from '../career/challenges';
+import { dayOf, standings } from '../career/daily';
 import { coatOf } from '../career/shop';
 import { carOf } from '../sim/cars';
 import { rivalOf } from '../sim/rivals';
 import { type District, DISTRICTS } from '../world/corridor';
 import { TRAPS } from '../world/traps';
+import { dailyRows } from './dailies';
 import { distanceText, element, h, icon, price, speedText, starRow } from './dom';
 import type { Saved } from './settings';
 
 /** A target in the words of its challenge. */
-export function goalText({ goal }: Challenge, value: number, metric: boolean): string {
-  const { measure } = goal;
+export const goalText = ({ goal }: Challenge, value: number, metric: boolean): string => measureText(goal.measure, value, metric);
+
+export function measureText(measure: Challenge['goal']['measure'], value: number, metric: boolean): string {
   switch (measure) {
     case 'sprint': case 'drafted': return `${value.toFixed(value % 1 ? 1 : 0)} s`;
     case 'mph': return speedText(value, metric);
@@ -97,7 +100,8 @@ export class CareerScreen {
     });
     this.line.style.setProperty('--reached', String(DISTRICTS.reduce((last, d, k) => total >= gateOf(d.id) ? k : last, 0) / (DISTRICTS.length - 1)));
     const { id, name, detail } = DISTRICTS[this.at]!;
-    this.cards.replaceChildren(h('div', { class: 'sign', data: { district: id } }, h('b', { text: name }), h('span', { text: detail })), this.trap(id), this.rival(id, total >= gateOf(id)), ...pair(id).map((c) => this.card(c, total)), this.records());
+    this.cards.replaceChildren(h('div', { class: 'sign', data: { district: id } }, h('b', { text: name }), h('span', { text: detail })), this.trap(id), this.rival(id, total >= gateOf(id)), ...pair(id).map((c) => this.card(c, total)),
+      h('section', { class: 'card daily', label: 'Daily objectives' }, ...dailyRows(standings(career.daily, dayOf(new Date())), this.saved.metric)), this.records());
   }
 
   /** The district's speed trap: the driver's record there, or the speed it takes to set it off. */

@@ -152,6 +152,35 @@ it('hands over between the glass and the keys or a controller, once each time', 
   expect(took(() => { pad.connected = false; window.dispatchEvent(Object.assign(new Event('gamepaddisconnected'), { gamepad: pad })); })).toEqual([false]);
 });
 
+it('knows whether keys, a controller or a thumb is driving', () => {
+  const pad = { index: 0, connected: true, mapping: 'standard', axes: [0], buttons: [{ value: 0 }] };
+  vi.stubGlobal('navigator', { getGamepads: () => [pad] });
+  input = new Input(() => {}, () => true, seat.signal);
+  input.poll();
+  expect(input.device).toBe('keys');
+  pad.axes[0] = 1;
+  input.poll();
+  expect(input.device).toBe('pad');
+  window.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerType: 'touch' }));
+  expect(input.device).toBe('touch');
+  window.dispatchEvent(Object.assign(new Event('keydown'), { code: 'KeyA' }));
+  expect(input.device).toBe('keys');
+});
+
+it('does not burn boost with the press that started the run until the button is let go', () => {
+  const button = { value: 0 }, pad = { index: 0, connected: true, mapping: 'standard', axes: [0], buttons: [button] };
+  let driving = false;
+  vi.stubGlobal('navigator', { getGamepads: () => [pad] });
+  input = new Input((action) => { driving ||= action === 'confirm'; }, () => driving, seat.signal);
+  const push = (value: number) => {
+    button.value = value;
+    input.poll();
+    return input.read(makeControls()).boost;
+  };
+  expect([push(1), push(1), input.active]).toEqual([false, false, false]);
+  expect([push(0), push(1)]).toEqual([false, true]);
+});
+
 describe('touch controls', () => {
   it('keeps the pedals under a thumb while a key is pressed or a trigger stays down', () => {
     const axes = [0], buttons = Array.from({ length: 8 }, (_, i) => ({ value: Number(i === 7) }));

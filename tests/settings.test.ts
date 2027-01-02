@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buy, starsOf, upgrade } from '../src/career/career';
+import { objectives } from '../src/career/daily';
 import { WEATHERS } from '../src/sim/storm';
 import { CROWDS } from '../src/sim/traffic';
 import { keep, loadSaved, onStore, progressOf, refreshProgress, store, takeProgress } from '../src/ui/settings';
@@ -175,6 +176,29 @@ describe('saved settings', () => {
     const saved = loadSaved(5);
     expect(JSON.stringify(saved.career.traps)).toBe('{"addams":142,"skyway":171.4}');
     expect(progressOf(saved)!.career.traps).toEqual({ addams: 142, skyway: 171.4 });
+  });
+
+  it('leaves a save from before there were daily objectives exactly as it was, and keeps the progress of one that has them', () => {
+    const before = { credits: 5120, rep: 9000, owned: ['paint:ember'], stages: {}, stars: { 'first-shift': 2 }, marks: { 'first-shift': 12 } };
+    stored(JSON.stringify({ version: 2, career: before }));
+    expect(JSON.stringify(loadSaved(5).career)).toBe(JSON.stringify(before));
+
+    const day = '2027-01-02', marks = objectives(day).map(({ target }) => target / 2);
+    stored(JSON.stringify({ version: 2, career: { ...before, daily: { day, marks } } }));
+    const saved = loadSaved(5);
+    expect(saved.career.daily).toEqual({ day, marks });
+    expect(progressOf(saved)!.career.daily).toEqual({ day, marks });
+  });
+
+  it('caps daily progress at its targets and drops any it cannot read', () => {
+    const day = '2027-01-02', career = { credits: 125, rep: 40 };
+    stored(JSON.stringify({ career: { ...career, daily: { day, marks: [9e9, 0, 9e9] } } }));
+    const [first, , third] = objectives(day);
+    expect(loadSaved(5).career.daily).toEqual({ day, marks: [first!.target, 0, third!.target] });
+    for (const daily of [7, null, [], {}, { day }, { day, marks: [1, 2] }, { day, marks: [1, 2, 3, 4] }, { day, marks: [1, -2, 3] }, { day, marks: ['1', 2, 3] }, { day: 'today', marks: [1, 2, 3] }, { day: 20270102, marks: [1, 2, 3] }]) {
+      stored(JSON.stringify({ career: { ...career, daily } }));
+      expect(loadSaved(5).career, JSON.stringify(daily)).toEqual({ ...career, owned: [], stages: {}, stars: {}, marks: {} });
+    }
   });
 
   it('keeps the rivals beaten and what was won off them, and only the ones there are', () => {

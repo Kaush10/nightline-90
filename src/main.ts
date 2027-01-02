@@ -164,7 +164,10 @@ async function boot(): Promise<void> {
     requestAnimationFrame(spin);
     run(now);
   };
-  requestAnimationFrame(spin);
+  requestAnimationFrame((now) => {
+    spin(now);
+    mixer.load();
+  });
 }
 
 void boot().catch((error: unknown) => {

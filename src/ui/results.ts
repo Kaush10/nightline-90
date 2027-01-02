@@ -2,6 +2,7 @@ import { type Attempt, type Settlement, levelOf, repFor } from '../career/career
 import { coatOf, type Shelf, SHELVES, type Ware } from '../career/shop';
 import { DISTRICTS } from '../world/corridor';
 import { goalText } from './careerScreen';
+import { dailyRows } from './dailies';
 import { countUp, distanceText, element, figures, h, icon, speedText, starRow } from './dom';
 import type { BestRun, Saved } from './settings';
 
@@ -25,7 +26,7 @@ function opened(from: number, to: number): string[] {
 
 /** Fill in the tally. Lines arrive one after another, then the pay, then the climb to the next level. */
 export function showResults({ run, best, record, looped, wrecked, settlement, attempt }: Outcome, { metric }: Saved, sound: (name: 'star' | 'level' | 'press') => void): void {
-  const { lines, credits, rep, before, level } = settlement, after = before.rep + rep;
+  const { lines, credits, rep, before, level, dailies } = settlement, after = before.rep + rep;
   element('#result-head').textContent = attempt ? attempt.challenge.name : looped ? 'Full loop' : wrecked ? 'Wrecked' : 'Run over';
 
   const stars = element('#result-stars');
@@ -46,11 +47,13 @@ export function showResults({ run, best, record, looped, wrecked, settlement, at
 
   element('#result-lines').replaceChildren(...lines.map(({ label, count, unit, pay, passes = [] }, i) =>
     h('li', { style: `--i:${i}` }, h('span', { text: label }), h('b', {
-      text: unit === 'rival' ? '' : unit === 'metres' ? distanceText(count, metric) : unit === 'mph' ? speedText(count, metric) : String(count),
+      text: !count ? '' : unit === 'metres' ? distanceText(count, metric) : unit === 'mph' ? speedText(count, metric) : String(count),
     }), h('output', { text: `+${figures(pay)}` }), ...passes.map(({ district, mph, best, record }) =>
       h('small', { class: record ? 'new' : '' }, h('em', { text: DISTRICTS.find((d) => d.id === district)!.short }), h('em', { text: speedText(mph, metric) }),
         h('em', { text: record ? 'New best' : `Best ${speedText(best, metric)}` }))))));
   countUp(element('#result-pay output'), credits, 250 + lines.length * 70);
+
+  element('#result-daily').replaceChildren(...dailyRows(dailies, metric));
 
   const box = element('#result-rep'), floor = repFor(level), share = (n: number) => Math.max(0, Math.min(1, (n - floor) / (repFor(level + 1) - floor)));
   box.querySelector('b')!.textContent = String(level);
@@ -69,6 +72,6 @@ export function showResults({ run, best, record, looped, wrecked, settlement, at
   ];
   news.hidden = !names.length;
   news.replaceChildren(icon('garage-icon'), h('span', { text: `New in the garage: ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}` }));
-  if (settlement.newStars || settlement.newRivals.length) sound('star');
+  if (settlement.newStars || settlement.newRivals.length || dailies.some(({ fresh }) => fresh)) sound('star');
   if (level > before.level) setTimeout(() => sound('level'), 700);
 }

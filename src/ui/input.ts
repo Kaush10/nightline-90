@@ -4,6 +4,7 @@ import type { Controls } from '../sim/player';
 const MOVES = { up: 12, down: 13, left: 14, right: 15 } as const;
 export type Move = keyof typeof MOVES;
 export const isMove = (action: string): action is Move => action in MOVES;
+export type Device = 'keys' | 'pad' | 'touch';
 export type Action = 'camera' | 'flash' | 'restart' | 'pause' | 'back' | 'confirm' | 'photo' | 'track' | Move | Preset;
 
 const HELD: Readonly<Record<string, 'left' | 'right' | 'gas' | 'brake' | 'boost' | 'stabilise'>> = {
@@ -13,7 +14,8 @@ const HELD: Readonly<Record<string, 'left' | 'right' | 'gas' | 'brake' | 'boost'
 const PRESSED: Readonly<Record<string, Action>> = { KeyC: 'camera', KeyH: 'flash', KeyR: 'restart', Escape: 'pause', KeyP: 'photo', KeyN: 'track', Enter: 'confirm', Digit1: 'hero', Digit2: 'low', Digit3: 'side', Digit4: 'chase' };
 /** Standard-mapping gamepad buttons. */
 const RESTART = 8;
-const PAD: readonly (readonly [number, Action])[] = [[2, 'flash'], [3, 'camera'], [4, 'photo'], [5, 'track'], [RESTART, 'restart'], [9, 'pause'], [0, 'confirm'], [1, 'back'],
+const BOOST = 0;
+const PAD: readonly (readonly [number, Action])[] = [[2, 'flash'], [3, 'camera'], [4, 'photo'], [5, 'track'], [RESTART, 'restart'], [9, 'pause'], [BOOST, 'confirm'], [1, 'back'],
   [MOVES.up, 'up'], [MOVES.down, 'down'], [MOVES.left, 'left'], [MOVES.right, 'right']];
 const DEAD_ZONE = 0.12;
 const pushed = ({ buttons, axes }: Gamepad, button: number) => (buttons[button]?.value ?? 0) > .5
@@ -24,6 +26,7 @@ const standardPad = (p: Gamepad | null) => p?.connected && p.mapping === 'standa
 export class Input {
   /** True once the player has touched the steering or pedals, so the title autopilot can let go. */
   active = false;
+  device: Device = globalThis.matchMedia?.('(pointer: coarse)').matches ? 'touch' : 'keys';
   readonly touch = { steer: null as number | null, brake: false, boost: false, gas: false, used: false, autoGas: false };
   /** Takes every thumb off the drawn controls. The touch layer fills this in. */
   letGo: () => void = () => {};
@@ -39,6 +42,7 @@ export class Input {
   private restartKey = false;
   private remote = false;
   private padActive = 0;
+  private spent = false;
 
   constructor(private readonly onAction: (action: Action) => void, private readonly driving: () => boolean, signal?: AbortSignal) {
     // A snapshot from getGamepads allocates an array. Only poll while a controller is present.
@@ -53,7 +57,7 @@ export class Input {
     addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       // A key still down when a finger lands goes on repeating, and is not a new hand on the controls.
-      if (!e.repeat) this.drive(true);
+      if (!e.repeat) this.drive(true, 'keys');
       const held = HELD[e.code];
       if (held && driving()) {
         e.preventDefault();
@@ -78,11 +82,12 @@ export class Input {
         if (!this.padDown.has(RESTART)) this.lift();
       }
     }, { signal });
-    addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') this.drive(false); }, { signal });
+    addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') this.drive(false, 'touch'); }, { signal });
     addEventListener('blur', () => this.release(), { signal });
   }
 
-  private drive(remote: boolean): void {
+  private drive(remote: boolean, device = this.device): void {
+    this.device = device;
     if (remote === this.remote) return;
     // Keep the controls under a thumb that is still steering or sliding between pedals.
     if (remote && (this.touch.steer !== null || this.touch.gas || this.touch.brake)) return;
@@ -142,13 +147,14 @@ export class Input {
     let active = 0;
     for (let i = 0; i < pad.buttons.length; i++) if (pad.buttons[i]!.value > 0.5) active |= 1 << i;
     for (let i = 0; i < pad.axes.length; i++) if (Math.abs(pad.axes[i]!) > 0.5) active |= 1 << (pad.buttons.length + i);
-    if (active & ~this.padActive) this.drive(true);
+    if (active & ~this.padActive) this.drive(true, 'pad');
     this.padActive = active;
     for (let i = 0; i < PAD.length; i++) {
       const entry = PAD[i]!, button = entry[0], action = entry[1];
       const on = pushed(pad, button);
       if (on && !this.padDown.has(button)) {
         this.padDown.add(button);
+        if (button === BOOST) this.spent = !this.driving();
         if (!isMove(action) || !this.driving()) this.onAction(action);
       } else if (!on && this.padDown.delete(button) && action === 'restart' && !this.restartKey) this.lift();
     }
@@ -169,7 +175,7 @@ export class Input {
       steer = this.stick(0) || steer;
       throttle = Math.max(throttle, pad.buttons[7]?.value ?? 0);
       brake = Math.max(brake, pad.buttons[6]?.value ?? 0);
-      boost ||= (pad.buttons[0]?.value ?? 0) > 0.5 && this.driving();
+      boost ||= (pad.buttons[BOOST]?.value ?? 0) > 0.5 && this.driving() && !this.spent;
       stabilise ||= (pad.buttons[1]?.value ?? 0) > 0.5;
     }
     if (touch.autoGas && touch.used && !brake) throttle = 1;

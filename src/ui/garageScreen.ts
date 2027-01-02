@@ -173,8 +173,8 @@ export class GarageScreen {
     this.actions.showCar().still();
   }
 
-  open(): void {
-    this.turn('car');
+  open(tab: Tab = 'car'): void {
+    this.turn(tab);
   }
 
   refresh(): void {

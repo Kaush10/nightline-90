@@ -172,7 +172,7 @@ describe('beating one', () => {
   });
 
   it('pays the purse once and a fifth of it for a rematch', () => {
-    const career = newCareer(), paid = (settle(career, reading, 0)).credits;
+    const career = { ...newCareer(), rep: 1 }, paid = (settle(career, reading, 0)).credits;
     expect(settle(career, reading, 0, undefined, ['redeye']).credits - paid).toBe(1100);
     const again = settle(career, reading, 0, undefined, ['redeye']);
     expect([again.credits - paid, again.newRivals]).toEqual([220, []]);

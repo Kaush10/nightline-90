@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { buy, crossings, isOpen, levelOf, newCareer, nextStage, offer, owns, repFor, settle, stagesOf, stagesWith, starsOf, upgrade } from '../src/career/career';
 import { type Challenge, type ChallengeId, CHALLENGES, gateOf, judge, type Reading } from '../src/career/challenges';
+import { makeControls, MPH } from '../src/sim/player';
+import { autopilot, Sim, STEP } from '../src/sim/sim';
 import { DISTRICTS, LOOP_LENGTH } from '../src/world/corridor';
+import { Track } from '../src/world/track';
 
 const challengeOf = (id: ChallengeId): Challenge => CHALLENGES.find((c) => c.id === id)!;
 const run = (over: Partial<Reading> = {}): Reading => ({ seconds: 60, metres: 3000, mph: 150, score: 9000, misses: 10, needles: 1, chain: 5, drafted: 0, hits: 0, ...over });
@@ -63,10 +66,28 @@ describe('driver level', () => {
 
 describe('banking a run', () => {
   it('pays for distance, misses, threads, chains and speed, in credits and rep alike', () => {
-    const career = newCareer(), result = settle(career, run(), 0);
+    const career = { ...newCareer(), rep: 1 }, result = settle(career, run(), 0);
     expect(result.lines.map((l) => l.label)).toEqual(['Distance', 'Near misses', 'Gaps threaded', 'Best chain', 'Top speed']);
     expect(result.credits).toBe(270 + 140 + 70 + 75 + 150);
-    expect(career).toMatchObject({ credits: 705, rep: 705 });
+    expect(career).toMatchObject({ credits: 705, rep: 706 });
+  });
+
+  it('pays a bonus for the first run that earns anything, in credits and never again', () => {
+    const career = newCareer(), nothing = run({ metres: 0, mph: 0, misses: 0, needles: 0, chain: 0 });
+    expect(settle(career, nothing, 0).credits).toBe(0);
+    expect(settle(career, run(), 0)).toMatchObject({ credits: 1005, rep: 705, lines: expect.arrayContaining([{ label: 'First run', count: 0, pay: 300 }]) });
+    expect(settle(career, run(), 0).credits).toBe(705);
+  });
+
+  it('puts wheels, paint and a first stage in reach of an unremarkable first minute', () => {
+    const sim = new Sim(new Track()), controls = makeControls(), career = newCareer();
+    sim.reset(0, 2, 41);
+    while (sim.time < 60 && !sim.wrecked) sim.advance(STEP, autopilot(sim, 44, controls));
+    const { distance, topSpeed, nearMisses, needles, bestCombo, drafted, hits } = sim.scoring;
+    settle(career, { seconds: 60, metres: distance, mph: topSpeed * MPH, score: 0, misses: nearMisses, needles, chain: bestCombo, drafted, hits }, 0);
+    expect(sim.wrecked).toBe(false);
+    expect([offer(career, 'wheels', 'split'), offer(career, 'paint', 'lake')]).toEqual(['ready', 'ready']);
+    expect(upgrade(career, 'gt90', 'turbo')).toBe(true);
   });
 
   it('pays each star once, and only the better result counts', () => {
