@@ -1,6 +1,6 @@
 import {
   type BufferAttribute, type BufferGeometry, type CubeTexture, CustomBlending, DoubleSide, FrontSide, GLSL3, type InterleavedBuffer, type IUniform, Mesh, RawShaderMaterial, type Blending, NoBlending, StaticDrawUsage,
-  AddEquation, OneFactor, OneMinusSrcAlphaFactor, ZeroFactor, Vector3, Vector4,
+  AddEquation, OneFactor, OneMinusSrcAlphaFactor, ZeroFactor, type Vector3,
 } from 'three';
 import registry from '../../assets/materials.json';
 import { FORK, TUNNEL, TUNNEL_SHAPE } from '../world/corridor';
@@ -22,70 +22,26 @@ const slot = (i: number) => ({ get value(): number { return frameData[i]!; }, se
 export const shared = {
   uFrame: { value: frameData },
   uDistrict: { value: null as CubeTexture | null },
-  uProbe: { value: new Vector3() },
-  uCam: { value: new Vector3() },
-  uCamFoot: { value: new Vector3() },
-  uFogLow: { value: new Vector3() },
-  uFogHigh: { value: new Vector3() },
-  uGlowColor: { value: new Vector3() },
-  uGlowDir: { value: new Vector3(0, 0, -1) },
   uFlash: slot(19),
-  uCell: { value: new Vector3() },
-  uGust: { value: new Vector4() },
-  uLampColor: { value: new Vector3() },
-  uHeadPos: { value: new Vector3() },
-  uHeadDir: { value: new Vector3(0, 0, -1) },
-  uHeadRight: { value: new Vector3(1, 0, 0) },
-  uStrip: { value: new Vector3() },
-  uVelocity: { value: new Vector3() },
-  uMouth: { value: new Vector4(0, 0, 0, 1) },
-  uGauges: { value: new Vector4() },
-  uWater: { value: new Vector4() },
-  uForce: { value: new Vector3() },
+  uGust: { value: { toArray: () => [frameData[56]!, frameData[57]!, frameData[58]!, frameData[59]!] } },
 } satisfies Record<string, IUniform>;
 
-/** One typed upload per program for the shared lighting and weather state.
- * Keep the lanes in the same order as the declarations in common.glsl. */
-export function packFrame(): void {
-  const v = frameData;
-  shared.uCam.value.toArray(v, 0);
-  shared.uCamFoot.value.toArray(v, 4);
-  shared.uFogLow.value.toArray(v, 8);
-  shared.uFogHigh.value.toArray(v, 12);
-  shared.uGlowColor.value.toArray(v, 16);
-  shared.uGlowDir.value.toArray(v, 20);
-  shared.uHeadPos.value.toArray(v, 24);
-  shared.uHeadDir.value.toArray(v, 28);
-  shared.uHeadRight.value.toArray(v, 32);
-  shared.uCell.value.toArray(v, 36);
-  shared.uLampColor.value.toArray(v, 40);
-  // The probe position (44..46) follows the swap at the end of a six-face capture.
-  shared.uStrip.value.toArray(v, 48);
-  shared.uVelocity.value.toArray(v, 52);
-  shared.uGust.value.toArray(v, 56);
-  shared.uMouth.value.toArray(v, 60);
-  shared.uGauges.value.toArray(v, 64);
-  shared.uWater.value.toArray(v, 68);
-  shared.uForce.value.toArray(v, 72);
-}
-
-/** Lanes of the frame with the light of whatever is going on nearby: its place, how fast it fades with distance, its colour, and how much of it gets to the car. */
 export const SPILL = 76;
-const spillTarget = new Vector3();
+const spillTarget = new Float64Array(3);
 
-/** Nothing is going on, until one of the lamps written for this frame says otherwise. */
 export function resetSpill(car: Vector3): void {
-  spillTarget.copy(car);
+  spillTarget[0] = car.x; spillTarget[1] = car.y; spillTarget[2] = car.z;
   frameData.fill(0, SPILL);
 }
 
-/** Rank lamps by the light reaching the car, even when the lens is watching from the roadside. */
 export function spillLight(lights: Float32Array, o: number, gain: number, fade: number): void {
-  const x = lights[o]! - spillTarget.x, y = lights[o + 1]! - spillTarget.y, z = lights[o + 2]! - spillTarget.z;
-  const v = frameData, here = gain * Math.max(lights[o + 4]!, lights[o + 5]!, lights[o + 6]!) / (1 + (x * x + y * y + z * z) * fade);
+  const x = lights[o]! - spillTarget[0]!, y = lights[o + 1]! - spillTarget[1]!, z = lights[o + 2]! - spillTarget[2]!;
+  const r = lights[o + 4]!, g = lights[o + 5]!, b = lights[o + 6]!;
+  const m = r > g ? (r > b ? r : b) : (g > b ? g : b);
+  const v = frameData, here = gain * m / (1 + (x * x + y * y + z * z) * fade);
   if (here <= v[SPILL + 7]!) return;
   v[SPILL] = lights[o]!; v[SPILL + 1] = lights[o + 1]!; v[SPILL + 2] = lights[o + 2]!; v[SPILL + 3] = fade;
-  v[SPILL + 4] = lights[o + 4]! * gain; v[SPILL + 5] = lights[o + 5]! * gain; v[SPILL + 6] = lights[o + 6]! * gain; v[SPILL + 7] = here;
+  v[SPILL + 4] = r * gain; v[SPILL + 5] = g * gain; v[SPILL + 6] = b * gain; v[SPILL + 7] = here;
 }
 
 export const MOVERS = 24;

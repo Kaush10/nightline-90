@@ -5,7 +5,7 @@ import { Po, type Sim, type SimEvent } from '../sim/sim';
 import type { Challenge, Verdict } from '../career/challenges';
 import { CAMERA_MODES, CAMERA_NAMES, type CameraMode } from '../render/cameraRig';
 import type { District } from '../world/corridor';
-import { routeDistrict, ROUTES, type Split, splitAt } from '../world/fork';
+import { DECK, KENNEDY_SPLIT, routeDistrict, ROUTES, type Split, splitAt } from '../world/fork';
 import { clears, TRAPS, trapAhead } from '../world/traps';
 import { COUNTS, goalText } from './careerScreen';
 import { GLOWS } from '../career/shop';
@@ -325,7 +325,7 @@ export class Hud {
         this.comboTime.set(Math.round((ct < 1 ? ct : 1) * 500));
       }
     } else f[2] = gaugeT;
-    this.race(sim.duel, dt, reading);
+    if (this.dueled || sim.duel.phase === 'race' || sim.duel.phase === 'challenge' || f[5]! > 0) this.race(sim.duel, dt, reading);
     this.preview(poseS, poseD);
     this.approach(sim, reading);
     if (lead !== null) this.follow(poseV, dt, lead);
@@ -342,7 +342,8 @@ export class Hud {
 
   /** The gantry over the next fork. The lit panel is the road the car will take from this lane. */
   private preview(s: number, d: number): void {
-    const split = splitAt(s, FORK_NOTICE), toFork = split ? split.from - s : 0, choosing = toFork > 0;
+    const split = s > KENNEDY_SPLIT.from - FORK_NOTICE && s < DECK.to ? splitAt(s, FORK_NOTICE) : undefined;
+    const toFork = split ? split.from - s : 0, choosing = toFork > 0;
     this.choosing.set(choosing);
     const covered = choosing || this.dueled;
     if (this.sign.hidden !== covered) this.sign.hidden = covered;
@@ -365,7 +366,7 @@ export class Hud {
   /** The next speed trap: how far, the speed to beat there, and whether the car is doing it. */
   private approach({ track, player, pose, scoring }: Sim, reading: boolean): void {
     // From the car itself and not the picture of it, which is a step behind: the trap has gone off by then.
-    const { s } = player, next = trapAhead(track, s, TRAP_NOTICE), opened = next !== this.trap;
+    const s = player.f[Pl.S]!, next = trapAhead(track, s, TRAP_NOTICE), opened = next !== this.trap;
     this.watched.set((this.trap = next) >= 0);
     // It is held against the speed on the display, so it takes its readings when that does.
     if (next < 0 || !reading && !opened) return;
@@ -376,7 +377,7 @@ export class Hud {
     this.trapAim.set(best ? 'PB' : 'Beat');
     this.trapSpeed.set(speedFigure(best || trap.mph, metric));
     this.trapUnit.set(metric ? 'km/h' : 'mph');
-    this.fast.set(clears(trap, best, pose.v * MPH));
+    this.fast.set(clears(trap, best, pose.f[Po.V]! * MPH));
   }
 
   /** The race with a rival: who, how far apart, and how much road is left to settle it. The player sits at the middle of the bar. */

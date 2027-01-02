@@ -1,7 +1,7 @@
 import { LANE } from '../world/corridor';
-import { type Branch, branchAt, lanesInReach, pavement, ROUTES, splitAt, tunnelAt } from '../world/fork';
+import { type Branch, branchAt, lanesInReach, pavementInto, ROUTES, splitAt, tunnelAt } from '../world/fork';
 import { type Hazard, HAZARDS } from '../world/hazards';
-import { LaneSchedule, laneCentre, laneAt, MAX_LANES } from '../world/lanes';
+import { LaneSchedule, laneCentre, MAX_LANES } from '../world/lanes';
 import { TRAPS } from '../world/traps';
 import { Fr, makeFrame, makeSection, Sec, sectionAt, type Track } from '../world/track';
 import { CARS } from './cars';
@@ -59,6 +59,8 @@ const REWARD = {
   'clear-lane': { charge: 0.12, repair: 0.02 }, trap: { charge: 0.3, repair: 0.04 }, tier: { charge: 0, repair: 0 },
 } as const satisfies Record<ScoreEvent['kind'], { readonly charge: number; readonly repair: number }>;
 
+const FLEET_HVY = Uint8Array.from(FLEET, (f) => (f.heavy ? 1 : 0));
+
 /** Player pose for one rendered frame, between two fixed steps. */
 export interface Pose {
   s: number; d: number; psi: number; pitch: number; roll: number; heave: number; v: number; steer: number;
@@ -104,7 +106,7 @@ export class Sim {
   private readonly hitBarrels = new Set<number>();
   private nextHazard = 0;
   private readonly section = makeSection();
-  private readonly edges = { left: 0, right: 0 };
+  private readonly edges = new Float64Array(2);
 
   constructor(readonly track: Track, seed = 90, readonly recording = new Recorder()) {
     this.lanes = new LaneSchedule(track);
@@ -212,8 +214,7 @@ export class Sim {
     const open = 1 - tunnelAt(ps0, pd0);
     if (storm.step(STEP, open, pv0 * STEP)) this.emit({ kind: 'thunder', far: stf[St.Power]! < 1 });
     if (storm.lake(STEP, ps0, pv0)) this.emit({ kind: 'wave' });
-    // It lands on the lane beside the wall. In the next one over there is only the edge of it.
-    const drench = storm.washes(ps0) ? storm.crest * Math.max(0, Math.min(1, pd0 / LANE - sectionAt(ps0, this.section).f[Sec.Lanes]! + 2)) : 0;
+    const drench = storm.waveActive && storm.washes(ps0) ? storm.crest * Math.max(0, Math.min(1, pd0 / LANE - sectionAt(ps0, this.section).f[Sec.Lanes]! + 2)) : 0;
     if (this.wrecked) this.tumble();
     else {
       pf[Pl.Draft] = scf[Sc.Draft]!;
@@ -332,7 +333,8 @@ export class Sim {
     const p = this.player, { length, width } = p.tune, cos = Math.cos(p.psi), sin = Math.sin(p.psi);
     const across = (Math.abs(sin) * length + Math.abs(cos) * width) / 2;
     p.sprawl = across - width / 2;
-    const { left, right } = pavement(p.s, p.d, sectionAt(p.s, this.section), this.edges), room = across + 0.08;
+    pavementInto(p.s, p.d, sectionAt(p.s, this.section), this.edges);
+    const left = this.edges[0]!, right = this.edges[1]!, room = across + 0.08;
     const side = p.d < left + room ? -1 : p.d > right - room ? 1 : 0;
     if (!side) return 0;
     p.d = side < 0 ? left + room : right - room;
@@ -445,44 +447,46 @@ export class Sim {
     const { traffic, player, scoring } = this, pf = player.f;
     const ps = pf[Pl.S]!, pd = pf[Pl.D]!, pv = pf[Pl.V]!;
     const split = splitAt(ps);
-    const L = this.track.length, half = L * 0.5, ts = traffic.s;
+    const L = this.track.length, half = L * 0.5, ts = traffic.s, td = traffic.d, tv = traffic.v, tw = traffic.width, tl = traffic.length, tk = traffic.kind, ta = traffic.ahead, tc = traffic.clearance;
+    const pWid = player.tune.width, pLen = player.tune.length;
     let tucked = false;
-    for (let i = 0; i < traffic.count; i++) {
+    for (let i = 0, n = traffic.count; i < n; i++) {
       let rel = ts[i]! - ps;
       if (rel > half) rel -= L;
       else if (rel < -half) rel += L;
       const ahead = rel > 0 ? 1 : 0;
-      const crossed = ahead !== traffic.ahead[i];
-      traffic.ahead[i] = ahead;
-      if (rel > 60 || rel < -30 || (split && (traffic.d[i]! > split.divider) !== (pd > split.divider))) continue;
-      const across = traffic.d[i]! - pd;
+      const crossed = ahead !== ta[i];
+      ta[i] = ahead;
+      if (rel > 60 || rel < -30 || (split && (td[i]! > split.divider) !== (pd > split.divider))) continue;
+      const across = td[i]! - pd;
       const side = across < 0 ? -1 : 1;
-      const bodiesD = (traffic.width[i]! + player.tune.width) / 2, bodiesS = (traffic.length[i]! + player.tune.length) / 2;
+      const bodiesD = (tw[i]! + pWid) * 0.5, bodiesS = (tl[i]! + pLen) * 0.5;
       const clearance = Math.abs(across) - bodiesD;
-      const closing = pv - traffic.v[i]!;
-      const heavy = FLEET[traffic.kind[i]!]!.heavy;
+      const vi = tv[i]!, closing = pv - vi;
+      const heavy = FLEET_HVY[tk[i]!] === 1;
       if (crossed && clearance < 5) this.emit({ kind: 'pass', side, clearance, closing, heavy });
       if (crossed && !ahead) this.thread(i, closing);
-      // Sound the pass at the cab, but only pay it once the rear quarter is clear.
-      const closest = traffic.clearance[i]!;
+      const closest = tc[i]!;
       const alongside = Math.abs(rel) < bodiesS;
       if (alongside) {
-        if (clearance < closest) traffic.clearance[i] = clearance;
+        if (clearance < closest) tc[i] = clearance;
       } else if (closest >= 0 && closest < NEEDLE_ROOM) {
-        traffic.clearance[i] = NEEDLE_ROOM;
+        tc[i] = NEEDLE_ROOM;
         if (!ahead) {
           const before = scoring.nearMisses;
           scoring.pass(closest, closing, side, heavy);
           if (scoring.nearMisses > before) {
             traffic.shove(i, side, 1 - closest * .42);
-            traffic.startled[i] = Math.max(0, .55 - closest * .5);
+            const st = .55 - closest * .5;
+            traffic.startled[i] = st > 0 ? st : 0;
           }
         }
       }
       const gapS = rel - bodiesS;
       if (heavy && clearance < 3 && gapS < 18 && rel > -2) {
-        const plume = Math.min(1, traffic.v[i]! / 28) * (1 - Math.max(0, clearance) / 3);
-        this.f[5] = Math.max(this.f[5]!, plume * (1 - Math.max(0, gapS) / 18));
+        const v28 = vi / 28, cPos = clearance > 0 ? clearance : 0, gPos = gapS > 0 ? gapS : 0;
+        const plume = (v28 < 1 ? v28 : 1) * (1 - cPos / 3) * (1 - gPos / 18);
+        if (plume > this.f[5]!) this.f[5] = plume;
       }
       if (gapS > 2 && gapS < 26 && Math.abs(across) < 1.1 && pv > 24) tucked = true;
       if (clearance < 0 && alongside) this.collide(i, side, rel, -clearance, bodiesS - Math.abs(rel), closing);
@@ -544,12 +548,15 @@ export class Sim {
   }
 
   private meetHazards(): void {
-    const { player } = this, { length, width } = player.tune;
+    const { player } = this, pf = player.f, ps = pf[Pl.S]!, pd = pf[Pl.D]!;
+    const L = this.track.length, half = L * 0.5, { length, width } = player.tune;
     const n = HAZARDS.length;
     for (let k = 0; k < n; k++) {
       const index = (this.nextHazard + k) % n;
       const h = HAZARDS[index]!;
-      const rel = this.track.delta(player.s, h.s);
+      let rel = h.s - ps;
+      if (rel > half) rel -= L;
+      else if (rel < -half) rel += L;
       if (rel < -12) {
         this.nextHazard = (index + 1) % n;
         continue;
@@ -560,27 +567,25 @@ export class Sim {
         this.strikeHazard(h, index, rel);
         continue;
       }
-      const across = h.d - player.d, bodies = h.halfWidth + width / 2;
-      const overlapS = h.halfLength + length / 2 - Math.abs(rel), overlapD = bodies - Math.abs(across);
+      const across = h.d - pd, bodies = h.halfWidth + width * 0.5;
+      const overlapS = h.halfLength + length * 0.5 - Math.abs(rel), overlapD = bodies - Math.abs(across);
       if (overlapS <= 0 || overlapD <= 0) continue;
       if (h.kind === 'barrel') {
         this.hitBarrels.add(index);
-        player.v *= 1 - 0.04 / this.heft;
-        // A barrel chips the car but buys it no cover from whatever the line of them is guarding.
-        if (!player.grace) {
-          player.damage += 0.04;
+        pf[Pl.V] = pf[Pl.V]! * (1 - 0.04 / this.heft);
+        if (!pf[Pl.Grace]!) {
+          pf[Pl.Damage] = pf[Pl.Damage]! + 0.04;
           this.scoring.graze();
         }
         this.emit({ kind: 'barrel', index });
         continue;
       }
-      const side = across < 0 ? -1 : 1;
+      const side = across < 0 ? -1 : 1, pv = pf[Pl.V]!;
       if (Math.abs(across) < CORE) {
-        if (rel > 0 && player.v > SLAM && !player.grace) return this.wreck(0, length / 2, side);
-        // Nothing gives, so work round to the open side of it.
-        player.d -= side * 0.03;
-        this.shunt('solid', rel > 0 ? 1 : -1, overlapS, player.v, 4);
-      } else this.glance('solid', side, Math.max(-length / 2, Math.min(length / 2, rel)), overlapD, overlapD / bodies, player.v);
+        if (rel > 0 && pv > SLAM && !pf[Pl.Grace]!) return this.wreck(0, length / 2, side);
+        pf[Pl.D] = pd - side * 0.03;
+        this.shunt('solid', rel > 0 ? 1 : -1, overlapS, pv, 4);
+      } else this.glance('solid', side, Math.max(-length / 2, Math.min(length / 2, rel)), overlapD, overlapD / bodies, pv);
     }
   }
 }
@@ -597,7 +602,9 @@ export function autopilot(sim: Sim, speed: number, out: Controls): Controls {
   const lateralVel = pv * Math.sin(pPsi) + pSlip * Math.cos(pPsi);
   const { tune } = player, pLen = tune.length;
   // Judge lanes from where the car is already drifting, so a change of mind never swings it into a neighbour.
-  const here = laneAt(pd + lateralVel * 0.4), reach = lanesInReach(ps, pd);
+  const rawLane = Math.floor((pd + lateralVel * 0.4) / LANE);
+  const here = rawLane < 0 ? 0 : rawLane > MAX_LANES - 1 ? MAX_LANES - 1 : rawLane;
+  const reach = lanesInReach(ps, pd);
   // Reserve room to brake through a wet lane change before the taper.
   const decel = tune.brakes * (1 - tune.wetLoss * stormInt) * .72;
   // Leave tyre force for a lane change. Look through the bend far enough
@@ -621,7 +628,7 @@ export function autopilot(sim: Sim, speed: number, out: Controls): Controls {
     }
   }
   const tCount = traffic.count, ts = traffic.s, td = traffic.d, tv = traffic.v, tLen = traffic.length, tMove = traffic.move, tTarget = traffic.target;
-  const hereMid = laneCentre(here);
+  const hereMid = (here + 0.5) * LANE;
   let best = here, bestRoom = -Infinity, bestPace = 0;
   for (let lane = 0; lane < MAX_LANES; lane++) {
     const open = lanes.openAhead(lane, ps);
@@ -631,7 +638,7 @@ export function autopilot(sim: Sim, speed: number, out: Controls): Controls {
     const openGap = open - 47;
     const openPace = Math.sqrt(2 * decel * (openGap > 0 ? openGap : 0));
     let pace = openPace < speed ? openPace : speed;
-    const step = Math.sign(lane - here), laneMid = laneCentre(lane);
+    const diffLane = lane - here, step = diffLane > 0 ? 1 : diffLane < 0 ? -1 : 0, laneMid = (lane + 0.5) * LANE;
     for (let i = 0; i < tCount; i++) {
       let rel = ts[i]! - ps;
       if (rel > half) rel -= L;
@@ -642,7 +649,8 @@ export function autopilot(sim: Sim, speed: number, out: Controls): Controls {
       // Reserve both lanes for a changing vehicle, including the part
       // of its trajectory the nose has not yet crossed.
       const changing = tMove[i] === Move.Change;
-      const inLane = Math.abs(di - laneMid) < 2.7 || (changing && tTarget[i] === lane);
+      const dMid = di - laneMid;
+      const inLane = (dMid > -2.7 && dMid < 2.7) || (changing && tTarget[i] === lane);
       if (inLane && rel > 0) {
         const g = rel - bodies;
         if (g < room) room = g;
@@ -654,17 +662,19 @@ export function autopilot(sim: Sim, speed: number, out: Controls): Controls {
         if (cand < pace) pace = cand;
       }
       if (step !== 0) {
-        const target = changing ? laneCentre(tTarget[i]!) : di;
+        const target = changing ? (tTarget[i]! + 0.5) * LANE : di;
         const a1 = (di - hereMid) * step, a2 = (target - hereMid) * step;
         const b1 = (laneMid - di) * step, b2 = (laneMid - target) * step;
         if ((a1 > a2 ? a1 : a2) > 1 && (b1 > b2 ? b1 : b2) > -2.7) {
           // Room to change lanes includes the distance closed while changing.
-          const closing = (pv - tv[i]!) * Math.sign(rel);
-          if (Math.abs(rel) < bodies + 8 + (closing > 0 ? closing : 0) * 2) room = -Infinity;
+          const relSign = rel > 0 ? 1 : rel < 0 ? -1 : 0;
+          const closing = (pv - tv[i]!) * relSign;
+          const absRel = rel < 0 ? -rel : rel;
+          if (absRel < bodies + 8 + (closing > 0 ? closing : 0) * 2) room = -Infinity;
         }
       }
     }
-    room -= Math.abs(lane - here) * 14;
+    room -= (diffLane < 0 ? -diffLane : diffLane) * 14;
     if (room > bestRoom) {
       bestRoom = room;
       best = lane;
@@ -677,7 +687,8 @@ export function autopilot(sim: Sim, speed: number, out: Controls): Controls {
     if (rel > half) rel -= L;
     else if (rel < -half) rel += L;
     if (rel <= 0 || rel > 160) continue;
-    if (Math.abs(td[i]! - pd) > 2.65 && !(tMove[i] === Move.Change && tTarget[i] === here)) continue;
+    const dPd = td[i]! - pd;
+    if ((dPd < -2.65 || dPd > 2.65) && !(tMove[i] === Move.Change && tTarget[i] === here)) continue;
     const gap = rel - (tLen[i]! + pLen) * 0.5;
     const g12 = gap - 12;
     const gs = Math.sqrt(2 * decel * (g12 > 0 ? g12 : 0));
@@ -686,18 +697,24 @@ export function autopilot(sim: Sim, speed: number, out: Controls): Controls {
     const cand = tv[i]! + (gs < cap ? gs : cap);
     if (cand < bestPace) bestPace = cand;
   }
-  const split = splitAt(ps, 175);
-  let centre = laneCentre(best);
-  if (split && Math.abs(centre - split.divider) < 2) centre += Math.sign(centre - split.divider) * .68;
+  const split = ps > 11305 && ps < 22612 ? splitAt(ps, 175) : undefined;
+  let centre = (best + 0.5) * LANE;
+  if (split) {
+    const dSplit = centre - split.divider;
+    if (dSplit > -2 && dSplit < 2) centre += (dSplit > 0 ? 1 : dSplit < 0 ? -1 : 0) * .68;
+  }
   // A wet high-speed lane change must leave time to unload the rear tyres.
-  const rate = Math.min(4, tune.bite * (.62 - .06 * stormInt));
-  const drift = Math.max(-rate, Math.min(rate, (centre - pd) * 1.3));
+  const rawRate = tune.bite * (.62 - .06 * stormInt), rate = rawRate < 4 ? rawRate : 4;
+  const rawDrift = (centre - pd) * 1.3, drift = rawDrift < -rate ? -rate : rawDrift > rate ? rate : rawDrift;
   // A slower tyre response needs less steering gain to settle after changing lanes.
   const gain = tune.bite < 7 ? .26 : .35;
-  out.steer = Math.max(-1, Math.min(1, (drift - lateralVel) * gain + turn));
-  const goal = Math.max(0, Math.min(speed, bestPace));
-  out.throttle = pv < goal ? Math.min(1, (goal - pv) * 0.5) : 0;
-  out.brake = pv > goal + 1 ? Math.min(1, (pv - goal) * 0.16) : 0;
+  const rawSteer = (drift - lateralVel) * gain + turn;
+  out.steer = rawSteer < -1 ? -1 : rawSteer > 1 ? 1 : rawSteer;
+  const minSp = speed < bestPace ? speed : bestPace, goal = minSp > 0 ? minSp : 0;
+  const rawThr = pv < goal ? (goal - pv) * 0.5 : 0;
+  out.throttle = rawThr < 1 ? rawThr : 1;
+  const rawBrk = pv > goal + 1 ? (pv - goal) * 0.16 : 0;
+  out.brake = rawBrk < 1 ? rawBrk : 1;
   out.boost = out.stabilise = false;
   return out;
 }

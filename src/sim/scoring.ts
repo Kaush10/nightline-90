@@ -35,7 +35,8 @@ const NEEDLE_WINDOW = 0.9;
 export const NEEDLE_ROOM = 3.96;
 const MIN_CLOSING = 6;
 /** Seconds before a tier already called out may be called out again. */
-const TIER_QUIET = 14;
+const TIER_FACTOR = Float64Array.from(TIERS, (t) => t.factor);
+const TIER_MPH = Float64Array.from(TIERS, (t) => t.mph);
 const GRADES: readonly { readonly grade: NearGrade; readonly under: number; readonly points: number }[] = [
   { grade: 'razor', under: 0.65, points: 400 },
   { grade: 'close', under: 1.15, points: 200 },
@@ -90,16 +91,18 @@ export class Scoring {
     f[1] = f[1]! + speed * dt;
     if (speed > f[2]!) f[2] = speed;
     f[8] = f[8]! + dt;
-    f[0] = f[0]! + speed * dt * 0.5 * TIERS[this.tier]!.factor * this.multiplier;
+    const chain = 1 + ((this.combo / 3) | 0);
+    const mult = f[6]! * (chain < 8 ? chain : 8);
+    f[0] = f[0]! + speed * dt * 0.5 * TIER_FACTOR[this.tier]! * mult;
 
     const mph = speed * MPH;
     let tier = this.tier;
-    while (tier + 1 < TIERS.length && mph >= TIERS[tier + 1]!.mph) tier++;
-    while (tier > 0 && mph < TIERS[tier]!.mph - 6) tier--;
+    while (tier + 1 < TIER_MPH.length && mph >= TIER_MPH[tier + 1]!) tier++;
+    while (tier > 0 && mph < TIER_MPH[tier]! - 6) tier--;
     const calledT = f[10] = f[10]! - dt;
     if (tier > this.tier && (tier > this.calledTier || calledT <= 0)) {
       this.calledTier = tier;
-      f[10] = TIER_QUIET;
+      f[10] = 14;
       this.events.push({ kind: 'tier', tier });
     }
     this.tier = tier;
@@ -109,13 +112,15 @@ export class Scoring {
       if (ct <= 0) this.breakCombo();
     }
 
-    f[5] = f[5]! + ((tucked ? 1 : 0) - f[5]!) * Math.min(1, dt * (tucked ? 1.4 : 4));
+    const dk = dt * (tucked ? 1.4 : 4);
+    f[5] = f[5]! + ((tucked ? 1 : 0) - f[5]!) * (dk < 1 ? dk : 1);
     if (tucked) {
       f[9] = f[9]! + dt;
       f[4] = f[4]! + dt;
     } else {
       if (f[9]! > 1) {
-        const points = this.award(120 * Math.min(4, f[9]!));
+        const held = f[9]!;
+        const points = this.award(120 * (held < 4 ? held : 4));
         this.events.push({ kind: 'slipstream', points });
       }
       f[9] = 0;

@@ -8,7 +8,7 @@ import type { CarData, Fittings } from './assets';
 import { headUp } from './dash';
 import { type Look, LOOKS, WHEEL_RADIUS, WHEELS } from './garage';
 import { type LampField, Sweep } from './lamps';
-import { LIGHT_LOOKS, LIGHT_STRIDE, writeLight } from './lightRecord';
+import { LIGHT_LOOKS, LIGHT_STRIDE } from './lightRecord';
 import type { Rush } from './rush';
 import { materialDefines, materialUniforms, plainMesh, shader, shared } from './shaders';
 import { Slot } from './slot';
@@ -59,8 +59,6 @@ export class Hero {
   fittings!: Fittings;
   /** Colour, then the finish in the whole part and how dirty it is in the fraction. */
   readonly paint = new Vector4(0.05, 0.055, 0.065, 0.3);
-  /** Seconds since something last went past close on the left, and how close, then the same on the right. */
-  readonly glint = { value: new Vector4(9, 0, 9, 0) };
   /** Packed per-frame hero uniforms: [0..3] uState, [4..7] uGlint, [8..11] uCrush, [12..15] uTint, [16..19] uLivery, [20..22] uTrim, [23] uShow, [24..26] uStitch, [27] uHeat. */
   readonly heroData = new Float32Array(28);
   /** Studio lamps over the car while it is on show, 0 to 1. */
@@ -232,11 +230,6 @@ export class Hero {
     h[0] = h[8] = h[9] = h[10] = h[11] = h[27] = 0;
   }
 
-  /** Copy glint values updated by Effects into the packed hero buffer before rendering. */
-  pack(): void {
-    this.glint.value.toArray(this.heroData, 4);
-  }
-
   /** What is left of the headlights after a wreck: one lamp, on a bad connection, and then nothing. */
   private get dying(): number {
     const t = this.heroData[11]!;
@@ -250,50 +243,69 @@ export class Hero {
 
   /** Place the car for this frame, with its high beams on if `high` and its lamps running brighter by `surge`. In `calm` motion the street light on it holds steady. Runs before the camera, which hangs off the result. */
   place(sim: Sim, dt: number, calm: boolean, high = false, surge = 0): void {
-    const pf = sim.pose.f, plf = sim.player.f, { body } = this;
+    const pf = sim.pose.f, plf = sim.player.f, { body, track } = this;
     const poseS = pf[Po.S]!, poseD = pf[Po.D]!, posePsi = pf[Po.Psi]!, poseV = pf[Po.V]!;
-    const f = this.track.sampleAt(poseS, poseD, this.frame), fd = f.f;
+    const fd = this.frame.f, L = track.length;
+    let ws = poseS;
+    if (ws < 0 || ws >= L) { ws %= L; if (ws < 0) ws += L; }
+    fd[Fr.S] = ws;
+    fd[Fr.D] = poseD;
+    track.resolve(this.frame);
     const cos = Math.cos(posePsi), sin = Math.sin(posePsi);
     const { position, right, up, fwd } = body;
     const frx = fd[Fr.Rx]!, fry = fd[Fr.Ry]!, frz = fd[Fr.Rz]!;
-    position.set(fd[Fr.Px]! + frx * poseD, fd[Fr.Py]! + fry * poseD, fd[Fr.Pz]! + frz * poseD);
-    fwd.set(fd[Fr.Fx]! * cos + frx * sin, fd[Fr.Fy]! * cos + fry * sin, fd[Fr.Fz]! * cos + frz * sin);
-    up.set(fd[Fr.Ux]!, fd[Fr.Uy]!, fd[Fr.Uz]!);
-    right.crossVectors(fwd, up);
-    this.wheels.makeBasis(right, up, this.scratch.copy(fwd).negate());
+    const px = fd[Fr.Px]! + frx * poseD, py = fd[Fr.Py]! + fry * poseD, pz = fd[Fr.Pz]! + frz * poseD;
+    let fx = fd[Fr.Fx]! * cos + frx * sin, fy = fd[Fr.Fy]! * cos + fry * sin, fz = fd[Fr.Fz]! * cos + frz * sin;
+    let ux = fd[Fr.Ux]!, uy = fd[Fr.Uy]!, uz = fd[Fr.Uz]!;
+    let rx = fy * uz - fz * uy, ry = fz * ux - fx * uz, rz = fx * uy - fy * ux;
+    const we = this.wheels.elements;
+    we[0] = rx; we[1] = ry; we[2] = rz; we[3] = 0;
+    we[4] = ux; we[5] = uy; we[6] = uz; we[7] = 0;
+    we[8] = -fx; we[9] = -fy; we[10] = -fz; we[11] = 0;
+    we[12] = 0; we[13] = 0; we[14] = 0; we[15] = 1;
 
     const posePitch = pf[Po.Pitch]!, poseRoll = pf[Po.Roll]!;
     const cp = Math.cos(posePitch), sp = Math.sin(posePitch), cr = Math.cos(poseRoll), sr = Math.sin(poseRoll);
-    const fx = fwd.x * cp + up.x * sp, fy = fwd.y * cp + up.y * sp, fz = fwd.z * cp + up.z * sp;
-    const ux = up.x * cp - fwd.x * sp, uy = up.y * cp - fwd.y * sp, uz = up.z * cp - fwd.z * sp;
+    const pfx = fx * cp + ux * sp, pfy = fy * cp + uy * sp, pfz = fz * cp + uz * sp;
+    const pux = ux * cp - fx * sp, puy = uy * cp - fy * sp, puz = uz * cp - fz * sp;
+    fx = pfx; fy = pfy; fz = pfz;
+    ux = pux * cr + rx * sr; uy = puy * cr + ry * sr; uz = puz * cr + rz * sr;
+    rx = rx * cr - pux * sr; ry = ry * cr - puy * sr; rz = rz * cr - puz * sr;
+    position.set(px, py, pz);
     fwd.set(fx, fy, fz);
-    up.set(ux * cr + right.x * sr, uy * cr + right.y * sr, uz * cr + right.z * sr);
-    right.set(right.x * cr - ux * sr, right.y * cr - uy * sr, right.z * cr - uz * sr);
+    up.set(ux, uy, uz);
+    right.set(rx, ry, rz);
 
     const s = this.f;
     s[0] = (s[0]! + (poseV / this.radius) * dt) % (Math.PI * 2);
-    // Drops run up the glass with the wind, and only creep in calm motion.
     s[1] = s[1]! + poseV * dt * (calm ? .0010 : .0024);
     const braking = plf[Pl.Braking]!;
     const hazards = sim.wrecked && (sim.f[2]! * 1.55) % 1 < .5 ? 1 : 0;
     const h = this.heroData;
-    // A brake lamp takes a few hundredths of a second to come up.
     h[0] = h[0]! + (Number(braking > .05 || sim.wrecked) - h[0]!) * (1 - Math.exp(-dt * 28)); h[1] = hazards; h[2] = hazards; h[3] = 1 + .5 * surge;
     const flashT = s[2] = s[2]! + dt;
     const on = high || flashT < PULL || (flashT > PULL * 1.8 && flashT < PULL * 4);
     const beams = s[3] = on ? 1 : s[3]! * Math.exp(-dt * 12);
     if (h[10]!) {
-      // It goes in within a tenth of a second.
-      h[10] = Math.min(1, h[10]! + dt * 14);
+      const c = h[10]! + dt * 14;
+      h[10] = c < 1 ? c : 1;
       h[11] = h[11]! + dt;
     }
-    // The discs come up to a dull glow in a second or two of hard braking, and take several to fade.
-    h[27] = h[27]! + (braking * Math.min(1, poseV / 45) - h[27]!) * (1 - Math.exp(-dt * (braking > .05 ? .9 : .28)));
-    shared.uFrame.value[27] = sim.wrecked ? .8 * this.dying : 1.25 + FLASH * beams;
-
-    shared.uHeadPos.value.copy(position).addScaledVector(fwd, 2.15).addScaledVector(up, 0.66);
-    shared.uHeadDir.value.copy(fwd).addScaledVector(up, -0.035).normalize();
-    shared.uHeadRight.value.copy(right);
+    const v45 = poseV / 45;
+    h[27] = h[27]! + (braking * (v45 < 1 ? v45 : 1) - h[27]!) * (1 - Math.exp(-dt * (braking > .05 ? .9 : .28)));
+    const frame = shared.uFrame.value;
+    frame[27] = sim.wrecked ? .8 * this.dying : 1.25 + FLASH * beams;
+    frame[24] = px + fx * 2.15 + ux * 0.66;
+    frame[25] = py + fy * 2.15 + uy * 0.66;
+    frame[26] = pz + fz * 2.15 + uz * 0.66;
+    const hdx = fx - ux * 0.035, hdy = fy - uy * 0.035, hdz = fz - uz * 0.035;
+    const hInv = 1 / (Math.sqrt(hdx * hdx + hdy * hdy + hdz * hdz) || 1);
+    frame[28] = hdx * hInv;
+    frame[29] = hdy * hInv;
+    frame[30] = hdz * hInv;
+    frame[32] = rx;
+    frame[33] = ry;
+    frame[34] = rz;
   }
 
   light(v: number, dt: number, calm: boolean, commit: boolean): void {
@@ -311,23 +323,34 @@ export class Hero {
     const x = position.x - camera.x, y = position.y - camera.y, z = position.z - camera.z;
     const lift = pf[Po.Heave]!, steer = pf[Po.Steer]!, pv = pf[Po.V]!;
     if (inside) this.windshield.origin.y = this.fittings.glass[0][1]! + lift;
-    const ce = this.chassis.makeBasis(right, up, this.scratch.copy(fwd).negate()).elements;
-    ce[12] = x + up.x * lift; ce[13] = y + up.y * lift; ce[14] = z + up.z * lift;
+    const ce = this.chassis.elements;
+    ce[0] = right.x; ce[1] = right.y; ce[2] = right.z; ce[3] = 0;
+    ce[4] = up.x; ce[5] = up.y; ce[6] = up.z; ce[7] = 0;
+    ce[8] = -fwd.x; ce[9] = -fwd.y; ce[10] = -fwd.z; ce[11] = 0;
+    ce[12] = x + up.x * lift; ce[13] = y + up.y * lift; ce[14] = z + up.z * lift; ce[15] = 1;
     const we = this.wheels.elements;
     we[12] = x; we[13] = y; we[14] = z;
     const wipe = sim.windshield.sweep;
-    const frontSteer = !inside ? -steer * 0.42 * Math.min(1, 26 / Math.max(pv, 1)) : 0;
-    if (!inside) this.roll.makeRotationX(-this.f[0]!);
+    const pv1 = pv > 1 ? pv : 1, sp = 26 / pv1;
+    const frontSteer = !inside ? -steer * 0.42 * (sp < 1 ? sp : 1) : 0;
+    if (!inside) {
+      this.roll.makeRotationX(-this.f[0]!);
+      this.turn.makeRotationY(frontSteer);
+    }
     for (let i = 0; i < this.parts.length; i++) {
       const part = this.parts[i]!;
       if (part.inside !== inside) continue;
       const { kind, matrix: out, rest } = part;
       if (kind === PartKind.FrontWheel) {
-        out.multiplyMatrices(this.wheels, rest).multiply(this.turn.makeRotationY(frontSteer)).multiply(this.roll);
+        out.multiplyMatrices(this.wheels, rest).multiply(this.turn).multiply(this.roll);
         continue;
       }
       if (kind === PartKind.RearWheel) {
         out.multiplyMatrices(this.wheels, rest).multiply(this.roll);
+        continue;
+      }
+      if (kind === PartKind.Static) {
+        out.copy(this.chassis);
         continue;
       }
       out.multiplyMatrices(this.chassis, rest);
@@ -366,11 +389,18 @@ export class Hero {
       lights[o + 7] = look.halo * halo * haloGain;
       lights[o + 8] = gx; lights[o + 9] = gy; lights[o + 10] = gz; lights[o + 11] = facing;
     }
-    if (rev || burn > .004) for (let i = 0; i < this.pipes.length; i++) {
-      // Revved, the gas glows orange. A boost burns in the driver's own colour.
-      const pipe = this.pipes[i]!, x = pipe[0], h = pipe[1], z = pipe[2], { color, halo, width } = LIGHT_LOOKS.exhaust!, power = rev * rev, { x: r, y: g, z: b } = shared.uStrip.value, fire = 3.6 * burn;
-      const gx = px + rx * x + fx * z, gy = py + ry * x + fy * z, gz = pz + rz * x + fz * z;
-      writeLight(lights, slot++, gx + ux * h, gy + uy * h, gz + uz * h, gx, gy, gz, width + .05 * surge, color[0] * power + r * fire, color[1] * power + g * fire, color[2] * power + b * fire, halo + .25 * surge, heading + Math.PI);
+    if (rev || burn > .004) {
+      const frame = shared.uFrame.value, sr = frame[48]!, sg = frame[49]!, sb = frame[50]!;
+      const exLook = LIGHT_LOOKS.exhaust!, ec = exLook.color, ew = exLook.width + .05 * surge, eh = exLook.halo + .25 * surge;
+      const power = rev * rev, fire = 3.6 * burn, back = heading + Math.PI;
+      const cr = ec[0] * power + sr * fire, cg = ec[1] * power + sg * fire, cb = ec[2] * power + sb * fire;
+      for (let i = 0; i < this.pipes.length; i++) {
+        const pipe = this.pipes[i]!, x = pipe[0], h = pipe[1], z = pipe[2];
+        const gx = px + rx * x + fx * z, gy = py + ry * x + fy * z, gz = pz + rz * x + fz * z, o = slot++ * LIGHT_STRIDE;
+        lights[o] = gx + ux * h; lights[o + 1] = gy + uy * h; lights[o + 2] = gz + uz * h; lights[o + 3] = ew;
+        lights[o + 4] = cr; lights[o + 5] = cg; lights[o + 6] = cb; lights[o + 7] = eh;
+        lights[o + 8] = gx; lights[o + 9] = gy; lights[o + 10] = gz; lights[o + 11] = back;
+      }
     }
     return slot;
   }

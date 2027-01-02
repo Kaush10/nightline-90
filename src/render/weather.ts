@@ -38,7 +38,8 @@ const film = { value: null as Float32Array | null };
 Object.assign(shared, { uFilm: film });
 
 export function wetGlass(glass: Windshield): void {
-  shared.uWater.value.set(glass.sweep, glass.water, glass.spray, glass.rate);
+  const frame = shared.uFrame.value;
+  frame[68] = glass.sweep; frame[69] = glass.water; frame[70] = glass.spray; frame[71] = glass.rate;
   film.value = glass.film;
 }
 
@@ -68,22 +69,33 @@ export class Rain {
 
   /** Stop the rain at the tunnel's mouth, and altogether once that is out of sight. */
   shelter(s: number, camera: Vector3, upper: boolean): void {
-    const under = upper ? -100 : Math.min(s - TUNNEL.from, TUNNEL.to - s);
+    const a = s - TUNNEL.from, b = TUNNEL.to - s;
+    const under = upper ? -100 : a < b ? a : b;
     this.mesh.visible = under < 60;
-    if (Math.abs(under) > 60) {
-      shared.uMouth.value.set(0, 0, 0, 1);
+    const frame = shared.uFrame.value;
+    if (under > 60 || under < -60) {
+      frame[60] = 0; frame[61] = 0; frame[62] = 0; frame[63] = 1;
       return;
     }
     const { at, out } = this.gates[s < TUNNEL.emerald ? 0 : 1]!;
-    shared.uMouth.value.set(out.x, out.y, out.z, out.dot(camera) - out.dot(at));
+    frame[60] = out.x; frame[61] = out.y; frame[62] = out.z;
+    frame[63] = out.x * (camera.x - at.x) + out.y * (camera.y - at.y) + out.z * (camera.z - at.z);
   }
 }
 
 const SPRAY_SOURCES = 90, PUFFS = 6;
+const FLEET_LEN = Float64Array.from(FLEET, (f) => f.length);
+const FLEET_WID = Float64Array.from(FLEET, (f) => f.width);
+const FLEET_HVY = Uint8Array.from(FLEET, (f) => (f.heavy ? 1 : 0));
+const FLEET_C0 = Float64Array.from(FLEET, (f) => CONTACTS[f.id][0]);
+const FLEET_C1 = Float64Array.from(FLEET, (f) => CONTACTS[f.id][1]);
+const FLEET_C2 = Float64Array.from(FLEET, (f) => CONTACTS[f.id][2]);
+const POOL_LEVELS = new Float64Array([0, .047, .034]);
 
 /** Six puffs at each rear tyre, staggered across both wakes. */
 export class Spray {
   readonly mesh: Mesh;
+  readonly params = new Float64Array(3);
   private readonly quads = quads(12, SPRAY_SOURCES, ['iPos', 'iFwd', 'iTint']);
   private count = 0;
 
@@ -103,7 +115,7 @@ export class Spray {
     if (strength === 0 || this.count >= SPRAY_SOURCES) return;
     const m = wheels.elements, p = body.position, { data } = this.quads;
     const fx = -m[8]!, fy = -m[9]!, fz = -m[10]!;
-    const power = strength * Math.min(1, (speed - 8) / 22) * .59;
+    const raw = (speed - 8) / 22, power = strength * (raw < 1 ? raw : 1) * .59;
     for (let i = 2; i < 4; i++) {
       if (this.count === SPRAY_SOURCES) return;
       const x = hubs[i]![0]!, z = hubs[i]![2]!, o = this.count++ * 12;
@@ -113,15 +125,15 @@ export class Spray {
     }
   }
 
-  /** `red` is how brightly its tail lamps burn: nothing for a car that comes the other way. */
-  traffic(pose: Float32Array, at: number, kind: number, speed: number, strength: number, red: number): void {
+  traffic(pose: Float32Array, at: number, kind: number): void {
+    const speed = this.params[0]!, strength = this.params[1]!, red = this.params[2]!;
     if (strength === 0 || this.count >= SPRAY_SOURCES) return;
-    const { id, heavy, length } = FLEET[kind]!, contact = CONTACTS[id], back = contact[1], axle = contact[2];
+    const heavy = FLEET_HVY[kind]!, length = FLEET_LEN[kind]!, back = FLEET_C1[kind]!, axle = FLEET_C2[kind]!;
     const x = pose[at]!, y = pose[at + 1]!, z = pose[at + 2]!;
     const fx = pose[at + 4]!, fy = pose[at + 5]!, fz = pose[at + 6]!;
     const ux = pose[at + 8]!, uy = pose[at + 9]!, uz = pose[at + 10]!;
     const rx = fy * uz - fz * uy, ry = fz * ux - fx * uz, rz = fx * uy - fy * ux;
-    const power = strength * Math.min(1, (speed - 8) / 22) * .59, size = heavy ? 1.5 : .72, lampUp = heavy ? 1.05 : .8;
+    const raw = (speed - 8) / 22, power = strength * (raw < 1 ? raw : 1) * .59, size = heavy ? 1.5 : .72, lampUp = heavy ? 1.05 : .8;
     const { data } = this.quads;
     for (let side = -1; side <= 1; side += 2) {
       if (this.count === SPRAY_SOURCES) return;
@@ -150,21 +162,20 @@ export class Decals {
     this.count = 0;
   }
 
-  traffic(pose: Float32Array, at: number, kind: number, pool: number): void {
-    const { length, width, heavy, id } = FLEET[kind]!, contact = CONTACTS[id];
+  traffic(pose: Float32Array, at: number, kind: number, poolKind: 0 | 1 | 2): void {
     const { data } = this.marks, o = this.count++ * 16;
     const x = pose[at + 4]!, y = pose[at + 5]!, z = pose[at + 6]!;
     const ux = pose[at + 8]!, uy = pose[at + 9]!, uz = pose[at + 10]!;
-    data[o] = pose[at]!; data[o + 1] = pose[at + 1]!; data[o + 2] = pose[at + 2]!; data[o + 3] = pool;
-    data[o + 4] = x; data[o + 5] = y; data[o + 6] = z; data[o + 7] = length * .5 + .35;
-    data[o + 8] = y * uz - z * uy; data[o + 9] = z * ux - x * uz; data[o + 10] = x * uy - y * ux; data[o + 11] = width * .5 + .3;
-    data[o + 12] = contact[0]; data[o + 13] = contact[1]; data[o + 14] = contact[2]; data[o + 15] = heavy ? .30 : .21;
+    data[o] = pose[at]!; data[o + 1] = pose[at + 1]!; data[o + 2] = pose[at + 2]!; data[o + 3] = POOL_LEVELS[poolKind]!;
+    data[o + 4] = x; data[o + 5] = y; data[o + 6] = z; data[o + 7] = FLEET_LEN[kind]! * .5 + .35;
+    data[o + 8] = y * uz - z * uy; data[o + 9] = z * ux - x * uz; data[o + 10] = x * uy - y * ux; data[o + 11] = FLEET_WID[kind]! * .5 + .3;
+    data[o + 12] = FLEET_C0[kind]!; data[o + 13] = FLEET_C1[kind]!; data[o + 14] = FLEET_C2[kind]!; data[o + 15] = FLEET_HVY[kind] ? .30 : .21;
   }
 
   end({ wheels, body, fittings: { hubs } }: Hero, { length, width }: Tune): void {
-    const m = wheels.elements, front = hubs[1]!, rear = hubs[3]!;
+    const m = wheels.elements, front = hubs[1]!, rear = hubs[3]!, p = body.position;
     const { geometry, buffer, data } = this.marks, o = this.count * 16;
-    body.position.toArray(data, o); data[o + 3] = 0;
+    data[o] = p.x; data[o + 1] = p.y; data[o + 2] = p.z; data[o + 3] = 0;
     data[o + 4] = -m[8]; data[o + 5] = -m[9]; data[o + 6] = -m[10]; data[o + 7] = length * .5 + .23;
     data[o + 8] = m[0]; data[o + 9] = m[1]; data[o + 10] = m[2]; data[o + 11] = width * .5 + .19;
     data[o + 12] = -front[2]!; data[o + 13] = rear[2]!; data[o + 14] = (front[0]! + rear[0]!) / 2; data[o + 15] = .21;

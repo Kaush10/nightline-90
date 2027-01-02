@@ -19,8 +19,13 @@ export const TRAPS: readonly Trap[] = [
 
 /** The trap a car at `s` reaches within `notice` metres, by its place in TRAPS, or -1. One it is under or past is a whole lap off. */
 export function trapAhead(track: Track, s: number, notice: number): number {
+  const L = track.length;
   for (let i = 0; i < TRAPS.length; i++) {
-    const away = track.wrap(TRAPS[i]!.s - s);
+    let away = TRAPS[i]!.s - s;
+    if (away < 0 || away >= L) {
+      away %= L;
+      if (away < 0) away += L;
+    }
     if (away > 0 && away <= notice) return i;
   }
   return -1;

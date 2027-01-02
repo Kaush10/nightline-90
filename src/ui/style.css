@@ -79,7 +79,7 @@ kbd {
 .slab::before, .slab::after { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 4px; transform: skewX(var(--lean)); }
 .slab::before { background: var(--accent); box-shadow: 0 0 2.4rem -.2rem var(--accent), inset 0 1px #ffffff8c, inset 0 -.18rem #0000002e; transition: background-color .15s, box-shadow .15s; }
 /* Street lamps going over as the car cruises underneath. */
-.slab::after { background: linear-gradient(100deg, transparent 38%, #ffffffa6 50%, transparent 62%) 160% 0 / 260% 100% no-repeat; }
+.slab::after { background: linear-gradient(100deg, transparent 38%, #ffffffa6 50%, transparent 62%) 160% 0 / 260% 100% no-repeat; will-change: background-position; transform: skewX(var(--lean)) translateZ(0); }
 .slab.small { min-height: 3.5rem; padding: 0 2rem; font-size: 1.7rem; }
 .slab:focus-visible { outline: 0; }
 .slab:focus-visible::before { outline: 2px solid #fff; outline-offset: 4px; }

@@ -15,10 +15,18 @@ const target = (w: number, h: number, samples = 0, depth = false) => new WebGLRe
 /** World into a linear HDR buffer, its mirror image for the wet road, rain on the windshield if inside, bloom, then film. */
 export class Pipeline {
   readonly postData = new Float32Array([0, 0, 0, 0, 0, 1.21, 1, 1, 0, 0, 0, 0]);
+  readonly fx = new Float64Array(4);
   readonly rush = { get value(): number { return this.data[3]!; }, set value(v: number) { this.data[3] = v; }, data: this.postData };
-  readonly shock = { value: 0 };
-  /** The lens splits its colours for an instant on a hit: which way it was thrown, then how hard. */
-  readonly impact = { value: new Vector3() };
+  readonly shock = { get value(): number { return this.data[3]!; }, set value(v: number) { this.data[3] = v; }, data: this.fx };
+  readonly impact = {
+    value: {
+      get x(): number { return this.d[0]!; }, set x(v: number) { this.d[0] = v; },
+      get y(): number { return this.d[1]!; }, set y(v: number) { this.d[1] = v; },
+      get z(): number { return this.d[2]!; }, set z(v: number) { this.d[2] = v; },
+      set(x: number, y: number, z: number): void { this.d[0] = x; this.d[1] = y; this.d[2] = z; },
+      d: this.fx,
+    },
+  };
   readonly fade = { get value(): number { return this.data[6]!; }, set value(v: number) { this.data[6] = v; }, data: this.postData };
   readonly exposure = { get value(): number { return this.data[5]!; }, set value(v: number) { this.data[5] = v; }, data: this.postData };
   private readonly streaks = target(4, 4);
@@ -33,9 +41,9 @@ export class Pipeline {
   private readonly picture = target(4, 4);
   private readonly glow = target(4, 4);
   private readonly scatter = target(4, 4);
-  private readonly postScene = new Scene();
+  readonly postScene = new Scene();
   private readonly postQuad: Mesh<BufferGeometry, RawShaderMaterial>;
-  private readonly lens = new OrthographicCamera();
+  private readonly lens = new OrthographicCamera(-1, 1, 1, -1, -1, 1);
   private finalPass!: RawShaderMaterial;
   private readonly worldTex = { value: null as unknown };
   private readonly pictureTex = { value: this.picture.texture };
@@ -86,22 +94,17 @@ export class Pipeline {
     // let renderer.render() finish mirrorPass and generate mirror mipmaps, then composite to screen in onAfterRender.
     this.postQuad.onBeforeRender = () => {
       renderer.setRenderTarget(this.picture);
-      renderer.clear();
       renderer.renderBufferDirect(this.lens, this.postScene, triangle, this.downPicture, this.postQuad, noGroup);
       renderer.setRenderTarget(this.glow);
-      renderer.clear();
       renderer.renderBufferDirect(this.lens, this.postScene, triangle, this.downGlow, this.postQuad, noGroup);
       renderer.setRenderTarget(this.scatter);
-      renderer.clear();
       renderer.renderBufferDirect(this.lens, this.postScene, triangle, this.downScatter, this.postQuad, noGroup);
       renderer.setRenderTarget(this.glow);
       renderer.renderBufferDirect(this.lens, this.postScene, triangle, this.upPass, this.postQuad, noGroup);
       renderer.setRenderTarget(this.mirror);
-      renderer.clear();
     };
     this.postScene.onAfterRender = () => {
       renderer.setRenderTarget(null);
-      renderer.clear();
       renderer.renderBufferDirect(this.lens, this.postScene, triangle, this.finalPass, this.postQuad, noGroup);
     };
     this.postScene.matrixWorldAutoUpdate = false;

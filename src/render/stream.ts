@@ -10,11 +10,12 @@ export class View {
   readonly right = new Vector3();
 
   set(camera: PerspectiveCamera): void {
-    this.eye.copy(camera.position);
+    const p = camera.position, e = camera.matrixWorld.elements;
+    this.eye.set(p.x, p.y, p.z);
     const tan = 1 / camera.projectionMatrix.elements[0]!;
-    const cos = 1 / Math.sqrt(1 + tan * tan);
-    this.forward.setFromMatrixColumn(camera.matrixWorld, 2).multiplyScalar(-tan * cos);
-    this.right.setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(cos);
+    const cos = 1 / Math.sqrt(1 + tan * tan), fc = -tan * cos;
+    this.forward.set(e[8]! * fc, e[9]! * fc, e[10]! * fc);
+    this.right.set(e[0]! * cos, e[1]! * cos, e[2]! * cos);
   }
 
   outside(x: number, y: number, z: number, radius: number): boolean {

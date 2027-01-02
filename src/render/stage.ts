@@ -1,4 +1,4 @@
-import { type Mesh, NoToneMapping, PerspectiveCamera, Scene, Vector2, Vector3, WebGLRenderer, type IUniform } from 'three';
+import { Frustum, type Mesh, NoToneMapping, PerspectiveCamera, Scene, Vector2, WebGLRenderer, type IUniform } from 'three';
 import { ACCENTS, GLOWS, type Style } from '../career/shop';
 import { carOf, fitted, type Stages } from '../sim/cars';
 import { Po, Sim, type SimEvent } from '../sim/sim';
@@ -22,7 +22,7 @@ import { AutoQuality, displayInterval, largeOutput, LEVELS } from './quality';
 import { type RoadSurface, showRoad } from './roadMesh';
 import { Rush } from './rush';
 import { BACK, MAX_RANGE, Scenery } from './scenery';
-import { addMover, materialUniforms, mover, packFrame, plainMesh, resetMovers, resetSpill, routeDefines, shader, shared } from './shaders';
+import { addMover, materialUniforms, mover, plainMesh, resetMovers, resetSpill, routeDefines, shader, shared } from './shaders';
 import { Sc, ShowCar } from './showCar';
 import { signAtlas } from './signAtlas';
 import { View } from './stream';
@@ -76,11 +76,9 @@ export class Stage {
   private readonly dash: Dash;
   private readonly tables: (IUniform & { needsUpdate?: boolean })[];
   private readonly view = new View();
-  /** The middle of the window of road that is loaded, and which way along it most of that lies. */
-  private windowS: number | null = null;
   private windowUpper = false;
-  private readonly drift = new Vector2();
-  private partial = 0;
+  private readonly f = new Float64Array([0, 0, NaN, 0]);
+  private readonly probeOrigin = new Float64Array(3);
   private facing: 1 | -1 = 1;
   /** The world on screen: the live one, or a replay's copy of it. */
   shown: Sim;
@@ -116,7 +114,7 @@ export class Stage {
     const uniforms: Record<string, IUniform> = {
       uSigns: { value: signs.texture }, uSignRects: { value: signs.rects }, ...this.dash.uniforms,
     };
-    this.tables = [materialUniforms.uMatColor, materialUniforms.uMatEmit, materialUniforms.uMatFx, uniforms.uSignRects!];
+    this.tables = [materialUniforms.uMatColor, materialUniforms.uMatEmit, materialUniforms.uMatFx, materialUniforms.uHubs, uniforms.uSignRects!];
     const field = this.field = new LampField(track, kits.scene.street);
     this.road = kits.road;
     this.scenery = new Scenery(track, kits.scene, kits.models, uniforms);
@@ -221,7 +219,8 @@ export class Stage {
 
   /** Put a knocked barrel back, or take one away. */
   knock(hazard: number | null): void {
-    this.scenery.knock(hazard, this.windowS ?? this.shown.pose.s);
+    const ws = this.f[2]!;
+    this.scenery.knock(hazard, ws === ws ? ws : this.shown.pose.s);
     this.works.knock(hazard);
   }
 
@@ -261,7 +260,7 @@ export class Stage {
   }
 
   cutLights(): void {
-    this.partial = 0;
+    this.f[3] = 0;
     this.hero.sweep.cut();
     this.vehicles.rival.sweep.cut();
   }
@@ -273,35 +272,34 @@ export class Stage {
     this.effects.clear();
     this.hero.mend();
     this.cutLights();
-    this.drift.set(0, 0);
-    this.pipeline.shock.value = this.pipeline.impact.value.z = 0;
+    this.f[0] = this.f[1] = 0;
+    this.pipeline.fx[2] = this.pipeline.fx[3] = 0;
   }
 
   /** Advance the cars and the rain they drive through, even when winding the replay forward unseen. */
   placeCars(dt: number, partial = 0): void {
-    const { shown: sim, hero, rig } = this;
+    const { shown: sim, hero, rig, f } = this;
     hero.place(sim, dt, rig.calm, this.showCar.beams, this.rush.surge);
-    // Sample fractional frames from the last whole one, however many times the display refreshes.
-    const elapsed = this.partial + dt;
-    this.partial = partial;
+    const elapsed = f[3]! + dt;
+    f[3] = partial;
     hero.light(sim.pose.v, elapsed, rig.calm, !partial);
     this.vehicles.rival.light(sim, elapsed, rig.calm, !partial);
-    const { right } = hero.body, wind = sim.storm.wind, gust = shared.uGust.value;
-    gust.x = right.x * wind;
-    gust.y = right.z * wind;
-    gust.z = this.drift.x + gust.x * elapsed;
-    gust.w = this.drift.y + gust.y * elapsed;
-    if (!partial) this.drift.set(gust.z, gust.w);
+    const { right } = hero.body, wind = sim.storm.wind, frame = shared.uFrame.value;
+    const gx = right.x * wind, gy = right.z * wind;
+    const gz = f[0]! + gx * elapsed, gw = f[1]! + gy * elapsed;
+    frame[56] = gx; frame[57] = gy; frame[58] = gz; frame[59] = gw;
+    if (!partial) { f[0] = gz; f[1] = gw; }
   }
 
   /** Bring the picture up to date with the simulation. `dt` is game time, and `gap` the time on the clock when the two part company. */
   update(dt: number, gap = dt): void {
-    const { shown: sim, track, hero, showCar, rig, rush, camera } = this, pf = sim.pose.f, sf = sim.storm.f, frame = shared.uFrame.value;
+    const { shown: sim, track, hero, showCar, rig, rush, camera, f } = this, pf = sim.pose.f, sf = sim.storm.f, frame = shared.uFrame.value;
     const poseS = pf[Po.S]!, poseD = pf[Po.D]!, poseV = pf[Po.V]!, simTime = sim.f[2]!;
     showCar.step(dt, sim.player, LOOKS[this.style.car].red, rig.calm);
     if (sim === this.sim || !dt) rush.step(sim, dt, rig.calm);
-    shared.uStrip.value.fromArray(ACCENTS[this.style.accent].glow).multiplyScalar(1 + 1.5 * rush.thrill + 1.1 * rush.surge);
-    if (sim === this.sim || !dt) this.placeCars(dt, this.partial);
+    const stripGlow = ACCENTS[this.style.accent].glow, stripGain = 1 + 1.5 * rush.thrill + 1.1 * rush.surge;
+    frame[48] = stripGlow[0] * stripGain; frame[49] = stripGlow[1] * stripGain; frame[50] = stripGlow[2] * stripGain;
+    if (sim === this.sim || !dt) this.placeCars(dt, f[3]!);
     rig.update(sim, hero, gap);
     hero.pose(sim, camera.position, rig.seated && !sim.wrecked);
     hero.trace(sim, camera.position);
@@ -310,12 +308,20 @@ export class Stage {
     const { trackside, photo } = rig, at = trackside ? rig.post : poseS;
     const facing = trackside ? rig.facing : photo.active ? photo.facing : 1;
     const upper = upperDeck(at, poseD);
-    this.backdrop.update(camera, shared.uGlowDir.value, at, upper, photo.active ? photo.tilt : 0);
+    this.backdrop.update(camera, frame, at, upper, photo.active ? photo.tilt : 0);
     this.view.set(camera);
     this.backdrop.cull(this.view);
-    const moved = this.windowS === null || upper !== this.windowUpper || facing !== this.facing || Math.abs(track.delta(this.windowS, at)) >= WINDOW_STEP;
+    const windowS = f[2]!;
+    let moved = windowS !== windowS || upper !== this.windowUpper || facing !== this.facing;
+    if (!moved) {
+      const L = track.length, half = L * 0.5;
+      let ds = at - windowS;
+      if (ds > half) ds -= L;
+      else if (ds < -half) ds += L;
+      moved = ds >= WINDOW_STEP || ds <= -WINDOW_STEP;
+    }
     if (moved) {
-      this.windowS = at;
+      f[2] = at;
       this.windowUpper = upper;
       this.facing = facing;
       const on = facing > 0, inside = tunnelAt(at, poseD) > 0;
@@ -345,7 +351,7 @@ export class Stage {
       const { position, fwd } = hero.body, { length, width } = sim.player.tune;
       mover[0] = position.x - camera.position.x; mover[1] = position.z - camera.position.z; mover[2] = fwd.x; mover[3] = fwd.z;
       mover[4] = length; mover[5] = width; mover[6] = 1.6;
-      mover[7] = last.velocity.x; mover[8] = last.velocity.z;
+      mover[7] = last.vel[0]!; mover[8] = last.vel[2]!;
       addMover();
     }
     this.decals.begin();
@@ -366,47 +372,56 @@ export class Stage {
     this.lights.end(slot);
     this.effects.update(sim, hero.body, dt, rig.driving && !photo.active);
 
-    this.surge.set(sf[St.Wave]! - SURF.start, sim.storm.crest);
-    // In calm motion a strike is one low swell of light, with no flicker in it.
+    if (this.surf.visible) this.surge.set(sf[St.Wave]! - SURF.start, sim.storm.crest);
     const g = sf[rig.calm ? St.Glow : St.Flash]!;
     const clampedG = g < .002 ? 0 : g;
     frame[19] = clampedG;
     frame[75] = sf[St.Power]! < 1 ? 0 : 1;
-    if (clampedG) shared.uCell.value.copy(fwd).addScaledVector(right, sf[St.Bearing]!).setY(.18).normalize();
-    const { postData, impact, shock } = this.pipeline, still = trackside || photo.active;
+    if (clampedG) {
+      const b = sf[St.Bearing]!;
+      const cx = fwd.x + right.x * b, cy = .18, cz = fwd.z + right.z * b;
+      const inv = 1 / (Math.sqrt(cx * cx + cy * cy + cz * cz) || 1);
+      frame[36] = cx * inv; frame[37] = cy * inv; frame[38] = cz * inv;
+    }
+    const { postData, fx } = this.pipeline, still = trackside || photo.active;
     frame[23] = photo.active ? photo.rainTime : simTime % 3600;
     // A long lens looks along the wet road and sees little but its shine. Stop down for that.
     postData[5] = EXPOSURE * (photo.active ? 2 ** photo.ev : trackside ? .65 : 1)
       * (1 + (rig.calm ? .1 : .4) * this.traps.pop(simTime));
-    postData[0] = impact.value.x;
-    postData[1] = impact.value.y;
-    postData[2] = still ? 0 : impact.value.z;
+    postData[0] = fx[0]!;
+    postData[1] = fx[1]!;
+    postData[2] = still ? 0 : fx[2]!;
     postData[3] = still ? 0 : rush.haste + (rig.calm ? 0 : .5 * rush.thrill ** 2);
-    postData[4] = still ? 0 : shock.value;
+    postData[4] = still ? 0 : fx[3]!;
     postData[8] = rush.surge;
     const storm = sf[St.Intensity]!;
     this.rain.setDensity(this.level.rain * storm * (photo.active ? photo.rain : 1));
     this.rain.shelter(at, camera.position, upper);
     setAtmosphere(track, at, storm, upper);
     frame[3] = simTime % 3600;
-    shared.uCam.value.copy(camera.position);
-    const lift = this.up.copy(camera.position).sub(p).dot(hero.body.up);
-    if (trackside) shared.uCamFoot.value.copy(rig.foot);
-    else shared.uCamFoot.value.copy(camera.position).addScaledVector(hero.body.up, -lift);
-    // Rain falls straight past a lens that is standing still.
-    shared.uVelocity.value.copy(fwd).multiplyScalar(trackside ? 0 : poseV);
+    const cam = camera.position, cx = cam.x, cy = cam.y, cz = cam.z;
+    frame[0] = cx; frame[1] = cy; frame[2] = cz;
+    if (trackside) {
+      const ft = rig.foot;
+      frame[4] = ft.x; frame[5] = ft.y; frame[6] = ft.z;
+    } else {
+      const hup = hero.body.up;
+      const lift = (cx - p.x) * hup.x + (cy - p.y) * hup.y + (cz - p.z) * hup.z;
+      frame[4] = cx - hup.x * lift; frame[5] = cy - hup.y * lift; frame[6] = cz - hup.z * lift;
+    }
+    const vs = trackside ? 0 : poseV;
+    frame[52] = fwd.x * vs; frame[53] = fwd.y * vs; frame[54] = fwd.z * vs;
     frame[7] = (2 * Math.tan((camera.fov * Math.PI) / 360)) / this.pipeline.height;
     if (rig.seated) this.dash.update(sim, showCar, this.style.car, ACCENTS[this.style.accent].css, this.metric);
   }
-  private readonly up = new Vector3();
-
   render(): void {
-    const { rig, hero, shown: sim } = this, pf = sim.pose.f;
+    const { rig, hero, shown: sim, probeOrigin } = this, pf = sim.pose.f;
     this.renderer.info.reset();
     const { position, up, fwd } = hero.body;
-    packFrame();
-    hero.pack();
-    this.scenery.probe.capture(this.renderer, pf[Po.S]!, this.up.copy(position).addScaledVector(up, 1.15), fwd, pf[Po.V]!);
+    probeOrigin[0] = position.x + up.x * 1.15;
+    probeOrigin[1] = position.y + up.y * 1.15;
+    probeOrigin[2] = position.z + up.z * 1.15;
+    this.scenery.probe.capture(this.renderer, pf[Po.S]!, probeOrigin, fwd, pf[Po.V]!);
     const inside = rig.seated && !sim.wrecked;
     this.cabin.visible = inside;
     const exterior = hero.exterior;
@@ -455,6 +470,83 @@ export class Stage {
       const table = Object.fromEntries(keys.map((key) => [key, source[key] ?? absent]));
       program.getAttributes = () => table;
     }
-    this.windowS = null;
+    keepRenderList(this.renderer, this.world);
+    keepRenderList(this.renderer, this.pipeline.postScene);
+    keepRenderList(this.renderer, this.scenery.probe.scene);
+    let anyCulled = false;
+    this.world.traverse((o) => { if ((o as Mesh).isMesh && o.frustumCulled) anyCulled = true; });
+    if (!anyCulled) Frustum.prototype.setFromProjectionMatrix = function () { return this; };
+    this.f[2] = NaN;
   }
+}
+
+function keepRenderList(renderer: WebGLRenderer, scene: Scene): void {
+  const rl = renderer.renderLists.get(scene, 0) as unknown as {
+    opaque: unknown[];
+    transparent: unknown[];
+    transmissive: unknown[];
+    init: () => void;
+    push: (object: Mesh, geometry: unknown, material: { transmission?: number; transparent?: boolean }, groupOrder: number, z: number, group: unknown, camera: { reversedDepth?: boolean }) => void;
+    finish: () => void;
+  };
+  const items: {
+    id: number;
+    object: unknown;
+    geometry: unknown;
+    material: unknown;
+    materialVariant: number;
+    groupOrder: number;
+    renderOrder: number;
+    z: number;
+    group: unknown;
+  }[] = [];
+  let ri = 0, oi = 0, ti = 0, tri = 0;
+  const { opaque, transparent, transmissive } = rl;
+  rl.init = () => {
+    ri = oi = ti = tri = 0;
+  };
+  rl.push = (object, geometry, material, groupOrder, z, group, camera) => {
+    if (camera.reversedDepth === true) z = -z;
+    let item = items[ri];
+    if (item === undefined) {
+      item = items[ri] = {
+        id: object.id,
+        object,
+        geometry,
+        material,
+        materialVariant: ('isInstancedMesh' in object && object.isInstancedMesh ? 2 : 0) + ('isSkinnedMesh' in object && object.isSkinnedMesh ? 1 : 0),
+        groupOrder,
+        renderOrder: object.renderOrder,
+        z,
+        group,
+      };
+    } else {
+      item.id = object.id;
+      item.object = object;
+      item.geometry = geometry;
+      item.material = material;
+      item.groupOrder = groupOrder;
+      item.renderOrder = object.renderOrder;
+      item.z = z;
+      item.group = group;
+    }
+    ri++;
+    if ((material.transmission ?? 0) > 0) transmissive[tri++] = item;
+    else if (material.transparent === true) transparent[ti++] = item;
+    else opaque[oi++] = item;
+  };
+  rl.finish = () => {
+    if (opaque.length !== oi) opaque.length = oi;
+    if (transparent.length !== ti) transparent.length = ti;
+    if (transmissive.length !== tri) transmissive.length = tri;
+    for (let i = ri, il = items.length; i < il; i++) {
+      const item = items[i]!;
+      if (item.id === -1) break;
+      item.id = -1;
+      item.object = null;
+      item.geometry = null;
+      item.material = null;
+      item.group = null;
+    }
+  };
 }

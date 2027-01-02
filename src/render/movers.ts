@@ -1,6 +1,6 @@
-import { type InstancedBufferGeometry, MathUtils, type Mesh, type RawShaderMaterial, Vector3 } from 'three';
+import { type InstancedBufferGeometry, type Mesh, type RawShaderMaterial, type Vector3 } from 'three';
 import { AIRFIELD, LIT, RAIL_LINES } from '../world/layout';
-import { makeFrame, makeSection, sectionAt, type Track } from '../world/track';
+import { Fr, makeFrame, makeSection, sectionAt, type Track } from '../world/track';
 import { need, type Model } from './assets';
 import { LIGHT_LOOKS, LIGHT_STRIDE, OMNI } from './lightRecord';
 import { INSTANCE_STRIDE } from './instance';
@@ -23,8 +23,7 @@ interface Mover { readonly mesh: Mesh; readonly geometry: InstancedBufferGeometr
 
 /** The nearest of a kind this frame, for sound. */
 class Nearest {
-  private readonly f = new Float64Array([Infinity]);
-  private readonly offset = new Vector3();
+  private readonly f = new Float64Array([Infinity, 0, 0, 0]);
   get distance(): number { return this.f[0]!; }
 
   clear(): void {
@@ -36,13 +35,15 @@ class Nearest {
     const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
     if (distance >= this.f[0]!) return;
     this.f[0] = distance;
-    this.offset.set(dx, dy, dz);
+    this.f[1] = dx;
+    this.f[2] = dy;
+    this.f[3] = dz;
   }
 
   /** -1 hard left to 1 hard right. */
   pan(right: Vector3): number {
-    const d = this.f[0]!;
-    return d === Infinity ? 0 : this.offset.dot(right) / d;
+    const f = this.f, d = f[0]!;
+    return d === Infinity ? 0 : (f[1]! * right.x + f[2]! * right.y + f[3]! * right.z) / d;
   }
 }
 
@@ -105,50 +106,56 @@ export class Movers {
   }
 
   private runTrains(playerS: number, playerV: number, camera: Vector3, lights: Float32Array, slot: number, forward: boolean): number {
-    const time = this.f[2]!;
+    const time = this.f[2]!, track = this.track, L = track.length, half = L * 0.5, med = track.median;
+    const f = this.frame, fd = f.f;
     for (let i = 0; i < RAIL_LINES.length; i++) {
       const line = RAIL_LINES[i]!;
       const near = playerS > line.from - 1300 && playerS < line.to + 200;
       if (near && !this.near[i]) {
-        // Time the departures so a train is running beside the road as the player arrives.
-        const wait = Math.max(line.from - playerS, 0) / Math.max(playerV, 42);
-        this.departure[i] = Math.max(playerS - line.from, 0) + LEAD - (time + wait) * RACING;
+        const dFrom = line.from - playerS, dPast = playerS - line.from;
+        const wait = (dFrom > 0 ? dFrom : 0) / (playerV > 42 ? playerV : 42);
+        this.departure[i] = (dPast > 0 ? dPast : 0) + LEAD - (time + wait) * RACING;
       }
       this.near[i] = near ? 1 : 0;
       if (!near) continue;
-      const length = line.to - line.from, n = Math.max(1, Math.floor(length / SPACING)), gap = length / n;
+      const length = line.to - line.from, nRaw = Math.floor(length / SPACING), n = nRaw > 1 ? nRaw : 1, gap = length / n;
       for (let way = 1; way >= -1; way -= 2) {
         const speed = way > 0 ? RACING : AGAINST;
         for (let k = 0; k < n; k++) {
-          const nose = MathUtils.euclideanModulo(time * speed + this.departure[i]! + k * gap, length);
+          let nose = (time * speed + this.departure[i]! + k * gap) % length;
+          if (nose < 0) nose += length;
           const offset = (way > 0 ? line.from + nose : line.to - nose) - playerS;
           if (offset > 1250 + CAR * CARS || offset < -120 - CAR * CARS) continue;
           for (let c = 0; c < CARS; c++) {
             const along = nose - c * CAR;
             if (along < 0) continue;
             const s = way > 0 ? line.from + along : line.to - along;
-            const rel = this.track.delta(playerS, s);
-            const train = Math.abs(rel) > 160 ? this.farTrains : this.trains;
+            let rel = s - playerS;
+            if (rel > half) rel -= L;
+            else if (rel < -half) rel += L;
+            const absRel = rel < 0 ? -rel : rel;
+            const train = absRel > 160 ? this.farTrains : this.trains;
             if (rel > 1250 || rel < -120 || train.count >= TRAIN_CAPACITY) continue;
-            const f = this.frame;
-            f.s = s;
-            this.track.resolve(f);
-            const d = this.track.medianAt(s) + line.gauge * way;
-            const x = f.px + f.rx * d, floor = f.py + f.ry * d, y = floor + line.rail, z = f.pz + f.rz * d;
-            // Only a train close by is loud enough to place.
+            fd[Fr.S] = s;
+            fd[Fr.D] = 0;
+            track.resolve(f);
+            let ws = s;
+            if (ws < 0 || ws >= L) { ws %= L; if (ws < 0) ws += L; }
+            const mj = ws | 0, m0 = med[mj]!;
+            const d = m0 + (med[mj + 1]! - m0) * (ws - mj) + line.gauge * way;
+            const x = fd[Fr.Px]! + fd[Fr.Rx]! * d, floor = fd[Fr.Py]! + fd[Fr.Ry]! * d, y = floor + line.rail, z = fd[Fr.Pz]! + fd[Fr.Rz]! * d;
             if (rel < 400) this.train.offer(x, y, z, camera);
             if (forward && rel < -18) continue;
-            const flat = Math.sqrt(f.fx * f.fx + f.fz * f.fz);
-            const sin = f.fx * way / flat, cos = -f.fz * way / flat;
-            // Written straight into the batch. Fractions handed to a call are boxed on the heap, and this runs for every car.
+            const ffx = fd[Fr.Fx]!, ffy = fd[Fr.Fy]!, ffz = fd[Fr.Fz]!;
+            const flat = Math.sqrt(ffx * ffx + ffz * ffz);
+            const sin = ffx * way / flat, cos = -ffz * way / flat;
             const out = train.buffer.array as Float32Array, o = train.count++ * INSTANCE_STRIDE;
             out[o] = x; out[o + 1] = y; out[o + 2] = z; out[o + 3] = 1;
-            out[o + 4] = x + f.fx * way; out[o + 5] = y + f.fy * way; out[o + 6] = z + f.fz * way; out[o + 7] = LIT.train + 0.13 * c + 0.05;
+            out[o + 4] = x + ffx * way; out[o + 5] = y + ffy * way; out[o + 6] = z + ffz * way; out[o + 7] = LIT.train + 0.13 * c + 0.05;
             out[o + 8] = out[o + 12] = cos; out[o + 9] = out[o + 13] = 0;
             out[o + 10] = out[o + 14] = sin; out[o + 11] = out[o + 15] = 0.5;
-            // A third-rail joint throws a brief arc just behind the pickup shoe.
-            if (Math.abs(rel) < 125 && c % 2 === 0) {
-              const pulse = Math.max(0, 1 - Math.abs(s % 41 - 20) * .59);
+            if (absRel < 125 && (c & 1) === 0) {
+              const pulse = 1 - Math.abs(s % 41 - 20) * .59;
               if (pulse > 0) {
                 const ax = x + cos * 1.64 * way - sin * 4, az = z + sin * 1.64 * way + cos * 4;
                 const j = slot++ * LIGHT_STRIDE;
@@ -157,7 +164,6 @@ export class Movers {
                 lights[j + 7] = 1.75; lights[j + 9] = y; lights[j + 11] = OMNI;
               }
             }
-            // Window spill is only visible up close. Keep the end lamps at distance.
             for (let side = -4.5; rel <= 325 && side <= 4.5; side += 4.5) {
               const j = slot++ * LIGHT_STRIDE, { color } = LIGHT_LOOKS.warm!;
               lights[j] = lights[j + 8] = x + sin * side + cos * 1.45 * way;

@@ -1,5 +1,5 @@
 import { type District, districtAt, FORK, indoors, LANE, type Section, TUNNEL } from './corridor';
-import type { Frame } from './track';
+import { type Frame, Sec, type SectionData } from './track';
 
 /** The line between the two roads, down the middle of the gore lane. */
 export const GORE_D = (FORK.gore + 0.5) * LANE;
@@ -96,6 +96,12 @@ export function pavement(s: number, d: number, c: Section, out: { left: number; 
   out.left = split && d > split.divider ? split.divider + GORE_HALF : -c.shoulderL;
   out.right = split && d <= split.divider ? split.divider - GORE_HALF : c.lanes * LANE + c.shoulderR;
   return out;
+}
+
+export function pavementInto(s: number, d: number, c: SectionData, out: Float64Array): void {
+  const split = splitAt(s), cf = c.f;
+  out[0] = split && d > split.divider ? split.divider + GORE_HALF : -cf[Sec.ShoulderL]!;
+  out[1] = split && d <= split.divider ? split.divider - GORE_HALF : cf[Sec.Lanes]! * LANE + cf[Sec.ShoulderR]!;
 }
 
 const swing = new Float64Array(3);
