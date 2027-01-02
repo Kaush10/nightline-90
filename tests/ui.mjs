@@ -3957,6 +3957,9 @@ async function checkPhoto(url, engine) {
   await hand.page.tap('#play');
   await hand.page.evaluate(() => qa.step(1));
   await hand.page.tap('#touch-photo');
+  await hand.page.setViewportSize({ width: 844, height: 390 });
+  await hand.page.waitForFunction(() => qa.stage.camera.aspect > 2);
+  assert.deepEqual(await hand.page.evaluate(covered, '#photo .row, #photo .lens-controls, #photo-presets, #photo-save'), [], 'The controls leave the car in the picture on a sideways phone');
   const name = 'nightline-90-gt90-addams.png', shared = `shared ${name} image/png`;
   for (const [refusal, saves, toast, home] of [
     ['', [shared], /^Saved \d+ × \d+ PNG$/],

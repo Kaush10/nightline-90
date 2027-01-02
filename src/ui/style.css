@@ -1699,6 +1699,13 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #photo-presets { position: fixed; top: var(--top); left: 50%; translate: -50%; }
   .photograph #toast { top: calc(var(--top) + 60px); }
 }
+@media (min-width: 701px) and (max-height: 560px) and (orientation: landscape) and (pointer: coarse) {
+  #photo-presets { left: var(--left); translate: none; }
+  #photo .row { position: fixed; top: var(--top); right: var(--right); }
+  #photo .card { padding-inline: 11px; }
+  .lens-controls { flex: 1; }
+  .photograph:not(.clean) #photo::before { top: calc(var(--top) + 60px); }
+}
 
 /* Beside the widest gantry there is only room for the figure. Its unit is on the speedometer. */
 @media (max-width: 660px) and (orientation: landscape), (pointer: coarse) and (max-width: 900px) and (min-height: 561px) and (orientation: landscape) {
