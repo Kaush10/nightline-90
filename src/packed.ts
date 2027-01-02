@@ -1,4 +1,4 @@
-import { type GLTF, GLTFLoader as Loader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { type GLTF, GLTFLoader as Loader } from 'three/addons/loaders/GLTFLoader.js';
 
 export async function unpack(bytes: ArrayBuffer): Promise<ArrayBuffer> {
   const [first, second] = new Uint8Array(bytes, 0, 2);

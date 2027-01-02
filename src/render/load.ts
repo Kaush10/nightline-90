@@ -1,25 +1,31 @@
 import { BufferAttribute, BufferGeometry, Matrix4, type TypedArray } from 'three';
-import type { KitData, MeshData, Model } from './assets';
+import type { CarId } from '../sim/cars';
+import type { MeshData, Model } from './assets';
+import { Cars } from './cars';
+import type { Goods, Order } from './prepare.worker';
 import { shared } from './shaders';
 import { tile } from './tiles';
 
-/** Build the fixed world in a short-lived heap. The page owns only the completed buffers. */
-export async function loadModels(signal: AbortSignal) {
+async function inWorker<K extends keyof Goods>(make: K, car: CarId, signal: AbortSignal): Promise<Goods[K]> {
+  signal.throwIfAborted();
   const worker = new Worker(new URL('./prepare.worker.ts', import.meta.url), { type: 'module' });
-  const { promise, resolve, reject } = Promise.withResolvers<KitData>();
+  const { promise, resolve, reject } = Promise.withResolvers<Goods[K]>();
   const cancel = () => reject(signal.reason);
-  let kit: KitData;
   try {
     signal.addEventListener('abort', cancel);
-    worker.onmessage = ({ data }: MessageEvent<KitData | Error>) => data instanceof Error ? reject(data) : resolve(data);
+    worker.onmessage = ({ data }: MessageEvent<Goods[K] | Error>) => data instanceof Error ? reject(data) : resolve(data);
     worker.onerror = e => reject(new Error(e.message));
     worker.onmessageerror = () => reject(new Error('The scene could not be transferred'));
-    worker.postMessage(new URL(`${import.meta.env.BASE_URL}models/`, document.baseURI).href);
-    kit = await promise;
+    worker.postMessage({ make, car, base: new URL(`${import.meta.env.BASE_URL}models/`, document.baseURI).href } satisfies Order);
+    return await promise;
   } finally {
     signal.removeEventListener('abort', cancel);
     worker.terminate();
   }
+}
+
+export async function loadModels(car: CarId, signal: AbortSignal) {
+  const kit = await inWorker('world', car, signal);
   // Parts that share vertices share one upload.
   const attributes = new Map<TypedArray, BufferAttribute>();
   function mesh(data: MeshData): BufferGeometry {
@@ -44,7 +50,7 @@ export async function loadModels(signal: AbortSignal) {
     uNoise: { value: tile(kit.noise) }, uAggregate: { value: tile(kit.aggregate) }, uDrops: { value: tile(kit.drops, false) },
   });
   return {
-    track: kit.track, cars: kit.cars, models, scene: kit.scene, skyline: mesh(kit.skyline),
+    track: kit.track, cars: new Cars(car, kit.car, kit.rims, (id) => inWorker('car', id, signal)), models, scene: kit.scene, skyline: mesh(kit.skyline),
     road: { geometry: mesh(kit.road), rowStarts: kit.road.rowStarts }, ramp: mesh(kit.ramp), upper: mesh(kit.upper),
   };
 }

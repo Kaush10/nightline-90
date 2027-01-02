@@ -8,39 +8,42 @@ export interface Store<P extends string = string> {
   readonly ranges: Readonly<Record<P, readonly [start: number, count: number]>>;
 }
 
-/** Lay several geometries end to end, padded so that every store in the list takes up the same room. */
-export function stores<K extends string, P extends string>(sets: Readonly<Record<K, Readonly<Record<P, BufferGeometry>>>>): Record<K, Store<P>> {
-  const all = Object.values<Readonly<Record<P, BufferGeometry>>>(sets).map((set) => Object.values<BufferGeometry>(set));
-  const room = (size: (g: BufferGeometry) => number) => Math.max(...all.map((set) => set.reduce((sum, g) => sum + size(g), 0)));
-  const vertices = room((g) => g.getAttribute('position').count), indices = room((g) => g.index!.count);
-  return mapValues(sets, (set) => {
-    const parts = Object.entries<BufferGeometry>(set) as [P, BufferGeometry][];
-    const index = new (vertices > 65535 ? Uint32Array : Uint16Array)(indices);
-    const attributes = Object.entries(parts[0]![1].attributes).map(([name, { array, itemSize, normalized }]) => ({
-      name, itemSize, normalized, array: new (array.constructor as Float32ArrayConstructor)(vertices * itemSize),
-    }));
-    const ranges = {} as Record<P, [number, number]>;
-    let base = 0, cursor = 0;
-    for (const [part, g] of parts) {
-      for (const { name, itemSize, array } of attributes) array.set(g.getAttribute(name).array, base * itemSize);
-      const from = g.index!.array;
-      for (let i = 0; i < from.length; i++) index[cursor + i] = from[i]! + base;
-      ranges[part] = [cursor, from.length];
-      cursor += from.length;
-      base += g.getAttribute('position').count;
-    }
-    return { mesh: { index, attributes }, ranges };
-  });
+export type Room = readonly [vertices: number, indices: number];
+
+export function roomOf(set: Readonly<Record<string, BufferGeometry>>): Room {
+  const all = Object.values(set), total = (size: (g: BufferGeometry) => number) => all.reduce((sum, g) => sum + size(g), 0);
+  return [total((g) => g.getAttribute('position').count), total((g) => g.index!.count)];
+}
+
+export function store<P extends string>(set: Readonly<Record<P, BufferGeometry>>, [vertices, indices]: Room): Store<P> {
+  const needed = roomOf(set);
+  if (needed[0] > vertices || needed[1] > indices) throw new Error(`A store of ${needed} does not fit in ${vertices},${indices}`);
+  const parts = Object.entries<BufferGeometry>(set) as [P, BufferGeometry][];
+  const index = new (vertices > 65535 ? Uint32Array : Uint16Array)(indices);
+  const attributes = Object.entries(parts[0]![1].attributes).map(([name, { array, itemSize, normalized }]) => ({
+    name, itemSize, normalized, array: new (array.constructor as Float32ArrayConstructor)(vertices * itemSize),
+  }));
+  const ranges = {} as Record<P, [number, number]>;
+  let base = 0, cursor = 0;
+  for (const [part, g] of parts) {
+    for (const { name, itemSize, array } of attributes) array.set(g.getAttribute(name).array, base * itemSize);
+    const from = g.index!.array;
+    for (let i = 0; i < from.length; i++) index[cursor + i] = from[i]! + base;
+    ranges[part] = [cursor, from.length];
+    cursor += from.length;
+    base += g.getAttribute('position').count;
+  }
+  return { mesh: { index, attributes }, ranges };
 }
 
 /** Room on the GPU for one model out of several. A change refills the same buffers, so only what is on show takes up memory. */
-export class Slot<K extends string, P extends string> {
+export class Slot<P extends string> {
   readonly parts: Readonly<Record<P, BufferGeometry>>;
   private readonly attributes: readonly BufferAttribute[];
   private readonly index: BufferAttribute;
 
-  constructor(private readonly sets: Readonly<Record<K, Store<P>>>, private holds: NoInfer<K>) {
-    const { mesh, ranges } = sets[holds];
+  constructor(private holds: Store<P>) {
+    const { mesh, ranges } = holds;
     this.index = new BufferAttribute(mesh.index!, 1).setUsage(DynamicDrawUsage);
     this.attributes = mesh.attributes.map(({ array, itemSize, normalized }) => new BufferAttribute(array, itemSize, normalized).setUsage(DynamicDrawUsage));
     this.parts = mapValues(ranges, ([start, count]) => {
@@ -51,10 +54,10 @@ export class Slot<K extends string, P extends string> {
     });
   }
 
-  fill(key: K): void {
-    if (key === this.holds) return;
-    this.holds = key;
-    const { mesh, ranges } = this.sets[key];
+  fill(store: Store<P>): void {
+    if (store === this.holds) return;
+    this.holds = store;
+    const { mesh, ranges } = store;
     this.index.array = mesh.index!;
     this.index.needsUpdate = true;
     this.attributes.forEach((attribute, i) => {

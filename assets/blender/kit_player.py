@@ -29,4 +29,5 @@ def pair(name):
 
 
 if __name__ == "__main__":
-    nl.build("player.glb", {name: pair(name) for name in CARS}, bits=15)
+    for name in CARS:
+        nl.build(f"cars/{name}.glb", {name: pair(name)}, bits=15)

@@ -1,6 +1,4 @@
 import type { BufferGeometry, Matrix4, TypedArray } from 'three';
-import type { CarId } from '../sim/cars';
-import type { RivalId } from '../sim/rivals';
 import type { RimId, WheelId } from './garage';
 import type { TrackTable } from '../world/track';
 import type { SceneryData } from './sceneData';
@@ -71,18 +69,19 @@ export interface Fittings {
   readonly glass: readonly [Float64Array, Float64Array, Float64Array];
 }
 
-export interface CarData {
-  readonly bodies: Record<CarId, Store<'shell' | 'panes' | 'outline'>>;
-  readonly cabins: Record<CarId, Store<'cabin' | 'steering' | 'wiper_l' | 'wiper_r'>>;
-  readonly rims: Record<RimId, Store<WheelId>>;
-  /** Each rival's car on its wheels, in one piece. */
-  readonly rivals: Record<RivalId, Store<'car'>>;
-  readonly fittings: Record<CarId, Fittings>;
+export interface CarKit {
+  readonly body: Store<'shell' | 'panes' | 'outline'>;
+  readonly cabin: Store<'cabin' | 'steering' | 'wiper_l' | 'wiper_r'>;
+  readonly whole: Store<'car'>;
+  readonly fittings: Fittings;
 }
+
+export type Rims = Readonly<Record<RimId, Store<WheelId>>>;
 
 export interface KitData {
   track: TrackTable;
-  cars: CarData;
+  car: CarKit;
+  rims: Rims;
   scene: SceneryData;
   skyline: MeshData;
   road: MeshData & { rowStarts: Uint32Array };

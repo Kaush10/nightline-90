@@ -520,6 +520,7 @@ async function play({ page, problems }, engine) {
   for (const id of await page.locator('#shelf [data-ware]').evaluateAll((nodes) => nodes.map((n) => n.dataset.ware))) {
     const from = await page.evaluate(() => ({ s: qa.sim.pose.s, programs: qa.stage.renderer.info.programs.length, geometries: qa.stage.renderer.info.memory.geometries }));
     await page.click(`#shelf [data-ware=${id}]`);
+    await page.evaluate(async (id) => { await qa.stage.cars.load(id); }, id);
     await page.waitForTimeout(300);
     cars.push(await page.evaluate((from) => {
       const { sim, stage, game } = qa, { info } = stage.renderer;
@@ -545,7 +546,7 @@ async function play({ page, problems }, engine) {
     await shot(`1-garage-${id}`);
   }
   const all = (key) => new Set(cars.map((c) => c[key])).size === cars.length;
-  check('twelve cars, swapped live with nothing left to load', cars.length === 12 && cars.every((c) => c.live && c.resident) && ['car', 'tune', 'shape'].every(all), cars.map((c) => c.car).join(', '));
+  check('twelve cars, each fetched when it is picked and swapped live into the same buffers', cars.length === 12 && cars.every((c) => c.live && c.resident) && ['car', 'tune', 'shape'].every(all), cars.map((c) => c.car).join(', '));
   check('every car hits things where it is drawn', cars.every((c) => c.misfit < .06), cars.map((c) => `${c.car} ${(c.misfit * 100).toFixed(1)} cm`).join(', '));
   for (const tab of ['parts', 'paint', 'wheels', 'glow', 'accent']) {
     await page.click(`[data-tab=${tab}]`);

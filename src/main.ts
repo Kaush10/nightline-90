@@ -115,7 +115,8 @@ async function boot(): Promise<void> {
     lifetime.abort();
     menu.fail('The graphics driver restarted', 'Reload the page to get back on the road. Your best run is saved.');
   }, { once: true, signal });
-  stage = await Stage.create(canvas, matchMedia('(pointer: coarse)').matches ? 2 : 0, signal);
+  stage = await Stage.create(canvas, matchMedia('(pointer: coarse)').matches ? 2 : 0, saved.car, signal);
+  stage.cars.lost = () => { if (!signal.aborted) menu.toast('That car did not load. Check your connection.'); };
   hud = new Hud(saved);
   input = new Input((action) => game?.act(action), () => game?.phase === 'drive' && !game.paused, signal);
   releaseShow = bindShow(stage.rig.show, signal);

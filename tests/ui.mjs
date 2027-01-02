@@ -7,7 +7,7 @@ import { ENGINES, openGame, watchShaders, withBrowserSlot } from '../scripts/bro
 import { account, store } from '../scripts/cloud.mjs';
 
 // https://sdk.poki.com/new-requirements.html
-const FIRST_LOAD = 9.5e6;
+const FIRST_LOAD = 8e6;
 
 /** A driver a few runs in: money to spend, level 6, nothing bought and no stars. */
 const seed = () => {
@@ -1343,7 +1343,10 @@ async function checkReflections(url, engine) {
   const { browser, page, problems } = await openGame(url, { engine, width: 960, height: 600, held: true });
   await page.waitForSelector('#hub.on');
   await page.click('#play');
-  await page.evaluate(() => qa.step(1));
+  await page.evaluate(async () => {
+    await qa.stage.cars.load(qa.rivals[0].car);
+    qa.step(1);
+  });
   for (const [what, s, mode, [left, top, right, bottom], rival] of [
     ['lit windows from behind the car', 1700, 'close', [800, 300, 930, 400]],
     ['lit windows from the driver\'s seat', 1700, 'cockpit', [720, 250, 930, 330]],
@@ -2636,8 +2639,9 @@ async function checkFleet(url, engine) {
   await page.evaluate(() => qa.step(.2));
   assert.equal(await page.isVisible('#touch-gas'), true, 'Migrated driver gets the manual gas pedal');
 
-  const results = await page.evaluate(() => {
+  const results = await page.evaluate(async () => {
     const { game, stage, sim, cars } = qa, { renderer } = stage, gl = renderer.getContext();
+    await Promise.all(cars.map((id) => stage.cars.load(id)));
     const basePrograms = renderer.info.programs.length, baseGeometries = renderer.info.memory.geometries;
     const cameras = ['close', 'far', 'cockpit', 'hood'];
     const setDrive = (ctrl) => {
@@ -4517,7 +4521,7 @@ async function checkEmbed(_, engine) {
           if (!window.playable && document.querySelector('#hub.on')) window.playable = performance.now();
         });
       });
-      page.on('request', (request) => asked.push(request));
+      page.on('request', (request) => request.url().startsWith('blob:') || asked.push(request));
     } });
     const frame = await (await page.waitForSelector('iframe')).contentFrame();
     await frame.waitForFunction(() => window.playable && window.qa);

@@ -11,8 +11,9 @@ const selected = process.argv[3];
 if (selected && !engines.includes(selected)) throw Error('Choose chromium or webkit');
 mkdirSync(folder, { recursive: true });
 
-function start() {
+async function start() {
   const { game, stage, sim, autopilot } = qa;
+  await Promise.all(qa.cars.map((id) => stage.cars.load(id)));
   game.saved.quality = stage.manual = 0;
   dispatchEvent(new Event('resize'));
   sim.reset(0, 2, 60);

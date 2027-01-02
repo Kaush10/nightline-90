@@ -1,6 +1,6 @@
 import { Frustum, type Mesh, NoToneMapping, PerspectiveCamera, Scene, Vector2, WebGLRenderer, type IUniform } from 'three';
 import { ACCENTS, GLOWS, type Style } from '../career/shop';
-import { carOf, fitted, type Stages } from '../sim/cars';
+import { type CarId, carOf, fitted, type Stages } from '../sim/cars';
 import { Po, Sim, type SimEvent } from '../sim/sim';
 import { St } from '../sim/storm';
 import { DECK, tunnelAt, upperDeck } from '../world/fork';
@@ -10,6 +10,7 @@ import { loadModels } from './load';
 import { setAtmosphere } from './atmosphere';
 import { Backdrop } from './backdrop';
 import { CameraRig } from './cameraRig';
+import type { Cars } from './cars';
 import { Dash } from './dash';
 import { CLOSE, Effects } from './effects';
 import { LOOKS } from './garage';
@@ -44,6 +45,7 @@ export class Stage {
   readonly hero: Hero;
   /** What is being done to it in the garage. */
   readonly showCar = new ShowCar();
+  readonly cars: Cars;
   readonly movers: Movers;
   readonly pipeline: Pipeline;
   readonly effects: Effects;
@@ -86,12 +88,12 @@ export class Stage {
   private height = 0;
   private capturing = false;
 
-  static async create(canvas: HTMLCanvasElement, startLevel: number, signal: AbortSignal): Promise<Stage> {
+  static async create(canvas: HTMLCanvasElement, startLevel: number, car: CarId, signal: AbortSignal): Promise<Stage> {
     const renderer = new WebGLRenderer({ canvas, antialias: false, alpha: false, stencil: false, depth: false, powerPreference: 'high-performance' });
     signal.addEventListener('abort', () => renderer.dispose(), { once: true });
     const small = renderer.capabilities.maxTextureSize < 8192 || matchMedia('(pointer: coarse)').matches;
     const [kits, signs, interval] = await Promise.all([
-      loadModels(signal),
+      loadModels(car, signal),
       signAtlas(small ? 256 : 512, Math.min(8, renderer.capabilities.getMaxAnisotropy())),
       displayInterval(),
     ]);
@@ -106,6 +108,7 @@ export class Stage {
     signs: Awaited<ReturnType<typeof signAtlas>>, readonly quality: AutoQuality, readonly signal: AbortSignal,
   ) {
     this.shown = sim;
+    this.cars = kits.cars;
     renderer.toneMapping = NoToneMapping;
     renderer.info.autoReset = false;
     renderer.setPixelRatio(1);
@@ -155,7 +158,7 @@ export class Stage {
   wear(style: Style, stages: Stages): void {
     const { car, paint, wheels, glow, accent } = style;
     this.style = { car, paint, wheels, glow, accent };
-    this.hero.wear(style);
+    this.hero.wear(this.style);
     this.sim.player.tune = fitted(carOf(style.car).tune, stages);
     this.effects.setGlow(GLOWS[style.glow].color, style.glow === 'spectrum');
   }

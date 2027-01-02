@@ -72,6 +72,8 @@ export const packModels = () => ({
   apply: 'build',
   async writeBundle({ dir }) {
     const models = join(dir, 'models');
-    for (const name of await readdir(models)) await writeFile(join(models, name), await pack(await readFile(join(models, name))));
+    for (const name of await readdir(models, { recursive: true })) {
+      if (name.endsWith('.glb')) await writeFile(join(models, name), await pack(await readFile(join(models, name))));
+    }
   },
 });
