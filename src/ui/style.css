@@ -502,10 +502,10 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 #replay-marks { grid-area: 1 / 1; align-self: stretch; position: relative; margin-inline: 6px; pointer-events: none; }
 #replay-time { font: 700 1.45rem/1 var(--face); font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--soft); }
 #replay-time b { font-weight: inherit; color: var(--ink); }
-#replay-marks i { position: absolute; top: 2px; width: 3px; height: 13px; border-radius: 1px; background: #ffffff94; transform: translateX(-50%) skewX(var(--lean)); }
+#replay-marks i { position: absolute; bottom: calc(50% + 15px); width: 3px; height: 10px; border-radius: 1px; background: #ffffff94; transform: translateX(-50%) skewX(var(--lean)); }
 #replay-marks .needle { background: var(--accent); }
 #replay-marks .hit { background: var(--amber); }
-#replay-marks .wreck { top: 0; width: 5px; height: 15px; background: var(--ruby); }
+#replay-marks .wreck { width: 5px; height: 12px; background: var(--ruby); }
 #replay .row { align-items: center; }
 #replay .card { min-height: 3.5rem; padding-inline: 1.2rem; }
 #replay-play { min-width: 10.4rem; margin: 0 .8rem 0 .4rem; }
@@ -1257,9 +1257,9 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #photo-save { flex: 1 0 calc(100% - 16px); margin: 6px 8px 0; }
   #replay { gap: 9px; }
   #replay-head { font-size: 32px; }
-  #replay .row, #replay-views { width: 100%; }
+  #replay .row:last-child, #replay-views { width: 100%; }
   #replay-speed { flex: 1; }
-  #replay .row { flex-wrap: wrap; gap: 8px; }
+  #replay .row { flex: 1 0 auto; flex-wrap: wrap; gap: 8px; }
   #replay .row button { flex: 1 0 auto; }
   #replay .card { padding-inline: 8px; font-size: 19px; }
   #replay-moments { gap: 8px; }

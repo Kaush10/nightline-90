@@ -433,6 +433,7 @@ async function checkUI(url, engine) {
   // Opening photo mode can cause a late change event or swallow the release.
   const bar = page.locator('#replay-bar'), box = await bar.boundingBox();
   const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  assert.ok(await page.locator('#replay-marks i').evaluateAll((marks, thumb) => marks.length && marks.every((mark) => mark.getBoundingClientRect().bottom <= thumb), middle.y - 13), 'The thumb passes under every mark on the bar');
   await page.mouse.move(middle.x, middle.y);
   await page.mouse.down();
   const picked = await page.evaluate(() => qa.game.replay.at);
