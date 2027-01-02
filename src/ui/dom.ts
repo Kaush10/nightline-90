@@ -17,6 +17,19 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = 
   return node;
 }
 
+export function choice(group: string, name: string, value: string, text: string): HTMLInputElement {
+  const input = Object.assign(h('input'), { type: 'radio', name, value });
+  element(group).append(h('label', {}, input, text));
+  return input;
+}
+
+export function level(input: HTMLInputElement): void {
+  const percent = `${Math.round(input.valueAsNumber * 100)}%`;
+  input.style.setProperty('--level', percent);
+  input.setAttribute('aria-valuetext', percent);
+  if (input.nextElementSibling) input.nextElementSibling.textContent = percent;
+}
+
 const SVG = 'http://www.w3.org/2000/svg';
 export function icon(id: string): SVGSVGElement {
   const svg = document.createElementNS(SVG, 'svg'), use = document.createElementNS(SVG, 'use');

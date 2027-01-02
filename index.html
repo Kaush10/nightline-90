@@ -160,17 +160,20 @@
       <button class="back" data-back aria-label="Back"><svg><use href="#back-icon"/></svg></button>
       <h2 id="settings-head">Settings</h2>
     </header>
+    <div id="sections" class="segments" role="radiogroup" aria-label="Section">
+      <label><input type="radio" name="section" value="audio" checked>Audio</label>
+      <label><input type="radio" name="section" value="display">Display</label>
+      <label><input type="radio" name="section" value="controls">Controls</label>
+    </div>
     <form class="leaf">
-      <div class="card">
-        <div class="field fader"><label for="volume">Sound</label><input type="range" name="volume" id="volume" min="0" max="1" step=".01"><output for="volume"></output></div>
+      <div class="card audio">
+        <div class="field fader"><label for="volume">Master</label><input type="range" name="volume" id="volume" min="0" max="1" step=".01"><output for="volume"></output></div>
         <div class="field fader"><label for="music">Music</label><input type="range" name="music" id="music" min="0" max="1" step=".01"><output for="music"></output></div>
+        <div class="field fader"><label for="effects">Road</label><input type="range" name="effects" id="effects" min="0" max="1" step=".01" aria-describedby="effects-note"><output for="effects"></output><small id="effects-note">Engine, tyres, rain and traffic</small></div>
       </div>
-      <div class="card">
+      <div class="card display">
         <div class="field"><span id="camera-label">Camera</span><div class="segments" id="cameras" role="radiogroup" aria-labelledby="camera-label"></div></div>
-        <div class="field for-touch"><span id="gas-label">Auto-gas</span><div class="segments" id="auto-gas" role="radiogroup" aria-labelledby="gas-label"></div></div>
         <div class="field"><span id="units-label">Speed</span><div class="segments" id="units" role="radiogroup" aria-labelledby="units-label"></div></div>
-      </div>
-      <div class="card">
         <div class="field"><span id="quality-label">Graphics</span><div class="segments" id="quality" role="radiogroup" aria-labelledby="quality-label"></div></div>
         <div class="field" id="output" hidden>
           <span id="output-label">4K driving</span>
@@ -178,22 +181,15 @@
           <small id="source-size"></small>
         </div>
       </div>
-      <button type="button" class="card onward" data-open="controls">Controls</button>
-    </form>
-  </section>
-
-  <section id="controls" class="screen drawer" role="dialog" aria-labelledby="controls-head">
-    <header class="bar-top">
-      <button class="back" data-back aria-label="Back"><svg><use href="#back-icon"/></svg></button>
-      <h2 id="controls-head">Controls</h2>
-    </header>
-    <div class="segments" role="radiogroup" aria-label="Input">
-      <label><input type="radio" name="device" value="keys" checked>Keyboard</label>
-      <label><input type="radio" name="device" value="pad">Controller</label>
-      <label><input type="radio" name="device" value="touch">Touch</label>
-    </div>
-    <div class="leaf">
-      <div class="bindings card keyboard">
+      <div class="card controls for-touch">
+        <div class="field"><span id="gas-label">Auto-gas</span><div class="segments" id="auto-gas" role="radiogroup" aria-labelledby="gas-label"></div></div>
+      </div>
+      <div id="device" class="segments controls" role="radiogroup" aria-label="Input">
+        <label><input type="radio" name="device" value="keys" checked>Keyboard</label>
+        <label><input type="radio" name="device" value="pad">Controller</label>
+        <label><input type="radio" name="device" value="touch">Touch</label>
+      </div>
+      <div class="bindings card controls keyboard">
         <p>Steer <span><kbd>A</kbd><kbd>D</kbd></span></p><p>Accelerate <kbd>W</kbd></p>
         <p>Brake <kbd>S</kbd></p><p>Steady <kbd>Space</kbd></p>
         <p>Boost <kbd>Shift</kbd></p><p>Flash lights <kbd>H</kbd></p>
@@ -201,16 +197,16 @@
         <p>Restart <kbd>R</kbd></p><p>Pause <kbd>Esc</kbd></p>
         <p>Next track <kbd>N</kbd></p>
       </div>
-      <p class="hint keyboard">You can also drive with the arrow keys. In a replay C changes camera, H halves the speed, R starts over and P opens photo mode. In photo mode drag to orbit, right-drag to pan, scroll to move closer, 1 to 4 pick a preset, H hides the controls and Enter saves. In the garage drag to turn the car, scroll to move closer, hold R to rev it and press H for its high beams.</p>
-      <div class="bindings card gamepad">
+      <p class="hint controls keyboard">You can also drive with the arrow keys. In a replay C changes camera, H halves the speed, R starts over and P opens photo mode. In photo mode drag to orbit, right-drag to pan, scroll to move closer, 1 to 4 pick a preset, H hides the controls and Enter saves. In the garage drag to turn the car, scroll to move closer, hold R to rev it and press H for its high beams.</p>
+      <div class="bindings card controls gamepad">
         <p>Steer <kbd>Left stick</kbd></p><p>Accelerate <kbd>RT</kbd></p>
-        <p>Brake <kbd>LT</kbd></p><p>Steady <kbd>B</kbd></p>
+        <p>Brake <kbd>LT</kbd></p><p>Steady, back <kbd>B</kbd></p>
         <p>Boost <kbd>A</kbd></p><p>Flash lights <kbd>X</kbd></p>
         <p>Camera <kbd>Y</kbd></p><p>Photo mode <kbd>LB</kbd></p>
         <p>Restart <kbd>View</kbd></p><p>Pause <kbd>Menu</kbd></p>
-        <p>Next track <kbd>RB</kbd></p><p>Start drive <kbd>A</kbd></p>
+        <p>Next track <kbd>RB</kbd></p><p>Menus <span><kbd>D-pad</kbd><kbd>A</kbd></span></p>
       </div>
-      <div class="touch-help card">
+      <div class="touch-help card controls">
         <p><b>Steer</b>Put your left thumb down in the steering area and slide.</p>
         <p><b>Gas and brake</b>Hold Gas under your right thumb. Lift off to coast, or slide left to brake.</p>
         <p><b>Boost</b>Slide up from Gas, or tap it. The gas stays on. Passing close fills the tank.</p>
@@ -219,7 +215,7 @@
         <p><b>Replay</b>When a run is over, tap Watch replay. Tap a highlight to jump to it, or drag the bar to any moment and open it in photo mode.</p>
         <p><b>Garage</b>Drag the car to turn it and pinch to move closer. Tap Cabin to sit in it, then drag to look round. Hold Rev to rev the engine, and tap Beams for the high beams.</p>
       </div>
-    </div>
+    </form>
   </section>
 
   <section id="pause" class="screen sheet" aria-label="Paused">

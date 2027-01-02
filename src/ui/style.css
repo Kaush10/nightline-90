@@ -410,6 +410,7 @@ form.leaf { gap: .7rem; }
 .field small { grid-column: 2; margin: 0 0 .8rem; font-size: .9rem; color: var(--soft); font-variant-numeric: tabular-nums; }
 .for-touch { display: none; }
 .field.fader { grid-template-columns: 5.9rem minmax(0, 1fr) 3.6rem; }
+.field.fader small { grid-column: 2; margin: -.5rem 0 .8rem; }
 .field output { text-align: right; }
 input[type=range] {
   appearance: none; width: 100%; min-width: 0; height: 44px; margin: 0; cursor: pointer; background: none;
@@ -419,15 +420,19 @@ input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 2
 input[type=range]::-moz-range-track { height: 6px; border-radius: 2px; background: var(--track); }
 input[type=range]::-webkit-slider-thumb { appearance: none; width: 12px; height: 26px; margin-top: -10px; border-radius: 3px; background: linear-gradient(90deg, #fff, #c9d0d6); box-shadow: 0 2px 8px #000b; transform: skewX(var(--lean)); }
 input[type=range]::-moz-range-thumb { width: 12px; height: 26px; border: 0; border-radius: 3px; background: linear-gradient(90deg, #fff, #c9d0d6); box-shadow: 0 2px 8px #000b; transform: skewX(var(--lean)); }
-.bindings { grid-template-columns: 1fr 1fr; column-gap: 2.4rem; }
+.bindings { display: grid; grid-template-columns: 1fr 1fr; column-gap: 2.4rem; }
 .bindings p { display: flex; align-items: center; justify-content: space-between; min-height: 3.1rem; }
 .bindings p:nth-child(n + 3) { border-top: 1px solid var(--hair); }
 .bindings span { display: flex; gap: 4px; }
 .bindings kbd { color: var(--ink); }
-#controls .keyboard, #controls .gamepad, #controls .touch-help { display: none; }
-#controls:has([value=keys]:checked) .keyboard, #controls:has([value=pad]:checked) .gamepad,
-#controls:has([value=touch]:checked) .touch-help { display: grid; }
+#sections { flex: none; }
+#device label:has(:checked) { color: var(--ink); }
+#device label::before { background: #374150; box-shadow: inset 0 1px #ffffff59; }
+#settings:not(:has([value=audio]:checked)) .audio, #settings:not(:has([value=display]:checked)) .display,
+#settings:not(:has([value=controls]:checked)) .controls, #settings:not(:has([value=keys]:checked)) .keyboard,
+#settings:not(:has([value=pad]:checked)) .gamepad, #settings:not(:has([value=touch]:checked)) .touch-help { display: none; }
 .hint, #failure-text { color: var(--soft); }
+.touch-help { display: grid; }
 .touch-help p { padding-block: .95rem; font-weight: 500; color: var(--soft); text-wrap: pretty; }
 .touch-help p + p { border-top: 1px solid var(--hair); }
 .touch-help b { display: block; margin-bottom: .25rem; font: 700 1.45rem/1 var(--face); text-transform: uppercase; color: var(--ink); }
@@ -1056,8 +1061,9 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 }
 /* Wide and shallow, or tall with the car to keep clear: what is read and what is pressed go two abreast. */
 @media (max-height: 560px) and (orientation: landscape), (min-width: 744px) and (max-aspect-ratio: 1) {
-  #settings form { grid-template-columns: 1fr 1fr; align-items: start; }
-  #settings form > .card:nth-child(2) { grid-area: 1 / 2 / span 3; }
+  #settings .display { display: grid; grid-template-columns: 1fr 1fr; column-gap: 32px; }
+  #settings .display .field:nth-child(2) { border-top: 0; }
+  #settings .display .field:nth-child(n + 3) { grid-column: 1 / -1; }
   .field:not(.fader) { grid-template-columns: 1fr; }
   .field small { grid-column: 1; margin: 0; }
   .bindings { grid-template-columns: repeat(3, 1fr); }
@@ -1078,8 +1084,6 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 }
 /* Tablet upright */
 @media (min-width: 744px) and (max-aspect-ratio: 1) {
-  /* Six words for the graphics, beside switches of two and three. */
-  #settings form { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); }
   .segments label { min-width: 44px; }
   /* A long best run takes a second line beside the deck. */
   .plate { max-width: calc(100% - var(--left) - var(--right) - 27rem); text-wrap: balance; }
@@ -1549,7 +1553,8 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   .drawer { padding-block: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-bottom)); }
   .field:not(.fader) { gap: 3px; padding: 6px 0; }
   #settings .segments label { min-width: 44px; padding-inline: 4px; }
-  .field.fader { grid-template-columns: 50px minmax(0, 1fr) 44px; min-height: 58px; }
+  .field.fader { grid-template-columns: 62px minmax(0, 1fr) 44px; min-height: 58px; }
+  #sections { align-self: flex-end; width: min(62%, 420px); margin-top: -57px; }
   .bindings p { min-height: 40px; }
   .touch-help p { padding-block: 8px; font-size: 14px; }
   #pause h2 { font-size: 46px; }
@@ -1672,9 +1677,6 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   /* Keep the 134px speedometer between the pad and pedals, with 12px and 18px to spare. */
   :root { --gas: 92px; --brake: 70px; --tall: 104px; --rail: clamp(112px, 100vw - var(--left) - var(--right) - var(--feet) - 164px, 190px); }
   .segments label { padding-inline: 2px; font-size: min(16px, 2.6vw); }
-  /* Give the six graphics choices both columns below the other switches. */
-  #settings form > .card:nth-child(2) { grid-row: 1 / span 2; }
-  #settings form > .card:nth-child(3) { grid-area: 3 / 1 / auto / -1; }
   #showcase .card { padding-inline: 10px; }
   .drive { width: 134px; }
   #combo { padding-inline: 9px; column-gap: 7px; }

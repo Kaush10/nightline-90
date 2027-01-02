@@ -11,9 +11,22 @@ describe('saved settings', () => {
   it('keeps the good fields of a damaged save and drops the rest', () => {
     stored(JSON.stringify({ quality: 9, camera: 'cockpit', car: 'kspec', accent: 'plaid', volume: 4, music: 0.2, metric: true, autoGas: 'no', track: 7, best: { score: 'lots' }, career: { owned: ['car:kspec'] } }));
     expect(loadSaved(5)).toEqual({
-      version: 2, quality: null, native4K: false, camera: 'cockpit', car: 'kspec', accent: 'magenta', paint: 'factory', wheels: 'factory', glow: 'none', volume: 0.8, music: 0.2, metric: true, autoGas: false, rain: null, crowd: 1, track: null, best: null,
+      version: 2, quality: null, native4K: false, camera: 'cockpit', car: 'kspec', accent: 'magenta', paint: 'factory', wheels: 'factory', glow: 'none', volume: 0.8, music: 0.2, effects: 1, metric: true, autoGas: false, rain: null, crowd: 1, track: null, best: null,
       career: { credits: 0, rep: 0, owned: ['car:kspec'], stages: {}, stars: {}, marks: {} },
     });
+  });
+
+  it('remembers every slider and switch, and plays the road in full for a save from before it had its own level', () => {
+    let disk: string | null = JSON.stringify({ version: 2, volume: .5, music: .3 });
+    vi.stubGlobal('localStorage', { getItem: () => disk, setItem: (_: string, text: string) => { disk = text; } });
+    expect(loadSaved(5)).toMatchObject({ volume: .5, music: .3, effects: 1 });
+    const picked = { volume: .4, music: 0, effects: .25, quality: 2, native4K: true, camera: 'hood', metric: true, autoGas: true } as const;
+    keep(Object.assign(loadSaved(5), picked));
+    expect(loadSaved(5)).toMatchObject(picked);
+    for (const effects of [-1, 1.5, '1', null]) {
+      disk = JSON.stringify({ version: 2, ...picked, effects });
+      expect(loadSaved(5)).toMatchObject({ ...picked, effects: 1 });
+    }
   });
 
   it('remembers the weather of a quick run, and lets the fronts through when the save holds any other rain', () => {
@@ -114,7 +127,7 @@ describe('saved settings', () => {
       let disk = JSON.stringify(before);
       vi.stubGlobal('localStorage', { getItem: () => disk, setItem: (_: string, text: string) => { disk = text; } });
       const saved = loadSaved(5);
-      expect(saved).toEqual({ ...before, version: 2, autoGas: false, rain: null, crowd: 1, career: { ...before.career, marks: held } });
+      expect(saved).toEqual({ ...before, version: 2, effects: 1, autoGas: false, rain: null, crowd: 1, career: { ...before.career, marks: held } });
       // The new cars are for sale beside the old ones, and buying one takes nothing else away.
       expect(buy(saved.career, 'car', 'cybertruck')).toBe(true);
       store(saved);
@@ -137,11 +150,11 @@ describe('saved settings', () => {
       let disk = JSON.stringify({ ...garage, autoGas });
       vi.stubGlobal('localStorage', { getItem: () => disk, setItem: (_: string, text: string) => { disk = text; } });
       const saved = loadSaved(5);
-      expect(saved).toEqual({ ...garage, version: 2, autoGas: false, rain: null, crowd: 1 });
+      expect(saved).toEqual({ ...garage, version: 2, effects: 1, autoGas: false, rain: null, crowd: 1 });
       // Asked for since, it stays on.
       saved.autoGas = true;
       store(saved);
-      expect(loadSaved(5)).toEqual({ ...garage, version: 2, autoGas: true, rain: null, crowd: 1 });
+      expect(loadSaved(5)).toEqual({ ...garage, version: 2, effects: 1, autoGas: true, rain: null, crowd: 1 });
     }
   });
 

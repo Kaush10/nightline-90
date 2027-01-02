@@ -20,7 +20,7 @@ import { type DistrictId, DISTRICTS, districtAt, LANE } from './world/corridor';
 import { taskText } from './ui/careerScreen';
 import { distanceText, element, figures, speedText } from './ui/dom';
 import { dial, type Hud } from './ui/hud';
-import type { Action, Input } from './ui/input';
+import { type Action, type Input, isMove, type Move } from './ui/input';
 import { bindPhoto, loosen, savePhoto } from './ui/photo';
 import type { Menu, Screen, Standing } from './ui/menu';
 import { ReplayDeck } from './ui/replayDeck';
@@ -106,7 +106,6 @@ export class Game {
     this.place(startS, CRUISE);
     this.stage.rig.cut(this.sim, 'hub');
     this.hud.show(false);
-    this.mixer.setScene('menu');
     this.menu.show(screen);
     if (banked) this.menu.toast(`Banked ${banked.settlement.credits.toLocaleString('en-US')} credits`);
   }
@@ -228,8 +227,9 @@ export class Game {
     if (this.replay.active) return this.menu.show('replay');
     if (!paused) this.hud.show(true);
     this.menu.show(paused ? 'pause' : null);
-    this.mixer.setScene(paused ? 'paused' : 'drive');
-    if (!paused) void this.mixer.unlock();
+    if (paused) return;
+    this.mixer.setScene('drive');
+    void this.mixer.unlock();
   }
 
   /** The run so far for the pause sheet, in the units picked now. */
@@ -269,15 +269,14 @@ export class Game {
     this.restoreControls();
     this.stage.rig.cut(this.sim, this.phase === 'wrecked' ? 'wreck' : 'results');
     this.menu.show('results');
-    this.mixer.setScene('menu');
   }
 
   /** The keys and buttons of the replay, which reuse the ones on the road that mean much the same. */
-  private direct(action: Exclude<Action, Preset>): void {
+  private direct(action: Exclude<Action, Preset | Move>): void {
     const { replay } = this;
-    if (action === 'photo' || action === 'pause' || action === 'restart' || action === 'confirm') this.deck.cancelScrub();
+    if (action === 'photo' || action === 'pause' || action === 'back' || action === 'restart' || action === 'confirm') this.deck.cancelScrub();
     switch (action) {
-      case 'pause':
+      case 'pause': case 'back':
         if (document.body.classList.contains('clean')) return this.restoreControls();
         return this.dip(() => this.unwatch());
       case 'confirm': return replay.play(!replay.playing);
@@ -319,7 +318,7 @@ export class Game {
   act(action: Action): void {
     if (action === 'photo' && this.pending) return;
     if (this.stage.rig.photo.active) {
-      if (action === 'photo' || action === 'pause') this.setPaused(false);
+      if (action === 'photo' || action === 'pause' || action === 'back') this.setPaused(false);
       if (action === 'confirm') savePhoto(this.stage, (message) => this.menu.toast(message));
       if (action === 'flash') document.body.classList.toggle('clean');
       if (isPreset(action)) element(`#photo [value=${action}]`).click();
@@ -327,7 +326,11 @@ export class Game {
     }
     if (isPreset(action)) return;
     if (action === 'track') return void this.mixer.radio.step(1);
-    if (this.menu.inSettings && action !== 'pause') return;
+    if (isMove(action)) {
+      if (!this.replay.active) this.menu.move(action);
+      return;
+    }
+    if (this.menu.inSettings && action !== 'pause' && action !== 'back' && action !== 'confirm') return;
     if (this.replay.active) return this.direct(action);
     switch (action) {
       case 'photo':
@@ -348,9 +351,11 @@ export class Game {
       case 'pause':
         if (!this.menu.back()) this.setPaused(!this.paused);
         return;
+      case 'back':
+        if (!this.menu.back() && this.paused) this.setPaused(false);
+        return;
       case 'confirm':
-        if (this.paused) this.setPaused(false);
-        else if (this.phase === 'title') this.menu.confirm();
+        if (this.paused || this.phase === 'title') this.menu.confirm();
         else if (this.phase !== 'drive' && this.f[2]! >= RESULTS_AFTER) this.menu.confirm();
         else if (this.phase !== 'drive') this.dip(() => this.restart());
         return;
@@ -422,11 +427,7 @@ export class Game {
     if (over) {
       const before = f[2]!;
       const after = f[2] = before + gap;
-      if (before < RESULTS_AFTER && after >= RESULTS_AFTER) {
-        this.menu.results(this.outcome!);
-        // The radio comes back up from under the wreckage.
-        this.mixer.setScene('menu');
-      }
+      if (before < RESULTS_AFTER && after >= RESULTS_AFTER) this.menu.results(this.outcome!);
     }
     // Stop on the finish tick. A long display frame must not cost a sprint star
     // or buy extra time in a timed challenge.
@@ -554,7 +555,7 @@ export class Game {
     // The autopilot takes it from here, so whatever was bent is straightened out of sight.
     this.sim.player.damage = 0;
     this.stage.rig.go('results', 2.2);
-    this.mixer.setScene('menu');
+    this.mixer.setScene('results');
   }
 
   private over(phase: 'wrecked' | 'finish', verdict: Verdict | null): void {

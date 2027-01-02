@@ -1,7 +1,10 @@
 import type { Preset } from '../render/photoRig';
 import type { Controls } from '../sim/player';
 
-export type Action = 'camera' | 'flash' | 'restart' | 'pause' | 'confirm' | 'photo' | 'track' | Preset;
+const MOVES = { up: 12, down: 13, left: 14, right: 15 } as const;
+export type Move = keyof typeof MOVES;
+export const isMove = (action: string): action is Move => action in MOVES;
+export type Action = 'camera' | 'flash' | 'restart' | 'pause' | 'back' | 'confirm' | 'photo' | 'track' | Move | Preset;
 
 const HELD: Readonly<Record<string, 'left' | 'right' | 'gas' | 'brake' | 'boost' | 'stabilise'>> = {
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'gas', KeyW: 'gas', ArrowDown: 'brake', KeyS: 'brake',
@@ -10,8 +13,11 @@ const HELD: Readonly<Record<string, 'left' | 'right' | 'gas' | 'brake' | 'boost'
 const PRESSED: Readonly<Record<string, Action>> = { KeyC: 'camera', KeyH: 'flash', KeyR: 'restart', Escape: 'pause', KeyP: 'photo', KeyN: 'track', Enter: 'confirm', Digit1: 'hero', Digit2: 'low', Digit3: 'side', Digit4: 'chase' };
 /** Standard-mapping gamepad buttons. */
 const RESTART = 8;
-const PAD: readonly (readonly [number, Action])[] = [[2, 'flash'], [3, 'camera'], [4, 'photo'], [5, 'track'], [RESTART, 'restart'], [9, 'pause'], [0, 'confirm']];
+const PAD: readonly (readonly [number, Action])[] = [[2, 'flash'], [3, 'camera'], [4, 'photo'], [5, 'track'], [RESTART, 'restart'], [9, 'pause'], [0, 'confirm'], [1, 'back'],
+  [MOVES.up, 'up'], [MOVES.down, 'down'], [MOVES.left, 'left'], [MOVES.right, 'right']];
 const DEAD_ZONE = 0.12;
+const pushed = ({ buttons, axes }: Gamepad, button: number) => (buttons[button]?.value ?? 0) > .5
+  || button >= MOVES.up && (axes[button < MOVES.left ? 1 : 0] ?? 0) * (button % 2 ? 1 : -1) > .5;
 const standardPad = (p: Gamepad | null) => p?.connected && p.mapping === 'standard';
 
 /** Keyboard, gamepad and touch merged into one set of controls. */
@@ -140,10 +146,10 @@ export class Input {
     this.padActive = active;
     for (let i = 0; i < PAD.length; i++) {
       const entry = PAD[i]!, button = entry[0], action = entry[1];
-      const on = (pad.buttons[button]?.value ?? 0) > 0.5;
+      const on = pushed(pad, button);
       if (on && !this.padDown.has(button)) {
         this.padDown.add(button);
-        this.onAction(action);
+        if (!isMove(action) || !this.driving()) this.onAction(action);
       } else if (!on && this.padDown.delete(button) && action === 'restart' && !this.restartKey) this.lift();
     }
   }
