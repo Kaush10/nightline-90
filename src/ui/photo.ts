@@ -13,12 +13,13 @@ const DIALS: readonly { readonly id: string; readonly text: (value: number) => s
   { id: 'photo-rain', text: (v) => `${v}%`, set: (photo, v) => { photo.rain = v / 100; } },
 ];
 
+/** Moved by hand, the framing is no preset's any more. */
+export const loosen = (): void => { for (const preset of document.querySelectorAll<HTMLInputElement>('[name=photo-preset]')) preset.checked = false; };
+
 /** The DOM stays separate from the drawing buffer, including the photo controls. */
 export function bindPhoto(stage: Stage, toggle: () => void, capture: () => void): () => void {
   const canvas = stage.renderer.domElement, { photo } = stage.rig, { signal } = stage, { classList } = document.body;
   const presets = document.querySelectorAll<HTMLInputElement>('[name=photo-preset]');
-  /** Moved by hand, the framing is no preset's any more. */
-  const loosen = () => { for (const preset of presets) preset.checked = false; };
   const dials = DIALS.map(({ id, text, set, holds }) => {
     const input = document.querySelector<HTMLInputElement>(`#${id}`)!, output = document.querySelector<HTMLOutputElement>(`[for=${id}]`)!;
     const turn = () => {

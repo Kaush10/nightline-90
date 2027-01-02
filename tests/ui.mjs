@@ -3938,6 +3938,26 @@ async function checkPhoto(url, engine) {
   await page.click('#replay-play');
   await step(1 / 60);
   assert.deepEqual(await page.evaluate(() => [qa.game.replay.playing, qa.game.mixer.scene]), [true, 'drive'], 'Play before the next frame restores replay sound');
+  assert.deepEqual(await page.evaluate(() => {
+    const { game: { mixer, replay }, stage: { rig: { photo } } } = qa, axes = [0, 0], buttons = Array.from({ length: 17 }, () => ({ value: 0 }));
+    const tilt = (x, y, seconds) => { axes[0] = x; axes[1] = y; qa.step(seconds); }, lit = () => document.querySelector('[name=photo-preset]:checked')?.value ?? null;
+    const press = (button) => { for (const value of [1, 0]) { buttons[button].value = value; qa.step(1 / 60); } };
+    Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [{ index: 0, connected: true, mapping: 'standard', axes, buttons }] });
+    dispatchEvent(new Event('gamepadconnected'));
+    const from = replay.at;
+    tilt(1, 0, .2);
+    const ahead = replay.at, hushed = mixer.scene;
+    tilt(0, 0, .1);
+    const scrub = [ahead > from + .8, hushed, replay.at > ahead && replay.at < ahead + .2, mixer.scene];
+    press(4);
+    const opened = photo.active, preset = lit(), { orbit, height } = photo.goal;
+    tilt(1, 1, .2);
+    const walked = [photo.goal.orbit < orbit, photo.goal.height > height, lit()];
+    tilt(0, 0, 0);
+    press(4);
+    delete navigator.getGamepads;
+    return { scrub, opened, preset, walked, closed: !photo.active };
+  }), { scrub: [true, 'paused', true, 'drive'], opened: true, preset: 'chase', walked: [true, true, null], closed: true }, 'A controller scrubs the replay, opens photo mode and walks round the car');
   assert.deepEqual(problems, []);
   await browser.close();
 
