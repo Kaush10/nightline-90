@@ -408,7 +408,7 @@ export class Game {
     hd[23] = hd[23]! + (show - hd[23]!) * Math.min(1, gap * 2.4);
     stage.update(dt, Math.min(clock, .1));
     stage.render();
-    if (this.phase === 'drive') this.teach(gap);
+    this.teach(gap);
     if (this.phase === 'drive') this.hud.update(this.sim, gap, stage.rig.seated, stage.hero.lead);
     if (active) {
       this.deck.update();
@@ -499,12 +499,12 @@ export class Game {
   }
 
   private teach(gap: number): void {
-    const { coach, hud, input, sim: { player } } = this;
-    if (coach.busy) {
+    const { coach, hud, input, phase, sim: { player } } = this, driving = phase === 'drive';
+    if (driving && coach.busy) {
       if (player.boosting) coach.did('boost');
       coach.tick(gap);
     }
-    hud.coach(coach.cue(input.device));
+    hud.coach(driving ? coach.cue(input.device) : null);
   }
 
   private drainEvents(): void {

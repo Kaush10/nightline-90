@@ -167,6 +167,20 @@ it('knows whether keys, a controller or a thumb is driving', () => {
   expect(input.device).toBe('keys');
 });
 
+it('does not burn boost with the press that started the run until the button is let go', () => {
+  const button = { value: 0 }, pad = { index: 0, connected: true, mapping: 'standard', axes: [0], buttons: [button] };
+  let driving = false;
+  vi.stubGlobal('navigator', { getGamepads: () => [pad] });
+  input = new Input((action) => { driving ||= action === 'confirm'; }, () => driving, seat.signal);
+  const push = (value: number) => {
+    button.value = value;
+    input.poll();
+    return input.read(makeControls()).boost;
+  };
+  expect([push(1), push(1), input.active]).toEqual([false, false, false]);
+  expect([push(0), push(1)]).toEqual([false, true]);
+});
+
 describe('touch controls', () => {
   it('keeps the pedals under a thumb while a key is pressed or a trigger stays down', () => {
     const axes = [0], buttons = Array.from({ length: 8 }, (_, i) => ({ value: Number(i === 7) }));

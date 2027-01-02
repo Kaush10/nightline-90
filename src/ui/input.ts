@@ -14,7 +14,8 @@ const HELD: Readonly<Record<string, 'left' | 'right' | 'gas' | 'brake' | 'boost'
 const PRESSED: Readonly<Record<string, Action>> = { KeyC: 'camera', KeyH: 'flash', KeyR: 'restart', Escape: 'pause', KeyP: 'photo', KeyN: 'track', Enter: 'confirm', Digit1: 'hero', Digit2: 'low', Digit3: 'side', Digit4: 'chase' };
 /** Standard-mapping gamepad buttons. */
 const RESTART = 8;
-const PAD: readonly (readonly [number, Action])[] = [[2, 'flash'], [3, 'camera'], [4, 'photo'], [5, 'track'], [RESTART, 'restart'], [9, 'pause'], [0, 'confirm'], [1, 'back'],
+const BOOST = 0;
+const PAD: readonly (readonly [number, Action])[] = [[2, 'flash'], [3, 'camera'], [4, 'photo'], [5, 'track'], [RESTART, 'restart'], [9, 'pause'], [BOOST, 'confirm'], [1, 'back'],
   [MOVES.up, 'up'], [MOVES.down, 'down'], [MOVES.left, 'left'], [MOVES.right, 'right']];
 const DEAD_ZONE = 0.12;
 const pushed = ({ buttons, axes }: Gamepad, button: number) => (buttons[button]?.value ?? 0) > .5
@@ -41,6 +42,7 @@ export class Input {
   private restartKey = false;
   private remote = false;
   private padActive = 0;
+  private spent = false;
 
   constructor(private readonly onAction: (action: Action) => void, private readonly driving: () => boolean, signal?: AbortSignal) {
     // A snapshot from getGamepads allocates an array. Only poll while a controller is present.
@@ -152,6 +154,7 @@ export class Input {
       const on = pushed(pad, button);
       if (on && !this.padDown.has(button)) {
         this.padDown.add(button);
+        if (button === BOOST) this.spent = !this.driving();
         if (!isMove(action) || !this.driving()) this.onAction(action);
       } else if (!on && this.padDown.delete(button) && action === 'restart' && !this.restartKey) this.lift();
     }
@@ -172,7 +175,7 @@ export class Input {
       steer = this.stick(0) || steer;
       throttle = Math.max(throttle, pad.buttons[7]?.value ?? 0);
       brake = Math.max(brake, pad.buttons[6]?.value ?? 0);
-      boost ||= (pad.buttons[0]?.value ?? 0) > 0.5 && this.driving();
+      boost ||= (pad.buttons[BOOST]?.value ?? 0) > 0.5 && this.driving() && !this.spent;
       stabilise ||= (pad.buttons[1]?.value ?? 0) > 0.5;
     }
     if (touch.autoGas && touch.used && !brake) throttle = 1;
