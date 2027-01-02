@@ -4374,6 +4374,8 @@ async function checkFirstRun(url, engine) {
   assert.doesNotMatch(await page.textContent('#result-lines'), /First run/);
   await page.click('#results .rest [data-go=garage]');
   await step(.5);
+  assert.equal(await page.locator('#shelves [aria-selected=true]').count(), 1);
+  assert.notEqual(await page.getAttribute('#shelves [aria-selected=true]', 'data-tab'), 'car', 'The badge leads to something the driver can buy, and no car is');
   await page.click('#garage .back');
   await step(.5);
   assert.equal(await page.textContent('#garage-status'), 'Upgrade ready');

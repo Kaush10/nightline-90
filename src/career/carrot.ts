@@ -13,19 +13,19 @@ export type Carrot =
 const KIND: Record<Shelf, string> = { car: '', paint: ' paint', wheels: ' wheels', glow: ' glow', accent: ' dash' };
 const RUNS_PER_STAR = 1, RUNS_PER_RIVAL = 2, LEAST_PAY = 100;
 
-function forSale(career: Career, car: CarId): { readonly name: string; readonly price: number }[] {
+function forSale(career: Career, car: CarId): { readonly tab: Shelf | 'parts'; readonly name: string; readonly price: number }[] {
   const parts = PARTS.flatMap(({ id, name }) => {
     const price = nextStage(career, car, id);
-    return price === null ? [] : [{ name: `stage ${stagesOf(career, car)[id] + 1} ${name.toLowerCase()}`, price }];
+    return price === null ? [] : [{ tab: 'parts' as const, name: `stage ${stagesOf(career, car)[id] + 1} ${name.toLowerCase()}`, price }];
   });
   const wares = (Object.keys(SHELVES) as Shelf[]).flatMap((shelf) => Object.keys(SHELVES[shelf]).flatMap((key) => {
     const id = key as Style[typeof shelf], state = offer(career, shelf, id), { name, price } = wareOf(shelf, id);
-    return state === 'ready' || state === 'credits' ? [{ name: `${name}${KIND[shelf]}`, price }] : [];
+    return state === 'ready' || state === 'credits' ? [{ tab: shelf, name: `${name}${KIND[shelf]}`, price }] : [];
   }));
   return [...parts, ...wares];
 }
 
-export const upgradeReady = (career: Career, car: CarId): boolean => forSale(career, car).some(({ price }) => price <= career.credits);
+export const upgradeReady = (career: Career, car: CarId): Shelf | 'parts' | undefined => forSale(career, car).find(({ price }) => price <= career.credits)?.tab;
 
 export function carrotOf(career: Career, car: CarId, pay: number): Carrot | undefined {
   const near: { readonly carrot: Carrot; readonly runs: number }[] = [];

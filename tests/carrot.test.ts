@@ -30,14 +30,14 @@ it('has nothing to dangle in front of a driver who has it all', () => {
     owned: Object.entries(SHELVES).flatMap(([shelf, wares]) => Object.keys(wares).map((id) => `${shelf}:${id}`)),
   } as ReturnType<typeof newCareer>;
   expect(carrotOf(career, 'gt90', 500)).toBeUndefined();
-  expect(upgradeReady(career, 'gt90')).toBe(false);
+  expect(upgradeReady(career, 'gt90')).toBeUndefined();
 });
 
-it('says the garage is ready only while something in it can be bought', () => {
+it('points at the first shelf with something to buy, and only while there is one', () => {
   const career = { ...newCareer(), credits: 299 };
-  expect(upgradeReady(career, 'gt90')).toBe(false);
+  expect(upgradeReady(career, 'gt90')).toBeUndefined();
   career.credits = 300;
-  expect(upgradeReady(career, 'gt90')).toBe(true);
+  expect(upgradeReady(career, 'gt90')).toBe('wheels');
   expect(buy(career, 'wheels', 'split')).toBe(true);
-  expect(upgradeReady(career, 'gt90')).toBe(false);
+  expect(upgradeReady(career, 'gt90')).toBeUndefined();
 });

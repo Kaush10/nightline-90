@@ -89,6 +89,7 @@ export class Menu {
   private attempt: Outcome['attempt'];
   private earned = 0;
   private between = false;
+  private shopping = false;
   /** Where the results send the driver from here. */
   private next?: Challenge;
   private readonly career: CareerScreen;
@@ -115,7 +116,7 @@ export class Menu {
     on('[data-skip]', () => void radio.step(1));
     for (const node of document.querySelectorAll<HTMLElement>('[data-go]')) node.addEventListener('click', () => {
       actions.sound('press');
-      this.visit(node.dataset.go as Screen);
+      this.visit(node.dataset.go as Screen, !!node.querySelector('#results .ready'));
     });
     for (const node of document.querySelectorAll<HTMLElement>('[data-open]')) node.addEventListener('click', () => {
       actions.sound('press');
@@ -201,7 +202,7 @@ export class Menu {
       else this.career.refresh();
     }
     if (this.current === 'garage') {
-      if (arriving) this.garage.open();
+      if (arriving) this.garage.open(this.shopping ? upgradeReady(this.saved.career, this.saved.car) : undefined);
       else this.garage.refresh();
     }
     if (this.current === 'pause') this.showStanding();
@@ -209,7 +210,8 @@ export class Menu {
   }
 
   /** Open one of the screens off the hub, from the hub or from the results. */
-  private visit(screen: Screen): void {
+  private visit(screen: Screen, shopping: boolean): void {
+    this.shopping = shopping;
     this.between = this.current === 'results';
     if (this.between) this.actions.title(this.start, screen);
     else this.show(screen);
@@ -343,7 +345,7 @@ export class Menu {
     const { career, best, car, accent } = this.saved, next = nextUp(career);
     element('#career-status').textContent = starsOf(career) && next ? `${starCount(career)}${career.rivals ? ` · ${career.rivals.length} of ${RIVALS.length} rivals` : ''}` : next ? `Start with ${next.name}` : 'Every star won';
     // Point at the nearest car the driver could be saving for.
-    const wanted = CARS.find(({ id }) => offer(career, 'car', id) !== 'owned'), ready = upgradeReady(career, car), garage = element('#garage-status');
+    const wanted = CARS.find(({ id }) => offer(career, 'car', id) !== 'owned'), ready = !!upgradeReady(career, car), garage = element('#garage-status');
     garage.textContent = ready ? 'Upgrade ready' : wanted ? `Next: ${wanted.name}` : 'Every car is yours';
     garage.classList.toggle('ready', ready);
     element('#hub-daily').replaceChildren(...dailyRows(standings(career.daily, dayOf(new Date())), this.saved.metric));
