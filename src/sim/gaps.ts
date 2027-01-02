@@ -18,10 +18,31 @@ const progress = new Int8Array(16);
  */
 export function scanGaps(free: Uint8Array, laneCount: number): number {
   let reach = free[0]!;
+  if (laneCount <= 6) {
+    const pairMask = laneCount > 1 ? (1 << (laneCount - 1)) - 1 : 0;
+    let p0 = 0, p1 = 0, p2 = 0, p3 = 0, p4 = 0;
+    for (let row = 0; row < ROWS; row++) {
+      const open = free[row]!;
+      reach &= open;
+      if (reach === 0) return row;
+      const active = open & (open >> 1) & (reach ^ (reach >> 1)) & pairMask;
+      if (active) {
+        if (active & 1) { if (++p0 >= CHANGE_ROWS) reach |= 3; } else p0 = 0;
+        if (active & 2) { if (++p1 >= CHANGE_ROWS) reach |= 6; } else p1 = 0;
+        if (active & 4) { if (++p2 >= CHANGE_ROWS) reach |= 12; } else p2 = 0;
+        if (active & 8) { if (++p3 >= CHANGE_ROWS) reach |= 24; } else p3 = 0;
+        if (active & 16) { if (++p4 >= CHANGE_ROWS) reach |= 48; } else p4 = 0;
+      } else {
+        p0 = p1 = p2 = p3 = p4 = 0;
+      }
+    }
+    return ROWS;
+  }
   progress.fill(0);
   for (let row = 0; row < ROWS; row++) {
     const open = free[row]!;
     reach &= open;
+    if (reach === 0) return row;
     let gained = 0;
     for (let l = 0; l < laneCount - 1; l++) {
       const pair = 3 << l;
@@ -31,7 +52,6 @@ export function scanGaps(free: Uint8Array, laneCount: number): number {
       if (progress[l]! >= CHANGE_ROWS) gained |= pair;
     }
     reach |= gained;
-    if (reach === 0) return row;
   }
   return ROWS;
 }

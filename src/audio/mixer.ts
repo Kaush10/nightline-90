@@ -88,7 +88,6 @@ export class Mixer {
   private chime!: AudioBuffer;
   private dump!: AudioBuffer;
   private crackle!: AudioBuffer;
-  private readonly far = new Map<'train' | 'jet', { gain: GainNode; pan: StereoPannerNode }>();
   private loopEngineLow!: Loop;
   private loopEngineMid!: Loop;
   private loopEngineHigh!: Loop;
@@ -265,7 +264,6 @@ export class Mixer {
     const pan = this.trainPan = new StereoPannerNode(context);
     pan.connect(this.outside);
     this.loopTrain = this.startLoop('train', pan);
-    this.far.set('train', { gain: this.loopTrain.gain, pan });
   }
 
   /** Follow the game. Called once per frame. */

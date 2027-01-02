@@ -2,97 +2,117 @@ import { rng } from '../sim/rng';
 
 const SIZE = 256;
 
-/** One octave of tiling value noise. */
-function octave(random: () => number, cells: number): Float32Array {
-  const lattice = Float32Array.from({ length: cells * cells }, random);
-  const out = new Float32Array(SIZE * SIZE);
-  const ease = (t: number) => t * t * (3 - 2 * t);
+const xI0 = new Uint16Array(SIZE);
+const xI1 = new Uint16Array(SIZE);
+const xA = new Float64Array(SIZE);
+
+function addOctave(sum: Float32Array, random: () => number, cells: number, gain: number): void {
+  const len = cells * cells, lattice = new Float32Array(len);
+  for (let i = 0; i < len; i++) lattice[i] = random();
+  const scale = cells / SIZE;
+  for (let x = 0; x < SIZE; x++) {
+    const u = x * scale, i = Math.floor(u), t = u - i;
+    xI0[x] = i % cells;
+    xI1[x] = (i + 1) % cells;
+    xA[x] = t * t * (3 - 2 * t);
+  }
   for (let y = 0; y < SIZE; y++) {
+    const v = y * scale, j = Math.floor(v), t = v - j, b = t * t * (3 - 2 * t), b1 = 1 - b;
+    const row0 = (j % cells) * cells, row1 = ((j + 1) % cells) * cells, outRow = y * SIZE;
     for (let x = 0; x < SIZE; x++) {
-      const u = (x / SIZE) * cells, v = (y / SIZE) * cells;
-      const i = Math.floor(u), j = Math.floor(v), a = ease(u - i), b = ease(v - j);
-      const at = (p: number, q: number) => lattice[(q % cells) * cells + (p % cells)]!;
-      const top = at(i, j) * (1 - a) + at(i + 1, j) * a, bottom = at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a;
-      out[y * SIZE + x] = top * (1 - b) + bottom * b;
+      const i0 = xI0[x]!, i1 = xI1[x]!, a = xA[x]!, a1 = 1 - a;
+      const top = lattice[row0 + i0]! * a1 + lattice[row0 + i1]! * a;
+      const bottom = lattice[row1 + i0]! * a1 + lattice[row1 + i1]! * a;
+      sum[outRow + x] = sum[outRow + x]! + Math.fround(top * b1 + bottom * b) * gain;
     }
   }
-  return out;
 }
 
-function stack(random: () => number, cells: number, octaves: number): Float32Array {
-  const sum = new Float32Array(SIZE * SIZE);
+function stackInto(data: Uint8Array, channel: number, random: () => number, cells: number, octaves: number): void {
+  const n = SIZE * SIZE, sum = new Float32Array(n);
   let gain = 1;
-  for (let o = 0; o < octaves; o++, gain *= 0.52) {
-    const layer = octave(random, Math.min(SIZE, cells << o));
-    for (let i = 0; i < sum.length; i++) sum[i]! += layer[i]! * gain;
-  }
+  for (let o = 0; o < octaves; o++, gain *= 0.52) addOctave(sum, random, Math.min(SIZE, cells << o), gain);
   let lo = Infinity, hi = -Infinity;
-  for (const v of sum) {
-    lo = Math.min(lo, v);
-    hi = Math.max(hi, v);
+  for (let i = 0; i < n; i++) {
+    const v = sum[i]!;
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
   }
-  return sum.map((v) => (v - lo) / (hi - lo));
+  const span = hi - lo;
+  for (let i = 0; i < n; i++) data[i * 4 + channel] = Math.round(Math.fround((sum[i]! - lo) / span) * 255);
 }
 
-/** Tiling detail shared by the road, sky, facades and spray: soft, medium and blotchy noise plus grain. */
 export function noiseTexture(): Uint8Array {
   const random = rng(4711);
-  const channels = [stack(random, 4, 6), stack(random, 16, 4), stack(random, 6, 3), stack(random, 128, 2)];
   const data = new Uint8Array(SIZE * SIZE * 4);
-  channels.forEach((channel, c) => channel.forEach((v, i) => { data[i * 4 + c] = Math.round(v * 255); }));
+  stackInto(data, 0, random, 4, 6);
+  stackInto(data, 1, random, 16, 4);
+  stackInto(data, 2, random, 6, 3);
+  stackInto(data, 3, random, 128, 2);
   return data;
 }
 
-/** A 1.28 metre asphalt sample. Each crushed stone has a facet normal,
- * mineral value and a dark bitumen gap at the boundary with its neighbour. */
 export function aggregateTexture(): Uint8Array {
-  const random = rng(363), cells = 96, seeds = Float32Array.from({ length: cells * cells * 5 }, random);
-  const pixels = new Uint8Array(SIZE * SIZE * 4);
-  for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
-    const u = x * cells / SIZE, v = y * cells / SIZE;
-    let first = 4, second = 4, facet = 0;
-    for (let j = Math.floor(v) - 1; j <= Math.floor(v) + 1; j++) {
-      for (let i = Math.floor(u) - 1; i <= Math.floor(u) + 1; i++) {
-        const id = 5 * ((j + cells) % cells * cells + (i + cells) % cells);
-        const distance = (i + seeds[id]! - u) ** 2 + (j + seeds[id + 1]! - v) ** 2;
-        if (distance < first) {
-          second = first;
-          first = distance;
-          facet = id;
-        } else second = Math.min(second, distance);
+  const random = rng(363), cells = 96, total = cells * cells * 5, seeds = new Float32Array(total);
+  for (let i = 0; i < total; i++) seeds[i] = random();
+  const pixels = new Uint8Array(SIZE * SIZE * 4), scale = cells / SIZE;
+  for (let y = 0; y < SIZE; y++) {
+    const v = y * scale, vj = Math.floor(v), yOff = y * SIZE;
+    const j0 = ((vj - 1 + cells) % cells) * cells;
+    const j1 = ((vj + cells) % cells) * cells;
+    const j2 = ((vj + 1 + cells) % cells) * cells;
+    for (let x = 0; x < SIZE; x++) {
+      const u = x * scale, ui = Math.floor(u);
+      const i0 = (ui - 1 + cells) % cells, i1 = (ui + cells) % cells, i2 = (ui + 1 + cells) % cells;
+      let first = 4, second = 4, facet = 0;
+      for (let r = 0; r < 3; r++) {
+        const j = vj - 1 + r, jr = r === 0 ? j0 : r === 1 ? j1 : j2;
+        for (let c = 0; c < 3; c++) {
+          const i = ui - 1 + c, id = 5 * (jr + (c === 0 ? i0 : c === 1 ? i1 : i2));
+          const dx = i + seeds[id]! - u, dy = j + seeds[id + 1]! - v;
+          const distance = dx * dx + dy * dy;
+          if (distance < first) {
+            second = first;
+            first = distance;
+            facet = id;
+          } else if (distance < second) second = distance;
+        }
       }
+      const at = (x + yOff) * 4, d = (second - first) * 6, rock = d < 1 ? d : 1;
+      pixels[at] = seeds[facet + 2]! * 255;
+      pixels[at + 1] = seeds[facet + 3]! * 255;
+      pixels[at + 2] = 30 + rock * (65 + 160 * seeds[facet + 4]!);
+      pixels[at + 3] = random() * 255;
     }
-    const at = (x + y * SIZE) * 4, rock = Math.min(1, (second - first) * 6);
-    pixels[at] = seeds[facet + 2]! * 255;
-    pixels[at + 1] = seeds[facet + 3]! * 255;
-    pixels[at + 2] = 30 + rock * (65 + 160 * seeds[facet + 4]!);
-    pixels[at + 3] = random() * 255;
   }
   return pixels;
 }
 
-/** Slopes, coverage and nucleation threshold of beads on one tile of glass.
- * Bake once, so the glass pass need only move and refract the two scales. */
 export function drops(): Uint8Array {
   const n = 768, data = new Uint8Array(n * n * 4), random = rng(97);
   for (let i = 0; i < 5300; i++) {
-    const x = random() * n, y = random() * n, r = 1.1 + 6 * random() ** 4;
-    const threshold = random() * .84 + .02 * r;
+    const x = random() * n, y = random() * n, r = 1.1 + 6 * random() ** 4, invR = 1 / r;
+    const threshold = (random() * .84 + .02 * r) * 255;
     const run = r > 5 && random() < .35 ? r * (2 + random() * 6) : 0;
-    for (let v = Math.floor(y - r - run); v <= y + r; v++) {
-      const tail = Math.max(0, (y - v) / r);
-      const dx = (Math.round(x) - x) / r;
+    const dx = (Math.round(x) - x) * invR;
+    const vMin = Math.floor(y - r - run), vMax = y + r, uMin = Math.floor(x - r), uMax = x + r;
+    for (let v = vMin; v <= vMax; v++) {
+      const b = (v - y) * invR, b2 = b * b;
+      const tail = (y - v) * invR;
       const radius = tail > .9 && run ? .22 * (1 - tail * r / run) : 0;
-      for (let u = Math.floor(x - r); u <= x + r; u++) {
-        const a = (u - x) / r, b = (v - y) / r;
-        const head = 1 - Math.hypot(a, b);
-        const cover = Math.min(1, Math.max(head, radius - Math.abs(a - dx)) * r);
-        if (cover <= 0) continue;
-        const at = (((v + n) % n) * n + (u + n) % n) * 4;
+      const vRow = ((v + n) % n) * n;
+      for (let u = uMin; u <= uMax; u++) {
+        const a = (u - x) * invR;
+        const head = 1 - Math.sqrt(a * a + b2);
+        const side = radius - Math.abs(a - dx);
+        const raw = (head > side ? head : side) * r;
+        if (raw <= 0) continue;
+        const cover = raw < 1 ? raw : 1;
+        const at = (vRow + (u + n) % n) * 4;
         data[at] = 128 + 126 * a;
         data[at + 1] = 128 + 126 * (head > 0 ? b : .12);
         data[at + 2] = 255 * cover;
-        data[at + 3] = 255 * threshold;
+        data[at + 3] = threshold;
       }
     }
   }

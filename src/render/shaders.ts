@@ -19,10 +19,8 @@ frameData[15] = 1;
 frameData[75] = 1;
 const slot = (i: number) => ({ get value(): number { return frameData[i]!; }, set value(v: number) { frameData[i] = v; } });
 
-/** Values every shader reads. Scalar slots write straight into uFrame to avoid per-frame HeapNumber churn. */
 export const shared = {
   uFrame: { value: frameData },
-  uTime: slot(3),
   uDistrict: { value: null as CubeTexture | null },
   uProbe: { value: new Vector3() },
   uCam: { value: new Vector3() },
@@ -31,26 +29,19 @@ export const shared = {
   uFogHigh: { value: new Vector3() },
   uGlowColor: { value: new Vector3() },
   uGlowDir: { value: new Vector3(0, 0, -1) },
-  uFogDensity: slot(11),
-  uStorm: slot(15),
   uFlash: slot(19),
   uCell: { value: new Vector3() },
   uGust: { value: new Vector4() },
-  uRainTime: slot(23),
   uLampColor: { value: new Vector3() },
   uHeadPos: { value: new Vector3() },
   uHeadDir: { value: new Vector3(0, 0, -1) },
   uHeadRight: { value: new Vector3(1, 0, 0) },
-  uHeadPower: slot(27),
   uStrip: { value: new Vector3() },
   uVelocity: { value: new Vector3() },
   uMouth: { value: new Vector4(0, 0, 0, 1) },
   uGauges: { value: new Vector4() },
   uWater: { value: new Vector4() },
   uForce: { value: new Vector3() },
-  /** 1 while the lightning has a channel to draw, 0 for a sheet behind the cloud. */
-  uBolt: slot(75),
-  uPixel: slot(7),
 } satisfies Record<string, IUniform>;
 
 /** One typed upload per program for the shared lighting and weather state.

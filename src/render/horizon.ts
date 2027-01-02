@@ -20,7 +20,11 @@ export function horizon(track: Track): BufferGeometry {
     road.push(frame.px, frame.pz);
   }
   const open = (x: number, z: number, room: number) => {
-    for (let i = 0; i < road.length; i += 2) if (Math.hypot(road[i]! - x, road[i + 1]! - z) < room) return false;
+    const r2 = room * room;
+    for (let i = 0; i < road.length; i += 2) {
+      const dx = road[i]! - x, dz = road[i + 1]! - z;
+      if (dx * dx + dz * dz < r2) return false;
+    }
     return true;
   };
   const site = (s: number, d: number): Site => {

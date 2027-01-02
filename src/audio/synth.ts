@@ -18,23 +18,65 @@ const attack = (t: number, seconds: number) => Math.min(1, t / seconds);
 /** Hold for `seconds`, then let go over `tail`. */
 const gate = (t: number, seconds: number, tail: number) => (t < seconds ? 1 : Math.max(0, 1 - (t - seconds) / tail));
 
-/** A sawtooth with its corner rounded off, so it does not fold back below the sample rate. */
 function saw(phase: number, step: number): number {
   let x = 2 * phase - 1;
-  if (phase < step) x += ((phase / step) - 1) ** 2;
-  else if (phase > 1 - step) x -= (((phase - 1) / step) + 1) ** 2;
+  if (phase < step) {
+    const t = phase / step - 1;
+    x += t * t;
+  } else if (phase > 1 - step) {
+    const t = (phase - 1) / step + 1;
+    x -= t * t;
+  }
   return x;
 }
-/** Several saws a little out of tune with each other, `spread` either side of the note. */
+
 function saws(note: number, count: number, spread: number, random: () => number): () => number {
-  const steps = Array.from({ length: count }, (_, i) => hz(note) * (1 + spread * (count > 1 ? 2 * i / (count - 1) - 1 : 0)) / RATE), phases = steps.map(() => random());
+  const f = hz(note);
+  if (count === 1) {
+    const s0 = f / RATE;
+    let p0 = random();
+    return () => {
+      p0 = (p0 + s0) % 1;
+      return saw(p0, s0);
+    };
+  }
+  if (count === 2) {
+    const s0 = f * (1 - spread) / RATE, s1 = f * (1 + spread) / RATE;
+    let p0 = random(), p1 = random();
+    return () => {
+      p0 += s0; if (p0 >= 1) p0 -= 1;
+      p1 += s1; if (p1 >= 1) p1 -= 1;
+      return (saw(p0, s0) + saw(p1, s1)) / Math.SQRT2;
+    };
+  }
+  if (count === 3) {
+    const s0 = f * (1 - spread) / RATE, s1 = f / RATE, s2 = f * (1 + spread) / RATE, root = Math.sqrt(3);
+    let p0 = random(), p1 = random(), p2 = random();
+    return () => {
+      p0 += s0; if (p0 >= 1) p0 -= 1;
+      p1 += s1; if (p1 >= 1) p1 -= 1;
+      p2 += s2; if (p2 >= 1) p2 -= 1;
+      return (saw(p0, s0) + saw(p1, s1) + saw(p2, s2)) / root;
+    };
+  }
+  const steps = new Float64Array(count), phases = new Float64Array(count), root = Math.sqrt(count);
+  for (let i = 0; i < count; i++) {
+    steps[i] = f * (1 + spread * (2 * i / (count - 1) - 1)) / RATE;
+    phases[i] = random();
+  }
   return () => {
     let sum = 0;
-    for (let i = 0; i < count; i++) sum += saw(phases[i] = (phases[i]! + steps[i]!) % 1, steps[i]!);
-    return sum / Math.sqrt(count);
+    for (let i = 0; i < count; i++) {
+      const s = steps[i]!;
+      let p = phases[i]! + s;
+      if (p >= 1) p -= 1;
+      phases[i] = p;
+      sum += saw(p, s);
+    }
+    return sum / root;
   };
 }
-/** A resonant filter, returning low and band. `damp` runs from .2, which whistles, to 2, which does not. */
+
 function resonator(damp: number) {
   let a = 0, b = 0, g = 0, h = 0;
   const out = { low: 0, band: 0 };
@@ -53,44 +95,59 @@ function resonator(damp: number) {
     },
   };
 }
-/** A filter whose corner falls from `from` to `to` after the note starts. */
+
 function sweep(source: () => number, from: number, to: number, fall: number, damp = 1.3): Voice {
-  const filter = resonator(damp);
-  let n = 0;
+  let a = 0, b = 0, g = 0, h = 0, n = 0;
+  const maxC = RATE * .42, span = from - to;
   return (t) => {
-    if (n++ % 16 === 0) filter.tune(to + (from - to) * Math.exp(-t * fall));
-    return filter.run(source());
+    if ((n++ & 15) === 0) {
+      const c = to + span * Math.exp(-t * fall);
+      g = Math.tan(Math.PI * (c < maxC ? c : maxC) / RATE);
+      h = 1 / (1 + g * (g + damp));
+    }
+    const band = h * (a + g * (source() - b));
+    const low = b + g * band;
+    a = 2 * band - a;
+    b = 2 * low - b;
+    return low;
   };
 }
+
 const highpass = (source: () => number, corner: number): (() => number) => {
-  const filter = resonator(1.4);
-  filter.tune(corner);
+  const g = Math.tan(Math.PI * Math.min(corner, RATE * .42) / RATE), h = 1 / (1 + g * (g + 1.4));
+  let a = 0, b = 0;
   return () => {
     const x = source();
-    return x - filter.run(x) - 1.4 * filter.out.band;
+    const band = h * (a + g * (x - b));
+    const low = b + g * band;
+    a = 2 * band - a;
+    b = 2 * low - b;
+    return x - low - 1.4 * band;
   };
 };
 
-/** Loudness by ITU-R BS.1770, ungated, in LUFS. */
 export function loudness({ left, right }: Tape): number {
-  // The two filters of the standard, solved for this sample rate: a shelf for the head, then a high-pass for the ear.
   const g = 10 ** (3.99984 / 20), k = Math.tan(Math.PI * 1681.974 / RATE), q = .7071752, a = 1 + k / q + k * k, m = g ** .4996668;
-  const shelf = [(g + m * k / q + k * k) / a, 2 * (k * k - g) / a, (g - m * k / q + k * k) / a, 2 * (k * k - 1) / a, (1 - k / q + k * k) / a] as const;
-  const j = Math.tan(Math.PI * 38.13547 / RATE), p = .5003270, c = 1 + j / p + j * j, pass = [1, -2, 1, 2 * (j * j - 1) / c, (1 - j / p + j * j) / c] as const;
+  const s0 = (g + m * k / q + k * k) / a, s1 = 2 * (k * k - g) / a, s2 = (g - m * k / q + k * k) / a, s3 = 2 * (k * k - 1) / a, s4 = (1 - k / q + k * k) / a;
+  const j = Math.tan(Math.PI * 38.13547 / RATE), p = .5003270, c = 1 + j / p + j * j;
+  const p3 = 2 * (j * j - 1) / c, p4 = (1 - j / p + j * j) / c;
   let power = 0;
-  for (const channel of [left, right]) {
+  const len = left.length;
+  for (let ch = 0; ch < 2; ch++) {
+    const channel = ch ? right : left;
     let a1 = 0, a2 = 0, b1 = 0, b2 = 0;
-    for (const x of channel) {
-      const y = shelf[0] * x + a1;
-      a1 = shelf[1] * x - shelf[3] * y + a2;
-      a2 = shelf[2] * x - shelf[4] * y;
-      const z = pass[0] * y + b1;
-      b1 = pass[1] * y - pass[3] * z + b2;
-      b2 = pass[2] * y - pass[4] * z;
+    for (let i = 0; i < len; i++) {
+      const x = channel[i]!;
+      const y = s0 * x + a1;
+      a1 = s1 * x - s3 * y + a2;
+      a2 = s2 * x - s4 * y;
+      const z = y + b1;
+      b1 = -2 * y - p3 * z + b2;
+      b2 = y - p4 * z;
       power += z * z;
     }
   }
-  return -.691 + 10 * Math.log10(power / left.length);
+  return -.691 + 10 * Math.log10(power / len);
 }
 
 export function compose(id: SynthId): Tape {
@@ -101,25 +158,42 @@ export function compose(id: SynthId): Tape {
   const at = (bar: number, k: number) => Math.round((bar * STEPS + k + (k % 2 ? score.swing ?? 0 : 0)) * step * RATE);
   const noise = () => random() * 2 - 1;
 
-  // Each sound is worked out once and laid down wherever it is played, the way a sampler does it.
   const shots = new Map<string, Float32Array>();
   const shot = (key: string, seconds: number, make: () => Voice): Float32Array => {
     let tape = shots.get(key);
     if (!tape) {
-      const voice = make();
-      shots.set(key, tape = Float32Array.from({ length: Math.round(seconds * RATE) }, (_, i) => voice(i / RATE)));
+      const voice = make(), len = Math.round(seconds * RATE);
+      tape = new Float32Array(len);
+      for (let i = 0; i < len; i++) tape[i] = voice(i / RATE);
+      shots.set(key, tape);
     }
     return tape;
   };
-  /** Write a sound into a bus, wrapping round the end, with a share of it sent to the hall. */
   const lay = (to: Tape, start: number, tape: Float32Array, gain: number, pan: number, send = 0) => {
     const l = gain * Math.cos((pan + 1) * Math.PI / 4), r = gain * Math.sin((pan + 1) * Math.PI / 4), h = gain * send;
-    for (let i = 0, j = start % size; i < tape.length; i++) {
-      const x = tape[i]!;
-      to.left[j]! += x * l;
-      to.right[j]! += x * r;
-      hall[j]! += x * h;
-      if (++j === size) j = 0;
+    const toL = to.left, toR = to.right, len = tape.length;
+    let i = 0, j = start % size;
+    if (h) {
+      while (i < len) {
+        const end = Math.min(len, i + size - j);
+        for (; i < end; i++, j++) {
+          const x = tape[i]!;
+          toL[j] = toL[j]! + x * l;
+          toR[j] = toR[j]! + x * r;
+          hall[j] = hall[j]! + x * h;
+        }
+        if (j === size) j = 0;
+      }
+    } else {
+      while (i < len) {
+        const end = Math.min(len, i + size - j);
+        for (; i < end; i++, j++) {
+          const x = tape[i]!;
+          toL[j] = toL[j]! + x * l;
+          toR[j] = toR[j]! + x * r;
+        }
+        if (j === size) j = 0;
+      }
     }
   };
 
@@ -132,26 +206,27 @@ export function compose(id: SynthId): Tape {
     let chop = 1;
     const shape = (t: number) => {
       if (pad.gate) chop += ((pad.gate[Math.floor(t / step)] === 'x' ? 1 : .22) - chop) * .008;
-      return chop * attack(t, rise) * gate(t, long - .1, 1.2) ** 2;
+      const g = gate(t, long - .1, 1.2);
+      return chop * attack(t, rise) * g * g;
     };
     if (pad.voice !== 'choir') {
       const voice = sweep(source, 1900, 3600, 1.1);
       return (t) => voice(t) * shape(t);
     }
-    // Three resonances of an open mouth.
-    const mouth = ([[620, 1], [1060, .55], [2500, .22]] as const).map(([corner, gain]) => {
-      const filter = resonator(.22);
-      filter.tune(corner * (1 + .03 * side));
-      return { filter, gain };
-    });
+    const tilt = 1 + .03 * side;
+    const g0 = Math.tan(Math.PI * (620 * tilt) / RATE), h0 = 1 / (1 + g0 * (g0 + .22));
+    const g1 = Math.tan(Math.PI * (1060 * tilt) / RATE), h1 = 1 / (1 + g1 * (g1 + .22));
+    const g2 = Math.tan(Math.PI * (2500 * tilt) / RATE), h2 = 1 / (1 + g2 * (g2 + .22));
+    let a0 = 0, b0 = 0, a1 = 0, b1 = 0, a2 = 0, b2 = 0;
     return (t) => {
       const x = source();
-      let sum = x * .05;
-      for (const { filter, gain } of mouth) {
-        filter.run(x);
-        sum += filter.out.band * gain * .42;
-      }
-      return sum * shape(t);
+      const m0 = h0 * (a0 + g0 * (x - b0)), l0 = b0 + g0 * m0;
+      a0 = 2 * m0 - a0; b0 = 2 * l0 - b0;
+      const m1 = h1 * (a1 + g1 * (x - b1)), l1 = b1 + g1 * m1;
+      a1 = 2 * m1 - a1; b1 = 2 * l1 - b1;
+      const m2 = h2 * (a2 + g2 * (x - b2)), l2 = b2 + g2 * m2;
+      a2 = 2 * m2 - a2; b2 = 2 * l2 - b2;
+      return (x * .05 + m0 * .42 + m1 * .55 * .42 + m2 * .22 * .42) * shape(t);
     };
   });
   /** An electric piano: a tine that rings against the note, then only the note. */
@@ -327,51 +402,77 @@ export function compose(id: SynthId): Tape {
     dry.right[i]! += x * .8;
   }
 
-  // The pads' filter drifts and their chorus swims, both in whole turns of the track so the loop has no seam.
   const swim = (offset: number, side: Float32Array): Float32Array => {
     const out = bus(), turns = Math.round(size / RATE * .55), [dark, bright] = pad.tone;
+    const span = bright - dark;
     let y = 0, z = 0, k = 0;
+    let j = ((size - 4096) % size + size) % size;
     for (let i = -4096; i < size; i++) {
-      const j = (i + size) % size, phase = TAU * j / size;
-      if (j % 32 === 0) k = 1 - Math.exp(-TAU * (dark + (bright - dark) * (.5 - .5 * Math.cos(2 * phase))) / RATE);
-      const back = (.011 + .0032 * Math.sin(phase * turns + offset)) * RATE, whole = Math.floor(back), part = back - whole;
-      const late = side[(j - whole + size) % size]! * (1 - part) + side[(j - whole - 1 + size) % size]! * part;
+      const phase = TAU * j / size;
+      if ((j & 31) === 0) k = 1 - Math.exp(-TAU * (dark + span * (.5 - .5 * Math.cos(2 * phase))) / RATE);
+      const back = (.011 + .0032 * Math.sin(phase * turns + offset)) * RATE, whole = back | 0, part = back - whole;
+      let p0 = j - whole;
+      if (p0 < 0) p0 += size;
+      let p1 = p0 - 1;
+      if (p1 < 0) p1 += size;
+      const late = side[p0]! * (1 - part) + side[p1]! * part;
       y += (side[j]! * .75 + late * .6 - y) * k;
       z += (y - z) * k;
       if (i >= 0) out[i] = z;
+      if (++j === size) j = 0;
     }
     return out;
   };
   const pads = { left: swim(0, warm.left), right: swim(Math.PI * .6, warm.right) };
 
-  // Dotted eighths thrown from ear to ear, duller each time. Twice round, so the tail of the end is under the start.
   const delay = Math.round(3 * step * RATE), echo = pair();
-  for (let i = 0, l = 0, r = 0; i < size * 2; i++) {
-    const j = i % size, from = (j - delay + size) % size;
-    l += ((wet.right[from]! + echo.right[from]!) * .44 - l) * .55;
-    r += ((wet.left[from]! + echo.left[from]!) * .44 - r) * .55;
-    echo.left[j] = l;
-    echo.right[j] = r;
+  const wetL = wet.left, wetR = wet.right, echoL = echo.left, echoR = echo.right;
+  for (let pass = 0, l = 0, r = 0; pass < 2; pass++) {
+    let from = size - delay;
+    for (let j = 0; j < size; j++) {
+      l += ((wetR[from]! + echoR[from]!) * .44 - l) * .55;
+      r += ((wetL[from]! + echoL[from]!) * .44 - r) * .55;
+      echoL[j] = l;
+      echoR[j] = r;
+      if (++from === size) from = 0;
+    }
   }
 
-  // The hall: eight delays feeding each other, losing their top end every time round. It starts early so its own tail is already there.
-  const lines = [1123, 1327, 1553, 1787, 2011, 2267, 2539, 2803].map((length) => ({ tape: new Float32Array(length), keep: 10 ** (-3 * length / (2.6 * RATE)), damp: 0, at: 0 }));
-  const room = pair(), early = Math.round(.018 * RATE);
-  for (let i = -Math.min(size, 3 * RATE); i < size; i++) {
-    const j = (i + size) % size, x = hall[(j - early + size) % size]! * .5;
-    let sum = 0, l = 0, r = 0;
-    for (const d of lines) sum += d.damp = d.damp + (d.tape[d.at]! * d.keep - d.damp) * .5;
-    for (let n = 0; n < 8; n++) {
-      const d = lines[n]!, y = d.damp;
-      if (n % 2) r += n % 4 === 1 ? y : -y;
-      else l += n % 4 === 0 ? y : -y;
-      d.tape[d.at] = x + y - sum * .25;
-      if (++d.at === d.tape.length) d.at = 0;
-    }
+  const l0 = 1123, l1 = 1327, l2 = 1553, l3 = 1787, l4 = 2011, l5 = 2267, l6 = 2539, l7 = 2803;
+  const t0 = new Float32Array(l0), t1 = new Float32Array(l1), t2 = new Float32Array(l2), t3 = new Float32Array(l3);
+  const t4 = new Float32Array(l4), t5 = new Float32Array(l5), t6 = new Float32Array(l6), t7 = new Float32Array(l7);
+  const k0 = 10 ** (-3 * l0 / (2.6 * RATE)), k1 = 10 ** (-3 * l1 / (2.6 * RATE)), k2 = 10 ** (-3 * l2 / (2.6 * RATE)), k3 = 10 ** (-3 * l3 / (2.6 * RATE));
+  const k4 = 10 ** (-3 * l4 / (2.6 * RATE)), k5 = 10 ** (-3 * l5 / (2.6 * RATE)), k6 = 10 ** (-3 * l6 / (2.6 * RATE)), k7 = 10 ** (-3 * l7 / (2.6 * RATE));
+  let d0 = 0, d1 = 0, d2 = 0, d3 = 0, d4 = 0, d5 = 0, d6 = 0, d7 = 0;
+  let a0 = 0, a1 = 0, a2 = 0, a3 = 0, a4 = 0, a5 = 0, a6 = 0, a7 = 0;
+  const room = pair(), roomL = room.left, roomR = room.right, early = Math.round(.018 * RATE), hallGain = score.hall;
+  const pre = Math.min(size, 3 * RATE);
+  let hj = (size - pre) % size, hSrc = (hj - early + size) % size;
+  for (let i = -pre; i < size; i++) {
+    const x = hall[hSrc]! * .5;
+    d0 += (t0[a0]! * k0 - d0) * .5;
+    d1 += (t1[a1]! * k1 - d1) * .5;
+    d2 += (t2[a2]! * k2 - d2) * .5;
+    d3 += (t3[a3]! * k3 - d3) * .5;
+    d4 += (t4[a4]! * k4 - d4) * .5;
+    d5 += (t5[a5]! * k5 - d5) * .5;
+    d6 += (t6[a6]! * k6 - d6) * .5;
+    d7 += (t7[a7]! * k7 - d7) * .5;
+    const fb = (d0 + d1 + d2 + d3 + d4 + d5 + d6 + d7) * .25;
+    t0[a0] = x + d0 - fb; if (++a0 === l0) a0 = 0;
+    t1[a1] = x + d1 - fb; if (++a1 === l1) a1 = 0;
+    t2[a2] = x + d2 - fb; if (++a2 === l2) a2 = 0;
+    t3[a3] = x + d3 - fb; if (++a3 === l3) a3 = 0;
+    t4[a4] = x + d4 - fb; if (++a4 === l4) a4 = 0;
+    t5[a5] = x + d5 - fb; if (++a5 === l5) a5 = 0;
+    t6[a6] = x + d6 - fb; if (++a6 === l6) a6 = 0;
+    t7[a7] = x + d7 - fb; if (++a7 === l7) a7 = 0;
     if (i >= 0) {
-      room.left[i] = l * score.hall;
-      room.right[i] = r * score.hall;
+      roomL[i] = (d0 - d2 + d4 - d6) * hallGain;
+      roomR[i] = (d1 - d3 + d5 - d7) * hallGain;
     }
+    if (++hj === size) hj = 0;
+    if (++hSrc === size) hSrc = 0;
   }
 
   const mix = (side: 'left' | 'right') => {
@@ -379,10 +480,14 @@ export function compose(id: SynthId): Tape {
     for (let i = 0; i < size; i++) out[i] = Math.tanh((a[i]! + (b[i]! + c[i]!) * .95 + e[i]! + low[i]!) * duck[i]! + d[i]!);
     return out;
   };
-  const tape = { left: mix('left'), right: mix('right') }, level = 10 ** ((LOUDNESS - loudness(tape)) / 20), knee = .4;
-  for (const side of [tape.left, tape.right]) for (let i = 0; i < size; i++) {
-    const x = side[i]! * level, over = Math.abs(x) - knee;
-    side[i] = over > 0 ? Math.sign(x) * (knee + (CEILING - knee) * Math.tanh(over / (CEILING - knee))) : x;
+  const tape = { left: mix('left'), right: mix('right') }, level = 10 ** ((LOUDNESS - loudness(tape)) / 20), knee = .4, head = CEILING - knee;
+  for (let ch = 0; ch < 2; ch++) {
+    const side = ch ? tape.right : tape.left;
+    for (let i = 0; i < size; i++) {
+      const x = side[i]! * level, ax = x < 0 ? -x : x;
+      if (ax > knee) side[i] = (x < 0 ? -1 : 1) * (knee + head * Math.tanh((ax - knee) / head));
+      else side[i] = x;
+    }
   }
   return tape;
 }

@@ -10,7 +10,7 @@ const AHEAD = 1500, BEHIND = 160;
 /** Closer than this a car shows two lamps instead of one. */
 const PAIR = 170;
 
-interface Way { readonly data: Float64Array; readonly count: number; readonly gap: number; readonly length: number; readonly from: number; readonly to: number }
+interface Way { readonly data: Float64Array; readonly gap: number; readonly length: number; readonly from: number; readonly to: number }
 
 const enum W { Run, X, Y, Z, Rx, Ry, Rz, Stride }
 
@@ -27,7 +27,7 @@ export class SkywayTraffic {
         data[o] = p.run; data[o + 1] = p.x; data[o + 2] = p.y; data[o + 3] = p.z;
         data[o + 4] = p.rx; data[o + 5] = p.ry; data[o + 6] = p.rz;
       }
-      return { data, count: posts.length, gap: skyway.gap, length: posts[posts.length - 1]!.run, from: Math.min(...at), to: Math.max(...at) };
+      return { data, gap: skyway.gap, length: posts[posts.length - 1]!.run, from: Math.min(...at), to: Math.max(...at) };
     });
   }
 

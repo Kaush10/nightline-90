@@ -15,8 +15,62 @@ const CLUSTER = 9;
 
 export type StreetLights = ReturnType<typeof streetLights>;
 
-/** Where along the road the lamps that wash over a car stand, and which they are. The ones at post `p` are `lamps[from[p]]` up to the next post's. */
 interface Posts { at: Float64Array; from: Uint16Array; lamps: Uint16Array }
+
+interface LampGroup {
+  readonly s: Float64Array;
+  readonly d: Float64Array;
+  readonly h: Float64Array;
+  readonly p: Float64Array;
+  readonly first: Int32Array;
+  readonly last: Int32Array;
+}
+
+function buildGroup(
+  along: Float64Array, offset: Float64Array, height: Float64Array, power: Float64Array,
+  under: Uint8Array, deck: Int8Array, trackLen: number, cells: number, wantUpper: boolean, wantUnder: number,
+): LampGroup {
+  const skipDeck = wantUpper ? -1 : 1, n = along.length;
+  let pre = 0, mid = 0, post = 0;
+  for (let i = 0; i < n; i++) {
+    if (deck[i] === skipDeck || under[i] !== wantUnder || !power[i]) continue;
+    mid++;
+    if (along[i]! >= trackLen - REACH) pre++;
+    if (along[i]! <= REACH) post++;
+  }
+  const total = pre + mid + post;
+  const gs = new Float64Array(total), gd = new Float64Array(total), gh = new Float64Array(total), gp = new Float64Array(total);
+  let k = 0;
+  if (pre) {
+    for (let i = 0; i < n; i++) {
+      if (deck[i] === skipDeck || under[i] !== wantUnder || !power[i] || along[i]! < trackLen - REACH) continue;
+      gs[k] = along[i]! - trackLen; gd[k] = offset[i]!; gh[k] = height[i]!; gp[k] = power[i]!;
+      k++;
+    }
+  }
+  for (let i = 0; i < n; i++) {
+    if (deck[i] === skipDeck || under[i] !== wantUnder || !power[i]) continue;
+    gs[k] = along[i]!; gd[k] = offset[i]!; gh[k] = height[i]!; gp[k] = power[i]!;
+    k++;
+  }
+  if (post) {
+    for (let i = 0; i < n; i++) {
+      if (deck[i] === skipDeck || under[i] !== wantUnder || !power[i] || along[i]! > REACH) continue;
+      gs[k] = along[i]! + trackLen; gd[k] = offset[i]!; gh[k] = height[i]!; gp[k] = power[i]!;
+      k++;
+    }
+  }
+  const first = new Int32Array(cells), last = new Int32Array(cells);
+  let lo = 0, hi = 0;
+  for (let c = 0; c < cells; c++) {
+    const minS = c * CELL - REACH, maxS = (c + 1) * CELL + REACH;
+    while (lo < total && gs[lo]! < minS) lo++;
+    while (hi < total && gs[hi]! <= maxS) hi++;
+    first[c] = lo;
+    last[c] = hi;
+  }
+  return { s: gs, d: gd, h: gh, p: gp, first, last };
+}
 
 export function streetLights({ lamps, placements, covers }: Layout) {
   const crossings = covers.filter(c => !c.span || Math.abs(c.span[0].d - 9) < 12).map(c => c.from);
@@ -53,10 +107,29 @@ export class LampField {
   private readonly spanSoft: Float32Array;
   private readonly spanInv2Soft: Float32Array;
   private readonly coverStart: Uint16Array;
+  private readonly coverEnd: Uint16Array;
+  private readonly coverHasSpan: Uint8Array;
   private readonly crossings: Float32Array;
-  private readonly first: Int32Array;
+  private readonly lowerSky: LampGroup;
+  private readonly lowerRoof: LampGroup;
+  private readonly upperSky: LampGroup;
+  private readonly upperRoof: LampGroup;
   private readonly lower: Posts;
   private readonly upper: Posts;
+  private readonly rowSkyD = new Float64Array(256);
+  private readonly rowSkyH = new Float64Array(256);
+  private readonly rowSkyP = new Float64Array(256);
+  private readonly rowSkyDs2 = new Float64Array(256);
+  private readonly rowRoofD = new Float64Array(256);
+  private readonly rowRoofH = new Float64Array(256);
+  private readonly rowRoofP = new Float64Array(256);
+  private readonly rowRoofDs2 = new Float64Array(256);
+  private readonly rowRoofW = new Float64Array(256);
+  private rowSkyN = 0;
+  private rowRoofN = 0;
+  private rowS = 0;
+  private rowInFork = false;
+  private rowConstOpen = -1;
 
   constructor(readonly track: Track, layout: Layout | StreetLights) {
     const data = 'lamps' in layout ? streetLights(layout) : layout;
@@ -97,15 +170,21 @@ export class LampField {
     this.crossings = data.crossings;
     const cells = Math.ceil(track.length / CELL);
     this.nearestIndex = new Int16Array(cells);
-    this.first = new Int32Array(cells);
     this.coverStart = new Uint16Array(cells);
+    this.coverEnd = new Uint16Array(cells);
+    this.coverHasSpan = new Uint8Array(cells);
     for (let c = 0, cover = 0; c < cells; c++) {
       while (cover < m && this.coverTo[cover]! + 7 <= c * CELL) cover++;
       this.coverStart[c] = cover;
+      const limit = (c + 1) * CELL + 7;
+      let end = cover, hasSpan = 0;
+      while (end < m && this.coverFrom[end]! < limit) {
+        if (this.coverSpan[end]) hasSpan = 1;
+        end++;
+      }
+      this.coverEnd[c] = end;
+      this.coverHasSpan[c] = hasSpan;
       const s = (c + 0.5) * CELL;
-      this.first[c] = this.lowerBound(track.wrap(c * CELL - REACH));
-      // Walk outwards from the cell centre. Once the road distance
-      // exceeds the best weighted distance, no farther lamp can win.
       const next = this.lowerBound(s), n = this.along.length;
       let best = 0, distance = Infinity;
       for (let step = -1; step <= 1; step += 2) {
@@ -123,6 +202,11 @@ export class LampField {
       }
       this.nearestIndex[c] = best;
     }
+    const L = track.length;
+    this.lowerSky = buildGroup(this.along, this.offset, this.height, this.power, this.under, this.deck, L, cells, false, 0);
+    this.lowerRoof = buildGroup(this.along, this.offset, this.height, this.power, this.under, this.deck, L, cells, false, 1);
+    this.upperSky = buildGroup(this.along, this.offset, this.height, this.power, this.under, this.deck, L, cells, true, 0);
+    this.upperRoof = buildGroup(this.along, this.offset, this.height, this.power, this.under, this.deck, L, cells, true, 1);
     this.lower = this.posts(false);
     this.upper = this.posts(true);
   }
@@ -158,7 +242,6 @@ export class LampField {
     return lo % along.length;
   }
 
-  /** Nearest lamp in road coordinates as `way` faces it, plus irradiance at vehicle height, written to `out` from `o`. */
   overhead(frame: Frame, out: Float32Array, o = 0, way = 1): void {
     const s = frame.s, d = frame.d;
     const upper = upperDeck(s, d);
@@ -168,61 +251,68 @@ export class LampField {
       aside = t * t * t * (t * (t * 6 - 15) + 10);
     }
     const ld = d + aside * FORK.spread, lh = 1 + aside * FORK.lift;
-    const cell = Math.floor(s / CELL);
-    let open = 1;
-    if (!upper) {
-      const coverFrom = this.coverFrom, coverTo = this.coverTo, coverSpan = this.coverSpan, cn = coverFrom.length;
-      const limit = s + 7;
-      for (let i = this.coverStart[cell]!; i < cn; i++) {
-        const from = coverFrom[i]!;
-        if (from >= limit) break;
-        if (coverSpan[i]) {
-          const as = this.spanAS[i]!, ad = this.spanAD[i]!, sds = this.spanDS[i]!, sdd = this.spanDD[i]!;
-          let t = ((s - as) * sds + (ld - ad) * sdd) * this.spanInvLen2[i]!;
-          if (t < 0) t = 0;
-          else if (t > 1) t = 1;
-          const x = s - as - sds * t, y = ld - ad - sdd * t;
-          const v = (Math.sqrt(x * x + y * y) - 4.9 + this.spanSoft[i]!) * this.spanInv2Soft[i]!;
-          const c = v > 0 ? v : 0;
-          if (c < open) open = c;
-          continue;
-        }
-        const a = s - from, b = coverTo[i]! - s, inside = a < b ? a : b;
-        if (inside > -7) {
-          const shade = (inside + 7) / 9;
-          const c = 1 - (shade < 1 ? shade : 1);
-          if (c < open) open = c;
-        }
-      }
-    }
-    const along = this.along, offset = this.offset, height = this.height, power = this.power, under = this.under;
-    const n = along.length, L = this.track.length, half = L * 0.5;
-    const start = this.first[cell < this.first.length ? cell : this.first.length - 1]!;
+    const rawCell = Math.floor(s / CELL), cell = rawCell < this.coverStart.length ? rawCell : this.coverStart.length - 1;
+    const sg = upper ? this.upperSky : this.lowerSky;
+    const ss = sg.s, sd = sg.d, sh = sg.h, sp = sg.p;
     let sky = 0, roof = 0;
-    for (let k = 0; k < n; k++) {
-      let i = start + k;
-      if (i >= n) i -= n;
-      let ds = along[i]! - s;
-      if (ds > half) ds -= L;
-      else if (ds < -half) ds += L;
+    for (let i = sg.first[cell]!, end = sg.last[cell]!; i < end; i++) {
+      const ds = ss[i]! - s;
       if (ds < -REACH) continue;
       if (ds > REACH) break;
-      if (this.deck[i] === (upper ? -1 : 1)) continue;
-      const hi = height[i]!, dd = offset[i]! - ld, up = hi - lh > 1 ? hi - lh : 1, r2 = ds * ds + dd * dd + up * up;
-      const light = (power[i]! * up * hi * 9) / (r2 * Math.sqrt(r2) * 0.55 + 260);
-      if (under[i]!) roof += light * 2.1 / (1 + ds * ds / 30);
-      else sky += light;
+      const hi = sh[i]!, dd = sd[i]! - ld, up = hi - lh > 1 ? hi - lh : 1, r2 = ds * ds + dd * dd + up * up;
+      sky += (sp[i]! * up * hi * 9) / (r2 * Math.sqrt(r2) * 0.55 + 260);
+    }
+    const rg = upper ? this.upperRoof : this.lowerRoof;
+    const rStart = rg.first[cell]!, rEnd = rg.last[cell]!;
+    if (rStart < rEnd) {
+      const rs = rg.s, rd = rg.d, rh = rg.h, rp = rg.p;
+      for (let i = rStart; i < rEnd; i++) {
+        const ds = rs[i]! - s;
+        if (ds < -REACH) continue;
+        if (ds > REACH) break;
+        const hi = rh[i]!, dd = rd[i]! - ld, up = hi - lh > 1 ? hi - lh : 1, ds2 = ds * ds, r2 = ds2 + dd * dd + up * up;
+        roof += ((rp[i]! * up * hi * 9) / (r2 * Math.sqrt(r2) * 0.55 + 260)) * 2.1 / (1 + ds2 / 30);
+      }
+    }
+    let open = 1;
+    if (!upper && sky > 0) {
+      const cStart = this.coverStart[cell]!, cEnd = this.coverEnd[cell]!;
+      if (cStart < cEnd) {
+        const coverFrom = this.coverFrom, coverTo = this.coverTo, coverSpan = this.coverSpan;
+        const limit = s + 7;
+        for (let i = cStart; i < cEnd; i++) {
+          const from = coverFrom[i]!;
+          if (from >= limit) break;
+          if (coverSpan[i]) {
+            const as = this.spanAS[i]!, ad = this.spanAD[i]!, sds = this.spanDS[i]!, sdd = this.spanDD[i]!;
+            let t = ((s - as) * sds + (ld - ad) * sdd) * this.spanInvLen2[i]!;
+            if (t < 0) t = 0;
+            else if (t > 1) t = 1;
+            const x = s - as - sds * t, y = ld - ad - sdd * t;
+            const v = (Math.sqrt(x * x + y * y) - 4.9 + this.spanSoft[i]!) * this.spanInv2Soft[i]!;
+            const c = v > 0 ? v : 0;
+            if (c < open) open = c;
+            continue;
+          }
+          const a = s - from, b = coverTo[i]! - s, inside = a < b ? a : b;
+          if (inside > -7) {
+            const shade = (inside + 7) / 9;
+            const c = 1 - (shade < 1 ? shade : 1);
+            if (c < open) open = c;
+          }
+        }
+      }
     }
     out[o + 3] = roof + sky * (0.055 + 0.945 * open);
     if (upper) {
       out[o] = (14.2 - d) * way; out[o + 1] = 13; out[o + 2] = (Math.round((s - DECK.from - 40) / 43) * 43 + DECK.from + 40 - s) * way;
       return;
     }
-    const i = this.nearestIndex[cell]!;
-    let ds = along[i]! - s;
+    const i = this.nearestIndex[cell]!, L = this.track.length, half = L * 0.5;
+    let ds = this.along[i]! - s;
     if (ds > half) ds -= L;
     else if (ds < -half) ds += L;
-    out[o] = (offset[i]! - ld) * way; out[o + 1] = height[i]! - aside * FORK.lift; out[o + 2] = ds * way;
+    out[o] = (this.offset[i]! - ld) * way; out[o + 1] = this.height[i]! - aside * FORK.lift; out[o + 2] = ds * way;
   }
 
   /**
@@ -245,13 +335,15 @@ export class LampField {
     return lamps[from[post]!]!;
   }
 
-  /** Sky-side occlusion: 1 in the open, falling to 0 under a bridge deck. */
   open(s: number, d = 9): number {
+    const cell = Math.floor(s / CELL);
+    const cStart = this.coverStart[cell]!, cEnd = this.coverEnd[cell]!;
+    if (cStart >= cEnd) return 1;
     let light = 1;
-    const coverFrom = this.coverFrom, coverTo = this.coverTo, coverSpan = this.coverSpan, n = coverFrom.length;
+    const coverFrom = this.coverFrom, coverTo = this.coverTo, coverSpan = this.coverSpan;
     const limit = s + 7;
     let roadD = d, computedRoadD = false;
-    for (let i = this.coverStart[Math.floor(s / CELL)]!; i < n; i++) {
+    for (let i = cStart; i < cEnd; i++) {
       const from = coverFrom[i]!;
       if (from >= limit) break;
       if (coverSpan[i]) {
@@ -280,7 +372,82 @@ export class LampField {
     return light;
   }
 
-  /** Air displaced by an overhead structure. Peak just before the leading edge. */
+  prepareRow(s: number, upper = false): void {
+    const rawCell = Math.floor(s / CELL), cell = rawCell < this.coverStart.length ? rawCell : this.coverStart.length - 1;
+    this.rowS = s;
+    this.rowInFork = s > FORK.from && s < FORK.to;
+    if (upper || this.coverStart[cell]! >= this.coverEnd[cell]!) this.rowConstOpen = 1;
+    else if (!this.coverHasSpan[cell]) this.rowConstOpen = this.open(s, 0);
+    else this.rowConstOpen = -1;
+
+    const sg = upper ? this.upperSky : this.lowerSky;
+    const ss = sg.s, sd = sg.d, sh = sg.h, sp = sg.p;
+    const rsd = this.rowSkyD, rsh = this.rowSkyH, rsp = this.rowSkyP, rsd2 = this.rowSkyDs2;
+    let sn = 0;
+    for (let i = sg.first[cell]!, end = sg.last[cell]!; i < end; i++) {
+      const ds = ss[i]! - s;
+      if (ds < -REACH) continue;
+      if (ds > REACH) break;
+      rsd[sn] = sd[i]!;
+      rsh[sn] = sh[i]!;
+      rsp[sn] = sp[i]!;
+      rsd2[sn] = ds * ds;
+      sn++;
+    }
+    this.rowSkyN = sn;
+
+    const rg = upper ? this.upperRoof : this.lowerRoof;
+    const rs = rg.s, rd = rg.d, rh = rg.h, rp = rg.p;
+    const rrd = this.rowRoofD, rrh = this.rowRoofH, rrp = this.rowRoofP, rrd2 = this.rowRoofDs2, rrw = this.rowRoofW;
+    let rn = 0;
+    for (let i = rg.first[cell]!, end = rg.last[cell]!; i < end; i++) {
+      const ds = rs[i]! - s;
+      if (ds < -REACH) continue;
+      if (ds > REACH) break;
+      const ds2 = ds * ds;
+      rrd[rn] = rd[i]!;
+      rrh[rn] = rh[i]!;
+      rrp[rn] = rp[i]!;
+      rrd2[rn] = ds2;
+      rrw[rn] = 2.1 / (1 + ds2 / 30);
+      rn++;
+    }
+    this.rowRoofN = rn;
+  }
+
+  openRow(d: number): number {
+    return this.rowConstOpen >= 0 ? this.rowConstOpen : this.open(this.rowS, d);
+  }
+
+  atRow(d: number, h = 0): number {
+    const open = this.rowConstOpen >= 0 ? this.rowConstOpen : this.open(this.rowS, d);
+    if (this.rowInFork) {
+      const aside = peeled(this.rowS, d);
+      if (aside) {
+        d += aside * FORK.spread;
+        h += aside * FORK.lift;
+      }
+    }
+    let sky = 0, roof = 0;
+    const sn = this.rowSkyN;
+    if (sn) {
+      const rsd = this.rowSkyD, rsh = this.rowSkyH, rsp = this.rowSkyP, rsd2 = this.rowSkyDs2;
+      for (let i = 0; i < sn; i++) {
+        const hi = rsh[i]!, dd = rsd[i]! - d, up = hi - h > 1 ? hi - h : 1, r2 = rsd2[i]! + dd * dd + up * up;
+        sky += (rsp[i]! * up * hi * 9) / (r2 * Math.sqrt(r2) * 0.55 + 260);
+      }
+    }
+    const rn = this.rowRoofN;
+    if (rn) {
+      const rrd = this.rowRoofD, rrh = this.rowRoofH, rrp = this.rowRoofP, rrd2 = this.rowRoofDs2, rrw = this.rowRoofW;
+      for (let i = 0; i < rn; i++) {
+        const hi = rrh[i]!, dd = rrd[i]! - d, up = hi - h > 1 ? hi - h : 1, r2 = rrd2[i]! + dd * dd + up * up;
+        roof += ((rrp[i]! * up * hi * 9) / (r2 * Math.sqrt(r2) * 0.55 + 260)) * rrw[i]!;
+      }
+    }
+    return roof + sky * (0.055 + 0.945 * open);
+  }
+
   crossing(s: number): number {
     let lo = 0, hi = this.crossings.length;
     while (lo < hi) {
@@ -293,33 +460,39 @@ export class LampField {
     return Math.max(0, 1 - Math.min(ahead / 19, behind / 7));
   }
 
-  /** Irradiance on a flat surface at road coordinates (s, d, h), including shade from bridges. */
   at(s: number, d: number, h = 0, upper = false): number {
+    const rawCell = Math.floor(s / CELL), cell = rawCell < this.coverStart.length ? rawCell : this.coverStart.length - 1;
+    let ld = d, lh = h;
+    if (s > FORK.from && s < FORK.to) {
+      const aside = peeled(s, d);
+      if (aside) {
+        ld += aside * FORK.spread;
+        lh += aside * FORK.lift;
+      }
+    }
     let sky = 0, roof = 0;
-    const open = upper ? 1 : this.open(s, d);
-    const aside = peeled(s, d);
-    d += aside * FORK.spread;
-    h += aside * FORK.lift;
-    const along = this.along, offset = this.offset, height = this.height, power = this.power, under = this.under;
-    const n = along.length, L = this.track.length, half = L * 0.5;
-    const cell = Math.floor(s / CELL);
-    const start = this.first[cell < this.first.length ? cell : this.first.length - 1]!;
-    for (let k = 0; k < n; k++) {
-      let i = start + k;
-      if (i >= n) i -= n;
-      let ds = along[i]! - s;
-      if (ds > half) ds -= L;
-      else if (ds < -half) ds += L;
+    const sg = upper ? this.upperSky : this.lowerSky;
+    const ss = sg.s, sd = sg.d, sh = sg.h, sp = sg.p;
+    for (let i = sg.first[cell]!, end = sg.last[cell]!; i < end; i++) {
+      const ds = ss[i]! - s;
       if (ds < -REACH) continue;
       if (ds > REACH) break;
-      if (this.deck[i] === (upper ? -1 : 1)) continue;
-      const hi = height[i]!, dd = offset[i]! - d, up = hi - h > 1 ? hi - h : 1, r2 = ds * ds + dd * dd + up * up;
-      // Luminaires throw sideways along the road, so falloff is gentler than a bare bulb.
-      const light = (power[i]! * up * hi * 9) / (r2 * Math.sqrt(r2) * 0.55 + 260);
-      // Recessed luminaires have a narrow distribution along the ceiling.
-      if (under[i]!) roof += light * 2.1 / (1 + ds * ds / 30);
-      else sky += light;
+      const hi = sh[i]!, dd = sd[i]! - ld, up = hi - lh > 1 ? hi - lh : 1, r2 = ds * ds + dd * dd + up * up;
+      sky += (sp[i]! * up * hi * 9) / (r2 * Math.sqrt(r2) * 0.55 + 260);
     }
+    const rg = upper ? this.upperRoof : this.lowerRoof;
+    const rStart = rg.first[cell]!, rEnd = rg.last[cell]!;
+    if (rStart < rEnd) {
+      const rs = rg.s, rd = rg.d, rh = rg.h, rp = rg.p;
+      for (let i = rStart; i < rEnd; i++) {
+        const ds = rs[i]! - s;
+        if (ds < -REACH) continue;
+        if (ds > REACH) break;
+        const hi = rh[i]!, dd = rd[i]! - ld, up = hi - lh > 1 ? hi - lh : 1, ds2 = ds * ds, r2 = ds2 + dd * dd + up * up;
+        roof += ((rp[i]! * up * hi * 9) / (r2 * Math.sqrt(r2) * 0.55 + 260)) * 2.1 / (1 + ds2 / 30);
+      }
+    }
+    const open = upper || sky === 0 ? 1 : this.open(s, d);
     return roof + sky * (0.055 + 0.945 * open);
   }
 }

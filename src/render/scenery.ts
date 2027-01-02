@@ -141,19 +141,10 @@ export class Scenery {
   }
 
   private fill({ ribbon, buffer, mesh, geometry, from, to, radius }: Layer, s: number): void {
-    const data = buffer.array as Float32Array, total = this.way > 0 ? ribbon.copy(s + from, s + to, data) : ribbon.copy(s - to, s - from, data);
-    const { eye, forward: f, right: r } = this.view;
-    const ex = eye.x, ey = eye.y, ez = eye.z, fx = f.x, fy = f.y, fz = f.z, rx = r.x, ry = r.y, rz = r.z;
-    const base = radius + 24;
-    let n = 0;
-    for (let i = 0; i < total; i++) {
-      const j = i * INSTANCE_STRIDE, dx = data[j]! - ex, dy = data[j + 1]! - ey, dz = data[j + 2]! - ez;
-      const travel = Math.abs(dx) + Math.abs(dy) + Math.abs(dz);
-      // Refill after 24 m (matching WINDOW_STEP) or a .05 change of either scaled axis.
-      if (Math.abs(dx * rx + dy * ry + dz * rz) > dx * fx + dy * fy + dz * fz + base + .10 * travel) continue;
-      if (i !== n) data.copyWithin(n * INSTANCE_STRIDE, j, j + INSTANCE_STRIDE);
-      n++;
-    }
+    const data = buffer.array as Float32Array;
+    const n = this.way > 0
+      ? ribbon.copyVisible(s + from, s + to, data, this.view, radius + 24)
+      : ribbon.copyVisible(s - to, s - from, data, this.view, radius + 24);
     geometry.instanceCount = n;
     mesh.visible = n > 0;
     buffer.upload(n);
