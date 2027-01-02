@@ -433,6 +433,7 @@ async function checkUI(url, engine) {
   // Opening photo mode can cause a late change event or swallow the release.
   const bar = page.locator('#replay-bar'), box = await bar.boundingBox();
   const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  assert.ok(await page.locator('#replay-marks i').evaluateAll((marks, thumb) => marks.length && marks.every((mark) => mark.getBoundingClientRect().bottom <= thumb), middle.y - 13), 'The thumb passes under every mark on the bar');
   await page.mouse.move(middle.x, middle.y);
   await page.mouse.down();
   const picked = await page.evaluate(() => qa.game.replay.at);
@@ -3341,11 +3342,13 @@ async function checkRivals(url, engine) {
       qa.game.hud.event({ kind: 'needle', points: 1800 });
       const shout = document.querySelector('#callouts .needle');
       shout.getAnimations()[0].currentTime = 700;
-      const overlap = [];
+      const overlap = [], { position, fwd } = qa.stage.hero.body;
+      const horizon = (1 - position.clone().addScaledVector(fwd, 400).project(qa.stage.camera).y) / 2 * innerHeight;
       for (const trial of [false, true]) {
         hud.classList.toggle('trial', trial);
         for (const part of shout.querySelectorAll('b, span')) {
           const plate = part.getBoundingClientRect();
+          if (innerWidth > 660 && plate.bottom > horizon) overlap.push('the traffic ahead');
           if (plate.left < 0 || plate.right > innerWidth) overlap.push('screen edge');
           for (const node of document.querySelectorAll('#fork, .call.on, #touch button, #steer-pad, .gauge')) {
             if (getComputedStyle(node).visibility === 'hidden') continue;
@@ -3935,6 +3938,26 @@ async function checkPhoto(url, engine) {
   await page.click('#replay-play');
   await step(1 / 60);
   assert.deepEqual(await page.evaluate(() => [qa.game.replay.playing, qa.game.mixer.scene]), [true, 'drive'], 'Play before the next frame restores replay sound');
+  assert.deepEqual(await page.evaluate(() => {
+    const { game: { mixer, replay }, stage: { rig: { photo } } } = qa, axes = [0, 0], buttons = Array.from({ length: 17 }, () => ({ value: 0 }));
+    const tilt = (x, y, seconds) => { axes[0] = x; axes[1] = y; qa.step(seconds); }, lit = () => document.querySelector('[name=photo-preset]:checked')?.value ?? null;
+    const press = (button) => { for (const value of [1, 0]) { buttons[button].value = value; qa.step(1 / 60); } };
+    Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [{ index: 0, connected: true, mapping: 'standard', axes, buttons }] });
+    dispatchEvent(new Event('gamepadconnected'));
+    const from = replay.at;
+    tilt(1, 0, .2);
+    const ahead = replay.at, hushed = mixer.scene;
+    tilt(0, 0, .1);
+    const scrub = [ahead > from + .8, hushed, replay.at > ahead && replay.at < ahead + .2, mixer.scene];
+    press(4);
+    const opened = photo.active, preset = lit(), { orbit, height } = photo.goal;
+    tilt(1, 1, .2);
+    const walked = [photo.goal.orbit < orbit, photo.goal.height > height, lit()];
+    tilt(0, 0, 0);
+    press(4);
+    delete navigator.getGamepads;
+    return { scrub, opened, preset, walked, closed: !photo.active };
+  }), { scrub: [true, 'paused', true, 'drive'], opened: true, preset: 'chase', walked: [true, true, null], closed: true }, 'A controller scrubs the replay, opens photo mode and walks round the car');
   assert.deepEqual(problems, []);
   await browser.close();
 
@@ -3954,6 +3977,9 @@ async function checkPhoto(url, engine) {
   await hand.page.tap('#play');
   await hand.page.evaluate(() => qa.step(1));
   await hand.page.tap('#touch-photo');
+  await hand.page.setViewportSize({ width: 844, height: 390 });
+  await hand.page.waitForFunction(() => qa.stage.camera.aspect > 2);
+  assert.deepEqual(await hand.page.evaluate(covered, '#photo .row, #photo .lens-controls, #photo-presets, #photo-save'), [], 'The controls leave the car in the picture on a sideways phone');
   const name = 'nightline-90-gt90-addams.png', shared = `shared ${name} image/png`;
   for (const [refusal, saves, toast, home] of [
     ['', [shared], /^Saved \d+ × \d+ PNG$/],

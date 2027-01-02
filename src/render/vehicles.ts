@@ -315,7 +315,7 @@ export class Vehicles {
         decals.traffic(out, o, kind, pool);
       }
       if (rel < 130 && rel > -30 && v > 14) {
-        const strength = (heavy ? 2.1 : .68) * (1 - tunnelAt(s, d));
+        const strength = (heavy ? 2.1 : 1.35) * (1 - tunnelAt(s, d));
         spray.traffic(out, o, kind, v, strength, way > 0 ? 1 + 1.45 * brake : 0);
       }
       // Buffeted sideways on its springs, after its shadow is laid, so that stays with the road.

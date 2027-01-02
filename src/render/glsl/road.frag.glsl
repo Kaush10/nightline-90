@@ -256,9 +256,9 @@ void main() {
     seen += openSky * vec3(.68,.89,1.4) * (.35 + water) * (cloud + uFlash * strike * 12.);
   }
   color += seen * fresnel * mirror * 1.5;
-  color += (vLight / (1. + vLight * .42)) * mirror * fresnel * .13 + vLight * ring * .05 * mirror;
+  color += (vLight / (1. + vLight * .42) + min(sqrt(head), 1.) * (3. - 2.6 * water)) * mirror * fresnel * .13 + vLight * ring * .05 * mirror;
   // Soaked stones in a pool of lamplight each catch the lamp for themselves, thickest where the surface has worn open.
-  if (paved) color += vLight * smoothstep(.70, .98, stone.b) * (.22 + .78 * smoothstep(.34, .72, mid.r * .6 + fine.g * .4)) * (1. - water) * wet * detail * (.06 + .28 * fresnel);
+  if (paved) color += (vLight + min(head, 1.)) * smoothstep(.70, .98, stone.b) * (.22 + .78 * smoothstep(.34, .72, mid.r * .6 + fine.g * .4)) * (1. - water) * wet * detail * (.06 + .28 * fresnel);
   color *= .55 + .45 * max(openSky, roof);
 
   /* Splash glints picked out by the beams. */

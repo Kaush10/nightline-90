@@ -502,10 +502,10 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 #replay-marks { grid-area: 1 / 1; align-self: stretch; position: relative; margin-inline: 6px; pointer-events: none; }
 #replay-time { font: 700 1.45rem/1 var(--face); font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--soft); }
 #replay-time b { font-weight: inherit; color: var(--ink); }
-#replay-marks i { position: absolute; top: 2px; width: 3px; height: 13px; border-radius: 1px; background: #ffffff94; transform: translateX(-50%) skewX(var(--lean)); }
+#replay-marks i { position: absolute; bottom: calc(50% + 15px); width: 3px; height: 10px; border-radius: 1px; background: #ffffff94; transform: translateX(-50%) skewX(var(--lean)); }
 #replay-marks .needle { background: var(--accent); }
 #replay-marks .hit { background: var(--amber); }
-#replay-marks .wreck { top: 0; width: 5px; height: 15px; background: var(--ruby); }
+#replay-marks .wreck { width: 5px; height: 12px; background: var(--ruby); }
 #replay .row { align-items: center; }
 #replay .card { min-height: 3.5rem; padding-inline: 1.2rem; }
 #replay-play { min-width: 10.4rem; margin: 0 .8rem 0 .4rem; }
@@ -1099,7 +1099,7 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #duel.on ~ #callouts { top: max(26vh, var(--sign) + 5.2rem); }
   #fork.on ~ #calls .call { font-size: min(1.6rem, 2.3vw); }
   #fork.on ~ #duel { top: calc(var(--sign) + 8.4rem); }
-  #fork.on ~ #callouts { top: max(26vh, var(--sign) + 8rem); }
+  #fork.on ~ #callouts { top: max(26vh, var(--sign) + 9rem); }
   #fork.on ~ #duel.on ~ #callouts { top: calc(var(--sign) + 13.8rem); }
   /* The calls go by on its left, so it is as wide as they leave it. */
   #duel { --wide: min(25rem, 100vw - 470px); width: var(--wide); margin-top: 0; }
@@ -1257,9 +1257,9 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #photo-save { flex: 1 0 calc(100% - 16px); margin: 6px 8px 0; }
   #replay { gap: 9px; }
   #replay-head { font-size: 32px; }
-  #replay .row, #replay-views { width: 100%; }
+  #replay .row:last-child, #replay-views { width: 100%; }
   #replay-speed { flex: 1; }
-  #replay .row { flex-wrap: wrap; gap: 8px; }
+  #replay .row { flex: 1 0 auto; flex-wrap: wrap; gap: 8px; }
   #replay .row button { flex: 1 0 auto; }
   #replay .card { padding-inline: 8px; font-size: 19px; }
   #replay-moments { gap: 8px; }
@@ -1605,6 +1605,13 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
   #fork .sign { font-size: clamp(9px, (100vw - 2 * var(--left) - 408px) / 29, 12px); }
   #callouts .needle b { font-size: clamp(16px, (100vw - 2 * (var(--right) + var(--feet) + 14px)) / 8.6, 40px); }
   #fork.on ~ #duel.on ~ #callouts b { font-size: min(40px, (100vw - 2 * (var(--left) + var(--rail) + 12px)) / 8.6); }
+  @media (min-width: 660px) {
+    :is(#fork, #duel, #trap-cue).on ~ #callouts > .on { display: flex; }
+    :is(#fork, #duel, #trap-cue).on ~ #callouts b { font-size: min(30px, (100vw - 2 * (var(--right) + var(--feet) + 14px)) / 12); }
+    :is(#fork, #duel, #trap-cue).on ~ #callouts :is(span, i) { font-size: 24px; }
+    :is(#fork, #duel, #trap-cue).on ~ #callouts b::before, :is(#fork, #duel, #trap-cue).on ~ #callouts b::after { content: none; }
+    #fork.on ~ #duel.on ~ #callouts b { font-size: min(30px, (100vw - 2 * (var(--left) + var(--rail) + 12px)) / 12); }
+  }
   /* Beside the pedals, clear of the car. */
   .drive { right: calc(var(--right) + var(--feet) + 18px); bottom: var(--bottom); width: 150px; }
   #speed { font-size: 57px; }
@@ -1691,6 +1698,13 @@ dd { margin-top: .3rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap
 @media (max-height: 560px), (max-width: 743px) and (max-height: 709px) {
   #photo-presets { position: fixed; top: var(--top); left: 50%; translate: -50%; }
   .photograph #toast { top: calc(var(--top) + 60px); }
+}
+@media (min-width: 701px) and (max-height: 560px) and (orientation: landscape) and (pointer: coarse) {
+  #photo-presets { left: var(--left); translate: none; }
+  #photo .row { position: fixed; top: var(--top); right: var(--right); }
+  #photo .card { padding-inline: 11px; }
+  .lens-controls { flex: 1; }
+  .photograph:not(.clean) #photo::before { top: calc(var(--top) + 60px); }
 }
 
 /* Beside the widest gantry there is only room for the figure. Its unit is on the speedometer. */

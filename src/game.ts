@@ -21,7 +21,7 @@ import { taskText } from './ui/careerScreen';
 import { distanceText, element, figures, speedText } from './ui/dom';
 import { dial, type Hud } from './ui/hud';
 import type { Action, Input } from './ui/input';
-import { bindPhoto, savePhoto } from './ui/photo';
+import { bindPhoto, loosen, savePhoto } from './ui/photo';
 import type { Menu, Screen, Standing } from './ui/menu';
 import { ReplayDeck } from './ui/replayDeck';
 import type { Outcome } from './ui/results';
@@ -374,6 +374,11 @@ export class Game {
     if (this.paused) {
       const { photo } = stage.rig;
       if (photo.active) {
+        const right = this.input.stick(0), down = this.input.stick(1);
+        if (right || down) {
+          loosen();
+          photo.turn(right * gap * -2, down * gap * 4);
+        }
         if (!photo.freeze) photo.rainTime += gap;
         photo.glide(gap, stage.rig.calm);
         stage.update(0);
@@ -382,7 +387,9 @@ export class Game {
       this.f[0] = performance.now() - begun;
       return;
     }
-    const { active } = this.replay, dt = active ? this.replay.advance(gap) : this.live(gap);
+    const { active } = this.replay, scrub = active ? this.input.stick(0) : 0;
+    if (scrub) this.replay.seek(this.replay.at + scrub * gap * 5);
+    const dt = scrub ? 0 : active ? this.replay.advance(gap) : this.live(gap);
     // A replay runs on its own clock, and everything in the picture stops with it.
     const clock = active ? dt : gap;
     shock.value *= Math.exp(-clock * 3.2);
@@ -395,7 +402,7 @@ export class Game {
     if (this.phase === 'drive') this.hud.update(this.sim, gap, stage.rig.seated, stage.hero.lead);
     if (active) {
       this.deck.update();
-      this.mixer.setScene(this.replay.playing ? 'drive' : 'paused');
+      this.mixer.setScene(this.replay.playing && !scrub ? 'drive' : 'paused');
     }
     this.listen(gap);
     this.f[0] = performance.now() - begun;

@@ -10,7 +10,7 @@ const HELD: Readonly<Record<string, 'left' | 'right' | 'gas' | 'brake' | 'boost'
 const PRESSED: Readonly<Record<string, Action>> = { KeyC: 'camera', KeyH: 'flash', KeyR: 'restart', Escape: 'pause', KeyP: 'photo', KeyN: 'track', Enter: 'confirm', Digit1: 'hero', Digit2: 'low', Digit3: 'side', Digit4: 'chase' };
 /** Standard-mapping gamepad buttons. */
 const RESTART = 8;
-const PAD: readonly (readonly [number, Action])[] = [[2, 'flash'], [3, 'camera'], [5, 'track'], [RESTART, 'restart'], [9, 'pause'], [0, 'confirm']];
+const PAD: readonly (readonly [number, Action])[] = [[2, 'flash'], [3, 'camera'], [4, 'photo'], [5, 'track'], [RESTART, 'restart'], [9, 'pause'], [0, 'confirm']];
 const DEAD_ZONE = 0.12;
 const standardPad = (p: Gamepad | null) => p?.connected && p.mapping === 'standard';
 
@@ -148,6 +148,11 @@ export class Input {
     }
   }
 
+  stick(axis: 0 | 1): number {
+    const tilt = this.gamepad?.axes[axis] ?? 0, past = Math.abs(tilt) - DEAD_ZONE;
+    return past > 0 ? Math.sign(tilt) * Math.pow(past / (1 - DEAD_ZONE), 1.4) : 0;
+  }
+
   read(out: Controls): Controls {
     const { down, touch } = this;
     let steer = Number(down.right.size > 0) - Number(down.left.size > 0), brake = Number(down.brake.size > 0 || touch.brake);
@@ -155,8 +160,7 @@ export class Input {
     let boost = down.boost.size > 0 || touch.boost, stabilise = down.stabilise.size > 0;
     const pad = this.gamepad;
     if (pad) {
-      const x = pad.axes[0] ?? 0;
-      if (Math.abs(x) > DEAD_ZONE) steer = Math.sign(x) * Math.pow((Math.abs(x) - DEAD_ZONE) / (1 - DEAD_ZONE), 1.4);
+      steer = this.stick(0) || steer;
       throttle = Math.max(throttle, pad.buttons[7]?.value ?? 0);
       brake = Math.max(brake, pad.buttons[6]?.value ?? 0);
       boost ||= (pad.buttons[0]?.value ?? 0) > 0.5 && this.driving();

@@ -362,10 +362,10 @@ export class Effects {
       a[0] = p.x; a[1] = p.y; a[2] = p.z; a[3] = poseV;
       a[4] = fwd.x; a[5] = fwd.y; a[6] = fwd.z;
       a[8] = right.x; a[9] = right.y; a[10] = right.z;
-      a[12] = gusts.x; a[13] = gusts.y; a[14] = gusts.z; a[15] = gusts.w;
+      a[12] = driving ? gusts.x : GUST; a[13] = gusts.y; a[14] = driving ? gusts.z : GUST; a[15] = gusts.w;
       a[16] = lead.x; a[17] = lead.y; a[18] = lead.z; a[19] = lead.w;
       const lift = pf[Po.Heave]!;
-      a[23] = rush.wind;
+      a[23] = driving ? rush.wind : 0;
       a[27] = pipes.length ? rush.burn : 0;
       for (let i = 0; i < 2 && pipes.length; i++) {
         const pipe = pipes[i % pipes.length]!, o = 20 + i * 4;

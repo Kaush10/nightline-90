@@ -360,11 +360,11 @@ export class Stage {
     slot = this.traps.write(at, simTime, rig.calm, data, slot);
     if (!rig.rigid) slot = hero.writeLights(data, slot, sim, showCar.f[Sc.Rev]!, rush);
     const { position: p, fwd, right } = hero.body;
-    if (poseV > 14 && !rig.rigid) this.spray.player(hero, poseV, .59 * (1 - .93 * tunnelAt(poseS, poseD)));
+    if (poseV > 14 && !rig.rigid) this.spray.player(hero, poseV, 1.25 * (1 - .93 * tunnelAt(poseS, poseD)));
     this.decals.end(hero, sim.player.tune);
     this.spray.end();
     this.lights.end(slot);
-    this.effects.update(sim, hero.body, dt, rig.driving);
+    this.effects.update(sim, hero.body, dt, rig.driving && !photo.active);
 
     this.surge.set(sf[St.Wave]! - SURF.start, sim.storm.crest);
     // In calm motion a strike is one low swell of light, with no flicker in it.
